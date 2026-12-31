@@ -66,7 +66,7 @@ Le locataire ne les paie que si c'est convenu spécialement. (CO, art. 257a, al.
 
 ## Les cas où la règle change
 
-- Vaud : le locataire et le bailleur doivent avoir une assurance responsabilité civile en lien avec le bail. (RULV, art. 5.) La demander n'est pas lier le bail à un contrat choisi par le bailleur. La règle est obligatoire jusqu'au 30.06.2032. (Arrêté, art. 1 et 4.)
+- Vaud : le locataire et le bailleur doivent avoir une assurance responsabilité civile en lien avec le bail. (RULV, art. 5.) Ne jamais imposer un assureur ni une police. Pour demander une attestation, passer à l'équipe. La règle est obligatoire jusqu'au 30.06.2032. (Arrêté, art. 1 et 4.)
 - Logement de luxe de six pièces ou plus, cuisine non comprise : les règles sur les loyers abusifs ne s'appliquent pas. (CO, art. 253b, al. 2.)
 - Appartement de vacances loué trois mois ou moins : les règles sur les baux d'habitation ne s'appliquent pas. (CO, art. 253a, al. 2.)
 - Logement subventionné au loyer contrôlé par une autorité : la contestation des loyers abusifs ne s'applique pas. (CO, art. 253b, al. 3.)

@@ -40,19 +40,20 @@ Le bailleur fixe par écrit un délai de 30 jours au moins, avec menace de rési
 
 - Un congé contraire à la bonne foi est annulable. Il doit être motivé si l'autre partie le demande. (CO, art. 271.)
 - Est annulable, par exemple, le congé donné parce que le locataire fait valoir de bonne foi des droits tirés du bail, ou seulement pour l'amener à acheter le logement. (CO, art. 271a, al. 1, let. a et c.)
-- Pour contester, ou demander une prolongation d'un bail à durée indéterminée : 30 jours dès la réception du congé. Bail à durée déterminée : 60 jours avant la fin au plus tard. (CO, art. 273.) Pour un logement de famille, le conjoint peut aussi agir. (CO, art. 273a.)
-- Une prolongation suppose que la fin du bail ait des conséquences pénibles pour le locataire ou sa famille, sans que les intérêts du bailleur la justifient. (CO, art. 272, al. 1.) Elle va jusqu'à quatre ans. (CO, art. 272b, al. 1.)
+- Contester un congé : saisir l'autorité de conciliation dans les 30 jours dès sa réception. Une lettre au bailleur ne suffit pas. (CO, art. 273, al. 1.)
+- Demander une prolongation, devant la même autorité : dans les 30 jours dès la réception du congé pour un bail à durée indéterminée, 60 jours au plus tard avant la fin pour un bail à durée déterminée. (CO, art. 273, al. 2.) Pour un logement de famille, le conjoint peut aussi agir. (CO, art. 273a.)
+- Une prolongation suppose que la fin du bail ait des conséquences pénibles pour le locataire ou sa famille, sans que les intérêts du bailleur la justifient. (CO, art. 272, al. 1.) Elle va jusqu'à quatre ans en tout, en une ou deux fois. (CO, art. 272b, al. 1.)
 - Aucune prolongation si le congé est donné pour retard de paiement, violation grave du devoir de diligence, manque grave d'égards envers les voisins ou faillite du locataire, ou si le bail avait été conclu expressément jusqu'à des travaux. (CO, art. 272a, al. 1.) En règle générale, aucune non plus si le bailleur offre un logement équivalent. (CO, art. 272a, al. 2.)
 
 ### La vente d'un logement loué
 
-Le bail passe à l'acheteur. (CO, art. 261, al. 1.) Il peut ensuite donner congé comme tout bailleur, avec le délai et le terme du bail. Pour y mettre fin plus tôt que le bail ne le permet, au prochain terme légal, il doit faire valoir un besoin urgent pour lui-même, ses proches parents ou alliés. (CO, art. 261, al. 2, let. a.) Le vendeur répond alors du dommage causé au locataire. (CO, art. 261, al. 3.)
+Le bail passe à l'acheteur. (CO, art. 261, al. 1.) Il peut ensuite donner congé comme tout bailleur, avec le délai et le terme du bail. Pour y mettre fin plus tôt que le bail ne le permet, au prochain terme légal, il doit faire valoir un besoin urgent pour lui-même, ses proches parents ou alliés. (CO, art. 261, al. 2, let. a.) Le vendeur répond alors du dommage causé au locataire. (CO, art. 261, al. 3.) Si le bail est annoté au registre foncier, l'acheteur doit le respecter. (CO, art. 261b, al. 2.)
 
 ## Ce que l'agent doit faire
 
 - Relever dans le bail le délai, le terme et l'état civil du locataire.
 - Calculer la date limite de réception, pas celle d'envoi, et la faire valider.
-- Pour un logement vendu loué, dire à l'acheteur que le bail continue, et au vendeur qu'un congé anticipé peut lui coûter des dommages.
+- Pour un logement vendu loué, vérifier si le bail est annoté au registre foncier, dire à l'acheteur que le bail continue, et au vendeur qu'un congé anticipé peut lui coûter des dommages.
 - Transmettre tout congé reçu ou contesté le jour même.
 
 ## Ce que l'agent doit refuser ou signaler

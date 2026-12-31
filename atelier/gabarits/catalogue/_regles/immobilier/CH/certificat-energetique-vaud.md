@@ -24,11 +24,11 @@ Le droit fédéral laisse chaque canton décider si le certificat est obligatoir
 - Le propriétaire fournit à ses frais un CECB ou un label reconnu, et le communique dans tout document qui décrit le bâtiment. (LVLEne, art. 29, al. 2.)
 - Les étiquettes énergétique et CO2, ou le label, figurent dans tout document relatif à la vente. (RLVLEne, art. 23, al. 3.)
 - Le certificat est remis à l'acheteur au plus tard à la conclusion de l'acte. (RLVLEne, art. 23, al. 3.)
-- La règle vaut aussi pour un ou plusieurs lots de propriété par étages. (RLVLEne, art. 22, al. 1.)
+- La règle vaut aussi pour un ou plusieurs lots de propriété par étages. (RLVLEne, art. 22, al. 1.) Le vendeur du lot veille à l'établissement du certificat. Les frais se partagent selon le code civil et le règlement de la propriété par étages. (RLVLEne, art. 23, al. 2.)
 
 ### Même sans vente
 
-Un bâtiment construit avant le 1er janvier 1986 doit avoir un CECB dans les cinq ans dès l'entrée en vigueur de la loi. (LVLEne, art. 29, al. 1.)
+Un bâtiment construit avant le 1er janvier 1986 doit avoir un CECB dans les cinq ans dès l'entrée en vigueur de la loi, sauf s'il a un label reconnu. (LVLEne, art. 29, al. 1.)
 
 ## Ce que l'agent doit faire
 
@@ -46,4 +46,5 @@ Un bâtiment construit avant le 1er janvier 1986 doit avoir un CECB dans les cin
 
 - Terrain nu ou logement vendu sur plan : la règle vise un bâtiment existant. (RLVLEne, art. 22, al. 1.) Faire confirmer pour un bâtiment en construction.
 - Permis de démolition : l'obligation ne s'applique pas. (LVLEne, art. 29, al. 3.)
-- Sans obligation : donation, transfert entre époux ou partenaires enregistrés, succession, part cédée à un copropriétaire ou propriétaire commun. (RLVLEne, art. 22, al. 2.)
+- Bâtiment affecté exclusivement à l'agriculture, en zone agricole : pas d'obligation, sauf pour la partie qui sert à l'habitation. (LVLEne, art. 3, al. 1, let. a ; RLVLEne, art. 3.)
+- Sans obligation : donation, donation mixte, avancement d'hoirie, transfert entre époux ou partenaires enregistrés, succession, part cédée à un copropriétaire ou propriétaire commun. (RLVLEne, art. 22, al. 2.)

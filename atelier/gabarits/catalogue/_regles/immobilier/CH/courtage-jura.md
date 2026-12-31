@@ -10,13 +10,16 @@ sources:
   - titre: "Jura, loi sur les activités économiques (LAEco), RSJU 930.1"
     adresse: https://rsju.jura.ch/fr/viewdocument.html?idn=20204&id=35286
     version: "loi du 26.09.2007, dernière modification au 01.01.2021"
+  - titre: "Jura, loi introductive à la loi fédérale sur le droit foncier rural, RSJU 215.124.1"
+    adresse: https://rsju.jura.ch/fr/viewdocument.html?idn=20037&id=33942
+    version: "loi du 21.02.2001"
 ---
 
 ## La règle
 
 ### Une ordonnance à faire confirmer
 
-L'ordonnance ci-dessous est au recueil officiel du canton. La loi du 26 octobre 1978 sur le commerce, l'artisanat et l'industrie, sur laquelle elle s'appuyait, a été abrogée. (LAEco, art. 46.) La loi actuelle ne nomme pas le courtage d'immeubles parmi les activités soumises à autorisation. (LAEco, art. 6.) Le Département doit dire si l'ordonnance s'applique encore.
+L'ordonnance ci-dessous est au recueil officiel du canton. Les deux lois sur lesquelles elle s'appuyait ont été abrogées : celle du 26 octobre 1978 sur le commerce, l'artisanat et l'industrie (LAEco, art. 46), et celle du 9 novembre 1978 sur la propriété foncière rurale. (Loi introductive au droit foncier rural, art. 22.) La loi actuelle ne nomme pas le courtage d'immeubles parmi les activités soumises à autorisation. (LAEco, art. 6.) Le Département doit dire si l'ordonnance s'applique encore.
 
 ### L'autorisation
 

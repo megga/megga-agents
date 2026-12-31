@@ -21,10 +21,10 @@ Au-dessus de 20 % de résidences secondaires, une commune ne peut plus en autori
 
 Tout logement qui n'est ni une résidence principale, ni assimilé à une résidence principale. (LRS, art. 2, al. 4.) Est assimilé, par exemple, un logement vacant depuis deux ans au plus, habitable et mis en vente ou proposé à la location durable. (LRS, art. 2, al. 3, let. d.) La règle ne dépend pas de la nationalité.
 
-### Les logements d'avant le 11 mars 2012
+### Les logements d'avant le 11 mars 2012, dans une commune à plus de 20 %
 
 - Un logement créé légalement ou définitivement autorisé avant cette date a un mode d'habitation libre, sauf restriction cantonale ou communale. (LRS, art. 10 et 11, al. 1.)
-- Il peut être rénové, transformé, démoli et reconstruit. En zone à bâtir, la surface utile principale peut augmenter de 30 % au plus par rapport à celle du 11 mars 2012, sans restriction d'utilisation. Des logements supplémentaires peuvent être créés dans cette limite. (LRS, art. 11, al. 2.)
+- Il peut être rénové, transformé, démoli et reconstruit. En zone à bâtir, la surface utile principale peut augmenter de 30 % au plus par rapport à celle du 11 mars 2012, sans restriction d'utilisation. Des logements supplémentaires peuvent être créés dans cette limite. (LRS, art. 11, al. 2.) Le canton peut être plus strict, et les autres conditions du permis restent dues. (LRS, art. 11, al. 4, et art. 12, al. 2.)
 - Au-delà de 30 %, l'agrandissement n'est autorisé que si le logement devient une résidence principale ou sert à l'hébergement touristique. (LRS, art. 11, al. 3.)
 - Hors zone à bâtir, la législation sur l'aménagement du territoire décide. (LRS, art. 11, al. 4.)
 
@@ -37,7 +37,7 @@ Tout logement qui n'est ni une résidence principale, ni assimilé à une résid
 
 ### Les sanctions
 
-L'autorité fixe un délai pour rétablir la situation, puis interdit l'usage du logement et ordonne sa mise sous scellés. (LRS, art. 17.) Le non-respect intentionnel d'une restriction est puni d'une peine privative de liberté de trois ans au plus ou d'une peine pécuniaire. Par négligence : 180 jours-amende au plus. (LRS, art. 21, al. 1 et 2.)
+L'autorité fixe un délai pour rétablir la situation, puis, si le propriétaire ne le respecte pas, interdit l'usage du logement et ordonne sa mise sous scellés. (LRS, art. 17.) Le non-respect intentionnel d'une restriction est puni d'une peine privative de liberté de trois ans au plus ou d'une peine pécuniaire. Par négligence : 180 jours-amende au plus. (LRS, art. 21, al. 1 et 2.)
 
 ## Ce que l'agent doit faire
 

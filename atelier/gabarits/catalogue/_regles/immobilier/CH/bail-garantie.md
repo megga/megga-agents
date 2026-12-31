@@ -49,7 +49,7 @@ sources:
 - Pour un logement, seul le cautionnement simple est admis, à la demande expresse du locataire, qui peut en tout temps le remplacer par un dépôt. (LGBL, art. 1, al. 4.)
 - Garantie débloquée de plein droit si le bailleur n'a pas agi en justice dans l'année qui suit la libération des locaux. (LGBL, art. 3, al. 3.)
 - Trois mois de loyer net au plus. La preuve de la garantie est donnée dans les trente jours après la signature, et au plus tard à l'entrée. (RULV, art. 2.)
-- Amende jusqu'à 2000 francs, sans plafond en cas de cupidité. (LGBL, art. 5.)
+- Amende jusqu'à 2000 francs. En cas de cupidité, le juge n'est pas lié par ce maximum. (LGBL, art. 5.)
 
 ### Fribourg
 

@@ -30,7 +30,7 @@ Le mandat peut être révoqué ou répudié en tout temps. Celui qui le fait en 
 
 ### Le mandat signé après un démarchage
 
-Pour un service à usage personnel ou familial de plus de 100 francs, le client peut révoquer son engagement s'il a été invité à le prendre chez lui, à son travail ou par téléphone. (CO, art. 40a et 40b.) Le délai est de quatorze jours, dès qu'il a accepté et reçu l'information sur ce droit. (CO, art. 40e, al. 2.) Il n'a pas ce droit s'il a demandé expressément les négociations. (CO, art. 40c.) La loi ne nomme pas le courtage : l'équipe tranche.
+Pour un service à usage personnel ou familial de plus de 100 francs, le client peut révoquer son engagement s'il a été invité à le prendre chez lui, à son travail, dans la rue, dans les transports publics, lors d'une excursion publicitaire ou par téléphone. (CO, art. 40a et 40b.) L'agence doit l'informer de ce droit par écrit ou par un texte qui en fait preuve. (CO, art. 40d, al. 1.) Le délai est de quatorze jours, dès que le client a accepté et connaît cette information. (CO, art. 40e, al. 2.) Sans information, il ne court pas. L'agence doit prouver quand le client l'a eue. (CO, art. 40e, al. 3.) Le client n'a pas ce droit s'il a demandé expressément les négociations, ou s'il a signé à un stand de foire ou de marché. (CO, art. 40c.) La loi ne nomme pas le courtage : l'équipe tranche.
 
 ### Les cantons
 
@@ -40,13 +40,14 @@ Ils peuvent soumettre les courtiers à des règles propres. (CO, art. 418.) Le J
 
 - Proposer un mandat écrit, pour la preuve : personnes, bien, taux ou montant de la commission, qui la paie, dépenses remboursées, durée.
 - Demander si la vente dépend d'une condition, comme une autorisation, avant de parler de la date de la commission.
+- Pour un mandat obtenu par démarchage, demander à l'équipe si l'information écrite sur le droit de révocation a été remise, et à quelle date.
 - Demander à l'équipe si l'agence reçoit aussi une rémunération de l'autre partie.
 
 ## Ce que l'agent doit refuser ou signaler
 
 - Refuser de citer un taux de commission légal : le code n'en fixe pas.
 - Refuser d'affirmer qu'un mandat exclusif empêche toute révocation : l'article 404 vaut en tout temps.
-- Signaler un mandat obtenu par démarchage chez le client ou au téléphone, et toute révocation reçue dans les quatorze jours.
+- Signaler un mandat obtenu par démarchage chez le client ou au téléphone, et toute révocation, même reçue après quatorze jours.
 - Signaler toute rémunération des deux côtés, et toute commission réclamée avant la conclusion du contrat.
 
 ## Les cas où la règle change

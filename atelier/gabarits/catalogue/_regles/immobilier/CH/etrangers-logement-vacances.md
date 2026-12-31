@@ -64,6 +64,6 @@ Le canton doit avoir prévu le motif dans sa loi. L'acheteur est une personne ph
 ## Les cas où la règle change
 
 - La revente entre personnes à l'étranger ne compte pas dans le contingent si le vendeur avait déjà été autorisé à acheter ce logement de vacances. (LFAIE, art. 9, al. 4, let. a.)
-- Cas de rigueur : un vendeur personne physique, dans une détresse imprévisible que seule cette vente peut écarter, peut vendre hors contingent à une personne physique à l'étranger qui n'a pas de motif, faute de règle cantonale ou à cause d'un blocage local. (LFAIE, art. 8, al. 3, et art. 9, al. 4, let. b.) Il prouve qu'il a offert le logement sans succès, au prix de revient, à des personnes non soumises à autorisation. Un logement de vacances reste limité aux lieux touristiques. (OAIE, art. 4.)
-- Les cantons et les communes peuvent être plus sévères. (LFAIE, art. 13.)
+- Cas de rigueur : quand le vendeur, personne physique, est dans une détresse imprévisible que seule cette vente peut écarter, une personne physique à l'étranger peut être autorisée à acheter, hors contingent. L'autorisation reste nécessaire. Le cas vaut pour un acheteur qui n'a pas de motif, faute de règle cantonale ou à cause d'un blocage local. (LFAIE, art. 8, al. 3, et art. 9, al. 4, let. b.) Le vendeur prouve qu'il a offert le logement sans succès, au prix de revient, à des personnes non soumises à autorisation. Il peut ajouter un intérêt équitable si le logement lui appartient depuis plus de trois ans. Un logement de vacances reste limité aux lieux touristiques. (OAIE, art. 4.)
+- Pour les logements de vacances et les apparthôtels, les cantons et les communes peuvent être plus sévères. (LFAIE, art. 13.)
 - Construire ou transformer : voir aussi `residences-secondaires`.

@@ -62,7 +62,7 @@ Obligatoire dans tout le canton. (Ordonnance, art. 1.) Elle est notifiée au plu
 
 ### Neuchâtel
 
-Obligatoire dans les communes soumises à la loi limitant la vente d'appartements loués. (Arrêté RSN 224.2, art. 2.) En 2026, pour les logements de 2 à 5 pièces : Neuchâtel, Laténa (4 et 5 pièces), Cornaux, Cressier, Le Landeron, Boudry, Cortaillod, Milvignes, Rochefort, La Grande Béroche (3, 4 et 5 pièces), Val-de-Ruz. (Arrêté RSN 846.02, art. 1 et 2.) Les demi-pièces ne comptent pas : un 5 pièces et demie compte pour 5. (Arrêté RSN 846.02, art. 2.) Aucun délai de notification n'a été trouvé dans les textes du canton : remettre la formule avec le bail. L'arrêté pour 2027 n'a pas été trouvé le 31.12.2026.
+Obligatoire dans les communes soumises à la loi limitant la vente d'appartements loués. (Arrêté RSN 224.2, art. 2.) En 2026, pour les logements de 2 à 5 pièces : Neuchâtel, Laténa (4 et 5 pièces), Cornaux, Cressier, Le Landeron, Boudry, Cortaillod, Milvignes, Rochefort, La Grande Béroche (3, 4 et 5 pièces), Val-de-Ruz. (Arrêté RSN 846.02, art. 1 et 2.) Les demi-pièces ne comptent pas : un 5 pièces et demie compte pour 5. (Arrêté RSN 846.02, art. 2.) L'aperçu fédéral limite aussi l'obligation aux 2 à 5 pièces : pour un logement plus petit ou plus grand dans ces communes, passer à l'équipe. (Office fédéral du logement, septembre 2026.) Aucun délai de notification n'a été trouvé dans les textes du canton : remettre la formule avec le bail. L'arrêté pour 2027 n'a pas été trouvé le 31.12.2026.
 
 ### Valais et Jura
 

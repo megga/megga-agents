@@ -36,7 +36,7 @@ Pour un logement ancien, le contingent est ouvert au vendeur qui a une conventio
 
 ### Les logements neufs et les places à bâtir
 
-Le contingent n'est ouvert que si le règlement communal l'a prévu. Il va alors au constructeur non soumis à autorisation, pour un logement en projet, en construction ou construit depuis moins de cinq ans, avec un permis exécutoire, ou à l'acheteur d'une place à bâtir qui s'engage à y construire son logement de vacances. (LALFAIE, art. 6.)
+Le contingent n'est ouvert que si le règlement communal l'a prévu. Il va alors au constructeur non soumis à autorisation, pour un logement en projet, en construction ou construit depuis moins de cinq ans, avec un permis exécutoire, ou à l'acheteur d'une place à bâtir qui s'engage à y construire un logement de vacances individuel. (LALFAIE, art. 6.)
 
 ### L'autorité
 

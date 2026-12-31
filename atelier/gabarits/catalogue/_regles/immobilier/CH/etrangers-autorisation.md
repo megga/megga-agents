@@ -23,7 +23,7 @@ L'achat d'un immeuble par une personne à l'étranger demande une autorisation d
 - Le ressortissant d'un État de l'UE ou de l'AELE qui n'a pas son domicile légal et effectif en Suisse. La même règle vaut pour le Britannique couvert par l'accord du 25 février 2019. (LFAIE, art. 5, al. 1, let. a.)
 - Le ressortissant d'un autre État sans autorisation d'établissement valable. (LFAIE, art. 5, al. 1, let. a bis ; OAIE, art. 2, al. 3.)
 - Le citoyen suisse n'en est pas une, même s'il vit à l'étranger : la loi ne vise que les ressortissants d'autres États. (LFAIE, art. 5, al. 1, let. a et a bis.)
-- La société qui a son siège à l'étranger, ou son siège en Suisse avec une position dominante de personnes à l'étranger. Cette position est présumée au-delà d'un tiers du capital ou des voix, ou quand ces personnes ont prêté à la société plus de la moitié de son actif net. (LFAIE, art. 5, al. 1, let. b et c, et art. 6.)
+- La société qui a son siège à l'étranger, ou son siège en Suisse avec une position dominante de personnes à l'étranger. Cette position est présumée au-delà d'un tiers du capital ou des voix, ou quand ces personnes ont prêté à la société plus de la moitié de ses actifs, une fois déduites ses dettes envers des personnes non soumises à autorisation. Dans une société en nom collectif ou en commandite, un seul associé à l'étranger indéfiniment responsable suffit. (LFAIE, art. 5, al. 1, let. b et c, et art. 6.)
 - Celui qui achète pour le compte d'une personne à l'étranger, même s'il est suisse. (LFAIE, art. 5, al. 1, let. d.)
 
 ### Ce qui compte comme un achat
@@ -57,5 +57,5 @@ Le canton peut prévoir une autorisation pour une résidence secondaire dans un 
 
 ## Les cas où la règle change
 
-- Héritier soumis à autorisation et sans motif : il peut acquérir, à charge de revendre dans les deux ans. S'il prouve des liens étroits et dignes d'être protégés avec l'immeuble, il peut être autorisé sans cette charge. (LFAIE, art. 8, al. 2.)
-- Une révision de la loi a été mise en consultation le 15 avril 2026. (Office fédéral de la justice.) Le texte ci-dessus reste celui en vigueur au jour de la lecture.
+- Héritier soumis à autorisation et sans motif : il est autorisé à acquérir s'il le demande, à charge de revendre dans les deux ans. S'il prouve des liens étroits et dignes d'être protégés avec l'immeuble, il peut être autorisé sans cette charge. (LFAIE, art. 8, al. 2.) Ne pas demander l'autorisation à temps est puni. (LFAIE, art. 28, al. 1.)
+- Une révision de la loi a été mise en consultation du 15 avril au 15 juillet 2026. (Office fédéral de la justice.) Le texte ci-dessus reste celui en vigueur au jour de la lecture.

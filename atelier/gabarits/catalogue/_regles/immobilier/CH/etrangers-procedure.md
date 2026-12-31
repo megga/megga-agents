@@ -35,8 +35,8 @@ sources:
 
 - Exécuter intentionnellement un acte nul : peine privative de liberté de trois ans au plus ou peine pécuniaire. Par métier : six mois à trois ans de privation de liberté. Par négligence : amende jusqu'à 50 000 francs. (LFAIE, art. 28.)
 - Donner intentionnellement des indications inexactes ou incomplètes : trois ans au plus ou peine pécuniaire ; par négligence, amende jusqu'à 50 000 francs. (LFAIE, art. 29.)
-- Ne pas respecter une charge, comme l'interdiction de louer à l'année : trois ans au plus ou peine pécuniaire ; par négligence, amende jusqu'à 50 000 francs. (LFAIE, art. 30.)
-- L'agence qui participe à la vente doit renseigner l'autorité qui le demande. (LFAIE, art. 22, al. 3.) Le refus, après une injonction sous menace de peine, est puni d'une amende jusqu'à 50 000 francs. (LFAIE, art. 31.)
+- Ne pas respecter une charge, comme l'interdiction de louer à l'année : trois ans au plus ou peine pécuniaire ; par négligence, amende jusqu'à 50 000 francs. Si la charge est ensuite respectée ou révoquée : amende jusqu'à 20 000 francs. (LFAIE, art. 30.)
+- L'agence qui participe à la vente doit renseigner l'autorité qui le demande, et lui laisser consulter ses livres, sa correspondance et ses documents. (LFAIE, art. 22, al. 3.) Le refus, après une injonction sous menace de peine, est puni d'une amende jusqu'à 50 000 francs. (LFAIE, art. 31.)
 
 ## Ce que l'agent doit faire
 
