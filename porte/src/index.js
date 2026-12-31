@@ -541,7 +541,7 @@ async function messageApi(requete, env, id) {
     // Le logiciel lit du JSON : une réponse d'un autre type (l'objet d'une cellule gelée répond en texte) n'est pas relayée.
     if (!/^application\/json\s*(;|$)/i.test(type)) {
       await r.body?.cancel();
-      return jsonApi({ erreur: "agent injoignable" }, r.status, entetes);
+      return jsonApi({ erreur: "agent injoignable" }, r.status < 400 ? 502 : r.status, entetes); // jamais un succès
     }
     return new Response(r.body, { status: r.status, headers: { "content-type": type, ...SANS_GARDE, ...entetes } });
   } catch (e) {

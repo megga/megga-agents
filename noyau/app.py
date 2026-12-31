@@ -162,6 +162,7 @@ import os
 import re
 import signal
 import time
+import traceback
 import urllib.parse
 from collections import OrderedDict
 
@@ -970,7 +971,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         try:
             return await message_par_api(requete)
         except Exception as e:  # le logiciel lit du JSON, sans rien de l'erreur
-            log.error("message par API en échec (%s) : %s", conf.id, _message(e))
+            # Le type et les appels avec le texte, qui est parfois vide ; jamais la pile entière, elle cite des valeurs.
+            appels = " > ".join(f"{os.path.basename(a.filename)}:{a.lineno}" for a in traceback.extract_tb(e.__traceback__, 30))
+            log.error("message par API en échec (%s) : %s %s (%s)", conf.id, type(e).__name__, _message(e), appels)
             return erreur(500, "l'agent n'a pas pu répondre")
 
     async def message_par_api(requete: Request) -> JSONResponse:

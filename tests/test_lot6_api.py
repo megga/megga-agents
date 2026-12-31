@@ -252,6 +252,21 @@ def test_une_panne_interne_se_dit_en_json(sqlite):
         assert (r.headers["cache-control"], r.headers["x-content-type-options"]) == ("no-store", "nosniff")
 
 
+def test_une_panne_interne_dit_son_type_et_son_lieu(sqlite, caplog):
+    async def tour_en_panne(*_, **__):
+        raise TimeoutError  # une erreur sans texte
+
+    _, entete = nouvelle_cle(sqlite)
+    *_, app = agent_api(sqlite)
+    app.state.conversations.repondre_api = tour_en_panne
+    r = TestClient(app).post("/api/messages", headers=entete, json={"personne": "p1", "texte": "Mon dossier médical"})
+    assert r.status_code == 500
+    [ligne] = [x.getMessage() for x in caplog.records if "message par API en échec" in x.getMessage()]
+    lieu = tour_en_panne.__code__.co_firstlineno + 1
+    assert "TimeoutError" in ligne and f"test_lot6_api.py:{lieu}" in ligne and "app.py:" in ligne
+    assert "médical" not in ligne and "p1" not in ligne
+
+
 def test_avec_whatsapp_aussi(sqlite):
     """Un client sur WhatsApp peut aussi brancher un logiciel : les deux entrées vivent ensemble."""
     t, agent, *_ = agent_api(sqlite, conf=CONF)

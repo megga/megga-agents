@@ -170,7 +170,15 @@ test("une réponse de l'objet qui n'est pas du JSON : son corps est rendu à la 
   let rendu = false;
   const corps = new ReadableStream({ cancel: () => { rendu = true; } });
   const r = await message(await env([], () => new Response(corps, { status: 503, headers: { "content-type": "text/plain" } })), "cabinet", { personne: "p1", texte: "x" });
-  assert.deepEqual([r.status, await r.json(), rendu], [503, { erreur: "agent injoignable" }, true]);
+  assert.equal(rendu, true); // avant de lire la réponse : relayé, ce corps ne finirait jamais
+  assert.deepEqual([r.status, await r.json()], [503, { erreur: "agent injoignable" }]);
+});
+
+test("une réponse de l'objet qui n'est pas du JSON n'est jamais un succès", async () => {
+  for (const [recu, rendu] of [[200, 502], [202, 502], [302, 502], [500, 500], [503, 503]]) {
+    const r = await message(await env([], () => new Response("ok", { status: recu, headers: { "content-type": "text/plain" } })), "cabinet", { personne: "p1", texte: "x" });
+    assert.deepEqual([r.status, await r.json()], [rendu, { erreur: "agent injoignable" }]);
+  }
 });
 
 test("un annuaire injoignable répond en JSON", async () => {
