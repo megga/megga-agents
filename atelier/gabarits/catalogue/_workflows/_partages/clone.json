@@ -120,7 +120,7 @@
       "specialized-french-consulting-market"
     ],
     "metiers": ["vente", "projet"],
-    "sauf": [],
+    "sauf": ["legal-client-intake"],
     "workflow": {
       "description": "Préparer un rendez-vous client : voir l'agenda, chercher les échanges avec la personne, rédiger une fiche et l'envoyer par e-mail au titulaire.",
       "metadata": { "version": 1, "source": "MEGGA" },

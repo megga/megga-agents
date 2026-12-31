@@ -40,6 +40,34 @@ const perdues = (ws: Etiquete[], d: Definition): string[] =>
     return w.specialistes.filter((s) => !r.has(s)).map((s) => `${s}.${w.nom}`);
   });
 
+/**
+ * Les paires nouvelles écartées par Julien (31.12.2026) : le spécialiste est sous le garde-fou de santé ou de droit, et aucune
+ * n'a été relue une par une.
+ */
+const ECARTEES: Record<string, string[]> = {
+  "ajouter-ligne": ["finance-tax-strategist", "legal-billing-time-tracking"],
+  "avancer-affaire": ["legal-client-intake"],
+  "budget-reel": ["finance-tax-strategist", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
+  "chercher-ligne": ["finance-tax-strategist"],
+  "cloture-mois": ["medical-billing-coding-specialist"],
+  "completer-page": ["legal-billing-time-tracking"],
+  "echeancier-fournisseurs": ["finance-tax-strategist", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
+  "fiche-avant-rendez-vous": ["legal-client-intake"],
+  "mettre-a-jour-ligne": ["finance-tax-strategist"],
+  "point-abonnements": ["medical-billing-coding-specialist"],
+  "point-creances": ["finance-tax-strategist"],
+  "point-mensuel": ["legal-billing-time-tracking", "medical-billing-coding-specialist"],
+  "preparer-rendez-vous": ["legal-client-intake"],
+  "rapport-table": ["finance-tax-strategist", "legal-billing-time-tracking"],
+  "rediger-document": ["finance-tax-strategist", "legal-billing-time-tracking", "study-abroad-advisor"],
+  "relance-facture": ["finance-tax-strategist", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
+  "relancer-impaye": ["finance-tax-strategist"],
+  "resume-page": ["finance-tax-strategist", "legal-billing-time-tracking", "study-abroad-advisor"],
+  "retrouver-document": ["data-privacy-officer", "healthcare-marketing-compliance", "legal-billing-time-tracking", "support-legal-compliance-checker"],
+  "revue-pipeline": ["legal-client-intake"],
+  "saisir-facture-fournisseur": ["finance-tax-strategist", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
+};
+
 /** Les paires déjà refusées par Julien ou par le plan 29 : la règle n'en rend aucune. */
 const REFUSEES: Record<string, string[]> = {
   // Annexe F, les retraits du rattachement final.
@@ -56,7 +84,7 @@ const REFUSEES: Record<string, string[]> = {
   "rediger-article": ["engineering-cms-developer", "marketing-aeo-foundations", "marketing-agentic-search-optimizer", "marketing-multi-platform-publisher"],
   "rediger-post": ["marketing-multi-platform-publisher"],
   "relancer-impaye": ["accounts-payable-agent", "chief-financial-officer"],
-  "repondre-litige": ["chief-financial-officer"],
+  "repondre-litige": ["chief-financial-officer", "retail-customer-returns"],
   "tache-depuis-mail": ["project-management-meeting-notes-specialist"],
   // Une règle de leurs garde-fous contredit la consigne (W14, W15, W16, W18, W19) ; pour les annonces, l'annexe F aussi.
   "pieces-manquantes": ["healthcare-customer-service", "medical-billing-coding-specialist"],
@@ -74,7 +102,7 @@ const REFUSEES: Record<string, string[]> = {
   "trier-ticket": ["identity-graph-operator", "specialized-model-qa"],
   "commenter-ticket": ["identity-graph-operator", "specialized-model-qa"],
   "resume-pr": ["identity-graph-operator", "specialized-model-qa"],
-  "repondre-prospect": ["real-estate-buyer-seller", "legal-client-intake", "sales-account-strategist"],
+  "repondre-prospect": ["real-estate-buyer-seller", "legal-client-intake", "sales-account-strategist", "loan-officer-assistant"],
   "relancer-prospect": ["real-estate-buyer-seller"],
   "point-mensuel": ["finance-tax-strategist"],
   "alerte-budget-publicite": ["paid-media-search-query-analyst", "paid-media-tracking-specialist"],
@@ -99,8 +127,8 @@ describe("la règle des métiers, calculée sur les workflows livrés", () => {
 
     const ws = tous();
     const w = ws.find((x) => x.nom === "repondre-litige")!;
-    w.metiers = w.metiers.filter((m) => m !== "support");
-    expect(perdues(ws, definition())).toContain("retail-customer-returns.repondre-litige");
+    w.metiers = w.metiers.filter((m) => m !== "comptabilite_finance");
+    expect(perdues(ws, definition())).toContain("finance-bookkeeper-controller.repondre-litige");
 
     // Sans aucun métier, un spécialiste perd tout ce qu'il a.
     for (const s of new Set(tous().flatMap((x) => x.specialistes))) {
@@ -112,7 +140,7 @@ describe("la règle des métiers, calculée sur les workflows livrés", () => {
 
   it("ne rend aucune paire déjà refusée", () => {
     const parNom = new Map(tous().map((w) => [w.nom, w]));
-    for (const [nom, refuses] of Object.entries(REFUSEES)) {
+    for (const [nom, refuses] of [...Object.entries(REFUSEES), ...Object.entries(ECARTEES)]) {
       const r = rendus(parNom.get(nom)!, definition());
       for (const s of refuses) expect(r, `${s}.${nom}`).not.toContain(s);
     }

@@ -4,7 +4,7 @@
     "description": "Relancer une facture impayée : chercher les échanges, rédiger la relance, l'envoyer, noter un rappel.",
     "metadata": { "specialiste": "finance-bookkeeper-controller", "version": 1, "source": "MEGGA" },
     "metiers": ["comptabilite_finance"],
-    "sauf": [],
+    "sauf": ["finance-tax-strategist", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
     "inputSchema": {
       "type": "object",
       "properties": {

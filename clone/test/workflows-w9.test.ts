@@ -1174,7 +1174,8 @@ describe("les spécialistes rattachés (W9) : en fin de liste, la copie du clone
     "preparer-rendez-vous": ["sales-coach", "sales-discovery-coach", "sales-proposal-strategist", "government-digital-presales-consultant", "specialized-french-consulting-market"],
     // Le bloc RF du plan 29 retire marketing-multi-platform-publisher (workflows-rf.test.ts).
     "rediger-post": ["marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate"],
-    "repondre-prospect": ["sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant"],
+    // loan-officer-assistant est retiré (31.12.2026) : la rédaction ne porte pas sa règle, ne jamais annoncer un taux.
+    "repondre-prospect": ["sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant"],
     "repondre-litige": ["legal-billing-time-tracking", "medical-billing-coding-specialist"],
     // Le bloc RF retire specialized-workflow-architect.
     "taches-compte-rendu": ["product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "project-management-jira-workflow-steward", "ma-integration-manager"],

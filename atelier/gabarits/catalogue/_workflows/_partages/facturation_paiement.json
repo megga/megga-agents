@@ -29,9 +29,9 @@
   },
   {
     "nom": "repondre-litige",
-    "specialistes": ["finance-bookkeeper-controller", "support-finance-tracker", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer"],
+    "specialistes": ["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer"],
     "metiers": ["support", "comptabilite_finance"],
-    "sauf": ["chief-financial-officer"],
+    "sauf": ["chief-financial-officer", "retail-customer-returns"],
     "workflow": {
       "description": "Répondre à un litige de paiement : chercher les échanges avec le client, rédiger le texte des preuves d'après le motif donné, proposer de le joindre au litige dans l'outil de paiement branché, sans le soumettre.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -158,7 +158,7 @@
       "legal-billing-time-tracking"
     ],
     "metiers": ["comptabilite_finance"],
-    "sauf": [],
+    "sauf": ["medical-billing-coding-specialist"],
     "workflow": {
       "description": "Le point des abonnements : lire les abonnements en cours dans l'outil de paiement branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": {

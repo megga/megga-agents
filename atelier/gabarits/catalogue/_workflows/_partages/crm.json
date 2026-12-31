@@ -1,9 +1,9 @@
 [
   {
     "nom": "repondre-prospect",
-    "specialistes": ["sales-outbound-strategist", "sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "loan-officer-assistant", "sales-outreach", "hospitality-guest-services"],
+    "specialistes": ["sales-outbound-strategist", "sales-offer-lead-gen-strategist", "specialized-french-consulting-market", "government-digital-presales-consultant", "sales-outreach", "hospitality-guest-services"],
     "metiers": ["hotellerie_restauration", "vente"],
-    "sauf": ["sales-account-strategist", "legal-client-intake", "real-estate-buyer-seller"],
+    "sauf": ["sales-account-strategist", "legal-client-intake", "real-estate-buyer-seller", "loan-officer-assistant"],
     "workflow": {
       "description": "Répondre à un prospect qui a écrit : lire son e-mail, proposer de créer son contact dans le CRM branché, puis rédiger la réponse et la proposer.",
       "metadata": { "version": 2, "source": "MEGGA" },
@@ -137,7 +137,7 @@
     "nom": "revue-pipeline",
     "specialistes": ["sales-pipeline-analyst", "sales-deal-strategist", "sales-account-strategist", "sales-coach", "sales-outreach", "data-consolidation-agent", "loan-officer-assistant"],
     "metiers": ["vente"],
-    "sauf": [],
+    "sauf": ["legal-client-intake"],
     "workflow": {
       "description": "La revue du pipeline : lire les affaires en cours dans le CRM branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 3, "source": "MEGGA", "parLeTitulaire": true },
@@ -169,7 +169,7 @@
     "nom": "fiche-avant-rendez-vous",
     "specialistes": ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller", "sales-deal-strategist"],
     "metiers": ["vente"],
-    "sauf": [],
+    "sauf": ["legal-client-intake"],
     "workflow": {
       "description": "La fiche avant un rendez-vous client : trouver la personne dans le CRM branché, voir l'agenda, chercher les échanges avec elle, rédiger la fiche et l'envoyer par e-mail au titulaire.",
       "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
@@ -587,7 +587,7 @@
     "nom": "avancer-affaire",
     "specialistes": ["sales-outreach", "sales-account-strategist", "sales-deal-strategist", "customer-success-manager", "loan-officer-assistant", "real-estate-buyer-seller"],
     "metiers": ["vente"],
-    "sauf": [],
+    "sauf": ["legal-client-intake"],
     "workflow": {
       "description": "Avancer une affaire : retrouver l'affaire ouverte de la personne dans le CRM branché, proposer sa nouvelle étape, puis une note sur l'affaire.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },

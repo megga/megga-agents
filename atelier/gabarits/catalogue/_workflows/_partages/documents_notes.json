@@ -81,7 +81,7 @@
       "testing-workflow-optimizer"
     ],
     "metiers": ["sante", "juridique_fiduciaire", "artisans_services", "comptabilite_finance", "marketing", "rh", "projet", "technique"],
-    "sauf": ["hr-onboarding"],
+    "sauf": ["hr-onboarding", "finance-tax-strategist", "legal-billing-time-tracking", "study-abroad-advisor"],
     "workflow": {
       "description": "Résumer une page : lire le texte de la page donnée (son identifiant, tel que le titulaire l'a écrit) dans l'outil de notes branché, sans ses images ni ses fichiers, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -166,7 +166,7 @@
       "specialized-developer-advocate"
     ],
     "metiers": ["sante", "juridique_fiduciaire", "artisans_services", "vente", "comptabilite_finance", "marketing", "rh", "projet", "technique"],
-    "sauf": ["hr-onboarding"],
+    "sauf": ["hr-onboarding", "finance-tax-strategist", "legal-billing-time-tracking", "study-abroad-advisor"],
     "workflow": {
       "description": "Rédiger un document : l'écrire d'après la demande et les éléments donnés, sans rien inventer, proposer de le créer comme page dans l'outil de notes branché, sous la page donnée.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -202,7 +202,7 @@
     "nom": "retrouver-document",
     "specialistes": ["specialized-chief-of-staff", "zk-steward", "research-synthesist", "engineering-technical-writer", "product-manager", "project-manager-senior", "hr-onboarding", "sales-engineer", "legal-document-review"],
     "metiers": ["juridique_fiduciaire", "vente", "rh", "projet", "technique"],
-    "sauf": [],
+    "sauf": ["data-privacy-officer", "healthcare-marketing-compliance", "legal-billing-time-tracking", "support-legal-compliance-checker"],
     "workflow": {
       "description": "Retrouver un document : chercher les termes donnés dans l'outil de notes branché, résumer les documents trouvés, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -238,7 +238,7 @@
     "nom": "completer-page",
     "specialistes": ["engineering-technical-writer", "specialized-chief-of-staff", "zk-steward", "project-management-meeting-notes-specialist", "product-manager", "project-manager-senior", "hr-onboarding", "data-privacy-officer", "security-compliance-auditor"],
     "metiers": ["juridique_fiduciaire", "rh", "projet", "technique"],
-    "sauf": ["healthcare-marketing-compliance", "legal-document-review", "support-legal-compliance-checker"],
+    "sauf": ["healthcare-marketing-compliance", "legal-document-review", "support-legal-compliance-checker", "legal-billing-time-tracking"],
     "workflow": {
       "description": "Compléter une page : écrire le texte d'après la demande donnée, sans rien inventer, proposer de l'ajouter à la fin de la page donnée dans l'outil de notes branché.",
       "metadata": { "version": 1, "source": "MEGGA" },
