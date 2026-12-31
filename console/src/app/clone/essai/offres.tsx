@@ -7,6 +7,7 @@ import { flechesRadio } from "@/components/clone/glisse";
 import { appeler } from "@/components/clone/premiers-pas/garde";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { OFFRES, type Offre, type Paiement, parMoisDeLAnnee, prix, type Rythme } from "@/lib/clone-paiement";
+import type { Mascotte } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 
 const E = TC.essai;
@@ -26,7 +27,14 @@ const date = (t: number, annee = true) => {
 const AUCUN = () => () => {};
 const useNavigateur = () => useSyncExternalStore(AUCUN, () => true, () => false);
 
-export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utilisateur: string; prenom: string; paiement: Paiement; voulue: { offre: Offre; rythme: Rythme } | null }) {
+export function EcranEssai({ utilisateur, prenom, paiement, voulue: v, mascotte }: {
+  utilisateur: string;
+  prenom: string;
+  paiement: Paiement;
+  voulue: { offre: Offre; rythme: Rythme } | null;
+  /** Le visage du clone, qui accompagne encore cet écran ; null : Nilo. */
+  mascotte: Mascotte | null;
+}) {
   const p = paiement;
   const essai = p.essaiPossible;
   // L'offre venue du site (page.tsx) cochée d'abord, avec son rythme ; Pro au mois sinon (la pré-production).
@@ -87,7 +95,7 @@ export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utili
   ];
 
   return (
-    <Coquille liste={TC.onboarding.listeK} ici={7} panneau="eau" scene="essai">
+    <Coquille liste={TC.onboarding.listeK} ici={7} panneau="eau" scene="essai" mascotte={mascotte}>
       <Ecran
         titre={essai ? E.titre : E.titreSans}
         pied={

@@ -534,17 +534,19 @@ describe("le portrait, le clone se construit (toile O7-Analyse, dans la coquille
       createElement(Construire, { utilisateur: "u1", dejaParties: true, envoyer: async () => ({ panne: true as const }), terminer: async () => true, revenir: () => {}, ailleurs: () => {}, ...p }),
     );
   const IMAGE = "data:image/png;base64,AAAA";
-  /** La vignette du clone, au-dessus des étapes. */
+  /** La vignette d'un avatar importé, au-dessus des étapes. */
   const VIGNETTE = '<span aria-hidden="true" class="grid size-14';
   /** Ce que la vignette contient. */
   const dans = (h: string) => h.slice(h.indexOf(VIGNETTE), h.indexOf("</span>", h.indexOf(VIGNETTE)));
 
-  it("montre la mascotte choisie dans sa vignette, le titre en h1 dans la colonne de la coquille", () => {
+  it("ne redit pas la mascotte dans une vignette : elle est en grand dans la coquille ; le titre en h1 dans la colonne", () => {
     const h = rendre({ nom: "Nilo", mascotte: "Nilo", avatar: null });
     expect(h).toMatch(/<h1 tabindex="-1" class="ob-titre">Nilo se construit<\/h1>/);
     expect(h).toContain('<main class="ob-col"');
-    expect(dans(h)).toContain("<img");
-    expect(dans(h)).not.toContain(IMAGE);
+    expect(h).not.toContain(VIGNETTE);
+    expect(h).not.toContain("<img");
+    // La carte commence par les étapes : aucun bloc vide à la place.
+    expect(h).toMatch(/<div class="ob-contenu"><ul /);
   });
 
   it("montre l'image de l'avatar dans sa vignette", () => {
