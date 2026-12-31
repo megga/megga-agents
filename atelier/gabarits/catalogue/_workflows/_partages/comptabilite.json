@@ -72,8 +72,8 @@
     "nom": "relancer-impaye",
     "specialistes": ["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
     "workflow": {
-      "description": "Relancer une facture en retard : lire les factures en retard dans la comptabilité branchée, n'en garder que celle du numéro donné, rédiger la relance au niveau donné, proposer le rappel donné dans l'agenda, puis proposer la relance par e-mail à l'adresse donnée.",
-      "metadata": { "version": 2, "source": "MEGGA", "parLeTitulaire": true },
+      "description": "Relancer une facture en retard : lire les factures en retard dans la comptabilité branchée, n'en garder que celle du numéro donné, rédiger la relance au niveau donné, proposer la relance par e-mail à l'adresse donnée, puis proposer le rappel donné dans l'agenda.",
+      "metadata": { "version": 3, "source": "MEGGA", "parLeTitulaire": true },
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -128,6 +128,12 @@
         { "type": "agent", "id": "relance", "agentId": "redaction", "arret": "ne_pas_envoyer" },
         {
           "type": "mapping",
+          "id": "envoi-prepare",
+          "mapConfig": "{\"a\":{\"initData\":true,\"path\":\"courriel\"},\"sujet\":{\"initData\":true,\"path\":\"sujet\"},\"corps\":{\"step\":\"relance\",\"path\":\"text\"}}"
+        },
+        { "type": "tool", "id": "envoi", "toolId": "clone_envoyer_mail" },
+        {
+          "type": "mapping",
           "id": "rappel-prepare",
           "mapConfig": "{\"titre\":{\"initData\":true,\"path\":\"sujet\"},\"debut\":{\"initData\":true,\"path\":\"rappel_debut\"},\"fin\":{\"initData\":true,\"path\":\"rappel_fin\"}}"
         },
@@ -136,13 +142,7 @@
           "id": "si-rappel",
           "steps": [{ "type": "tool", "id": "rappel", "toolId": "clone_creer_evenement" }],
           "predicates": [{ "op": "exists", "value": { "path": "inputData.debut" } }]
-        },
-        {
-          "type": "mapping",
-          "id": "envoi-prepare",
-          "mapConfig": "{\"a\":{\"initData\":true,\"path\":\"courriel\"},\"sujet\":{\"initData\":true,\"path\":\"sujet\"},\"corps\":{\"step\":\"relance\",\"path\":\"text\"}}"
-        },
-        { "type": "tool", "id": "envoi", "toolId": "clone_envoyer_mail" }
+        }
       ]
     }
   },

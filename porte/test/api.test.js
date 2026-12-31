@@ -284,6 +284,20 @@ test("le journal des conversations, pour la gestion du site : lu, jamais gardé"
   assert.equal((await lire("/site/cabinet/journal", CLE_SITE, "POST")).status, 405);
   assert.equal((await lire("/site/inconnu/journal")).status, 404);
   assert.deepEqual(journal, []);
+  // Le compte signé par la gestion passe au noyau, qui le vérifie ; « jours » part tel qu'elle l'a signé, ou pas du tout.
+  const COMPTE = `v3:julien-essai:${Math.floor(Date.now() / 1000) + 120}:${"a".repeat(64)}`;
+  const signe = (chemin, compte = COMPTE) =>
+    recevoir(new Request(`https://porte${chemin}`, { headers: { authorization: `Bearer ${CLE_SITE}`, "x-gestion-compte": compte } }), e);
+  assert.equal((await signe("/site/cabinet/journal?jours=7&qui=Marion")).status, 200);
+  assert.deepEqual(journal, [{ j: "eu", nom: "cabinet", chemin: "/site/journal?jours=7", auth: `Bearer ${CLE_SITE}`, corps: "", compte: COMPTE }]);
+  journal.length = 0;
+  assert.equal((await signe("/site/cabinet/journal")).status, 200);
+  assert.equal(journal[0].chemin, "/site/journal");
+  journal.length = 0;
+  // Mal formé : rien ne réveille le conteneur.
+  assert.equal((await signe("/site/cabinet/journal", "v3:julien-essai:1:court")).status, 403);
+  assert.equal((await signe("/site/cabinet/journal?jours=abc")).status, 400);
+  assert.deepEqual(journal, []);
 });
 
 test("le panneau d'Alix de la gestion : le fil et un tour relayés avec la clé et le compte signé, jamais gardés", async () => {

@@ -7,6 +7,7 @@ import { useRelecture } from "@/app/clone/(logiciel)/gestes";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { enPauseDansLaBarre } from "@/lib/clone-pause";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { lignesDuRail } from "@/lib/clone-menu";
 import type { Carte } from "@/lib/clone-validation";
@@ -501,7 +502,9 @@ function AgentsDuRail({ conversation, chemin, nom, fermerListe }: { conversation
  * c'est la sienne.
  */
 function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boolean; nom: string; fermerListe: () => void; menu: MenuLigne }) {
-  const { fiche } = useAgents();
+  const { fiche, agents, etatClone } = useAgents();
+  // En pause, par vous ou par MEGGA : la ligne le dit sur tous les écrans ; le bandeau de la conversation dit lequel.
+  const enPause = enPauseDansLaBarre(etatClone, agents);
   // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
   // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
   const marque = conversation && !(fiche && fiche.id !== PREMIER);
@@ -517,7 +520,7 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
       <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
         <b className="text-[14px] leading-5 font-medium">{nom}</b>
-        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{TC.votreClone}</span>
+        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{enPause ? TC.prevu.enPause : TC.votreClone}</span>
       </span>
     </Link>
   );

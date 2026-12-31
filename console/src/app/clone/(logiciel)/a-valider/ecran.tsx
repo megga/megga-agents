@@ -12,6 +12,7 @@ import type { Brouillon } from "@/lib/clone-accueil";
 import { eclater, useCible } from "@/lib/clone-cible";
 import { PREMIER } from "@/lib/clone-agents";
 import { lignesDeCarte } from "@/lib/clone-menu";
+import { ligneDePiece } from "@/lib/clone-pieces";
 import {
   type Apercu,
   type ApercuModification,
@@ -36,6 +37,7 @@ import {
   verbe,
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
+import { TSF } from "@/lib/clone-savoir-faire";
 import { TC } from "@/lib/textes-clone";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRelecture } from "../gestes";
@@ -239,14 +241,29 @@ export function EcranAValider({
   const lots = new Map<string, Carte[]>();
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
   const enLot = [...lots].filter(([, l]) => l.length > 1);
-  const validerLot = async (g: string, l: Carte[]) => {
+  // Les cartes d'un même lancement, deux au moins ; pas quand elles sont toutes dans un lot déjà offert au-dessus.
+  const lancements = new Map<string, { titre: string; l: Carte[] }>();
+  for (const c of liste) if (c.lancement) lancements.set(c.lancement.id, { titre: c.lancement.titre, l: [...(lancements.get(c.lancement.id)?.l ?? []), c] });
+  const groupes: { cle: string; titre: string; l: Carte[]; corps: Record<string, unknown> }[] = [
+    ...enLot.map(([g, l]) => ({ cle: g, titre: TC.genresAction[g], l, corps: { geste: "lot", domaine: g.split(":")[0], genre: g.split(":")[1] } })),
+    ...[...lancements]
+      .filter(([, { l }]) => l.length > 1 && !enLot.some(([, x]) => l.every((c) => x.includes(c))))
+      .map(([id, { titre, l }], _i, tous) => {
+        // Deux lancements du même travail : numérotés, pour qu'on les distingue.
+        const memes = tous.filter(([, x]) => x.titre === titre);
+        const n = memes.findIndex(([x]) => x === id) + 1;
+        return { cle: id, titre: memes.length > 1 ? TSF.lancement(titre, n) : titre, l, corps: { geste: "lancement", lancement: id } };
+      }),
+  ];
+  /** La carte part-elle avec le groupe en route ? Ses gestes attendent alors. */
+  const dansLeLot = (c: Carte) => lotEnRoute !== null && ((!!c.lot && groupe(c) === lotEnRoute) || c.lancement?.id === lotEnRoute);
+  const validerLot = async (g: string, l: Carte[], corps: Record<string, unknown>) => {
     if (cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))) return;
     setNote(null);
     setLotEnRoute(g);
     try {
-      const [domaine, genre] = g.split(":");
       const ids = l.map((c) => c.id);
-      const r = await poster("/api/clone/a-valider", { geste: "lot", domaine, genre, ids });
+      const r = await poster("/api/clone/a-valider", { ...corps, ids });
       // Le clone attend désormais : la page se relit, « Tout valider » s'éteint ; le refus se dit en attendant.
       if (r.corps.attente === true) {
         setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
@@ -379,16 +396,16 @@ export function EcranAValider({
     >
       <div key="colonne" className={`-m-[3px] flex min-h-0 flex-col gap-1 overflow-y-auto p-[3px] [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
         <h1 className={TITRE_A_VALIDER}>{TC.aValider}</h1>
-        {enLot.map(([g, l]) => (
+        {groupes.map(({ cle: g, titre, l, corps }) => (
           <div key={g} className="mb-2 flex items-center justify-between gap-3 rounded-[14px] bg-c-carte p-3 text-c-texte" data-testid={`lot-${g}`}>
-            <b className="min-w-0 truncate text-[14px] font-medium">{TC.genresAction[g]}</b>
+            <b className="min-w-0 text-[14px] leading-5 font-medium">{titre}</b>
             <button
               type="button"
               className={`${PLEIN} ${cloneAttend ? ETEINT : OCCUPE}`}
               disabled={l.some((c) => corrigees.has(c.id) || !montrees.has(c.id))}
               aria-disabled={cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
-              aria-label={`${TC.toutValider(l.length)}\u00a0: ${TC.genresAction[g]}`}
-              onClick={() => void validerLot(g, l)}
+              aria-label={`${TC.toutValider(l.length)}\u00a0: ${titre}`}
+              onClick={() => void validerLot(g, l, corps)}
             >
               {TC.toutValider(l.length)}
             </button>
@@ -412,7 +429,7 @@ export function EcranAValider({
             const montreeIci = aLEcran(c.id);
             const lignes = lignesDeCarte(
               { plancher: !!c.plancher, mail: corps !== null, montree: montreeIci, vide: corps !== null && !(edition ? edite : corps).trim(), edition },
-              { attend: figee || enRoute.has(c.id) || (lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute), eteinte: cloneAttend },
+              { attend: figee || enRoute.has(c.id) || dansLeLot(c), eteinte: cloneAttend },
               { valider: () => demander(c.id, "valider"), modifier: () => demander(c.id, "modifier"), ecarter: () => demander(c.id, "ecarter") },
               { geste: estModification(c.apercu) ? TC.valider : verbe(c.apercu), modifier: TC.modifier, ecarter: TC.ecarter },
             );
@@ -464,7 +481,7 @@ export function EcranAValider({
           }}
           partie={partie}
           stable={stable}
-          bloquee={lotEnRoute !== null && !!courant.lot && groupe(courant) === lotEnRoute}
+          bloquee={dansLeLot(courant)}
           eteinte={cloneAttend}
           occuper={occuper}
           facteurs={facteurs}
@@ -594,18 +611,36 @@ function Modifie({ apercu: a, Rangee }: { apercu: ApercuModification; Rangee: ty
 }
 
 /**
- * Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
- * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider).
+ * Ce qui partira, hors du texte d'un mail : à qui, l'objet, les pièces jointes ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
+ * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider). `disparues` : les pièces du
+ * mail qui n'existent plus, que l'aperçu ne porte pas (À valider ; le journal n'en sait rien).
  */
-export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rangee?: typeof Ligne }) {
-  if (estMail(a))
+export function ApercuFixe({ apercu: a, disparues = 0, Rangee = Ligne }: { apercu: Apercu; disparues?: number; Rangee?: typeof Ligne }) {
+  if (estMail(a)) {
+    const pieces = a.pieces ?? [];
     return (
       <>
         {/* Sans nom confirmé, l'action dit déjà l'adresse. */}
         {a.a.nom && <Rangee nom={TC.a}>{a.a.adresse}</Rangee>}
         <Rangee nom={TC.objet}>{a.sujet}</Rangee>
+        {/* Ce que le mail emporte, avant son texte : une pièce par ligne. */}
+        {pieces.length + disparues > 0 && (
+          <Rangee nom={TC.pieces.duMail(pieces.length + disparues)}>
+            {pieces.map((p, i) => (
+              <span key={i} className="block" data-testid="piece-du-mail">
+                {ligneDePiece(p)}
+              </span>
+            ))}
+            {disparues > 0 && (
+              <span className="block font-medium" data-testid="pieces-disparues">
+                {TC.pieces.disparues(disparues)}
+              </span>
+            )}
+          </Rangee>
+        )}
       </>
     );
+  }
   // La question d'un visiteur, en entier : ses retours à la ligne et ses mots, tels qu'il les a écrits. Le journal n'en a plus le
   // texte une fois la réponse remise.
   if (estQuestion(a))
@@ -728,6 +763,8 @@ function DetailAValider({
   const { agents } = useAgents();
   const nomClone = useProfilClone().nom;
   const par = c.agent === undefined ? null : c.agent === PREMIER ? nomClone : (agents?.find((a) => a.id === c.agent)?.prenom ?? null);
+  // Une routine à relais : l'agent dont le clone a repris le travail.
+  const relais = c.cause?.genre === "routine" ? c.cause.relais : undefined;
   const titre = phrase(c.apercu);
   const attend = occupe || bloquee;
   const aConfirmer = c.genre === "engager" && !c.plancher;
@@ -868,12 +905,18 @@ function DetailAValider({
               {origine}
             </b>
           )}
-          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{TC.preparePar(par)}</span>}
+          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{relais === undefined ? TC.preparePar(par) : TC.prepareDApres(par, agents?.find((a) => a.id === relais)?.prenom ?? null)}</span>}
+          {relais !== undefined && <span className="mt-1 block text-c-texte">{TC.relaisPrudence}</span>}
+          {c.signaux?.map((x) => (
+            <span key={x} className="mt-1 block text-c-texte" data-testid={`signal-${x}`}>
+              {TC.signaux[x]}
+            </span>
+          ))}
         </span>
       </div>
       <div className="flex flex-col gap-3 rounded-[14px] bg-c-creux px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[14px] leading-[22px] empty:hidden">
-          <ApercuFixe apercu={c.apercu} Rangee={Champ} />
+          <ApercuFixe apercu={c.apercu} disparues={c.piecesDisparues} Rangee={Champ} />
           {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
           {estMail(c.apercu) && c.apercu.signature && <Champ nom={TC.signature}>{c.apercu.signature}</Champ>}
         </div>

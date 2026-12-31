@@ -42,7 +42,7 @@ import { cartesDeFin } from "./question";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 import { oublierAgent as oublierPropositions } from "./routines-proposees";
-import { type Droits, lanceur, PAUSE_MAX_MS } from "./workflows";
+import { type Droits, lanceur, PAUSE_MAX_MS, savoirFaire, type SavoirFaire } from "./workflows";
 
 /** Le premier agent : le clone. */
 export const PREMIER = 1;
@@ -649,7 +649,7 @@ export async function tacheDe(
   id: number,
   demande: string,
   cartes = false,
-  options: { sansLeTitulaire?: boolean } = {},
+  options: { sansLeTitulaire?: boolean; sansEnvoi?: boolean } = {},
 ): Promise<{ systeme: string; variable: string; exemptes?: Exemptes; outils: DefOutil[]; agent: number; propres?: Propre[]; tiers?: true; cartes?: boolean; lien?: Tache["lien"]; workflow?: Delegation }> {
   const l = ligne(m, id);
   if (!l || id === PREMIER) throw new Error("agent introuvable");
@@ -660,8 +660,13 @@ export async function tacheDe(
   // Un agent à spécialité libre n'a aucune famille, donc aucune application.
   const applications = "catalogue" in s ? applicationsDe(definition(), s.catalogue) : [];
   // Ses services branchés à ouvrir, ses applications à connecter : la consigne ne lui dit qu'il a des applications que s'il en a.
-  const outils = outilsDe(outilsGardes(l.outils));
-  const lien = applications.length ? lienDe(m, applications, cartes, outils.every((o) => o.genre === "lire")) : null;
+  // Une routine à relais (`sansEnvoi`, routines.ts) : ni mail, ni invitation, ni un workflow qui en envoie ; c'est le clone qui les
+  // propose. `creer_evenement` peut inviter : son genre dépend de l'appel.
+  const siens = outilsDe(outilsGardes(l.outils));
+  const outils = siens.filter((o) => !options.sansEnvoi || (o.genre !== "envoyer" && typeof o.genre !== "function"));
+  // Ne fait-il que lire ? Selon la liste choisie par le titulaire : un envoi laissé au clone ne lui retire pas ses applications.
+  const lecture = siens.every((o) => o.genre === "lire");
+  const lien = applications.length ? lienDe(m, applications, cartes, lecture) : null;
   if ("catalogue" in s) {
     const connu = specialiste(definition(), s.catalogue);
     const texte = gabarit(definition(), s.catalogue);
@@ -683,7 +688,7 @@ export async function tacheDe(
   // (`sansLeTitulaire`), seulement ceux qui n'ont pas besoin du titulaire.
   const lance =
     "catalogue" in s
-      ? lanceur(m, s.catalogue, { outils: outils.map((x) => x.nom), applications, lecture: outils.every((x) => x.genre === "lire") }, options)
+      ? lanceur(m, s.catalogue, { outils: outils.map((x) => x.nom), applications, lecture }, options)
       : undefined;
   const tache = { systeme: d.stable, variable: d.variable, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
   return lien ? { ...tache, tiers: true, cartes, lien } : tache;
@@ -711,6 +716,17 @@ export async function droitsDeLAgent(m: Magasin, id: number): Promise<Droits | n
   if (!("catalogue" in s) || !specialiste(definition(), s.catalogue) || !gabarit(definition(), s.catalogue)) return null;
   const outils = outilsDe(outilsGardes(l.outils));
   return { outils: outils.map((o) => o.nom), applications: applicationsDe(definition(), s.catalogue), lecture: outils.every((o) => o.genre === "lire") };
+}
+
+/**
+ * Ce que cet agent sait faire (workflows.ts, savoirFaire) : le clone, tous les workflows ; un agent du catalogue, ceux de son
+ * spécialiste dans ses droits ; une spécialité libre ou un spécialiste retiré du catalogue, aucun. null : l'agent n'existe pas.
+ */
+export async function savoirFaireDe(m: Magasin, id: number): Promise<SavoirFaire[] | null> {
+  if (!existe(m, id)) return null;
+  if (id === PREMIER) return savoirFaire(m);
+  const [specialite, droits] = [await specialiteDuCatalogue(m, id), await droitsDeLAgent(m, id)];
+  return specialite && droits ? savoirFaire(m, specialite, droits) : [];
 }
 
 /**

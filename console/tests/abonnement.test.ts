@@ -7,7 +7,9 @@ import { GesteStripe } from "@/app/accueil/[client]/(pages)/abonnement/stripe";
 import { PUT as choisir } from "@/app/api/accueil/[client]/depassement/route";
 import { ChoixDepassementClient } from "@/app/accueil/[client]/(pages)/abonnement/depassement";
 import { POST as stripe } from "@/app/api/accueil/[client]/stripe/[quoi]/route";
+import { DELETE as retirer, PUT as demander } from "@/app/api/accueil/[client]/demande-forfait/route";
 import { choixRecu, plafondSaisi } from "@/lib/depassement";
+import { demandeRecue, offresLues } from "@/lib/offres";
 import type { Base } from "@/lib/donnees/base";
 import { adresseStripe, entreesEspace } from "@/lib/espace";
 import { TA } from "@/lib/admin/textes";
@@ -42,12 +44,14 @@ const CLIENT = "agence-essai";
 const ABONNEMENT = { client: CLIENT, forfait: "Essentiel", rythme: "mensuel", statut: "actif", prix_du_mois: 290, devise: "USD",
   mois: { debut: "2026-11-01" }, enveloppe: 200, consommees: 42, reste: 158, recharges: 0, stripe: { relie: false },
   peut_payer: true, peut_gerer: false };
-const simule = { factures: [] as unknown[], abonnement: ABONNEMENT as unknown, url: "https://checkout.stripe.com/c/pay/cs_essai", statut: 200 };
+const SANS_OFFRE = { devise: "USD", actuel: null, demande: null, forfaits: [] };
+const simule = { offres: SANS_OFFRE as unknown, factures: [] as unknown[], abonnement: ABONNEMENT as unknown, url: "https://checkout.stripe.com/c/pay/cs_essai", statut: 200 };
 const appels: { methode: string; chemin: string; entetes: Record<string, string>; corps: unknown }[] = [];
 
 beforeEach(async () => {
   appels.length = 0;
   simule.abonnement = ABONNEMENT;
+  simule.offres = SANS_OFFRE;
   simule.factures = [];
   simule.url = "https://checkout.stripe.com/c/pay/cs_essai";
   simule.statut = 200;
@@ -58,6 +62,7 @@ beforeEach(async () => {
     appels.push({ methode: String(init.method), chemin, entetes: init.headers as Record<string, string>, corps: init.body ? JSON.parse(String(init.body)) : null });
     if (chemin.startsWith("/stripe/")) return Response.json({ client: CLIENT, url: simule.url });
     if (chemin === "/depassement") return Response.json({ client: CLIENT, choix: "usage" });
+    if (chemin === "/offres" || chemin === "/demande-forfait") return simule.offres ? Response.json(simule.offres) : Response.json({ erreur: "Not Found" }, { status: 404 });
     if (chemin === "/factures") return Response.json({ client: CLIENT, factures: simule.factures });
     if (simule.statut !== 200) return Response.json({ erreur: "aucun abonnement" }, { status: simule.statut });
     return Response.json(simule.abonnement);
@@ -162,6 +167,52 @@ describe("l'abonnement de l'espace", () => {
     expect(html(ChoixDepassementClientRendu({ ...d, choix: "arret", disponible: false })).match(/disabled=""/g)).toHaveLength(1);
     // Un tarif manque : le nombre se dit, sans montant inventé.
     expect(html(ChoixDepassementClientRendu({ ...d, choix: "usage", conversations: 3 }))).toContain(e(T.depassementEnCours("3", null)));
+  });
+
+  it("changer de forfait : le catalogue dans sa devise, le sien et celui demandé ; rien sans catalogue ni avec un atelier d'avant", async () => {
+    const e = (t: string) => t.replaceAll("'", "&#x27;");
+    const pro = { id: "pro", nom: "Pro", conversations: 800, prix: { mensuel: 790, annuel: 658.33 } };
+    const essentiel = { ...pro, id: "essentiel", nom: "Essentiel" };
+    expect(html(await page())).not.toContain(T.offresTitre);
+    simule.offres = { devise: "USD", actuel: { forfait: "essentiel", rythme: "mensuel" }, demande: { forfait: "pro", nom: "Pro", rythme: "mensuel", quand: Date.UTC(2026, 11, 29, 12) / 1000 }, forfaits: [essentiel, pro], multiplicateur: 3 };
+    const h = html(await page());
+    for (const t of [T.offresTitre, T.offresDetail, T.offreActuelle, T.offreDemandee, T.demandeEnvoyee("Pro", "mensuel", "29.12.2026"), TA.montantEn(790, "USD")]) expect(h, t).toContain(e(t));
+    expect(h).not.toContain(T.demanderForfait("Pro")); // déjà demandé
+    // Le sien au prix qu'elle paie, même si le catalogue en affiche un autre depuis.
+    const carte = (id: string) => h.slice(h.indexOf(`data-testid="offre-${id}"`)).split("</li>")[0];
+    expect([carte("essentiel").includes(e(TA.montantEn(ABONNEMENT.prix_du_mois, "USD"))), carte("essentiel").includes(e(TA.montantEn(790, "USD")))]).toEqual([true, false]);
+    // Un forfait qui n'est plus proposé : la demande reste, et se retire.
+    simule.offres = { devise: "USD", actuel: null, demande: { forfait: "ancien", nom: "Ancien", rythme: "mensuel", quand: Date.UTC(2026, 11, 29, 12) / 1000 }, forfaits: [] };
+    const reste = html(await page());
+    for (const t of [T.demandeEnvoyee("Ancien", "mensuel", "29.12.2026"), T.retirerDemande]) expect(reste, t).toContain(e(t));
+    expect(reste).not.toContain(T.offresRythmes.annuel.replaceAll("'", "&#x27;"));
+    // Sans abonnement, il peut déjà demander.
+    simule.statut = 404;
+    simule.offres = { devise: "USD", actuel: null, demande: null, forfaits: [pro] };
+    const sans = html(await page());
+    for (const t of [T.sansAbonnement, T.demanderForfait("Pro")]) expect(sans, t).toContain(e(t));
+    simule.statut = 200;
+    simule.offres = null;
+    expect(html(await page())).not.toContain(T.offresTitre);
+    // Un forfait illisible est écarté, une demande sans date aussi.
+    expect(offresLues({ devise: "USD", actuel: null, demande: { forfait: "pro", rythme: "mensuel" }, forfaits: [pro, { ...pro, prix: { mensuel: 1 } }, null] })).toEqual({ devise: "USD", actuel: null, demande: null, forfaits: [pro] });
+    expect(offresLues({ devise: "XXX", forfaits: [] })).toBeNull();
+    for (const x of [null, { forfait: "pro" }, { forfait: "../x", rythme: "mensuel" }, { forfait: "pro", rythme: "jamais" }]) expect(demandeRecue(x)).toBeNull();
+  });
+
+  it("la route de la demande : au client seul, le forfait et le rythme seulement, puis la retirer", async () => {
+    const params = { params: Promise.resolve({ client: CLIENT }) };
+    const req = (method: string, qui: string, corps?: unknown, origine = "http://localhost") => new Request(`http://localhost/api/accueil/${CLIENT}/demande-forfait`, {
+      method, headers: { origin: origine, "x-essai-qui": qui, "content-type": "application/json" }, body: corps === undefined ? undefined : JSON.stringify(corps) });
+    const pro = { forfait: "pro", rythme: "annuel" };
+    expect((await demander(req("PUT", "chef", pro), params)).status).toBe(403);
+    expect((await retirer(req("DELETE", "chef"), params)).status).toBe(403);
+    expect((await demander(req("PUT", "client", { forfait: "pro" }), params)).status).toBe(400);
+    expect((await demander(req("PUT", "client", pro, "https://ailleurs.test"), params)).status).toBe(403);
+    expect(appels).toEqual([]);
+    expect((await demander(req("PUT", "client", { ...pro, prix: 1 }), params)).status).toBe(200);
+    expect((await retirer(req("DELETE", "client"), params)).status).toBe(200);
+    expect(appels).toMatchObject([{ methode: "PUT", chemin: "/demande-forfait", corps: pro, entetes: { "x-megga-client": CLIENT } }, { methode: "DELETE", chemin: "/demande-forfait" }]);
   });
 
   it("la route du choix : au client seul, deux valeurs, au nom du client", async () => {

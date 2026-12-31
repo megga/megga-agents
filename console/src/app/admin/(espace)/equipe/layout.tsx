@@ -44,7 +44,7 @@ async function EquipeGardee({ children }: { children: React.ReactNode }) {
         modifiable: r.modifiable,
         retirable: r.retirable,
       }))}
-      inviter={{ roles: e.donnables, defaut: e.defaut, tousPermis: e.tousPermis, externePermis: e.externePermis }}
+      inviter={{ roles: e.donnables, defaut: e.defaut, pourExterne: e.pourExterne, defautExterne: e.defautExterne, tousPermis: e.tousPermis, externePermis: e.externePermis }}
       peutCreerRole={e.peutCreerRole}
     >
       {children}

@@ -493,6 +493,7 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   const evt = JSON.parse(brut) as {
     id?: string;
     type: string;
+    livemode?: boolean;
     data: { object: { metadata?: Record<string, string>; customer?: string; payment_status?: string; amount_paid?: number; amount_total?: number } };
   };
   if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
@@ -506,6 +507,9 @@ async function stripe(env: Env, r: Request): Promise<Response> {
       return erreur("à reprendre", 503);
     }
   }
+  // La lecture d'avant ne vaut que pour un événement réel : un événement de test, signé par le secret d'un point d'arrivée
+  // de test, ne donne ni offre ni crédits en production (audit du 21.12.2026).
+  if (evt.livemode !== true) return reponse({ ignore: true });
   const meta = evt.data.object.metadata ?? {};
   const ligne = meta.titulaire
     ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(meta.titulaire).first<{ id: string; zone: string }>()
@@ -1041,6 +1045,11 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /agents/:id": {
       const x = await moi.supprimerAgent(id);
       return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    // Ce que cet agent sait faire (les workflows que son lanceur offre), avec le prix de chacun en crédits.
+    case "GET /agents/:id/workflows": {
+      const l = await moi.savoirFaire(id);
+      return l ? reponse(l) : erreur("introuvable", 404);
     }
     case "GET /agents/:id/image": {
       const a = await moi.imageAgent(id);

@@ -16,6 +16,7 @@ import { TA } from "@/lib/admin/textes";
 import { TE } from "@/lib/admin/textes-entreprises";
 import { jourZurich } from "@/lib/admin/usage";
 import { vueAdmin, vueAtelier } from "@/lib/parrainage";
+import { EcarterDemande } from "../../../argent/demande";
 import { LienPaiement } from "../../../argent/paiement";
 import { BoutonRecharge } from "../../../argent/recharge";
 import { ChangerCode } from "./code";
@@ -88,6 +89,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
   if (lu instanceof RefusChamps) return <Bandeau>{lu.message}</Bandeau>;
   const v = bornerPayants(a, lu);
   const ligne = v.clients.find((l) => l.client === id) ?? null;
+  const demande = v.demandes?.find((d) => d.client === id) ?? null;
   const aujourdhui = jourZurich(new Date());
   const noms = new Map(liste instanceof RefusChamps ? [] : liste.clients.map((c) => [c.id, c.entreprise]));
   // Le mois de cette seule entreprise : le relevé ne compte qu'elle, ses postes compris.
@@ -123,6 +125,21 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
   return (
     <div className="ken-gr">
       {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
+      {demande && (
+        <section className="ken-panneau ken-large" data-testid="demande-forfait">
+          <Titre icone={<Icone nom="forfait" />}>{TE.demandeForfait}</Titre>
+          <p className="ken-vide">{TE.demandeDe(v.catalogue.forfaits.find((f) => f.id === demande.forfait)?.nom ?? demande.forfait, TA.rythmes[demande.rythme].toLowerCase(), jourDe(demande.quand))}</p>
+          {regler && (
+            <>
+              <p className="ken-vide">{TE.demandeEffet}</p>
+              <div className="ken-bas">
+                <Link href="/admin/argent/forfaits" className="ko-btn">{TE.choisirForfait}</Link>
+                <EcarterDemande id={id} />
+              </div>
+            </>
+          )}
+        </section>
+      )}
       {l ? (
         <>
           <div className="ken-kpis ken-large" data-trois="">

@@ -152,6 +152,15 @@ export const TE = {
   recharges: "Recharges",
   prochaineFacture: "Prochaine facture",
   aucunAbonnement: "Aucun abonnement",
+  // Le forfait demandé depuis l'espace de l'entreprise (29.12.2026, nouveau, à valider par Julien)
+  demandeForfait: "Forfait demandé",
+  demandesForfait: "Forfaits demandés",
+  demandeDe: (nom: string, rythme: string, le: string | null) => `${nom}, ${rythme}${le ? `, demandé le ${le}` : ""}`,
+  demandeEffet: "Régler ce forfait répond à la demande.",
+  ecarterDemande: "Écarter la demande",
+  ecarterDemandeTitre: "Écarter cette demande ?",
+  ecarterDemandeEffet: "Elle disparaît de l'espace de l'entreprise. Son abonnement ne change pas.",
+  demandeEcartee: "Demande écartée",
   aucuneRecharge: "Aucune recharge",
   // La facturation (25.12.2026, nouveau, à valider par Julien) : le contrat, l'abonnement payé sur facture, sa fin, ses factures
   choisirForfait: "Choisir un forfait",

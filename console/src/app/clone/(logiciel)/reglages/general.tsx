@@ -5,18 +5,20 @@ import { flechesRadio, Glisse } from "@/components/clone/glisse";
 import { IconeClone } from "@/components/clone/icones";
 import { BULLES, type Bulle, changerBulles, changerOrthographe, changerTheme, NOMS_BULLES, THEMES, type Theme, useOrthographe, usePreference } from "@/components/clone/preferences";
 import { GROUPE, GROUPE_TITRE, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
+import type { EtatPause } from "@/lib/clone-pause";
 import { TC } from "@/lib/textes-clone";
 import { FenetreDeconnexion } from "../deconnexion";
 import { poster } from "../gestes";
+import { LignePause } from "../pause";
 
-// Réglages, Général (la toile) : le compte (initiale, prénom, e-mail à copier, se déconnecter), l'apparence (le thème, vos
+// Réglages, Général (la toile) : le compte (initiale, prénom, e-mail à copier, se déconnecter), la pause du clone (pause.tsx), l'apparence (le thème, vos
 // bulles) et l'orthographe. Un choix s'applique dès le geste, sans confirmation ; se déconnecter se confirme. Ce qui n'a pas
 // encore de moteur (la photo, l'accent, les aperçus des documents, la langue, le fuseau, l'import de mémoire) attend (Q10).
 
-/** Un interrupteur (la toile, .r-inter) : il s'applique dès le geste. */
-export function Inter({ libelle, coche, basculer }: { libelle: string; coche: boolean; basculer: () => void }) {
+/** Un interrupteur (la toile, .r-inter) : il s'applique dès le geste. `decritPar` : l'identifiant du texte qui l'explique. */
+export function Inter({ libelle, coche, basculer, decritPar }: { libelle: string; coche: boolean; basculer: () => void; decritPar?: string }) {
   return (
-    <button type="button" role="switch" aria-checked={coche} aria-label={libelle} onClick={basculer} className={`relative h-7 w-[46px] flex-none rounded-[20px] transition-colors duration-[250ms] motion-reduce:transition-none ${coche ? "bg-c-accent" : "bg-c-piste"}`}>
+    <button type="button" role="switch" aria-checked={coche} aria-label={libelle} aria-describedby={decritPar} onClick={basculer} className={`relative h-7 w-[46px] flex-none rounded-[20px] transition-colors duration-[250ms] motion-reduce:transition-none ${coche ? "bg-c-accent" : "bg-c-piste"}`}>
       <i className={`absolute top-[3px] left-[3px] size-[22px] rounded-full bg-white transition-transform duration-[350ms] ease-[cubic-bezier(.34,1.3,.64,1)] motion-reduce:transition-none ${coche ? "translate-x-[18px]" : ""}`} />
     </button>
   );
@@ -59,7 +61,7 @@ function QuestionsEntreprise({ actif }: { actif: boolean }) {
 }
 
 /** `questions` : le lien avec l'agent de l'entreprise, allumé ou non ; null (pas d'entreprise, ou la porte muette) : pas de ligne. */
-export function ReglagesGeneral({ prenom, courriel, questions = null }: { prenom: string; courriel: string; questions?: boolean | null }) {
+export function ReglagesGeneral({ prenom, courriel, pause, questions = null }: { prenom: string; courriel: string; pause: EtatPause | null; questions?: boolean | null }) {
   const theme = usePreference<Theme>("clone-theme", THEMES, "clair");
   const bulle = usePreference<Bulle>("clone-bulle-moi", NOMS_BULLES, "neutre");
   const orthographe = useOrthographe();
@@ -92,6 +94,7 @@ export function ReglagesGeneral({ prenom, courriel, questions = null }: { prenom
           </div>
         </div>
       </section>
+      <LignePause initial={pause} />
       <section className={GROUPE} aria-labelledby="g-apparence">
         <h3 id="g-apparence" className={GROUPE_TITRE}>{TC.apparence}</h3>
         <div className={R_CARTE}>

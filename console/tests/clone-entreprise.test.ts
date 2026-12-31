@@ -119,13 +119,14 @@ describe("l'interrupteur dans Général", () => {
     const e = { etape: "pret", utilisateur: etat.qui, prenom: "Ondine", lien: { titulaire: `t_${etat.qui}`, zone: "europe" }, deuxFacteurs: false } as unknown as Parameters<typeof sectionReglages>[0];
     return ((await sectionReglages(e, "general", undefined, {})).contenu as React.ReactElement<{ questions: boolean | null }>).props.questions;
   };
-  const rendu = (questions: boolean | null) => renderToStaticMarkup(createElement(ReglagesGeneral, { prenom: "Ondine", courriel: "o@megga.test", questions }));
+  const rendu = (questions: boolean | null) => renderToStaticMarkup(createElement(ReglagesGeneral, { prenom: "Ondine", courriel: "o@megga.test", pause: null, questions }));
 
   it("la page lit l'état chez la porte, pour ce compte", async () => {
     expect(await page()).toBe(true);
     porte.reponse = { actif: false };
     expect(await page()).toBe(false);
-    expect(porte.appels[0]).toMatchObject({ chemin: "/interne/pont/etat", corps: { titulaire: "t_fleuriste" } });
+    // La page lit aussi l'état de la pause : l'appel du pont se cherche, son rang ne compte pas.
+    expect(porte.appels.find((a) => a.chemin === "/interne/pont/etat")).toMatchObject({ corps: { titulaire: "t_fleuriste" } });
   });
 
   it("sans entreprise : la ligne ne se montre que si un lien est resté allumé ; une panne ou une porte d'avant le pont : rien non plus", async () => {

@@ -22,7 +22,7 @@ vi.mock("@/lib/clone-garde", () => ({ gardeClone: async () => ({ lien: { titulai
 vi.mock("@/lib/clone", () => ({ auClone: async (_titulaire: string, chemin: string) => (chemin === "/portrait" ? porte.portrait() : null) }));
 
 const rien = async () => ({ ok: false as const, erreur: "" });
-const CONTEXTE = { agents: null, relire: async () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
+const CONTEXTE = { agents: null, relire: async () => {}, etatClone: null, direEtatClone: () => {}, versions: {}, fiche: null, ouvrirFiche: () => {}, fermerFiche: () => {}, creation: false, creationSpecialite: null, ouvrirCreation: () => {}, fermerCreation: () => {}, creer: rien, modifier: rien, supprimer: rien, supprimes: new Set<number>() };
 const rendre = (agents: AgentVu[] | null) => renderToStaticMarkup(createElement(AgentsContexte.Provider, { value: { ...CONTEXTE, agents } }, createElement(EcranMarketplace)));
 
 const T = TC.marketplace;

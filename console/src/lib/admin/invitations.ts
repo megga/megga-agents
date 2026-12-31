@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Refus } from "@/lib/agents";
 import type { Base } from "@/lib/donnees/base";
-import { aPuDonner, lirePerimetre, type Acces, type Perimetre } from "./acces";
+import { aPuDonner, lirePerimetre, ouvreEspace, type Acces, type Perimetre } from "./acces";
 import { SUPERADMIN } from "./droits";
 import {
   ajouterMembre,
@@ -82,6 +82,16 @@ function lireCourriel(v: unknown): string {
   return courriel;
 }
 
+/**
+ * Un compte qui a déjà un accès n'en accepte pas un second : l'invitation d'une entreprise ne part pas, et le refus dit où lui
+ * ouvrir une entreprise de plus. Un accès arrivé à sa fin ne compte pas.
+ */
+async function refuserDejaMembre(tx: Base, courriel: string, maintenant: Date): Promise<void> {
+  const u = await tx.un<{ id: string }>('SELECT id FROM "user" WHERE lower(email) = ?', courriel);
+  const m = u && (await membreEnCours(tx, u.id, maintenant));
+  if (m) throw new Refus(409, m.externe ? TA.dejaClientInvite : TA.dejaMembre);
+}
+
 /** a === null : la commande lancée sur le serveur ; sinon, un membre qui ne donne ni plus de droits ni plus de clients qu'il n'en a. */
 export function creerInvitation(b: Base, a: Acces | null, corps: unknown, maintenant = new Date()): Promise<{ invitation: Invitation; jeton: string; lien: string }> {
   const c = (corps && typeof corps === "object" ? corps : {}) as Record<string, unknown>;
@@ -98,6 +108,9 @@ export function creerInvitation(b: Base, a: Acces | null, corps: unknown, mainte
     const regle = regleMembre(role.id, externe, lirePerimetre(c.perimetre ?? "tous", externe), lireFinAcces(c.finAcces ?? null));
     // Le rôle donné, relu dans la transaction, contre l'accès de l'auteur lu par garde pour cette requête.
     if (a && !aPuDonner(a, role, regle.perimetre)) throw new Refus(403, TA.escalade);
+    // L'invitation d'une entreprise ouvre son espace, ou ne part pas.
+    if (externe && !ouvreEspace(role.droits)) throw new Refus(400, TA.externeRoleFerme);
+    if (externe) await refuserDejaMembre(tx, courriel, maintenant);
     const jeton = randomBytes(32).toString("base64url");
     const id = "in_" + randomUUID().replace(/-/g, "").slice(0, 20);
     const valable = new Date(maintenant.getTime() + DUREE_INVITATION_JOURS * 24 * 3600 * 1000);
@@ -141,6 +154,8 @@ export function renouvelerInvitation(b: Base, a: Acces, id: string, maintenant =
     if (!role) throw new Refus(404, TA.invitationInvalide);
     if (!aPuDonner(a, role, i.perimetre)) throw new Refus(403, TA.escalade);
     if (i.externe && !a.superadmin) throw new Refus(403, TA.clientParSuperadmin);
+    if (i.externe && !ouvreEspace(role.droits)) throw new Refus(400, TA.externeRoleFerme);
+    if (i.externe) await refuserDejaMembre(tx, i.courriel, maintenant);
     // Le même contrôle qu'à la création : un ancien externe ne redevient pas membre interne par le renvoi d'un autre qu'un superadmin.
     if (!a.superadmin && (await tx.un(
       `SELECT 1 AS n FROM admin_membre m JOIN "user" u ON u.id = m.utilisateur WHERE m.externe = 1 AND lower(u.email) = ?`, i.courriel,
@@ -170,6 +185,8 @@ export async function invitationPour(b: Base, jeton: string, courriel: string, m
   return i !== undefined && normaliser(courriel) === i.courriel;
 }
 
+export { adresseAProuver, adresseProuvee } from "./membres";
+
 export function accepterInvitation(b: Base, jeton: string, compte: { id: string; email: string }, maintenant = new Date()): Promise<Membre> {
   return b.transaction(async (tx) => {
     const i = await lireInvitation(tx, jeton, maintenant);
@@ -177,10 +194,22 @@ export function accepterInvitation(b: Base, jeton: string, compte: { id: string;
     if (normaliser(compte.email) !== i.courriel) throw new Refus(403, TA.autreCourriel);
     // Le compte supprimé entre la lecture de la session et ici : pas de place pour personne.
     if (!(await tx.un('SELECT 1 AS n FROM "user" WHERE id = ?', compte.id))) throw new Refus(401, TA.connectezVous);
-    if (await membreEnCours(tx, compte.id, maintenant)) throw new Refus(409, TA.dejaMembre);
+    if (await membreEnCours(tx, compte.id, maintenant)) throw new Refus(409, i.externe ? TA.dejaMembreClient : TA.dejaMembre);
+    // Le rôle a pu changer depuis l'invitation : celle d'une entreprise ouvre son espace, ou ne s'accepte pas.
+    if (i.externe && !ouvreEspace((await roleExistant(tx, i.role)).droits)) throw new Refus(409, TA.invitationSansEspace);
     const membre = await ajouterMembre(tx, { utilisateur: compte.id, role: i.role, externe: i.externe, perimetre: i.perimetre,
       finAcces: i.finAcces, ajoutePar: i.creeePar }, maintenant);
     await tx.ecrire("UPDATE admin_invitation SET acceptee_le = ?, acceptee_par = ? WHERE id = ?", maintenant.toISOString(), compte.id, i.id);
+    // Le lien se transmet à la main et l'adresse du compte n'est pas vérifiée à l'inscription : qui rejoint l'équipe de MEGGA
+    // (interne) prouve son adresse avant d'agir. Dans la même transaction que l'accès, le membre est marqué (adresse à
+    // prouver) et toutes ses sessions ouvertes attendent le code reçu par e-mail (lib/auth.ts, codeMailAttendu). La marque
+    // dure jusqu'au bon code (adresseProuvee) : toute session ouverte d'ici là l'attend aussi, même par une clé d'accès ou
+    // une application, que le compte pose lui-même et qui ne disent rien de l'adresse (lib/auth.ts, attendCodeMail).
+    // Un client d'entreprise (externe) n'attend pas ce code, comme à sa connexion.
+    if (!i.externe) {
+      await tx.ecrire("INSERT INTO admin_adresse_a_prouver (utilisateur, depuis) VALUES (?, ?) ON CONFLICT (utilisateur) DO NOTHING", compte.id, maintenant.toISOString());
+      await tx.ecrire('UPDATE session SET "codeAttendu" = ? WHERE "userId" = ?', true, compte.id);
+    }
     return membre;
   });
 }

@@ -51,7 +51,8 @@ export type CauseLisible =
   | { genre: "mail" }
   | { genre: "mission" }
   /** Une routine (lot E) : son titre, s'il en a un (la routine dite, schéma 25), jamais sa consigne. */
-  | { genre: "routine"; titre?: string }
+  /** `relais` : l'agent dont le clone a repris le travail (la routine à relais) ; il a pu lire des contenus d'autres. */
+  | { genre: "routine"; titre?: string; relais?: number }
   | { genre: "regle" }
   /** L'agent d'une entreprise a passé la question d'un visiteur au titulaire (docs/pont-agent-clone.md). */
   | { genre: "entreprise" };
@@ -209,7 +210,7 @@ async function causeDe(m: Magasin, tache: string | null, annu: Map<string, strin
   if (c?.genre === "routine") {
     const r = m.sql<{ titre_c: string | null }>("SELECT r.titre_c FROM routines_taches rt JOIN routines r ON r.id = rt.routine WHERE rt.tache = ? LIMIT 1", tache)[0];
     const titre = r?.titre_c ? await m.d(r.titre_c, "routines:titre").catch(() => "") : "";
-    return titre ? { genre: "routine", titre } : { genre: "routine" };
+    return { genre: "routine", ...(titre ? { titre } : {}), ...(Number.isSafeInteger(c.relais) ? { relais: c.relais } : {}) };
   }
   if (t.origine === "mission" || c?.genre === "mission") return { genre: "mission" };
   if (t.origine === "contenu") return { genre: "mail" };
@@ -287,7 +288,7 @@ export async function attente(m: Magasin) {
   const annu = await annuaire(m);
   const surs = new Map<string, boolean>();
   const l = [];
-  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null }>(
+  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null; signaux: string | null }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' AND expire_le > ? ORDER BY id",
     Date.now(),
   )) {
@@ -308,6 +309,8 @@ export async function attente(m: Magasin) {
       apercu: apercuLu,
       cause: await causeDe(m, v.tache, annu).catch(() => null),
       motif: v.motif,
+      // Ce que la carte dit de vérifier (moteur.ts, signaux).
+      ...(v.signaux ? { signaux: v.signaux.split(",") } : {}),
       raison: v.raison,
       // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé.
       lot: v.motif === "reglage" && !!surs.get(g) && !repos(m, agent),
