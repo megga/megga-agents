@@ -182,7 +182,8 @@ class Plafond:
         self.etats = etats
         self._jour = ""
         # Les tours du jour que la base compte, lus ou écrits la dernière fois, {(personne, clé d'état): nombre} ; ceux qu'elle n'a
-        # pas encore sont dans _a_garder, et un compte est la somme des deux (_compte). Sans base, tous sont ici.
+        # pas encore sont dans _a_garder, et un compte est la somme des deux (_compte). Sans base, ou si sa ligne est déjà au
+        # lendemain, tous sont ici.
         self._comptes: dict[tuple[str, str], int] = {}
         # Les avis donnés ce jour-là, (personne, quoi) : la phrase qu'elle a reçue ; sans personne, le plafond noté au journal.
         self._avis: set[tuple[str, str]] = set()
@@ -284,12 +285,13 @@ class Plafond:
                 self._ecriture_attend, dus = False, dict(self._a_garder)
             if not dus:
                 return
-            gardes = []
+            gardes, seuls = [], []
             with self.etats.ensemble("", verrou="plafond") as e:
                 for (jour, qui, ligne), du in dus.items():
                     etat = e.pour(qui)
                     avant = etat.lire(ligne) or {"jour": ""}
-                    if avant["jour"] > jour:  # un tour d'avant minuit, gardé après un tour du lendemain
+                    if avant["jour"] > jour:  # la base est déjà au lendemain : elle garde sa ligne, la mémoire compte seule
+                        seuls.append((jour, qui, ligne, du["n"]))
                         continue
                     compte = _ensemble(avant, du) if avant["jour"] == jour else du
                     etat.ecrire(ligne, {"jour": jour, "n": compte["n"], **({"vu": compte["vu"]} if compte["vu"] else {}),
@@ -300,6 +302,9 @@ class Plafond:
                     reste = self._a_garder.pop(cle)
                     if reste is not du:  # un tour ou un avis s'y est ajouté pendant la transaction (_attendre)
                         self._a_garder[cle] = {**reste, "n": reste["n"] - du["n"]}
+                for jour, qui, ligne, n in seuls:
+                    if jour == self._jour:
+                        self._comptes[(qui, ligne)] = self._comptes.get((qui, ligne), 0) + n
                 for jour, qui, ligne, compte in gardes:
                     if jour == self._jour:
                         self._reprendre(qui, ligne, compte)

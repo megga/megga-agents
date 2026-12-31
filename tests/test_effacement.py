@@ -6,6 +6,7 @@ import base64
 import contextlib
 import gc
 import json
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -19,10 +20,12 @@ from agno.run.base import RunStatus
 from agno.session import AgentSession
 from fastapi.testclient import TestClient
 from sqlalchemy import BindParameter, func, select
+from sqlalchemy.exc import OperationalError
 
 from noyau import app as module_app
 from noyau import config as configuration
 from noyau import effacement, stockage
+from noyau import tour as module_tour
 from noyau.garde import Plafond
 from noyau.whatsapp import Entrant
 from packs.immobilier.reseau import DUREE_ENVOI
@@ -268,6 +271,43 @@ def test_une_personne_qui_reecrit_pendant_un_passage(tmp_path, monkeypatch):
         assert jusqu_a(lambda: module_app.EN_FOND <= debut)
         t.portal.call(attendre(app))
     assert etats.lire(VISITEUR, "tours_jour")["n"] == p._compte(VISITEUR, "tours_jour") == 1
+
+
+@pytest.mark.parametrize("refuses", [1, 4])
+def test_un_passage_refuse_se_rejoue(tmp_path, monkeypatch, caplog, refuses):
+    """La base refuse les passages d'après, elle a réécrit entre-temps : le premier laisse la suite au second, qui se rejoue jusqu'à la
+    réussite. Une ligne par refus au journal du conteneur, sans la personne."""
+    app, _, _, url = serveur(tmp_path)
+    debut, origine, partir, essais, delais, sleep = set(module_app.EN_FOND), effacement.effacer, threading.Event(), [], [], asyncio.sleep
+
+    def refuser(*a):
+        essais.append(a)
+        if 1 < len(essais) <= 1 + refuses:
+            raise OperationalError("DELETE", {"personne": a[1]}, sqlite3.OperationalError(f"verrou {a[1]}"))
+        return origine(*a)
+
+    async def dormir(delai, *a):
+        if delai not in (PASSAGE, PASSAGE + 1, 0.001, 0.002):
+            return await sleep(delai, *a)
+        while delai >= PASSAGE and (not partir.is_set() or delai > PASSAGE and len(essais) < 2):
+            await sleep(0.005)
+        delais.append(delai)
+
+    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", (PASSAGE, PASSAGE + 1))
+    monkeypatch.setattr(module_tour, "REPRISES_S", (0.001, 0.002))
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    monkeypatch.setattr(effacement, "effacer", refuser)
+    with TestClient(app) as t:
+        effacer(t, VISITEUR)
+        poster(t, message(VISITEUR, "Une villa couleur bleuet", "w1"))
+        t.portal.call(attendre(app))
+        assert VISITEUR in valeurs(url)
+        partir.set()
+        assert jusqu_a(lambda: module_app.EN_FOND <= debut and not app.state.conversations.reprises)
+    assert delais == [PASSAGE, PASSAGE + 1, 0.001, 0.002, 0.002][:refuses + 1] and len(essais) == max(3, refuses + 2)
+    assert VISITEUR not in valeurs(url) and porteurs(app, VISITEUR, "anna keller", "bleuet") == set()
+    dites = [r.getMessage() for r in caplog.records if r.name == "megga" and "effacement" in r.getMessage()]
+    assert dites == ["passage d'effacement refusé : OperationalError (OperationalError)"] * refuses and VISITEUR not in caplog.text
 
 
 def test_ni_agno_ni_les_requetes_preparees_ne_gardent_la_personne(tmp_path):

@@ -336,6 +336,40 @@ def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatc
     assert (p.etats.lire("+41790000002", "tours_jour") is None) == bool(ratees)
 
 
+def test_la_purge_d_apres_une_lecture_rejouee_se_rejoue_seule(sqlite, monkeypatch, caplog):
+    """La base rend les comptes, puis refuse deux fois la purge : la lecture ne se refait pas, et le journal du conteneur dit laquelle
+    a échoué."""
+    _, _, _, app = agent_api(sqlite)
+    c = app.state.conversations
+    p, lectures, purges, par_prefixe, purger = c.plafond, [], [], c.plafond.etats.par_prefixe, c.plafond.purger
+    monkeypatch.setattr(module_tour, "REPRISES_S", (0.001,))
+    p.etats.ecrire("+41790000002", "tours_jour", {"jour": "2026-01-01", "n": 3})
+
+    def lire(prefixe):
+        lectures.append(prefixe)
+        if len(lectures) == 1:
+            raise OSError("base muette")
+        return par_prefixe(prefixe)
+
+    def effacer(*a):
+        purges.append(a)
+        if len(purges) <= 2:
+            raise OSError("base muette")
+        return purger(*a)
+
+    async def demarrer():
+        async with app.router.lifespan_context(app):
+            while len(purges) < 3 or c.reprises:
+                await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(p.etats, "par_prefixe", lire)
+    monkeypatch.setattr(p, "purger", effacer)
+    asyncio.run(asyncio.wait_for(demarrer(), 20))
+    assert lectures == ["tours_jour"] * 2 + ["plafond:"] and len(purges) == 3 and p.etats.lire("+41790000002", "tours_jour") is None
+    assert [r.getMessage() for r in caplog.records if "base muette" in r.getMessage()] == \
+        ["comptes du jour non lus : base muette"] + ["comptes des jours passés non effacés : base muette"] * 2
+
+
 @pytest.mark.parametrize("quoi", ["comptes", "journal", "journal pendant l'arrêt"])
 def test_une_reprise_s_arrete_avec_le_noyau(sqlite, monkeypatch, quoi):
     """L'arrêt n'attend pas l'heure d'une reprise, celle qu'une ligne refusée pendant l'arrêt a lancée comprise."""

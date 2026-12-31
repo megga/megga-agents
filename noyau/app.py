@@ -796,10 +796,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             r.cancel()
         await asyncio.to_thread(traces.vider)  # les derniers spans écrits avant de rendre la main
 
-    def relire_les_comptes() -> None:
-        """La lecture des comptes du jour, rejouée, puis la purge des jours passés qu'elle a trouvés."""
-        conversations.plafond.charger()
-        conversations.plafond.purger()
+    async def relire_les_comptes() -> None:
+        """La lecture des comptes du jour, rejouée, puis la purge des jours passés qu'elle a trouvés, qui se rejoue de son côté."""
+        await asyncio.to_thread(conversations.plafond.charger)
+        await conversations.tenir("comptes des jours passés non effacés", conversations.plafond.purger)
 
     async def purger_les_traces(periode: float = 86400):
         """Les traces de plus de TRACES_JOURS jours (30 par défaut), effacées au démarrage puis chaque jour."""
@@ -2037,14 +2037,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
         tables = await passer()
         # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement, un envoi en
-        # route) : d'autres passages ensuite (relecture de la phase 3).
-        async def plus_tard(delai: float):
+        # route) : d'autres passages ensuite (relecture de la phase 3). Le dernier se rejoue si la base le refuse ; avant lui,
+        # le suivant prend la suite.
+        async def plus_tard(delai: float, faire):
             await asyncio.sleep(delai)
-            with contextlib.suppress(Exception):
-                await passer()
+            await faire("passage d'effacement refusé", passer)
         # Hors des tâches des tours : un arrêt n'attend pas ces passages (au pire, le rejeu du registre s'en charge).
-        for delai in EFFACEMENT_REPASSE_S:
-            t = asyncio.create_task(plus_tard(delai))
+        for i, delai in enumerate(EFFACEMENT_REPASSE_S, 1):
+            t = asyncio.create_task(plus_tard(delai, conversations.essayer if i < len(EFFACEMENT_REPASSE_S) else conversations.tenir))
             EN_FOND.add(t)
             t.add_done_callback(EN_FOND.discard)
         try:

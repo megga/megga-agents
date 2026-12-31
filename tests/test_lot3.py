@@ -983,6 +983,27 @@ def test_l_heure_du_dernier_tour_d_une_cle(etats):
     assert etats.lire("", "plafond:cle:k1")["vu"] == JOUR + 30
 
 
+def test_la_base_deja_au_lendemain(etats):
+    """Un autre conteneur, à l'horloge en avance, y a compté le lendemain : la mémoire compte seule les tours de ce jour, pour la
+    personne, la clé, l'API et le client, et la base garde ses lignes. Passé minuit, elles comptent ensemble."""
+    cle, lignes = {"id": "k1", "par_jour": None}, [(MOI, "tours_jour"), ("", "plafond:cle:k1"), ("", "plafond:api"), ("", CLIENT)]
+    p, minuit = Plafond(par_personne=3, etats=etats), JOUR + 86400
+    un_tour(Plafond(etats=etats), MOI, maintenant=minuit, cle=cle)
+    avant = [etats.lire(*ligne) for ligne in lignes]
+    p.charger(JOUR)
+    for n in range(1, 4):
+        assert p.libre(MOI, "visiteur", JOUR) is None
+        un_tour(p, MOI, maintenant=JOUR, cle=cle)
+        assert [p._compte(*ligne) for ligne in lignes] == [n] * 4 and not p._a_garder
+    assert p.libre(MOI, "visiteur", JOUR) == "personne"
+    p.compter(MOI, "visiteur", JOUR, cle=cle)
+    assert p.libre(MOI, "visiteur", minuit) is None
+    p.ecrire()  # un tour d'avant minuit, gardé après : à aucun compte du lendemain
+    assert [p._compte(*ligne) for ligne in lignes] == [0] * 4 and [etats.lire(*ligne) for ligne in lignes] == avant
+    un_tour(p, MOI, maintenant=minuit, cle=cle)
+    assert [p._compte(*ligne) for ligne in lignes] == [etats.lire(*ligne)["n"] for ligne in lignes] == [2] * 4
+
+
 def test_un_seul_fil_attend_pour_ecrire(etats, monkeypatch):
     """La base ne répond pas : un fil écrit, un second attend, les autres rendent la main ; le second écrit leurs tours."""
     p, ouvertes = Plafond(etats=etats), []
