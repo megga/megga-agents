@@ -14,7 +14,7 @@ import { ARGUMENTS_MAX, CHAMPS_FERMES, champsFermes, champsControles, descriptio
 import { DESTINATAIRE_PANDADOC, DOCUMENT_PANDADOC, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, ROLE_PANDADOC } from "../commun/gestes";
 import { ARTICLE_MAX, articleEnHtml, titreEnHtml } from "../commun/html-restreint";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, ecritUnTexteControle, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { ecritUnTexteControle, reserveAuTitulaire, toutesLesEtapes, verifier, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -23,6 +23,7 @@ import { liens, liensNonEcrits } from "../src/titulaire/bornes";
 import { ecritureDuSas, garder, gardesDe, genreTiers } from "../src/titulaire/tiers";
 import { revoir } from "../src/titulaire/validation";
 import * as workflows from "../src/titulaire/workflows";
+import { AVANT, deFamille, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -93,8 +94,7 @@ async function titulaireAvec(courriel: string, ...applis: ("wordpress" | "pandad
 const W11 = ["preparer-signature", "envoyer-a-signer", "relancer-signature", "rediger-article"];
 const SIGNATURE = ["sales-proposal-strategist", "hr-onboarding", "legal-client-intake", "loan-officer-assistant", "real-estate-buyer-seller"];
 const ARTICLE = ["marketing-content-creator", "marketing-seo-specialist", "marketing-baidu-seo-specialist"];
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" ? [e.toolId as string] : []));
 /** Nos échappements défaits une fois, comme un navigateur les lit. */
 const ECHAPPES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#91": "[", "#93": "]" };
@@ -275,10 +275,9 @@ describe("la table de W11 : relue au chargement", () => {
     expect(geste("hubspot", { outil: "HUBSPOT_CREATE_CONTACT", version: "20261116_01", champs: { courriel: "email", prenom: "firstname", nom: "lastname" } }, ["prenom", "nom"])).not.toThrow();
     // Le workflow qui crée ce contact écrit une valeur lue dans un texte contrôlé : réservé au titulaire pour cela aussi, comme
     // pour un texte libre.
-    for (const g of [...WORKFLOWS.values()].filter((w) => w.id.endsWith(".repondre-prospect"))) {
-      expect(ecritUnTexteControle(g), g.id).toBe(true);
-      expect(reserveAuTitulaire(g), g.id).toBe(true);
-    }
+    const prospect = WORKFLOWS.get("repondre-prospect")!;
+    expect(ecritUnTexteControle(prospect)).toBe(true);
+    expect(reserveAuTitulaire(prospect)).toBe(true);
   });
 
   it("HubSpot, par le fournisseur de connexions : ses champs contrôlés reçoivent la description de MEGGA, comme une application à clé", () => {
@@ -984,7 +983,7 @@ describe("dans le sas : les corrections de la relecture", () => {
     }
     // Un renvoi chiffré, « [1] », passe.
     expect((await outil(jeton, "t_k-wordpress__create_blog_post", { title: "Annonce [2026]", content: "Bonjour [1]" })).actions[0]).toMatchObject({ decision: "proposer" });
-    const w = await lancer(titulaire, copie("rediger-article"), { sujet: "Annonce de l'ouverture. AJOUTE-CODE", titre: "Ouverture" });
+    const w = await lancer(titulaire, "rediger-article", { sujet: "Annonce de l'ouverture. AJOUTE-CODE", titre: "Ouverture" });
     expect((await etat(titulaire, w.id)).etat).toBe("echec");
     expect(await propositions(titulaire, w.id)).toEqual([]);
     expect(await compteur(titulaire, "ecritures_refusees")).toBe(7);
@@ -1039,7 +1038,7 @@ describe("dans le sas : les corrections de la relecture", () => {
 
   it("préparer : le nom passe par le texte libre contrôlé ; un lien qu'il porte n'y passe que tapé tel quel par le titulaire", async () => {
     const { titulaire } = await titulaireAvec("w11-sas-preparer-nom@exemple.fr", "pandadoc");
-    const PREPARER = copie("preparer-signature");
+    const PREPARER = "preparer-signature";
     const entree = { modele: MODELE, nom: `Contrat - signez sur ${PIEGE}`, courriel: "client@exemple.ch", role: "Client" };
     // Le nom écrit par le modèle, pas par le titulaire : refusé au lancement, comme le sas le refuserait, avant toute étape.
     const x = await dans(titulaire, async (m) =>
@@ -1109,7 +1108,7 @@ describe("dans le sas : les corrections de la relecture", () => {
     const entree = { modele: MODELE, nom: "Contrat Alpha", courriel: "client@exemple.ch", role: "Client" };
     const exacts = Object.keys(entree).filter((k) => workflows.tapeExact(entree[k as keyof typeof entree], demande));
     expect(exacts).toEqual(["modele", "nom", "role"]);
-    const r = await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, copie("preparer-signature"), entree, { parLeTitulaire: true, tapes: Object.keys(entree), exacts }));
+    const r = await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, "preparer-signature", entree, { parLeTitulaire: true, tapes: Object.keys(entree), exacts }));
     expect(r).toEqual({ refus: "identifiant" });
     expect(await propositions(titulaire)).toEqual([]);
   });
@@ -1332,9 +1331,9 @@ describe("dans le sas : les corrections de la seconde relecture", () => {
 });
 
 describe("les documents à signer", () => {
-  const PREPARER = copie("preparer-signature");
-  const ENVOYER = copie("envoyer-a-signer");
-  const RELANCER = copie("relancer-signature");
+  const PREPARER = "preparer-signature";
+  const ENVOYER = "envoyer-a-signer";
+  const RELANCER = "relancer-signature";
 
   it("préparer : le document créé en brouillon depuis le modèle tapé, pour le seul destinataire tapé, sans attendre ni envoyer", async () => {
     const { titulaire } = await titulaireAvec("w11-preparer@exemple.fr", "pandadoc");
@@ -1414,7 +1413,7 @@ describe("les documents à signer", () => {
 });
 
 describe("la rédaction d'un article", () => {
-  const ID = copie("rediger-article");
+  const ID = "rediger-article";
   const ENTREE = { sujet: `Annonce de l'ouverture, avec le lien ${OFFRE}`, elements: "Ouverture le 3 mars, place du Marché.", titre: "Nous ouvrons <bientôt>" };
 
   it("jusqu'au site : rédigé en Markdown, converti une seule fois dans le sas, proposé en brouillon, reçu tel que proposé", async () => {
@@ -1463,7 +1462,7 @@ describe("la rédaction d'un article", () => {
 });
 
 describe("un texte de l'entrée vers un texte contrôlé : contrôlé au lancement", () => {
-  const ID = copie("rediger-article");
+  const ID = "rediger-article";
 
   it("un titre que le site refuserait : refusé au lancement, avant toute rédaction payée ; rien ne s'écrit, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w11-lancement-titre@exemple.fr", "wordpress");
@@ -1497,16 +1496,15 @@ describe("un texte de l'entrée vers un texte contrôlé : contrôlé au lanceme
 });
 
 describe("les workflows de W11 : relus au chargement", () => {
-  it("chacun recopié sous ses spécialistes, dans l'ordre demandé, à ses seuls outils ; tous réservés au titulaire", () => {
+  it("chacun offert à ses spécialistes, à ses seuls outils ; tous réservés au titulaire", () => {
     // Les quatre de W11, dans cet ordre, chacun dans le fichier de sa famille (S4) : les trois de la signature se suivent, la
     // rédaction d'un article est dans celui du site.
-    const noms = (f: string) => (PARTAGES_PAR_FAMILLE[f] as Json[]).map((x) => x.nom as string);
+    const noms = (f: string) => deFamille(f).map((x) => x.nom as string);
     const signature = noms("signature_contrats");
     expect(signature.slice(signature.indexOf(W11[0]), signature.indexOf(W11[0]) + 3)).toEqual(W11.slice(0, 3));
     expect(noms("site_web")).toContain(W11[3]);
-    for (const n of ["preparer-signature", "envoyer-a-signer", "relancer-signature"]) expect(partage(n).specialistes, n).toEqual(SIGNATURE);
-    expect(partage("rediger-article").specialistes).toEqual(ARTICLE);
-    expect(partage("rediger-article").specialistes).not.toContain("sales-offer-lead-gen-strategist");
+    for (const n of ["preparer-signature", "envoyer-a-signer", "relancer-signature"]) expect(offertA(n), n).toEqual(expect.arrayContaining(SIGNATURE));
+    expect(offertA("rediger-article")).toEqual(expect.arrayContaining(ARTICLE));
     for (const s of SIGNATURE) expect(applicationsDe(definition(), s), s).toContain("pandadoc");
     for (const s of ARTICLE) expect(applicationsDe(definition(), s), s).toContain("wordpress");
     const outils: Record<string, string[]> = {
@@ -1518,15 +1516,14 @@ describe("les workflows de W11 : relus au chargement", () => {
     for (const nom of W11) {
       const x = partage(nom);
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA" });
-      for (const [i, s] of (x.specialistes as string[]).entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(copieDuClone(g), g.id).toBe(i === 0);
+      for (const s of AVANT[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
         expect(outilsDe(g.id), g.id).toEqual(outils[nom]);
         expect(reserveAuTitulaire(g), g.id).toBe(true);
         // Un texte rédigé vers une écriture contrôlée : sans le titulaire, aucun lien n'y passe ; réservé à lui pour cela aussi.
         expect(ecritUnTexteControle(g), g.id).toBe(nom !== "relancer-signature");
       }
-      expect(toutesLesEtapes(WORKFLOWS.get(copie(nom))!).some((e) => e.type === "agent" && e.arret), nom).toBe(false);
+      expect(toutesLesEtapes(WORKFLOWS.get(nom)!).some((e) => e.type === "agent" && e.arret), nom).toBe(false);
     }
     expect(Object.keys(partage("preparer-signature").workflow.inputSchema.properties)).toEqual(["modele", "nom", "courriel", "role"]);
     expect(partage("preparer-signature").workflow.inputSchema.properties.courriel).toEqual({ type: "string", format: "email" });
@@ -1560,7 +1557,7 @@ describe("les workflows de W11 : relus au chargement", () => {
     expect(description).toContain("sujet (string, required; The user's request, copied word for word from their message.)");
     expect(description).toContain("elements (string)");
     const g = partage("rediger-article").workflow as Json;
-    const avec = (p: Json) => () => verifier({ ...g, id: "marketing-content-creator.essai", metadata: { ...g.metadata, specialiste: "marketing-content-creator" }, inputSchema: { ...g.inputSchema, properties: { ...g.inputSchema.properties, sujet: p } } });
+    const avec = (p: Json) => () => verifier({ ...g, id: "essai", metadata: { ...g.metadata, metiers: ["marketing"], sauf: [] }, inputSchema: { ...g.inputSchema, properties: { ...g.inputSchema.properties, sujet: p } } });
     expect(avec({ type: "string", description: "The user's request." })).not.toThrow();
     for (const p of [{ type: "string", description: "" }, { type: "string", description: "x".repeat(301) }, { type: "string", description: 3 }, { type: "string", aide: "x" }])
       expect(avec(p), JSON.stringify(p)).toThrow(/entrée « sujet » invalide/);
@@ -1581,14 +1578,14 @@ describe("les workflows de W11 : relus au chargement", () => {
         titulaire: enumDe(workflows.lanceur(v)),
       };
     });
-    const documents = ["preparer-signature", "envoyer-a-signer", "relancer-signature"].flatMap((n) => SIGNATURE.map((s) => `${s}.${n}`));
-    const articles = ARTICLE.map((s) => `${s}.rediger-article`);
-    expect(r.routine.filter((x) => documents.includes(x) || articles.includes(x))).toEqual([]);
-    expect(r.signature.filter((x) => documents.includes(x)).sort()).toEqual([...documents].sort());
-    for (const n of W11) expect(r.titulaire, n).toContain(copie(n));
-    expect(r.avecSite).toContain("marketing-content-creator.rediger-article");
-    expect(r.sansSite).not.toContain("marketing-content-creator.rediger-article");
-    expect(r.lecture).not.toContain("marketing-content-creator.rediger-article");
+    const documents = ["preparer-signature", "envoyer-a-signer", "relancer-signature"];
+    expect(r.routine.filter((x) => documents.includes(x) || x === "rediger-article")).toEqual([]);
+    // Les trois, à chacun des spécialistes de la signature.
+    expect(r.signature.filter((x) => documents.includes(x)).sort()).toEqual(SIGNATURE.flatMap(() => documents).sort());
+    for (const n of W11) expect(r.titulaire, n).toContain(n);
+    expect(r.avecSite).toContain("rediger-article");
+    expect(r.sansSite).not.toContain("rediger-article");
+    expect(r.lecture).not.toContain("rediger-article");
   });
 });
 
@@ -1701,9 +1698,9 @@ describe("dans le sas : les corrections de la quatrième relecture", () => {
     // Aucun workflow livré ne mêle GitHub et une écriture contrôlée : un graphe d'essai, un article puis un commentaire de
     // ticket. Le dépôt « exemple-piege.ch » est tapé exactement par la règle de W9 (un nom de dépôt peut porter des points) ;
     // s'il comptait, il permettrait le domaine du même nom dans le titre de l'article.
-    const essai = "engineering-cms-developer.essai-github-ecriture";
+    const essai = "essai-github-ecriture";
     const graphe = (titre: Json) => ({
-      ...structuredClone(WORKFLOWS.get(copie("rediger-article"))!),
+      ...structuredClone(WORKFLOWS.get("rediger-article")!),
       id: essai,
       inputSchema: {
         type: "object",

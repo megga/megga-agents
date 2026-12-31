@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "tableau-visites-semaine",
-    "specialistes": ["support-analytics-reporter", "marketing-growth-hacker", "marketing-seo-specialist"],
     "metiers": ["marketing"],
     "sauf": ["marketing-baidu-seo-specialist"],
     "workflow": {
@@ -29,12 +28,6 @@
   },
   {
     "nom": "point-acquisition",
-    "specialistes": [
-      "support-analytics-reporter",
-      "marketing-growth-hacker",
-      "marketing-seo-specialist",
-      "paid-media-tracking-specialist"
-    ],
     "metiers": ["marketing"],
     "sauf": ["marketing-baidu-seo-specialist"],
     "workflow": {
@@ -60,4 +53,4 @@
       ]
     }
   }
-]
+] }

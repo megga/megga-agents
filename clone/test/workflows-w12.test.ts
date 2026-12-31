@@ -11,10 +11,11 @@ import {
   CELLULES, CELLULES_MAX, COLONNE_AIRTABLE, cellulesDe, FORMES_FERMEES, GESTES, GestesInvalides, lireGeste, lireGestes, TABLE_AIRTABLE,
 } from "../commun/gestes";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { litUneApplication, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, ENTREES, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 import { ajouteUneLigneCommeW12, verifierChacun, verifierOrdre } from "./invariants";
 
@@ -68,9 +69,9 @@ async function titulaireAvec(courriel: string, ...slugs: string[]) {
   return t;
 }
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+const partage = entreeDe;
 const NOM = "ajouter-ligne";
-const ID = `${partage(NOM).specialistes[0]}.${NOM}`;
+const ID = NOM;
 const OUTIL = "t_c-airtable__AIRTABLE_CREATE_RECORDS";
 /** La liste de lignes qui part : la seule ligne du workflow. */
 const ligne = (fields: Json) => [{ fields }];
@@ -208,10 +209,10 @@ describe("ajouter une ligne", () => {
   it("lancée par un agent spécialisé avec ses droits : la ligne est proposée, rien ne part seul ; en lecture seule, il ne la voit pas", async () => {
     const { jeton, titulaire } = await titulaireAvec("w12-ligne-agent@exemple.fr", "airtable");
     expect((await appel("/agents", jeton, { prenom: "Noé", specialite: { catalogue: "sales-data-extraction-agent" }, outils: ["envoyer_mail"] })).statut).toBe(201);
-    const id = `sales-data-extraction-agent.${NOM}`;
+    const id = NOM;
     const cles = Object.keys(ENTREE);
     const droits = { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false };
-    const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits, tapes: cles, exacts: cles }))) as Json;
+    const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, specialiste: "sales-data-extraction-agent", droits, tapes: cles, exacts: cles }))) as Json;
     expect(r).toMatchObject({ etat: "en_pause" });
     expect(await executions()).toEqual([]);
     const props = await propositions(titulaire, r.id);
@@ -219,9 +220,9 @@ describe("ajouter une ligne", () => {
     expect((await entreeProposee(titulaire, props[0].id as number)).records).toEqual(ligne({ Nom: "Boulangerie Rive", Ville: "Genève" }));
     await decider(jeton, titulaire, props[0].id as number, "oui");
     expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_CREATE_RECORDS"]);
-    expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits: { ...droits, lecture: true } }))).toEqual({ refus: "inconnu" });
+    expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, specialiste: "sales-data-extraction-agent", droits: { ...droits, lecture: true } }))).toEqual({ refus: "inconnu" });
     // Sans l'application dans ses droits, non plus.
-    expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits: { ...droits, applications: [] }, tapes: cles, exacts: cles }))).toEqual({ refus: "inconnu" });
+    expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, specialiste: "sales-data-extraction-agent", droits: { ...droits, applications: [] }, tapes: cles, exacts: cles }))).toEqual({ refus: "inconnu" });
   });
 
   it("une base ou une table pas tapée exactement, ou hors de sa forme : refusée au lancement, rien n'est proposé", async () => {
@@ -331,12 +332,12 @@ describe("ajouter une ligne", () => {
 });
 
 describe("le workflow de W12 : relu au chargement", () => {
-  it("après ceux de W11, recopié sous ses spécialistes, à son seul geste, sans lecture ; offert aux agents", () => {
+  it("après ceux de W11, offert à ses spécialistes, à son seul geste, sans lecture ; offert aux agents", () => {
     // Le rapport d'une table (W13) vient juste après, dans le fichier de sa famille (S4) ; d'autres peuvent suivre (S3).
-    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[])[0].nom).toBe(NOM);
-    expect(() => verifierOrdre((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom), [NOM, "rapport-table"], { suivis: true })).not.toThrow();
+    expect(deFamille("tableurs_bases")[0].nom).toBe(NOM);
+    expect(() => verifierOrdre(deFamille("tableurs_bases").map((y) => y.nom), [NOM, "rapport-table"], { suivis: true })).not.toThrow();
     const x = partage(NOM);
-    expect(x.specialistes).toEqual(RETENUS);
+    expect(offertA(NOM)).toEqual(expect.arrayContaining(RETENUS));
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA" });
     expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", ...Array.from({ length: 8 }, (_, i) => [`colonne_${i + 1}`, `valeur_${i + 1}`]).flat()]);
     expect(x.workflow.inputSchema.required).toEqual(["base", "table", "colonne_1", "valeur_1"]);
@@ -344,21 +345,16 @@ describe("le workflow de W12 : relu au chargement", () => {
     // certains d'entre eux le rapport d'une table, W14 les échéances d'une table et le calendrier éditorial).
     for (const s of RETENUS) {
       expect(applicationsDe(definition(), s), s).toContain("airtable");
-      // S3 : d'autres workflows ont pu lui être rattachés depuis (W13, W14).
-      expect((PARTAGES as Json[]).filter((y) => (y.specialistes as string[]).includes(s)).map((y) => y.nom), s).toContain(NOM);
     }
-    for (const [i, s] of RETENUS.entries()) {
-      const g = WORKFLOWS.get(`${s}.${NOM}`)!;
-      expect(copieDuClone(g), g.id).toBe(i === 0);
-      expect(toutesLesEtapes(g).map((e) => e.type), g.id).toEqual(["mapping", "tool"]);
-      expect(toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : [])), g.id).toEqual(["geste_tableurs_bases__ajouter_ligne"]);
-      expect(litUneApplication(g), g.id).toBe(false);
-      // L'entrée remplit des identifiants : jamais lancé sans le titulaire (une routine, un mail).
-      expect(reserveAuTitulaire(g), g.id).toBe(true);
-    }
+    const g = WORKFLOWS.get(NOM)!;
+    expect(toutesLesEtapes(g).map((e) => e.type)).toEqual(["mapping", "tool"]);
+    expect(toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : []))).toEqual(["geste_tableurs_bases__ajouter_ligne"]);
+    expect(litUneApplication(g)).toBe(false);
+    // L'entrée remplit des identifiants : jamais lancé sans le titulaire (une routine, un mail).
+    expect(reserveAuTitulaire(g)).toBe(true);
     // Un autre workflow livré peut ajouter une ligne (le calendrier éditorial, W14) : S3, chacun est réservé au titulaire et ne
     // lit aucune application (test/invariants.ts, ajouteUneLigneCommeW12).
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)).toContain(NOM);
+    expect(ENTREES.filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__ajouter_ligne")).map((y) => y.nom)).toContain(NOM);
     expect(() => verifierChacun(WORKFLOWS.values(), "ajout d'une ligne comme W12", ajouteUneLigneCommeW12)).not.toThrow();
   });
 
@@ -376,11 +372,11 @@ describe("le workflow de W12 : relu au chargement", () => {
         titulaire: enumDe(workflows.lanceur(v)),
       };
     });
-    expect(r.routine.filter((x) => x.endsWith(`.${NOM}`))).toEqual([]);
-    expect(r.avec).toContain(`gis-analyst.${NOM}`);
-    expect(r.sans).not.toContain(`gis-analyst.${NOM}`);
-    expect(r.lecture).not.toContain(`gis-analyst.${NOM}`);
+    expect(r.routine.filter((x) => x === NOM)).toEqual([]);
+    expect(r.avec).toContain(NOM);
+    expect(r.sans).not.toContain(NOM);
+    expect(r.lecture).not.toContain(NOM);
     expect(r.titulaire).toContain(ID);
-    expect(r.titulaire.filter((x) => x.endsWith(`.${NOM}`))).toEqual([ID]);
+    expect(r.titulaire.filter((x) => x === NOM)).toEqual([ID]);
   });
 });

@@ -10,9 +10,8 @@ import { readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 
 const [recolte, sortie] = process.argv.slice(2);
 const langues = (process.argv.find((a) => a.startsWith("--langues="))?.slice(10) ?? "fr,de,it,en").split(",");
-const catalogue = new URL("../../atelier/gabarits/catalogue/_workflows/", import.meta.url);
-const partages = readdirSync(new URL("_partages/", catalogue)).flatMap((f) => JSON.parse(readFileSync(new URL(`_partages/${f}`, catalogue), "utf8")));
-const seuls = readdirSync(catalogue).filter((f) => f.endsWith(".json")).flatMap((f) => JSON.parse(readFileSync(new URL(f, catalogue), "utf8")).map((g) => ({ nom: g.id.split(".").at(-1), workflow: g })));
+const catalogue = new URL("../../atelier/gabarits/catalogue/_workflows/_partages/", import.meta.url);
+const livres = readdirSync(catalogue).flatMap((f) => JSON.parse(readFileSync(new URL(f, catalogue), "utf8")).workflows);
 const entrees = JSON.parse(readFileSync(recolte, "utf8"));
 const deja = existsSync(sortie) ? JSON.parse(readFileSync(sortie, "utf8")) : [];
 
@@ -68,7 +67,7 @@ ${/clone_voir_agenda/.test(lit) ? `- "evenements": 2 to 4 calendar events around
 Answer: {"entree":{...}${/clone_(chercher_mails|lire_mail)/.test(lit) ? ',"mails":[...]' : ""}${/clone_voir_agenda/.test(lit) ? ',"evenements":[...]' : ""},"attendu":[...],"a_eviter":[...]}`;
 }
 
-const travaux = [...partages, ...seuls].flatMap((w, i) => langues.map((langue) => ({ w, i, langue }))).filter(({ w, langue }) => !deja.some((s) => s.nom === w.nom && s.langue === langue));
+const travaux = livres.flatMap((w, i) => langues.map((langue) => ({ w, i, langue }))).filter(({ w, langue }) => !deja.some((s) => s.nom === w.nom && s.langue === langue));
 console.log(`${travaux.length} scénarios à écrire`);
 let jetons = 0;
 const faits = [...deja];

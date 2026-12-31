@@ -432,7 +432,7 @@ Une application à clé se relève par la seconde voie du script (1.2 bis).
 
 ## 3. Les workflows
 
-87 workflows partagés (`_workflows/_partages/`) et un propre au comptable. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
+88 workflows (`_workflows/_partages/`), offerts aux agents par leurs métiers. « T » : lancé par le titulaire seul (`parLeTitulaire`) ; « A » : offert aussi aux agents. « Boîte » et « agenda » : le workflow lit la boîte ou l'agenda du titulaire d'essai, à brancher en vrai (Gmail ou Outlook) pour le rejeu. Toutes les applications d'un workflow sont à rejouer, une par une, puis deux d'une même famille ensemble (1.5).
 
 | Workflow | Famille | Qui | Applications à rejouer | Boîte, agenda | Rejoué en essai | Relancé en ligne |
 |---|---|---|---|---|---|---|
@@ -523,7 +523,7 @@ Une application à clé se relève par la seconde voie du script (1.2 bis).
 | `pages-a-retravailler` | referencement | T | Search Console | non | [ ] | [ ] |
 | `creer-page` | site_web | T (par son graphe) | Ghost, WordPress | non | [ ] | [ ] |
 | `avis-a-traiter` | avis_clients | T | Google Business Profile | non | [ ] | [ ] |
-| `finance-bookkeeper-controller.relance-facture` | propre au comptable | le comptable | aucune | boîte, agenda | [ ] | [ ] |
+| `relance-facture` | clone | A | aucune | boîte, agenda | [ ] | [ ] |
 
 Sur une vraie boîte, à regarder pour les six workflows qui déclarent le corps du premier mail (`tache-depuis-mail`, `repondre-prospect`, `relancer-prospect`, `fixer-rendez-vous`, `preparer-rendez-vous`, `fiche-avant-rendez-vous`, lot du corps) : le corps coupé à 4 000 signes chez Gmail et chez Outlook, et l'échec `corps_absent` quand le mail a disparu entre la recherche et sa relecture. Reste ouvert d'avant ce lot : une boîte débranchée pendant la lecture laisse `boite` absent, et le contenu lu est alors écrit dans l'état.
 

@@ -13,7 +13,7 @@ import { type Offre, OFFRES, type Payante, POIDS, RECHARGE } from "../../commun/
 import type { Abonnement } from "../porte/stripe";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
-import { litUneApplication, nomDuWorkflow, workflowDe } from "../../commun/workflows";
+import { litUneApplication, workflowDe } from "../../commun/workflows";
 import {
   type Autonomie,
   type Domaine,
@@ -2583,7 +2583,7 @@ export class Titulaire extends DurableObject<Env> {
     )) {
       const g = workflowDe(v.workflow);
       if (!g || litUneApplication(g) || agents.repos(m, agents.agentDeLaTache(m, v.tache)) || this.workflowArrete(v.tache)) continue;
-      if ((await this.workflowEnGroupe(v)) && (await this.partiraitEnGroupe(v.id))) l.set(v.id, { id: v.tache, nom: nomDuWorkflow(g) });
+      if ((await this.workflowEnGroupe(v)) && (await this.partiraitEnGroupe(v.id))) l.set(v.id, { id: v.tache, nom: g.id });
     }
     return l;
   }
@@ -2808,7 +2808,7 @@ export class Titulaire extends DurableObject<Env> {
     }
     // De même quand l'agent qui a lancé le workflow n'a plus les droits de cette proposition (plan 29, lot S9, droitsActuels) :
     // supprimé, passé en spécialité libre, son spécialiste sorti du catalogue, l'outil ou l'application retirés (droits) ; ou
-    // une autre spécialité du catalogue, à qui le workflow n'est plus offert (specialite_changee). Clos en échec, ses autres
+    // une autre spécialité du catalogue que celle du lancement (specialite_changee). Clos en échec, ses autres
     // propositions échues, celle-ci aussi ; rien ne part.
     const refusDroits = decision !== "non" ? await workflows.droitsAuOui(m, v.tache, v.outil, entree, v.genre) : null;
     if (refusDroits) {

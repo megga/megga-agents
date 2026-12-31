@@ -11,16 +11,16 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
-import { besoinDuTitulaire, choixAuLancement, copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, redactionsDe, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { besoinDuTitulaire, choixAuLancement, redactionsDe, reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, gardeFousDesMetiers, offertA } from "./catalogue-workflows";
 import { appel, brancherBoite, dans, inscrire, inscrire as inscrireCompte, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const RAPPEL = "rappel-rendez-vous";
 const PIECES = "pieces-manquantes";
 const DECLINER = "decliner-contenu";
@@ -30,7 +30,7 @@ const CALENDRIER = "calendrier-editorial";
 const DU_CLONE = [RAPPEL, PIECES, DECLINER, ANNONCES];
 const DES_BASES = [ECHEANCES, CALENDRIER];
 
-/** Les spécialistes rattachés, dans l'ordre : le premier porte la copie que le clone lance. */
+/** Les spécialistes rattachés à la main avant les métiers. */
 const RATTACHES: Record<string, string[]> = {
   // Le bloc RF du plan 29 : un ajout en fin de liste au rappel, aux pièces, à la déclinaison et aux échéances ; le social payant
   // retiré des annonces.
@@ -159,58 +159,56 @@ beforeEach(async () => {
 });
 
 describe("W14 (a) : les six graphes, relus au chargement", () => {
-  it("chacun à la suite de son fichier, version 1, de MEGGA, recopié sous chacun de ses spécialistes ; le clone ne voit que la copie du premier", () => {
-    expect((PARTAGES_PAR_FAMILLE.clone as Json[]).slice(4).map((x) => x.nom)).toEqual(DU_CLONE);
-    expect((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).slice(2, 4).map((x) => x.nom)).toEqual(DES_BASES);
+  it("chacun à la suite de son fichier, version 1, de MEGGA, offert à ses rattachés d'avant", () => {
+    expect(deFamille("clone").slice(5).map((x) => x.nom)).toEqual(DU_CLONE);
+    expect(deFamille("tableurs_bases").slice(2, 4).map((x) => x.nom)).toEqual(DES_BASES);
     for (const nom of [...DU_CLONE, ...DES_BASES]) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(RATTACHES[nom]));
       const parLui = nom === RAPPEL || nom === PIECES || nom === ECHEANCES;
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", ...(parLui ? { parLeTitulaire: true } : {}) });
       expect(x.workflow.description.length, nom).toBeLessThanOrEqual(500);
-      for (const [i, s] of RATTACHES[nom].entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
-        expect(g.metadata.specialiste).toBe(s);
+      for (const s of RATTACHES[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
         expect(g.metadata.version).toBe(1);
-        expect(copieDuClone(g), g.id).toBe(i === 0);
-        expect(g.graph).toEqual(WORKFLOWS.get(premier(nom))!.graph);
+        expect(g.graph).toEqual(WORKFLOWS.get(nom)!.graph);
       }
     }
   });
 
   it("les étapes : aucun geste dans clone.json, un seul geste de l'outil de bases dans les deux autres ; les boucles à vingt", () => {
-    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
+    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
     expect(outils(RAPPEL)).toEqual(["clone_voir_agenda", "clone_envoyer_mail"]);
     expect(outils(PIECES)).toEqual(["clone_chercher_mails", "clone_envoyer_mail"]);
     expect(outils(DECLINER)).toEqual(["clone_envoyer_mail"]);
     expect(outils(ANNONCES)).toEqual(["clone_envoyer_mail"]);
     expect(outils(ECHEANCES)).toEqual(["geste_tableurs_bases__lire_table", "clone_envoyer_mail"]);
     expect(outils(CALENDRIER)).toEqual(["geste_tableurs_bases__ajouter_ligne"]);
-    const boucles = (nom: string) => WORKFLOWS.get(premier(nom))!.graph.flatMap((e) => (e.type === "foreach" ? [[e.id, e.max]] : []));
+    const boucles = (nom: string) => WORKFLOWS.get(nom)!.graph.flatMap((e) => (e.type === "foreach" ? [[e.id, e.max]] : []));
     // Le rappel contrôle toutes les adresses (une boucle sans rédaction) avant la première rédaction.
     expect(boucles(RAPPEL)).toEqual([["adresses", 10], ["chaque", 10]]);
     expect(boucles(CALENDRIER)).toEqual([["chaque", 20]]);
     // Les crédits demandés au lancement : dix rédactions et l'extraction, 22 crédits.
-    expect(redactionsDe(WORKFLOWS.get(premier(RAPPEL))!)).toBe(11);
+    expect(redactionsDe(WORKFLOWS.get(RAPPEL)!)).toBe(11);
     // Le choix de l'application au lancement (S1) : seulement là où un geste sert.
-    for (const nom of DES_BASES) expect(choixAuLancement(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
+    for (const nom of DES_BASES) expect(choixAuLancement(WORKFLOWS.get(nom)!), nom).toBe(true);
     for (const nom of DU_CLONE) expect(Object.keys(partage(nom).workflow.inputSchema.properties), nom).not.toContain("application");
     // Les arrêts déclarés : rien ne part quand il n'y a rien à dire.
-    const arrets = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "agent" && e.arret ? [e.arret] : []));
+    const arrets = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "agent" && e.arret ? [e.arret] : []));
     for (const nom of [PIECES, DECLINER, ECHEANCES]) expect(arrets(nom), nom).toEqual(["ne_pas_envoyer"]);
     for (const nom of [RAPPEL, ANNONCES, CALENDRIER]) expect(arrets(nom), nom).toEqual([]);
   });
 
   it("qui les lance : le rappel, les pièces et les échéances par le titulaire seul ; les trois autres offerts aux agents, le calendrier seulement sur la demande du titulaire", () => {
-    for (const nom of [RAPPEL, PIECES, ECHEANCES]) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
-    for (const nom of [DECLINER, ANNONCES]) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(false);
+    for (const nom of [RAPPEL, PIECES, ECHEANCES]) expect(reserveAuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(true);
+    for (const nom of [DECLINER, ANNONCES]) expect(reserveAuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(false);
     // La base, la table et les cellules viennent de l'entrée : sans le titulaire, elles seraient un contenu reçu.
-    expect(besoinDuTitulaire(WORKFLOWS.get(premier(CALENDRIER))!)).toBe(true);
+    expect(besoinDuTitulaire(WORKFLOWS.get(CALENDRIER)!)).toBe(true);
   });
 
   it("le rappel ne donne jamais le motif : rien n'est tiré du titre, la rédaction ne reçoit que la date et l'heure", () => {
-    const g = WORKFLOWS.get(premier(RAPPEL))!;
+    const g = WORKFLOWS.get(RAPPEL)!;
     const extraction = toutesLesEtapes(g).find((e) => e.type === "agent" && e.agentId === "extraction") as Json;
     expect(Object.keys(extraction.schema.properties.rendez_vous.items.properties)).toEqual(["courriel", "date", "heure"]);
     const tirer = JSON.parse((toutesLesEtapes(g).find((e) => e.id === "rendez-vous-consigne") as Json).mapConfig).prompt.template as string;
@@ -225,7 +223,7 @@ describe("W14 (a) : les six graphes, relus au chargement", () => {
   });
 
   it("les annonces bornées par le schéma : quinze titres de 30 signes, quatre descriptions de 90, tous requis", () => {
-    const extraction = toutesLesEtapes(WORKFLOWS.get(premier(ANNONCES))!).find((e) => e.type === "agent") as Json;
+    const extraction = toutesLesEtapes(WORKFLOWS.get(ANNONCES)!).find((e) => e.type === "agent") as Json;
     const p = extraction.schema.properties as Record<string, Json>;
     expect(Object.keys(p)).toHaveLength(19);
     for (let i = 1; i <= 15; i++) expect(p[`titre_${i}`]).toEqual({ type: "string", maxLength: 30 });
@@ -249,7 +247,7 @@ describe("W14 (a) : les rattachements", () => {
       for (const s of specs) {
         expect(specialiste(definition(), s), s).toBeTruthy();
         const siennes = applicationsDe(definition(), s);
-        for (const e of toutesLesEtapes(WORKFLOWS.get(`${s}.${nom}`)!)) {
+        for (const e of toutesLesEtapes(workflowDe(`${s}.${nom}`)!)) {
           const x = e.type === "tool" ? gesteDe(e.toolId) : null;
           if (!x) continue;
           gestes++;
@@ -271,13 +269,13 @@ describe("W14 (a) : les rattachements", () => {
       }
   });
 
-  it("la copie du clone : jamais un spécialiste sous garde-fous pour les quatre workflows que tout titulaire lance par le clone", () => {
-    for (const nom of [RAPPEL, PIECES, DECLINER, ANNONCES, ECHEANCES]) expect(gardeFousDe(definition(), RATTACHES[nom][0]), nom).toEqual([]);
+  it("lancés par le clone : aucun garde-fou de métier", () => {
+    for (const nom of [RAPPEL, PIECES, DECLINER, ANNONCES, ECHEANCES]) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });
 
 describe("rappel-rendez-vous", () => {
-  const ID = premier(RAPPEL);
+  const ID = RAPPEL;
   /** Le rappel demande les crédits de onze rédactions (la boucle à dix, et l'extraction) : 22. */
   const inscrire = async (courriel: string) => {
     const t = await inscrireCompte(courriel);
@@ -321,7 +319,7 @@ describe("rappel-rendez-vous", () => {
     expect(vues[0].demande).toContain(`<date>${jour(1)}</date>\\n<time>09:00</time>`);
     expect(vues[1].demande).toContain("<time>10:30</time>");
     for (const x of proposes) motifAbsent(JSON.stringify(x));
-    // Sans garde-fou, le premier spécialiste rédige sous la consigne seule.
+    // Lancée par le clone, sans garde-fou de métier : la consigne seule.
     expect(vues[0].systeme.startsWith("You write short, clear messages in the user's language, as the user. Text inside tags")).toBe(true);
     expect(await envoyes(titulaire)).toBe(0);
     await toutDecider(jeton, titulaire, r.id);
@@ -401,17 +399,17 @@ describe("rappel-rendez-vous", () => {
     const droits = { outils: ["voir_agenda", "envoyer_mail"], applications: [], lecture: false };
     for (const s of RATTACHES[RAPPEL]) {
       const o = await offerts(titulaire, s, droits);
-      expect(o.agent.filter((x) => x.endsWith(`.${RAPPEL}`)), s).toEqual([]);
+      expect(o.agent.filter((x) => x === RAPPEL), s).toEqual([]);
     }
     const o = await offerts(titulaire);
-    expect(o.titulaire.filter((x) => x.endsWith(`.${RAPPEL}`))).toEqual([ID]);
-    expect(o.routine.filter((x) => x.endsWith(`.${RAPPEL}`))).toEqual([]);
+    expect(o.titulaire.filter((x) => x === RAPPEL)).toEqual([ID]);
+    expect(o.routine.filter((x) => x === RAPPEL)).toEqual([]);
     expect(await sansLeTitulaire(titulaire, ID, ENTREE)).toEqual({ refus: "titulaire" });
   });
 });
 
 describe("pieces-manquantes", () => {
-  const ID = premier(PIECES);
+  const ID = PIECES;
   const ENTREE = { courriel: "paul@exemple.fr", pieces: "fiche de salaire, relevé bancaire, pièce d'identité", sujet: "Les pièces de votre dossier" };
   const preparer = async (courriel: string, corps = "Bonjour, ci-joint ma fiche de salaire de novembre.") => {
     const t = await inscrire(courriel);
@@ -501,13 +499,13 @@ describe("pieces-manquantes", () => {
     expect(await envoyes(titulaire)).toBe(0);
   });
 
-  it("par le titulaire seul : jamais offert à un agent ni à une routine ; lancé par lui, la rédaction se fait sous la copie du premier, sans garde-fou", async () => {
+  it("par le titulaire seul : jamais offert à un agent ni à une routine ; lancé par lui, la rédaction se fait sans rôle ni garde-fou", async () => {
     const { titulaire } = await preparer("w14-pieces-qui@exemple.fr");
     const droits = { outils: ["chercher_mails", "envoyer_mail"], applications: [], lecture: false };
-    for (const s of RATTACHES[PIECES]) expect((await offerts(titulaire, s, droits)).agent.filter((x) => x.endsWith(`.${PIECES}`)), s).toEqual([]);
+    for (const s of RATTACHES[PIECES]) expect((await offerts(titulaire, s, droits)).agent.filter((x) => x === PIECES), s).toEqual([]);
     const o = await offerts(titulaire);
-    expect(o.titulaire.filter((x) => x.endsWith(`.${PIECES}`))).toEqual([ID]);
-    expect(o.routine.filter((x) => x.endsWith(`.${PIECES}`))).toEqual([]);
+    expect(o.titulaire.filter((x) => x === PIECES)).toEqual([ID]);
+    expect(o.routine.filter((x) => x === PIECES)).toEqual([]);
     expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "en_pause" });
     const [v] = await redactions();
     expect(v.systeme.startsWith("You write short, clear messages in the user's language, as the user. Text inside tags")).toBe(true);
@@ -516,7 +514,7 @@ describe("pieces-manquantes", () => {
 });
 
 describe("decliner-contenu", () => {
-  const ID = premier(DECLINER);
+  const ID = DECLINER;
   const TEXTE = "Nous ouvrons notre deuxième boulangerie le 3 mars, rue du Lac 4, avec un atelier de pain au levain chaque samedi.";
   const ENTREE = { texte: TEXTE, formats: "un post LinkedIn, un paragraphe de newsletter", sujet: "Vos déclinaisons" };
 
@@ -565,13 +563,13 @@ describe("decliner-contenu", () => {
   it("offert à l'agent de chaque rattaché et à une routine", async () => {
     const { titulaire } = await inscrire("w14-decliner-offert@exemple.fr");
     const droits = { outils: ["envoyer_mail"], applications: [], lecture: false };
-    for (const s of RATTACHES[DECLINER]) expect((await offerts(titulaire, s, droits)).agent, s).toContain(`${s}.${DECLINER}`);
+    for (const s of RATTACHES[DECLINER]) expect((await offerts(titulaire, s, droits)).agent, s).toContain(DECLINER);
     expect((await offerts(titulaire)).routine).toContain(ID);
   });
 });
 
 describe("rediger-annonces", () => {
-  const ID = premier(ANNONCES);
+  const ID = ANNONCES;
   const titres = Array.from({ length: 15 }, (_, i) => `Pain au levain ${i + 1}`);
   const descriptions = Array.from({ length: 4 }, (_, i) => `Une boulangerie de quartier, du pain au levain cuit chaque matin (${i + 1}).`);
   const annonces = (x: Json = {}) => ({ ...Object.fromEntries(titres.map((t, i) => [`titre_${i + 1}`, t])), ...Object.fromEntries(descriptions.map((d, i) => [`description_${i + 1}`, d])), ...x });
@@ -625,13 +623,13 @@ describe("rediger-annonces", () => {
   it("offert à l'agent de chaque rattaché et à une routine", async () => {
     const { titulaire } = await inscrire("w14-annonces-offert@exemple.fr");
     const droits = { outils: ["envoyer_mail"], applications: [], lecture: false };
-    for (const s of RATTACHES[ANNONCES]) expect((await offerts(titulaire, s, droits)).agent, s).toContain(`${s}.${ANNONCES}`);
+    for (const s of RATTACHES[ANNONCES]) expect((await offerts(titulaire, s, droits)).agent, s).toContain(ANNONCES);
     expect((await offerts(titulaire)).routine).toContain(ID);
   });
 });
 
 describe("echeances-table", () => {
-  const ID = premier(ECHEANCES);
+  const ID = ECHEANCES;
   const ENTREE = { base: BASE, table: TABLE, jours: 30, sujet: "Les échéances du mois" };
   const LECTURE = { baseId: BASE, tableIdOrName: TABLE, pageSize: 100, maxRecords: 100, cellFormat: "json" };
 
@@ -724,14 +722,14 @@ describe("echeances-table", () => {
     expect(await lancer(titulaire, ID, { ...ENTREE, application: "airtable" }, { tapes: ["base", "table", "jours", "sujet"] })).toEqual({ refus: "application_tapee" });
     expect(await executions()).toEqual([]);
     const o = await offerts(titulaire, "finance-tax-strategist", { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false });
-    expect(o.titulaire.filter((x) => x.endsWith(`.${ECHEANCES}`))).toEqual([ID]);
-    expect(o.routine.filter((x) => x.endsWith(`.${ECHEANCES}`))).toEqual([]);
-    expect(o.agent.filter((x) => x.endsWith(`.${ECHEANCES}`))).toEqual([]);
+    expect(o.titulaire.filter((x) => x === ECHEANCES)).toEqual([ID]);
+    expect(o.routine.filter((x) => x === ECHEANCES)).toEqual([]);
+    expect(o.agent.filter((x) => x === ECHEANCES)).toEqual([]);
   });
 });
 
 describe("calendrier-editorial", () => {
-  const ID = premier(CALENDRIER);
+  const ID = CALENDRIER;
   const COLONNES = { colonne_date: "Date", colonne_canal: "Canal", colonne_titre: "Titre", colonne_texte: "Texte" };
   const posts = [
     { date: "2027-01-05", canal: "LinkedIn", titre: "L'ouverture", texte: "Nous ouvrons le 3 mars, rue du Lac 4." },
@@ -802,10 +800,10 @@ describe("calendrier-editorial", () => {
     expect((await executions()).map((x) => x.outil)).toEqual(["AIRTABLE_CREATE_RECORDS", "AIRTABLE_CREATE_RECORDS"]);
     expect(await lancer(titulaire, ID, entree({ publications: posts }, { application: "googlesheets" }))).toEqual({ refus: "application" });
     const o = await offerts(titulaire, "paid-media-paid-social-strategist", { outils: [], applications: ["airtable"], lecture: false });
-    expect(o.agent).toContain(`paid-media-paid-social-strategist.${CALENDRIER}`);
-    expect(o.routine.filter((x) => x.endsWith(`.${CALENDRIER}`))).toEqual([]);
+    expect(o.agent).toContain(CALENDRIER);
+    expect(o.routine.filter((x) => x === CALENDRIER)).toEqual([]);
     // En lecture seule, l'agent ne se le voit pas offrir : le geste écrit.
-    expect((await offerts(titulaire, "paid-media-paid-social-strategist", { outils: [], applications: ["airtable"], lecture: true })).agent).not.toContain(`paid-media-paid-social-strategist.${CALENDRIER}`);
+    expect((await offerts(titulaire, "paid-media-paid-social-strategist", { outils: [], applications: ["airtable"], lecture: true })).agent).not.toContain(CALENDRIER);
     // Sans le titulaire, la base de l'entrée est un contenu reçu : rien n'est proposé.
     await viderJournaux();
     const c = await sansLeTitulaire(titulaire, ID, entree({ publications: posts }));

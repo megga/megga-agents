@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "saisir-facture-fournisseur",
-    "specialistes": ["accounts-payable-agent", "support-finance-tracker", "finance-bookkeeper-controller"],
     "metiers": ["comptabilite_finance"],
     "sauf": [
       "finance-tax-strategist",
@@ -53,7 +52,6 @@
   },
   {
     "nom": "point-mensuel",
-    "specialistes": ["finance-bookkeeper-controller", "chief-financial-officer", "finance-financial-analyst", "finance-fpa-analyst", "support-finance-tracker"],
     "metiers": ["comptabilite_finance"],
     "sauf": [
       "finance-tax-strategist",
@@ -86,7 +84,6 @@
   },
   {
     "nom": "relancer-impaye",
-    "specialistes": ["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
     "metiers": ["comptabilite_finance"],
     "sauf": [
       "accounts-payable-agent",
@@ -172,7 +169,6 @@
   },
   {
     "nom": "budget-reel",
-    "specialistes": ["finance-fpa-analyst", "finance-financial-analyst", "chief-financial-officer", "finance-bookkeeper-controller", "support-finance-tracker"],
     "metiers": ["comptabilite_finance"],
     "sauf": [
       "finance-tax-strategist",
@@ -297,14 +293,6 @@
   },
   {
     "nom": "echeancier-fournisseurs",
-    "specialistes": [
-      "accounts-payable-agent",
-      "finance-bookkeeper-controller",
-      "support-finance-tracker",
-      "chief-financial-officer",
-      "finance-financial-analyst",
-      "finance-fpa-analyst"
-    ],
     "metiers": ["comptabilite_finance"],
     "sauf": ["finance-tax-strategist", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
     "workflow": {
@@ -385,14 +373,6 @@
   },
   {
     "nom": "point-creances",
-    "specialistes": [
-      "finance-bookkeeper-controller",
-      "legal-billing-time-tracking",
-      "medical-billing-coding-specialist",
-      "support-finance-tracker",
-      "chief-financial-officer",
-      "finance-financial-analyst"
-    ],
     "metiers": ["comptabilite_finance"],
     "sauf": ["finance-tax-strategist", "accounts-payable-agent"],
     "workflow": {
@@ -473,15 +453,6 @@
   },
   {
     "nom": "cloture-mois",
-    "specialistes": [
-      "finance-bookkeeper-controller",
-      "chief-financial-officer",
-      "finance-financial-analyst",
-      "support-finance-tracker",
-      "finance-fpa-analyst",
-      "finance-tax-strategist",
-      "legal-billing-time-tracking"
-    ],
     "metiers": ["comptabilite_finance"],
     "sauf": ["medical-billing-coding-specialist", "accounts-payable-agent"],
     "workflow": {
@@ -556,4 +527,4 @@
       ]
     }
   }
-]
+] }

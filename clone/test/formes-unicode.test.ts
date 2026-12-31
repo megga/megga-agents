@@ -11,7 +11,7 @@ import { sansFournisseur } from "../commun/fournisseur";
 import { commentaireRefuse, texteControle } from "../commun/gestes";
 import { porteUnCodeCourt, surUneLigne } from "../commun/html-restreint";
 import { contientSecret, contientSecretLu, secretDansReponse } from "../commun/secrets";
-import { PARTAGES, WORKFLOWS } from "../commun/workflows";
+import { WORKFLOWS } from "../commun/workflows";
 import { classer, contientAMetier } from "../passerelle/src/classes";
 import { seNomme } from "../passerelle/src/identite";
 import { composer, nouvelleTable, pseudonymiserLu } from "../passerelle/src/pseudonymes";
@@ -258,8 +258,7 @@ describe("un long texte est lu par morceaux", () => {
 
   it("workflows.ts, le filtre d'une réponse", async () => {
     const regler = (d: Json) => env.FAUX.fetch("https://x/__applications", { method: "POST", body: JSON.stringify(d) });
-    const partage = (PARTAGES as Json[]).find((x) => x.nom === "retour-commande")!;
-    const id = `${partage.specialistes[0]}.retour-commande`;
+    const id = "retour-commande";
     expect(WORKFLOWS.has(id)).toBe(true);
     const { jeton, titulaire } = await inscrire("formes-filtre@exemple.fr");
     expect((await appel("/applications/cle", jeton, { application: "woocommerce", cle: WOO })).statut).toBe(201);

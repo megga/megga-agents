@@ -46,12 +46,11 @@ const ecrire = (corps: unknown, origin = "https://app.megga.ai") =>
 
 describe("les mots de chaque workflow livré", () => {
   // Lus dans leurs fichiers : le code du moteur (clone/commun) ne se compile pas avec les réglages de la console.
-  const dossier = join(__dirname, "../../atelier/gabarits/catalogue/_workflows");
-  const json = (f: string) => JSON.parse(readFileSync(join(dossier, f), "utf8")) as unknown;
-  const partages = readdirSync(join(dossier, "_partages")).filter((f) => f.endsWith(".json")).flatMap((f) => json(join("_partages", f)) as { nom: string }[]);
-  // Un fichier par spécialiste, le nom après son point (« finance-bookkeeper-controller.relance-facture »).
-  const propres = readdirSync(dossier).filter((f) => f.endsWith(".json")).flatMap((f) => json(f) as { id: string }[]);
-  const livres = [...partages.map((x) => ({ nom: x.nom, texte: JSON.stringify(x) })), ...propres.map((x) => ({ nom: x.id.split(".")[1], texte: JSON.stringify(x) }))];
+  const dossier = join(__dirname, "../../atelier/gabarits/catalogue/_workflows/_partages");
+  const livres = readdirSync(dossier)
+    .filter((f) => f.endsWith(".json"))
+    .flatMap((f) => (JSON.parse(readFileSync(join(dossier, f), "utf8")) as { workflows: { nom: string }[] }).workflows)
+    .map((x) => ({ nom: x.nom, texte: JSON.stringify(x) }));
   it("chacun a son titre et sa phrase, en mots simples", () => {
     expect(livres.length).toBeGreaterThan(80);
     const titres = new Set<string>();

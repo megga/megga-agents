@@ -337,7 +337,7 @@ describe("la migration 41 → 42", () => {
     });
   const tout = async (titulaire: string) => {
     const t = await toutDechiffre(titulaire);
-    return { ...t, reglages: t.reglages.replace(/^(41|42)$/m, "") };
+    return { ...t, reglages: t.reglages.replace(/^(41|42|43)$/m, "") };
   };
   const NEUVES = [
     { name: "voix", type: "TEXT", notnull: 0, dflt_value: null },
@@ -354,7 +354,7 @@ describe("la migration 41 → 42", () => {
     await reveiller(titulaire);
     await reveiller(titulaire);
     expect(await colonnes(titulaire)).toEqual(NEUVES);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "42" }]);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "43" }]);
     expect(await tout(titulaire)).toEqual(donnees);
     for (const id of [1, agent]) expect(await gardee(titulaire, id)).toEqual({ voix: null, voix_vitesse: null, voix_langue: null });
     expect((await agents(jeton)).map((a) => a.voix.cle)).toEqual([VOIX_DE_DEPART.Zephi, VOIX_DE_DEPART.Nilo]);
