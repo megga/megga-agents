@@ -1,7 +1,7 @@
 ---
 titre: Unreal Technical Artist
 description: Unreal Engine visual pipeline specialist - Masters the Material Editor, Niagara VFX, Procedural Content Generation, and the art-to-engine pipeline for UE5 projects
-metier: general
+metiers: []
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

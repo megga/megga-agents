@@ -76,7 +76,7 @@ describe("la migration 38 → 39", () => {
     });
     const tout = async () => {
       const t = await toutDechiffre(titulaire);
-      return { ...t, reglages: t.reglages.replace(/^(3[89]|40)$/m, "") };
+      return { ...t, reglages: t.reglages.replace(/^(3[89]|40|41|42|43)$/m, "") };
     };
     const avant = await tout();
     expect(MIGRATIONS[39]).toEqual([]);
@@ -87,8 +87,8 @@ describe("la migration 38 → 39", () => {
         o.migrer();
         o.m.ctx.storage.sql.exec(INDEX);
       });
-    expect(VERSION_SCHEMA).toBe(40);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "40" }]);
+    expect(VERSION_SCHEMA).toBe(43);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "43" }]);
     expect(await tout()).toEqual({ ...avant, groupes: "", places: "" });
     expect((await appel("/agents", jeton, { prenom: "Léa", specialite: { libre: "Fleuriste" } })).statut).toBe(201);
     expect(await appel("/groupes", jeton)).toEqual({ statut: 200, corps: { groupes: [] } });

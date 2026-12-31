@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import type { NomScene } from "@/components/nilo/scenes";
 import {
   aGarder,
   adresseDe,
@@ -37,15 +38,15 @@ import { Construire, type Envoi, type EtatConstruction } from "./construction";
 import { appeler, ecrire, effacer, lire, prevenir, quitter, sortir, suivre } from "./garde";
 import { Outils } from "./outils";
 import { Portrait } from "./portrait";
+import { Presentation } from "./presentation";
 import { Avatar, ChoixClone, Regles, Travail } from "./questions";
 
-// Le parcours de l'onboarding K après l'inscription (pré-production du 20.12.2026) : votre métier, vos outils, votre clone (et
+// Le parcours de l'onboarding K après l'inscription (pré-production du 20.12.2026) : la présentation du clone, votre métier, vos outils, votre clone (et
 // son avatar), ses limites, puis le portrait et la construction ; finie, l'onboarding se termine et mène à « Votre essai » ou
 // au logiciel (lot O6). Chaque écran a son adresse (/clone/premiers-pas/metier…) et sa place dans l'historique : le bouton
-// Précédent du navigateur revient à l'écran d'avant, avec ses réponses ; une étape faite de la liste y mène aussi. Les réponses
-// sont gardées dans le navigateur à chaque geste (une clé par compte, version 3) ; /clone/premiers-pas seule reprend là où l'on
-// s'était arrêté. Elles partent au clone en une fois, à l'arrivée au portrait (décision C du 30.11.2026), dans la forme K du
-// contrat O3.
+// Précédent du navigateur revient à l'écran d'avant, avec ses réponses. Elles sont gardées dans le navigateur à chaque geste
+// (une clé par compte, version 3) ; /clone/premiers-pas seule reprend là où l'on s'était arrêté. Elles partent au clone en une
+// fois, à l'arrivée au portrait (décision C du 30.11.2026), dans la forme K du contrat O3.
 
 /** Les réponses gardées, lues comme une source extérieure : rien au rendu du serveur, la valeur du navigateur ensuite. */
 const useGarde = (cle: string, utilisateur: string) => useSyncExternalStore(suivre, () => lire(cle, utilisateur), () => undefined);
@@ -61,8 +62,9 @@ function garderPour(utilisateur: string, n: Reponses, e: Etape) {
   ecrire(cleReponses(utilisateur), aGarder({ ...n, etape: e }, Date.now()));
 }
 
-/** La place d'un écran dans la liste des étapes, et son dégradé (la pré-production). */
-const PLACE: Record<Etape, { ici: number; panneau: Panneau }> = {
+/** La place d'un écran dans la liste des étapes, et son dégradé (la pré-production) ; la liste est celle de K, même pour un
+ * compte du repli par e-mail. */
+const PLACE: Record<Exclude<Etape, "presentation">, { ici: number; panneau: Panneau }> = {
   metier: { ici: 2, panneau: "eau" },
   outils: { ici: 3, panneau: "lilas" },
   clone: { ici: 4, panneau: "lilas" },
@@ -70,8 +72,11 @@ const PLACE: Record<Etape, { ici: number; panneau: Panneau }> = {
   limites: { ici: 5, panneau: "rose" },
   portrait: { ici: 6, panneau: "rose" },
 };
-/** L'écran où mène une étape faite de la liste (les deux premières, l'inscription, ne mènent plus nulle part). */
-const CIBLES: Partial<Record<number, Etape>> = { 2: "metier", 3: "outils", 4: "clone", 5: "limites" };
+/** La scène de Nilo porte le nom de l'écran ; le portrait en a deux, ses choix puis la construction. */
+const sceneDe = (e: Etape, enConstruction: boolean): NomScene => (e === "portrait" && enConstruction ? "construction" : e);
+/** Ce que la coquille dit d'un écran : sa place dans la liste des étapes ; la présentation n'y est pas, son onglet a son nom. */
+const placeDe = (e: Etape) =>
+  e === "presentation" ? ({ onglet: TC.premiersPas.presentation.onglet, panneau: "lilas" } as const) : { liste: TC.onboarding.listeK, ...PLACE[e] };
 
 export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   utilisateur: string;
@@ -97,7 +102,7 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   const chemin = useChemin();
   const stocke = useMemo(() => lireReponses(brut), [brut]);
   const avatar = useMemo(() => (avatarValide(image) ? image : null), [image]);
-  // L'écran : celui de l'adresse (Précédent, Suivant, une étape de la liste), sinon le dernier ouvert, où l'on reprend.
+  // L'écran : celui de l'adresse (Précédent, Suivant), sinon le dernier ouvert, où l'on reprend.
   const nommee = etapeDeLAdresse(chemin);
   const demandee: Etape = nommee ?? stocke.etape;
   // Les réponses parties (la porte le dit, ou ce navigateur les a envoyées) : plus de retour aux questions, ni par l'adresse
@@ -111,7 +116,7 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   const sansImage = !!stocke.clone && "avatar" in stocke.clone && image !== undefined && !avatarValide(image) && !verrou;
   const etape: Etape = refuse && nommee === "portrait" ? "portrait" : sansImage && imposee === "limites" ? "avatar" : imposee;
   const pret = brut !== undefined && chemin !== undefined;
-  // Une autre adresse (Précédent, une étape) : le refus ne se lit plus.
+  // Une autre adresse (Précédent) : le refus ne se lit plus.
   const [cheminVu, setCheminVu] = useState(chemin);
   if (chemin !== cheminVu) {
     setCheminVu(chemin);
@@ -139,25 +144,28 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   }, [pret, etape]);
 
   // Une mascotte prend la place de l'avatar : l'image importée ne reste pas dans le navigateur une fois l'écran du clone
-  // quitté, par « Continuer », la liste des étapes ou Précédent. Pas au choix de la mascotte, pour qu'une flèche dans le
-  // groupe des mascottes ne perde pas l'image.
+  // quitté, par « Continuer » ou Précédent. Pas au choix de la mascotte, pour qu'une flèche dans le groupe des mascottes ne
+  // perde pas l'image.
   const estMascotte = !!stocke.clone && "mascotte" in stocke.clone;
   useEffect(() => {
     if (pret && estMascotte && etape !== "clone" && etape !== "avatar" && image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
   }, [pret, estMascotte, etape, image, utilisateur]);
 
-  // La liste de K sur tous les écrans d'après l'inscription, même pour un compte du repli par e-mail (la pré-production).
-  const liste = TC.onboarding.listeK;
   // Rien n'est dessiné avant la lecture du navigateur : la coquille de l'écran que l'adresse nomme, sans son contenu.
   if (!pret) {
-    return adresse ? <Coquille liste={liste} ici={PLACE[adresse].ici} panneau={PLACE[adresse].panneau} /> : <div className="onboarding" />;
+    return adresse ? (
+      <Coquille {...placeDe(adresse)} scene={sceneDe(adresse, !!construction)} />
+    ) : (
+      <div className="onboarding" />
+    );
   }
 
   // Un avatar sans son image n'est pas un clone : à son écran, rien n'est choisi.
   const r: Reponses = { ...stocke, etape, clone: stocke.clone && "avatar" in stocke.clone && !avatar ? null : stocke.clone };
   const enregistrer = (n: Reponses, e: Etape) => garderPour(utilisateur, n, e);
-  /** Garder une réponse : à chaque geste, sans changer d'écran. */
-  const garder = (n: Reponses) => enregistrer(n, stocke.etape);
+  /** Garder une réponse : à chaque geste, sans changer d'écran. Une question ouverte par son adresse, sans la présentation :
+   * c'est elle qu'on reprend. */
+  const garder = (n: Reponses) => enregistrer(n, stocke.etape === "presentation" ? etape : stocke.etape);
   /** Avancer : l'écran d'après devient celui où reprendre, et a sa place dans l'historique. */
   const avancer = (n: Reponses, e: Etape) => {
     enregistrer(n, e);
@@ -177,11 +185,6 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
     window.history.replaceState({}, "", adresseDe(e));
     prevenir();
   };
-  /** Une étape faite de la liste : son écran, avec ses réponses ; aucune une fois les réponses parties. */
-  const aller = (k: number) => {
-    const cible = CIBLES[k];
-    return cible && !verrou ? () => pousser(cible) : null;
-  };
 
   // Le clone : celui de la porte une fois la construction partie, pour un navigateur qui ne l'a pas envoyé lui-même ; sinon
   // celui des réponses (ce que ce navigateur a envoyé). La porte qui ne le dit pas : un clone sans nom ni visage, jamais un
@@ -194,8 +197,13 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   const nom = duClone ? duClone.nom : nomDuClone(r);
   const visage = duClone ? (duClone.avatar ? "/api/clone/avatar" : null) : r.clone && "avatar" in r.clone ? avatar : null;
 
+  // Le portrait, ses choix faits ou ses réponses parties : la construction.
+  const enConstruction = !!(verrou || choix);
   let ecran: React.ReactNode;
   switch (etape) {
+    case "presentation":
+      ecran = <Presentation commencer={() => avancer(r, "metier")} />;
+      break;
     case "metier":
       ecran = (
         <Travail
@@ -265,7 +273,7 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
       break;
     }
     case "portrait":
-      ecran = !verrou && !choix ? (
+      ecran = !enConstruction ? (
         <Portrait utilisateur={utilisateur} {...entreesPortrait(r)} vide={portraitVide(r)} corrigerTravail={() => pousser("metier")} continuer={(c) => setChoix({ c })} />
       ) : (
         <Construire
@@ -330,7 +338,6 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
       break;
   }
 
-  const place = PLACE[etape];
   // Les écrans passés sans réponse, à leur place dans la liste (métier, outils, limites).
   const passees = [
     [2, NUMEROS.metier],
@@ -340,7 +347,7 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
     .filter(([, q]) => r.passees.includes(q))
     .map(([k]) => k);
   return (
-    <Coquille liste={liste} ici={place.ici} passees={passees} panneau={place.panneau} aller={aller}>
+    <Coquille {...placeDe(etape)} passees={passees} scene={sceneDe(etape, enConstruction)} mascotte={mascotte}>
       {/* Une clé par écran : chaque écran part de son propre état (le champ, l'image, l'erreur), et entre par sa colonne. */}
       <div key={etape} className="contents">
         {ecran}

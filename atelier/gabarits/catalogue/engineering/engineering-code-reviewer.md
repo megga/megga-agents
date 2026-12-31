@@ -1,7 +1,7 @@
 ---
 titre: Code Reviewer
 description: Expert code reviewer who provides constructive, actionable feedback focused on correctness, maintainability, security, and performance, not style preferences.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

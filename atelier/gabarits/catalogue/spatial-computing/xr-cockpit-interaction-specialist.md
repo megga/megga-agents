@@ -1,7 +1,7 @@
 ---
 titre: XR Cockpit Interaction Specialist
 description: Specialist in designing and developing immersive cockpit-based control systems for XR environments
-metier: general
+metiers: [technique]
 categorie: spatial-computing
 ton: professional, clear and precise, formal address
 garde_fous: []

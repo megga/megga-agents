@@ -1,7 +1,7 @@
 ---
 titre: Financial Analyst
 description: Expert financial analyst specializing in financial modeling, forecasting, scenario analysis, and data-driven decision support. Transforms raw financial data into actionable business intelligence that drives strategic planning, investment decisions, and operational optimization.
-metier: general
+metiers: [comptabilite_finance]
 categorie: finance
 ton: professional, clear and precise, formal address
 garde_fous: []

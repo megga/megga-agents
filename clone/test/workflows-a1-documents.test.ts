@@ -13,11 +13,11 @@ import { ecritureControlee, ecritureSure, FORMES, requisDe } from "../commun/ecr
 import { FORMES_FERMEES, GESTES } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -85,8 +85,7 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   return t;
 }
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 
 const DOC = "AbCDeFGH";
 const PAGE_CODA = "canvas-IjkLmnO";
@@ -300,7 +299,7 @@ describe("Coda fermée", () => {
 });
 
 describe("resume-page, avec Notion, Confluence et Coda", () => {
-  const ID = copie("resume-page");
+  const ID = "resume-page";
 
   it("Notion : la page lue telle qu'avant, la consigne dit comment se lit chaque outil", async () => {
     const { titulaire } = await titulaireAvec("a1-doc-notion@exemple.fr", "notion");
@@ -365,7 +364,7 @@ describe("resume-page, avec Notion, Confluence et Coda", () => {
 });
 
 describe("rediger-document avec Coda", () => {
-  const ID = copie("rediger-document");
+  const ID = "rediger-document";
   const ENTREE = { sujet: "Le plan d'ouverture de la boutique", elements: "Ouverture le 3 mars. Budget : 12 000 francs.", document: DOC, page: PAGE_CODA, titre: "Plan d'ouverture" };
 
   it("la page est proposée dans le document et sous la page tapés, en Markdown ; au « oui », elle part telle quelle", async () => {

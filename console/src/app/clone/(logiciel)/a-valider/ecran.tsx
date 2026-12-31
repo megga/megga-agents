@@ -1,8 +1,8 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useCompterFile } from "@/components/clone/coquille";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useFileAValider } from "@/components/clone/coquille";
 import { IconeClone } from "@/components/clone/icones";
 import { type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
 import { useAgents } from "@/components/clone/agents";
@@ -102,7 +102,7 @@ export function EcranAValider({
     dernier.current = chemin;
     if (cloneAttend && chemin === "/clone/a-valider") router.refresh();
   }, [chemin, cloneAttend, router]);
-  const [liste, setListe] = useState<Carte[]>(initial);
+  const [liste, relire] = useFileAValider(initial);
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
   // La carte choisie (la toile, `choisi`). Au téléphone, le détail ouvert (`ouvert`) prend la place de la liste ; il se
   // referme quand sa carte part.
@@ -163,14 +163,6 @@ export function EcranAValider({
   // leur réponse : une relecture venue entre-temps peut ôter la carte de la liste sans que son geste soit fini.
   const [enRoute, setEnRoute] = useState<Set<number>>(new Set());
   const [mailsEnRoute, setMailsEnRoute] = useState<Set<number>>(new Set());
-  // La barre compte la file relue dès la réponse, jamais par un effet sur la liste : Next garde l'écran caché et rejouerait
-  // l'effet au retour, avec la file d'avant.
-  const compterFile = useCompterFile();
-  const recevoir = useCallback((file: Carte[]) => {
-    setListe(file);
-    compterFile(file);
-  }, [compterFile]);
-  const relire = useRelecture<Carte[]>("/api/clone/a-valider", recevoir);
   const relireBrouillons = useRelecture<Brouillon[]>("/api/clone/brouillons", setBrouillons);
   const occuper = useCallback((id: number, oui: boolean, mail: boolean) => {
     setEnRoute((s) => basculer(s, id, oui));
@@ -304,14 +296,15 @@ export function EcranAValider({
       )}
     </div>
   );
-  // Les brouillons du premier service, à la suite de la file (ils ne sont pas dans la toile).
+  // Les brouillons du premier service, à la suite de la file (ils ne sont pas dans la toile). Leur clé et celle de leur colonne,
+  // les mêmes dans les deux mises en page : la file se vide ou se remplit sans perdre une correction ni un geste en route.
   const suite = (
-    <>
+    <Fragment key="suite">
       {brouillons?.map((b) => (
         <CarteBrouillon key={`${b.id}-${b.etat}`} brouillon={b} relire={relireBrouillons} />
       ))}
       {brouillons && <PreparerBrouillons relire={relireBrouillons} eteint={cloneAttend} />}
-    </>
+    </Fragment>
   );
   const fenetreAnnuler = (
     <Confirmer
@@ -382,10 +375,10 @@ export function EcranAValider({
     return (
       <div ref={racine} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-8 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4">
         <div className="flex flex-1 flex-col items-center justify-center gap-3">
-          <VisageClone className="size-24" />
+          <VisageClone place="milieu" className="size-24" />
           <h1 className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.rienAValider}</h1>
         </div>
-        <div className="mx-auto flex w-full max-w-[640px] flex-col gap-4">
+        <div key="colonne" className="mx-auto flex w-full max-w-[640px] flex-col gap-4">
           {zoneNote}
           {suite}
         </div>
@@ -401,7 +394,7 @@ export function EcranAValider({
       ref={racine}
       className="mx-auto grid min-h-0 w-full max-w-[1160px] flex-1 grid-cols-[340px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-6 p-8 @max-[700px]:flex @max-[700px]:flex-col @max-[700px]:gap-0 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4"
     >
-      <div className={`-m-[3px] flex min-h-0 flex-col gap-1 overflow-y-auto p-[3px] [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
+      <div key="colonne" className={`-m-[3px] flex min-h-0 flex-col gap-1 overflow-y-auto p-[3px] [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
         <h1 className={TITRE_A_VALIDER}>{TC.aValider}</h1>
         {groupes.map(({ cle: g, titre, l, corps }) => (
           <div key={g} className="mb-2 flex items-center justify-between gap-3 rounded-[14px] bg-c-carte p-3 text-c-texte" data-testid={`lot-${g}`}>
@@ -914,6 +907,11 @@ function DetailAValider({
           )}
           {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{relais === undefined ? TC.preparePar(par) : TC.prepareDApres(par, agents?.find((a) => a.id === relais)?.prenom ?? null)}</span>}
           {relais !== undefined && <span className="mt-1 block text-c-texte">{TC.relaisPrudence}</span>}
+          {c.signaux?.map((x) => (
+            <span key={x} className="mt-1 block text-c-texte" data-testid={`signal-${x}`}>
+              {TC.signaux[x]}
+            </span>
+          ))}
         </span>
       </div>
       <div className="flex flex-col gap-3 rounded-[14px] bg-c-creux px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">

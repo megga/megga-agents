@@ -26,6 +26,8 @@
     "ZONES_OUVERTES": "europe",
     "PLACES_GRATUITES": "1000",
     "MODE": "essai",
+    // La ligne Voix de la fiche, fermée en production (wrangler.jsonc), jouée ici.
+    "VOIX_AGENTS": "ouverte",
     "CLE_SESSION": "cle-de-session-e2e",
     "CLE_ANNUAIRE": "cle-annuaire-e2e",
     "CLE_ZONE_EUROPE": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",

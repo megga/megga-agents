@@ -9,12 +9,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { applicationCle, type ApplicationsRpc } from "../commun/applications";
 import { GESTES, GESTES_DU_TITULAIRE, GestesInvalides, identitesValides, IDENTITES, lireGeste, lireGestes, reservesConnus } from "../commun/gestes";
-import { besoinDuTitulaire, copieDuClone, PARTAGES, reserveAuTitulaire, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { besoinDuTitulaire, reserveAuTitulaire, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { PROFONDEUR_MAX, sansMessageInterne } from "../relais/src/composio";
+import { AVANT, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 /** W16 : la recherche HubSpot garde cinq fiches et ses champs nommés (coupe « hubspot_contacts »). */
@@ -191,8 +192,8 @@ describe("la table étendue : relue au chargement", () => {
 
   it("un workflow : une valeur lue remplit un champ « lus » du geste suivant, jamais un autre champ", () => {
     const graphe = (saisie: Json) => ({
-      id: "accounts-payable-agent.essai-w3",
-      metadata: { specialiste: "accounts-payable-agent", version: 1, source: "MEGGA" },
+      id: "essai-w3",
+      metadata: { metiers: ["comptabilite_finance"], sauf: [], version: 1, source: "MEGGA" },
       inputSchema: { type: "object", properties: { objet: { type: "string" }, fournisseur: { type: "string" }, compte: { type: "string" } } },
       outputSchema: { type: "object" },
       graph: [
@@ -214,11 +215,10 @@ describe("la table étendue : relue au chargement", () => {
     expect(() => verifier(g)).toThrow(WorkflowInvalide);
   });
 
-  it("les six workflows livrés, recopiés sous leurs spécialistes", () => {
+  it("les six workflows livrés, chacun offert à ses spécialistes d'avant", () => {
     for (const nom of ["tableau-publicite-semaine", "repondre-ticket", "rediger-post", "repondre-prospect", "relancer-prospect", "saisir-facture-fournisseur"]) {
-      const x = (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-      expect(x, nom).toBeDefined();
-      for (const s of x.specialistes as string[]) expect(WORKFLOWS.has(`${s}.${nom}`), `${s}.${nom}`).toBe(true);
+      expect(WORKFLOWS.has(nom), nom).toBe(true);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining([...AVANT[nom]]));
     }
   });
 });
@@ -266,7 +266,7 @@ describe("les workflows W3 dans l'interprète", () => {
 
   it("Zendesk : lancé par le titulaire, la lecture du ticket (son numéro, de l'entrée) part seule ; la réponse est proposée, puis part", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-zendesk@exemple.fr", "zendesk");
-    const r = await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "1234" });
+    const r = await lancer(titulaire, "repondre-ticket", { ticket: "1234" });
     expect(r).toMatchObject({ etat: "en_pause" });
     // Chaque argument de la lecture vient tel quel de l'entrée du titulaire : elle part sans demande, le numéro converti.
     expect(await executions()).toEqual([{ outil: "ZENDESK_GET_TICKET_COMMENTS", args: { ticket_id: 1234 } }]);
@@ -285,7 +285,7 @@ describe("les workflows W3 dans l'interprète", () => {
   it("Zendesk : un numéro de ticket qui n'est pas fait de chiffres est refusé au lancement, rien n'est proposé ni ne part", async () => {
     const { titulaire } = await titulaireAvec("w3-zendesk-mauvais@exemple.fr", "zendesk");
     // Refusé avant toute étape (relecture de W8), par la règle du pont.
-    expect(await lancer(titulaire, "customer-service.repondre-ticket", { ticket: "12; DROP" })).toEqual({ refus: "identifiant" });
+    expect(await lancer(titulaire, "repondre-ticket", { ticket: "12; DROP" })).toEqual({ refus: "identifiant" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
     expect(await lignes(titulaire, "SELECT nom, valeur FROM compteurs WHERE nom LIKE 'workflows_echecs_%'")).toEqual([]);
     expect(await executions()).toEqual([]);
@@ -293,7 +293,7 @@ describe("les workflows W3 dans l'interprète", () => {
 
   it("LinkedIn : l'auteur lu du compte connecté, la publication toujours proposée ; une identité illisible fait échouer", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-linkedin@exemple.fr", "linkedin");
-    const r = await lancer(titulaire, "marketing-linkedin-content-creator.rediger-post", { sujet: "Notre nouvel atelier" });
+    const r = await lancer(titulaire, "rediger-post", { sujet: "Notre nouvel atelier" });
     expect(r).toMatchObject({ etat: "en_pause" });
     expect((await executions()).map((x) => x.outil)).toEqual(["LINKEDIN_GET_MY_INFO"]);
     const [p] = await propositions(titulaire, r.id);
@@ -306,7 +306,7 @@ describe("les workflows W3 dans l'interprète", () => {
 
     await regler({ w3: { personne: "pas un id" } });
     const autre = await titulaireAvec("w3-linkedin-illisible@exemple.fr", "linkedin");
-    const r2 = await lancer(autre.titulaire, "marketing-linkedin-content-creator.rediger-post", { sujet: "Atelier" });
+    const r2 = await lancer(autre.titulaire, "rediger-post", { sujet: "Atelier" });
     expect(r2.etat).toBe("echec");
     expect(await propositions(autre.titulaire, r2.id)).toEqual([]);
     expect((await executions()).map((x) => x.outil)).toEqual(["LINKEDIN_GET_MY_INFO"]);
@@ -315,7 +315,7 @@ describe("les workflows W3 dans l'interprète", () => {
   it("QuickBooks : montant, date et numéro lus du mail, montrés dans la proposition ; le fournisseur et le compte de l'entrée", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-quickbooks@exemple.fr", "quickbooks");
     await recu(titulaire, "Compta <factures@fournisseur.example>", "Facture F-2026-118", `Votre facture. ${extrait({ montant: 1250.5, date: "2026-12-01", numero: "F-2026-118" })}`);
-    const r = await lancer(titulaire, "accounts-payable-agent.saisir-facture-fournisseur", { objet: "Facture", fournisseur: "56", compte: "7" });
+    const r = await lancer(titulaire, "saisir-facture-fournisseur", { objet: "Facture", fournisseur: "56", compte: "7" });
     expect(r).toMatchObject({ etat: "en_pause" });
     // Jamais exécutée seule : après un contenu lu.
     expect(await executions()).toEqual([]);
@@ -337,7 +337,7 @@ describe("les workflows W3 dans l'interprète", () => {
   it("HubSpot : le contact proposé avec les noms lus et l'adresse de l'entrée, puis la réponse au prospect proposée", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-prospect@exemple.fr", "hubspot");
     await recu(titulaire, "Léa Martin <lea@prospect.example>", "Votre offre", `Bonjour, quels sont vos tarifs ? ${extrait({ prenom: "Léa", nom: "Martin" })}`);
-    const r = await lancer(titulaire, "sales-outbound-strategist.repondre-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" });
+    const r = await lancer(titulaire, "repondre-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" });
     expect(r).toMatchObject({ etat: "en_pause" });
     const [p] = await propositions(titulaire, r.id);
     expect(p).toMatchObject({ outil: "t_c-hubspot__HUBSPOT_CREATE_CONTACT", motif: "contenu" });
@@ -350,7 +350,7 @@ describe("les workflows W3 dans l'interprète", () => {
 
   it("HubSpot : la relance lit la fiche seule (l'adresse de l'entrée), propose le mail, puis la tâche de suivi", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-relance@exemple.fr", "hubspot");
-    const r = await lancer(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" });
+    const r = await lancer(titulaire, "relancer-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" });
     expect(r).toMatchObject({ etat: "en_pause" });
     // L'adresse, une donnée personnelle pour le filtre du sas, vient telle quelle de l'entrée du titulaire : elle part seule.
     expect(await executions()).toEqual([{ outil: "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", args: { query: "lea@prospect.example", ...RECHERCHE_HUBSPOT } }]);
@@ -369,8 +369,8 @@ describe("les workflows W3 dans l'interprète", () => {
   it("HubSpot : la tâche de suivi, une échéance à sept jours tirée de l'horloge, la constante de la table", async () => {
     const { titulaire } = await titulaireAvec("w3-tache@exemple.fr", "hubspot");
     const g = {
-      id: "sales-outbound-strategist.essai-tache",
-      metadata: { specialiste: "sales-outbound-strategist", version: 1, source: "MEGGA" },
+      id: "essai-tache",
+      metadata: { metiers: ["vente"], sauf: [], version: 1, source: "MEGGA" },
       inputSchema: { type: "object", properties: { sujet: { type: "string" } } },
       outputSchema: { type: "object" },
       graph: [
@@ -398,7 +398,7 @@ describe("les workflows W3 dans l'interprète", () => {
 
   it("Google Ads : lancé par le titulaire, la requête de la table part seule ; le résumé va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-ads@exemple.fr", "googleads");
-    const r = await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" });
+    const r = await lancer(titulaire, "tableau-publicite-semaine", { sujet: "Publicité : la semaine" });
     const [x] = await executions();
     expect(x.outil).toBe("GOOGLEADS_SEARCH_GAQL");
     expect(x.args.query).toMatch(/^SELECT campaign\.name, .* DURING LAST_7_DAYS ORDER BY metrics\.cost_micros DESC LIMIT 50$/);
@@ -419,8 +419,8 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   /** Un workflow d'essai du spécialiste du service client, vérifié, livré le temps d'un essai. */
   async function avec<T>(nom: string, graph: Json[], properties: Json, f: (id: string) => Promise<T>): Promise<T> {
     const g = {
-      id: `customer-service.essai-${nom}`,
-      metadata: { specialiste: "customer-service", version: 1, source: "MEGGA" },
+      id: `essai-${nom}`,
+      metadata: { metiers: ["support"], sauf: [], version: 1, source: "MEGGA" },
       inputSchema: { type: "object", properties },
       outputSchema: { type: "object" },
       graph,
@@ -446,7 +446,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   it("la défense de l'interprète, par un appel direct sans le titulaire : le workflow livré est refusé ; un graphe sans la marque, sa lecture proposée, rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w3-ads-routine@exemple.fr", "googleads");
     // Le workflow livré lit une application en premier : le titulaire seul le lance (metadata.parLeTitulaire, W6).
-    expect(await lancer(titulaire, "paid-media-ppc-strategist.tableau-publicite-semaine", { sujet: "Publicité : la semaine" }, false)).toEqual({ refus: "titulaire" });
+    expect(await lancer(titulaire, "tableau-publicite-semaine", { sujet: "Publicité : la semaine" }, false)).toEqual({ refus: "titulaire" });
     // Le même premier pas, dans un graphe sans la marque : l'interprète propose la lecture.
     await avec("routine", [depuis("sujet", { initData: true, path: "sujet" }), geste("publicite__rapport")], { sujet: { type: "string" } }, async (id) => {
       const r = await lancer(titulaire, id, { sujet: "Publicité : la semaine" }, false);
@@ -460,8 +460,8 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   it("la même lecture, lancée par un agent : le workflow livré est refusé ; un graphe sans la marque, sa lecture proposée, rien ne part", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-zendesk-agent@exemple.fr", "zendesk");
     expect((await appel("/agents", jeton, { prenom: "Inès", specialite: { catalogue: "customer-service" }, outils: ["chercher_mails"] })).statut).toBe(201);
-    const droits = { agent: 2, droits: { outils: [], applications: ["zendesk"], lecture: false } };
-    expect(await lancerPar(titulaire, "customer-service.repondre-ticket", { ticket: "1234" }, droits)).toEqual({ refus: "titulaire" });
+    const droits = { agent: 2, specialiste: "customer-service", droits: { outils: [], applications: ["zendesk"], lecture: false } };
+    expect(await lancerPar(titulaire, "repondre-ticket", { ticket: "1234" }, droits)).toEqual({ refus: "titulaire" });
     await avec("agent", [depuis("ticket", { initData: true, path: "ticket" }), geste("support_client__lire_ticket")], { ticket: { type: "string" } }, async (id) => {
       const r = await lancerPar(titulaire, id, { ticket: "1234" }, droits);
       expect(r).toMatchObject({ etat: "en_pause" });
@@ -504,7 +504,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
       depuis("courriel", { step: "cle", path: "cle" }),
       geste("crm__chercher_contact"),
     ];
-    expect(() => verifier({ id: "customer-service.essai-lu", metadata: { specialiste: "customer-service", version: 1, source: "MEGGA" }, inputSchema: { type: "object", properties: {} }, outputSchema: { type: "object" }, graph: extraction })).toThrow(WorkflowInvalide);
+    expect(() => verifier({ id: "essai-lu", metadata: { metiers: ["support"], sauf: [], version: 1, source: "MEGGA" }, inputSchema: { type: "object", properties: {} }, outputSchema: { type: "object" }, graph: extraction })).toThrow(WorkflowInvalide);
     expect(await executions()).toEqual([]);
   });
 
@@ -557,7 +557,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
       expect(await propositions(titulaire, routine.id)).toEqual([]);
       expect((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = 'workflows_echecs_contenu_recu'"))[0]?.valeur).toBe(1);
       expect((await appel("/agents", jeton, { prenom: "Inès", specialite: { catalogue: "customer-service" }, outils: ["chercher_mails"] })).statut).toBe(201);
-      await proposee(await lancerPar(titulaire, id, { courriel: ADR }, { agent: 2, droits: { outils: [], applications: ["hubspot"], lecture: false } }), "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "agent");
+      await proposee(await lancerPar(titulaire, id, { courriel: ADR }, { agent: 2, specialiste: "customer-service", droits: { outils: [], applications: ["hubspot"], lecture: false } }), "HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA", "agent");
     });
     const mails = [{ type: "mapping", id: "demande-prepare", mapConfig: JSON.stringify({ requete: { template: "offre" } }) }, { type: "tool", id: "demande", toolId: "clone_chercher_mails" }];
     await avec("adresse-apres-lu", [...mails, depuis("courriel", { initData: true, path: "courriel" }), geste("crm__chercher_contact")], { courriel: { type: "string" } }, async (id) =>
@@ -586,7 +586,7 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
 
   it("lancé par le clone : seule une valeur que le titulaire a tapée fait partir la lecture ; une adresse tirée de son dossier est proposée", async () => {
     const { titulaire } = await titulaireAvec("w3-tapee@exemple.fr", "hubspot");
-    const RELANCE = "sales-outbound-strategist.relancer-prospect";
+    const RELANCE = "relancer-prospect";
     const lea = { courriel: "lea@prospect.example", objet: "offre", sujet: "Notre échange" };
     const parLeClone = (texte: string, entree: Json = lea) =>
       dans(titulaire, async (m) => {
@@ -660,15 +660,11 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
   });
 
   it("rediger-post n'est offert à aucune routine, ni lancé par elle ; le titulaire le voit", async () => {
-    const copies = [...WORKFLOWS.values()].filter((g) => g.id.endsWith(".rediger-post"));
-    expect(copies.length).toBeGreaterThan(0);
-    for (const g of copies) {
-      // Depuis A4, la communauté, le tableau et l'image passent de l'entrée à des champs hors des textes libres : le post a
-      // besoin du titulaire. Il lui était déjà réservé, parce qu'il publie en son nom.
-      expect(besoinDuTitulaire(g), g.id).toBe(true);
-      expect(reserveAuTitulaire(g), g.id).toBe(true);
-    }
-    const clone = copies.find((g) => copieDuClone(g))!;
+    const clone = WORKFLOWS.get("rediger-post")!;
+    // Depuis A4, la communauté, le tableau et l'image passent de l'entrée à des champs hors des textes libres : le post a
+    // besoin du titulaire. Il lui était déjà réservé, parce qu'il publie en son nom.
+    expect(besoinDuTitulaire(clone)).toBe(true);
+    expect(reserveAuTitulaire(clone)).toBe(true);
     const { titulaire } = await inscrire("w3-routine-post@exemple.fr");
     const droits = { outils: [], applications: ["linkedin"], lecture: false };
     const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
@@ -677,14 +673,14 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
       const v = m as unknown as VraiMagasin;
       const offerts = [
         ...enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
-        ...copies.flatMap((g) => enumDe(workflows.lanceur(v, g.metadata.specialiste, droits, { sansLeTitulaire: true }))),
+        ...offertA(clone.id).flatMap((s) => enumDe(workflows.lanceur(v, s, droits, { sansLeTitulaire: true }))),
       ];
       const x = await workflows.lanceur(v)!.executer(
         { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: clone.id, entree: { sujet: "Atelier" } } }, routine as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
       );
       return { offerts, titulaire: enumDe(workflows.lanceur(v)), actions: x.actions };
     });
-    expect(r.offerts.filter((x) => x.endsWith(".rediger-post"))).toEqual([]);
+    expect(r.offerts).not.toContain(clone.id);
     expect(r.titulaire).toContain(clone.id);
     expect(r.actions).toEqual([{ outil: "lancer_workflow", decision: "refuser", raison: "titulaire" }]);
     // Lancé sans lui hors du lanceur : refusé aussi.

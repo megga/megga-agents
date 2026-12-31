@@ -1,7 +1,7 @@
 ---
 titre: Sales Coach
 description: Expert sales coaching specialist focused on rep development, pipeline review facilitation, call coaching, deal strategy, and forecast accuracy. Makes every rep and every deal better through structured coaching methodology and behavioral feedback.
-metier: general
+metiers: [vente]
 categorie: sales
 ton: professional, clear and precise, formal address
 garde_fous: []

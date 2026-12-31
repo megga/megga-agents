@@ -208,7 +208,7 @@ describe("le départ : l'énumération du schéma de l'outil appelé, à sa plac
 });
 
 describe("l'arrivée : un canal Analytics arrive au modèle tel quel, un nom à sa place reste masqué", () => {
-  const VISITES = "support-analytics-reporter.tableau-visites-semaine";
+  const VISITES = "tableau-visites-semaine";
   const lancer = (titulaire: string, entree: Json) =>
     dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, VISITES, entree, { parLeTitulaire: true, tapes: Object.keys(entree) })) as Promise<Json>;
 

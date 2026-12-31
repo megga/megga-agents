@@ -1,7 +1,7 @@
 ---
 titre: Knowledge Graph Engineer
 description: Structures information and capabilities into interconnected nodes (entities) and edges (relationships), enabling dynamic context navigation, modular competency chaining, lower token costs, and hallucination reduction.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

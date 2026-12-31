@@ -67,9 +67,9 @@ import { TC } from "@/lib/textes-clone";
 const INTERDITS = new Set(["0bb9de1b4e0c41ad", "10246bec2acecc72", "1482ed8cb020657c", "1addfc7201a8cb5d", "20d03b49f4243f7e", "2afda9d3420b7d7c", "2e3feb56f9c44125", "31d1b3d540ecf852", "36559dbb5a19a736", "3aa96e1e7c0afce9", "51ffdbdfb1f47f09", "59de2fe6bbcefc57", "5d72436256ada538", "64c1d2e9654377e5", "6f7ac1823da81d2e", "71e6d3836a653d5b", "72e8088a05b38ae3", "76e3c7bfe641ea12", "7d3194f79e645c42", "7f871cbf905f6e0c", "86b3f5bfc9b5d3f7", "98e3aa01fc64e00f", "9e365138bc2227d9", "add92b9cde2bdbf3", "ae679821f0649c15", "b207a34b47f7e932", "b23b068c8142639b", "b93006774cbdd4b2", "bbbb6b746b182bdf", "c92b65b13278b26f", "cdfddae0790110a0", "d1e75aca758154ee", "d44dcb440c54129b", "d53f78debfae1a1e", "e1517be14d06cdb7", "e26253ee9ba2b3be", "e5f29dca60cd4157", "e853b4e183ed0870", "ea3a5cbfec3a098b", "ebf5bcd5ff74022c", "f8849d864257947c", "f9afaef173eda770", "ff1028b517da85bd"]);
 
 describe("les réponses gardées", () => {
-  it("partent de rien : aucun clone, aucun outil coché, les trois protections, « Votre métier »", () => {
+  it("partent de rien : aucun clone, aucun outil coché, les trois protections, la présentation", () => {
     expect(vides()).toEqual({
-      etape: "metier",
+      etape: "presentation",
       clone: null,
       nom: "",
       travail: "",
@@ -122,7 +122,7 @@ describe("les réponses gardées", () => {
     expect(lireReponses(JSON.stringify({ etape: "outils", version: 4 })).etape).toBe("metier");
     expect(lireReponses(JSON.stringify({ etape: "outils", version: 2 })).etape).toBe("outils");
     expect(lireReponses(JSON.stringify({ etape: "outils", version: 3 })).etape).toBe("outils");
-    expect(lireReponses(JSON.stringify({ etape: "7", version: 3 })).etape).toBe("metier");
+    expect(lireReponses(JSON.stringify({ etape: "7", version: 3 })).etape).toBe("presentation");
   });
 
   it("ramènent les numéros passés de l'ancien parcours et de la version 2 à ceux de K", () => {
@@ -148,7 +148,7 @@ describe("les réponses gardées", () => {
         regles: ["payer", "tout_faire", "accepter_rdv"],
       }),
     );
-    expect(r.etape).toBe("metier");
+    expect(r.etape).toBe("presentation");
     expect(r.clone).toBeNull();
     expect(r.nom).toHaveLength(40);
     expect(r.travail).toBe("");
@@ -167,7 +167,8 @@ describe("les réponses gardées", () => {
 
 describe("le passage d'un écran à l'autre", () => {
   it("donne à chaque écran son adresse, l'avatar sous « Votre clone »", () => {
-    expect(["metier", "outils", "clone", "avatar", "limites", "portrait"].map((e) => adresseDe(e as "metier"))).toEqual([
+    expect(["presentation", "metier", "outils", "clone", "avatar", "limites", "portrait"].map((e) => adresseDe(e as "metier"))).toEqual([
+      "/clone/premiers-pas/presentation",
       "/clone/premiers-pas/metier",
       "/clone/premiers-pas/outils",
       "/clone/premiers-pas/clone",
@@ -178,13 +179,14 @@ describe("le passage d'un écran à l'autre", () => {
   });
 
   it("lit l'écran d'une adresse seulement s'il existe ; l'adresse seule reprend là où l'on s'était arrêté", () => {
-    for (const e of ["metier", "outils", "clone", "limites", "portrait"]) expect(etapeDeLAdresse(`/clone/premiers-pas/${e}`)).toBe(e);
+    for (const e of ["presentation", "metier", "outils", "clone", "limites", "portrait"]) expect(etapeDeLAdresse(`/clone/premiers-pas/${e}`)).toBe(e);
     expect(etapeDeLAdresse("/clone/premiers-pas/clone/avatar")).toBe("avatar");
     for (const v of [null, undefined, "", "/clone/premiers-pas", "/clone/premiers-pas/", "/clone/premiers-pas/pret", "/clone/premiers-pas/avatar", "/clone/premiers-pas/outils/avatar", "/clone/premiers-pas/1", "/clone/essai"])
       expect(etapeDeLAdresse(v), String(v)).toBeNull();
   });
 
-  it("va d'un écran au suivant : le métier, les outils, le clone (ou son avatar), les limites, puis le portrait", () => {
+  it("va d'un écran au suivant : la présentation, le métier, les outils, le clone (ou son avatar), les limites, puis le portrait", () => {
+    expect(suivante("presentation")).toBe("metier");
     expect(suivante("metier")).toBe("outils");
     expect(suivante("outils")).toBe("clone");
     expect(suivante("clone")).toBe("limites");
@@ -192,7 +194,7 @@ describe("le passage d'un écran à l'autre", () => {
     expect(suivante("limites")).toBe("portrait");
     // La construction suit le portrait, à la même adresse.
     expect(suivante("portrait")).toBeNull();
-    expect(["metier", "outils", "clone", "avatar", "limites"].some((e) => apresEnvoi(e as "metier"))).toBe(false);
+    expect(["presentation", "metier", "outils", "clone", "avatar", "limites"].some((e) => apresEnvoi(e as "metier"))).toBe(false);
     expect(apresEnvoi("portrait")).toBe(true);
   });
 
@@ -532,17 +534,19 @@ describe("le portrait, le clone se construit (toile O7-Analyse, dans la coquille
       createElement(Construire, { utilisateur: "u1", dejaParties: true, envoyer: async () => ({ panne: true as const }), terminer: async () => true, revenir: () => {}, ailleurs: () => {}, ...p }),
     );
   const IMAGE = "data:image/png;base64,AAAA";
-  /** La vignette du clone, au-dessus des étapes. */
+  /** La vignette d'un avatar importé, au-dessus des étapes. */
   const VIGNETTE = '<span aria-hidden="true" class="grid size-14';
   /** Ce que la vignette contient. */
   const dans = (h: string) => h.slice(h.indexOf(VIGNETTE), h.indexOf("</span>", h.indexOf(VIGNETTE)));
 
-  it("montre la mascotte choisie dans sa vignette, le titre en h1 dans la colonne de la coquille", () => {
+  it("ne redit pas la mascotte dans une vignette : elle est en grand dans la coquille ; le titre en h1 dans la colonne", () => {
     const h = rendre({ nom: "Nilo", mascotte: "Nilo", avatar: null });
     expect(h).toMatch(/<h1 tabindex="-1" class="ob-titre">Nilo se construit<\/h1>/);
     expect(h).toContain('<main class="ob-col"');
-    expect(dans(h)).toContain("<img");
-    expect(dans(h)).not.toContain(IMAGE);
+    expect(h).not.toContain(VIGNETTE);
+    expect(h).not.toContain("<img");
+    // La carte commence par les étapes : aucun bloc vide à la place.
+    expect(h).toMatch(/<div class="ob-contenu"><ul /);
   });
 
   it("montre l'image de l'avatar dans sa vignette", () => {

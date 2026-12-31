@@ -11,12 +11,14 @@ import { GarderOffreVoulue } from "../inscription/offre-voulue";
 // écran à l'autre). L'offre venue du site (?offre=pro&rythme=an, que « Votre essai » passe à un onboarding pas fini, lot O6)
 // est gardée dans ce navigateur jusqu'à l'écran 8 ; le parcours retire ensuite la recherche de l'adresse.
 
-/** L'étape de chaque écran, dans la liste (K et le repli ont les mêmes noms après l'inscription). */
+/** L'étape de chaque écran, dans la liste (K et le repli ont les mêmes noms après l'inscription) ; la présentation n'y est pas. */
 const PLACES = { metier: 2, outils: 3, clone: 4, avatar: 4, limites: 5, portrait: 6 } as const;
 
 export async function generateMetadata(): Promise<Metadata> {
   const { etape: e } = ecranDemande(await headers());
-  return e ? { title: { absolute: TC.onboarding.titreOnglet(TC.onboarding.listeK[PLACES[e]]) } } : {};
+  if (!e) return {};
+  const nom = e === "presentation" ? TC.premiersPas.presentation.onglet : TC.onboarding.listeK[PLACES[e]];
+  return { title: { absolute: TC.onboarding.titreOnglet(nom) } };
 }
 
 export default async function PagePremiersPas() {

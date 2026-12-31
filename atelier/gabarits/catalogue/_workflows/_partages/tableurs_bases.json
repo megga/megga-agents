@@ -1,17 +1,8 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "ajouter-ligne",
-    "specialistes": [
-      "data-consolidation-agent",
-      "sales-data-extraction-agent",
-      "project-management-experiment-tracker",
-      "finance-fpa-analyst",
-      "specialized-pricing-analyst",
-      "gis-analyst",
-      "marketing-x-twitter-intelligence-analyst",
-      "accounts-payable-agent",
-      "finance-bookkeeper-controller"
-    ],
+    "metiers": ["vente", "comptabilite_finance", "marketing", "projet", "technique"],
+    "sauf": ["finance-tax-strategist", "legal-billing-time-tracking"],
     "workflow": {
       "description": "Ajouter une ligne : proposer de l'ajouter, avec les colonnes et les valeurs données, dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché ; dans Google Sheets, l'onglet du classeur donné, chaque colonne désignée par sa lettre.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -52,27 +43,8 @@
   },
   {
     "nom": "rapport-table",
-    "specialistes": [
-      "support-analytics-reporter",
-      "data-consolidation-agent",
-      "sales-data-extraction-agent",
-      "report-distribution-agent",
-      "academic-statistician",
-      "finance-financial-analyst",
-      "finance-fpa-analyst",
-      "support-finance-tracker",
-      "sales-pipeline-analyst",
-      "specialized-pricing-analyst",
-      "project-management-experiment-tracker",
-      "operations-manager",
-      "gis-analyst",
-      "gis-spatial-data-scientist",
-      "marketing-x-twitter-intelligence-analyst",
-      "engineering-data-visualization-engineer",
-      "support-executive-summary-generator",
-      "testing-test-results-analyzer",
-      "chief-financial-officer"
-    ],
+    "metiers": ["vente", "comptabilite_finance", "marketing", "projet", "technique"],
+    "sauf": ["finance-tax-strategist", "legal-billing-time-tracking"],
     "workflow": {
       "description": "Faire le rapport d'une table : lire ses cent premières lignes (la base et la table telles que le titulaire les a écrites) dans l'outil de bases branché, sans pièces jointes ni listes, envoyer la synthèse au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -111,12 +83,8 @@
   },
   {
     "nom": "echeances-table",
-    "specialistes": [
-      "esg-sustainability-officer",
-      "finance-tax-strategist",
-      "legal-billing-time-tracking",
-      "finance-bookkeeper-controller"
-    ],
+    "metiers": ["juridique_fiduciaire", "comptabilite_finance"],
+    "sauf": [],
     "workflow": {
       "description": "Les échéances d'une table : lire ses cent premières lignes (la base et la table telles que le titulaire les a écrites) dans l'outil de bases branché, puis envoyer au titulaire par e-mail les dates qui tombent d'ici le nombre de jours donné ; rien n'est envoyé s'il n'y en a aucune.",
       "metadata": {
@@ -221,8 +189,13 @@
   },
   {
     "nom": "calendrier-editorial",
-    "specialistes": [
-      "paid-media-paid-social-strategist"
+    "metiers": ["marketing"],
+    "sauf": [
+      "marketing-x-twitter-intelligence-analyst",
+      "paid-media-auditor",
+      "paid-media-ppc-strategist",
+      "paid-media-search-query-analyst",
+      "support-analytics-reporter"
     ],
     "workflow": {
       "description": "Le calendrier éditorial : tirer les publications du texte donné, vingt au plus, et proposer pour chacune une ligne (date, canal, titre, texte) dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché ; dans Google Sheets, l'onglet du classeur donné, chaque colonne désignée par sa lettre.",
@@ -355,17 +328,8 @@
   },
   {
     "nom": "chercher-ligne",
-    "specialistes": [
-      "support-analytics-reporter",
-      "finance-bookkeeper-controller",
-      "accounts-payable-agent",
-      "sales-data-extraction-agent",
-      "data-consolidation-agent",
-      "gis-analyst",
-      "project-management-experiment-tracker",
-      "operations-manager",
-      "legal-billing-time-tracking"
-    ],
+    "metiers": ["vente", "comptabilite_finance", "marketing", "projet", "technique"],
+    "sauf": ["finance-tax-strategist"],
     "workflow": {
       "description": "Chercher une ligne : lire les vingt premières lignes dont la colonne donnée a la valeur donnée, dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché, envoyer le résumé au titulaire par e-mail.",
       "metadata": {
@@ -447,16 +411,8 @@
   },
   {
     "nom": "mettre-a-jour-ligne",
-    "specialistes": [
-      "data-consolidation-agent",
-      "finance-bookkeeper-controller",
-      "gis-analyst",
-      "project-management-experiment-tracker",
-      "project-management-studio-operations",
-      "sales-data-extraction-agent",
-      "support-finance-tracker",
-      "legal-billing-time-tracking"
-    ],
+    "metiers": ["vente", "comptabilite_finance", "projet", "technique"],
+    "sauf": ["finance-tax-strategist"],
     "workflow": {
       "description": "Mettre à jour une ligne : proposer de changer, avec les colonnes et les valeurs données, la ligne donnée de la table et de la base données (telles que le titulaire les a écrites) dans l'outil de bases branché.",
       "metadata": {
@@ -558,4 +514,4 @@
       ]
     }
   }
-]
+] }

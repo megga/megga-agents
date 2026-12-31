@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { auClone } from "@/lib/clone";
 import { etapeClone, PAGE_SECURITE } from "@/lib/clone-garde";
 import { ADRESSE_PLACE, COOKIE_OFFRE, doitChoisir, lireCookieOffre, offreVoulue, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
-import { borne, etatDuClone, paiementDuClone } from "@/lib/clone-profil";
+import { borne, etatDuClone, paiementDuClone, profilDeLaPorte } from "@/lib/clone-profil";
 import { GarderOffreVoulue } from "../inscription/offre-voulue";
 import { EcranEssai } from "./offres";
 
@@ -32,7 +32,7 @@ export default async function PageEssai({ searchParams }: PageProps<"/clone/essa
     }
     redirect(ADRESSE_PLACE.logiciel);
   }
-  const [etat, p] = await Promise.all([etatDuClone(titulaire), paiementDuClone(titulaire)]);
+  const [etat, p, profil] = await Promise.all([etatDuClone(titulaire), paiementDuClone(titulaire), profilDeLaPorte(titulaire)]);
   const parAdresse = offreVoulue({ offre, rythme });
   const place = placeDuTitulaire(termineDe(etat), p);
   // L'onboarding pas fini : il reprend, l'offre de l'adresse avec lui (sa page la garde pour l'écran 8).
@@ -44,7 +44,7 @@ export default async function PageEssai({ searchParams }: PageProps<"/clone/essa
   return (
     <>
       {parAdresse && <GarderOffreVoulue offre={parAdresse.offre} rythme={parAdresse.rythme} />}
-      <EcranEssai key={e.utilisateur} utilisateur={e.utilisateur} prenom={e.prenom} paiement={p} voulue={voulue} />
+      <EcranEssai key={e.utilisateur} utilisateur={e.utilisateur} prenom={e.prenom} paiement={p} voulue={voulue} mascotte={profil?.mascotte ?? null} />
     </>
   );
 }

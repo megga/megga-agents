@@ -1,7 +1,7 @@
 ---
 titre: Cartography Designer
 description: Map aesthetics specialist who designs beautiful, readable, and effective maps, color theory, typography, label placement, basemap selection, and visual hierarchy for both print and web.
-metier: general
+metiers: []
 categorie: gis
 ton: professional, clear and precise, formal address
 garde_fous: []

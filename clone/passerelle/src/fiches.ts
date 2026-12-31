@@ -1,0 +1,13 @@
+// Les fiches des règles par pays (commun/regles.json) dans les résultats d'outils : un texte de MEGGA, sans rien du titulaire, comme
+// un gabarit du catalogue (catalogue.ts). Une loi parle de tribunal, d'avocat ou de diagnostic : sans cela, la lire ferait passer
+// la tâche en classe A. Le résultat entier doit être celui d'une fiche, au caractère près ; un mot de plus, et il se juge comme
+// tout texte. Qui le recopie n'y gagne rien : il n'a écrit que notre fiche.
+
+import { contenuFiche, LIVREES } from "../../commun/regles-pays";
+import { neutraliserJetons } from "./pseudonymes";
+
+// Une fiche qui porte un jeton (« [ADRESSE_1] ») n'en est jamais : recopié par le modèle, il prendrait la vraie valeur au retour.
+// noyau/regles.py la refuse déjà.
+const CONNUES = new Set(LIVREES.flatMap((f) => [contenuFiche(f, false), contenuFiche(f, true)]).filter((c) => neutraliserJetons(c) === c));
+
+export const estFiche = (contenu: unknown): boolean => typeof contenu === "string" && CONNUES.has(contenu);

@@ -1,7 +1,7 @@
 ---
 titre: Incident Response Commander
 description: Expert incident commander specializing in production incident management, structured response coordination, post-mortem facilitation, SLO/SLI tracking, and on-call process design for reliable engineering organizations.
-metier: general
+metiers: [technique, projet]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -288,7 +288,7 @@ export async function attente(m: Magasin) {
   const annu = await annuaire(m);
   const surs = new Map<string, boolean>();
   const l = [];
-  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null }>(
+  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null; signaux: string | null }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' AND expire_le > ? ORDER BY id",
     Date.now(),
   )) {
@@ -309,6 +309,8 @@ export async function attente(m: Magasin) {
       apercu: apercuLu,
       cause: await causeDe(m, v.tache, annu).catch(() => null),
       motif: v.motif,
+      // Ce que la carte dit de vérifier (moteur.ts, signaux).
+      ...(v.signaux ? { signaux: v.signaux.split(",") } : {}),
       raison: v.raison,
       // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé.
       lot: v.motif === "reglage" && !!surs.get(g) && !repos(m, agent),

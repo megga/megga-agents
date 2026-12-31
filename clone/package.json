@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "construire-passerelle": "esbuild passerelle/src/index.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser,import --external:cloudflare:* --external:node:* --target=es2022 --outfile=.essai/passerelle/index.js --log-level=warning",
+    "construire-passerelle": "esbuild test/passerelle-essai.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser,import --external:cloudflare:* --external:node:* --target=es2022 --outfile=.essai/passerelle/index.js --log-level=warning",
     "construire-relais": "esbuild relais/src/index.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser,import --external:cloudflare:* --external:node:* --target=es2022 --outfile=.essai/relais/index.js --log-level=warning",
     "construire-applications": "wrangler deploy --dry-run -c applications/a.jsonc --outdir \"$PWD/.essai/applications-a\" && wrangler deploy --dry-run -c applications/b.jsonc --outdir \"$PWD/.essai/applications-b\" && esbuild test/applications-sortie.ts --bundle --format=esm --platform=neutral --main-fields=module,main --conditions=workerd,worker,browser,import --external:cloudflare:* --external:node:* --target=es2022 --outfile=.essai/applications-sortie/index.js --log-level=warning",
     "test": "npm run construire-passerelle && npm run construire-relais && npm run construire-applications && vitest run && node --test outils/*.test.mjs",
@@ -49,7 +49,7 @@
     "unpdf": "2.2.3"
   },
   "overrides": {
-    "ws": "8.23.1",
+    "ws": "8.23.4",
     "axios": "1.22.0",
     "zod": "4.6.7",
     "form-data": "4.0.6",

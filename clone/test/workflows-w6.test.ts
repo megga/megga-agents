@@ -11,10 +11,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { FORMES_FERMEES, gesteDe, GestesInvalides, lireGeste, lireGestes, TEXTE_LIBRE_OUTIL, TEXTE_LIBRE_PAR_APPLICATION, uuidAvecTirets } from "../commun/gestes";
 import { definition, specialiste } from "../commun/specialistes";
-import { copieDuClone, litUneApplication, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { litUneApplication, reserveAuTitulaire, toutesLesEtapes, verifier, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { AVANT, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import { marqueDesLisants, verifierChacun } from "./invariants";
 
@@ -95,7 +96,7 @@ const UUID_EQUIPE = "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f";
 const UUID_PAGE = "9f8e7d6c-5b4a-4321-8fed-cba987654321";
 const W6 = ["relancer-impaye", "relancer-ticket", "resume-canaux", "taches-compte-rendu", "compte-rendu", "compte-rendu-document", "fiche-avant-rendez-vous", "repondre-litige"];
 const LITIGE_TAPE = "dp_1QaZ2wSx3EdC";
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+const partage = entreeDe;
 /** Les gestes d'un workflow, dans l'ordre du graphe. */
 const gestesDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" && gesteDe(e.toolId) ? [gesteDe(e.toolId)!] : []));
 /** Les outils d'un workflow, dans l'ordre du graphe. */
@@ -260,56 +261,55 @@ describe("la table de W6 : relue au chargement", () => {
 });
 
 describe("les workflows de W6 : relus au chargement", () => {
-  it("chacun recopié sous ses spécialistes, réservé au titulaire ; le premier spécialiste porte la copie du clone", () => {
+  it("chacun offert à ses spécialistes, réservé au titulaire", () => {
     for (const nom of W6) {
       const x = partage(nom);
       expect(x, nom).toBeDefined();
-      for (const [i, s] of (x.specialistes as string[]).entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
+      for (const s of AVANT[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
         expect(reserveAuTitulaire(g), g.id).toBe(true);
-        expect(copieDuClone(g), g.id).toBe(i === 0);
       }
     }
     // Deux spécialistes rattachés en fin de liste (workflows-rattachements.test.ts) ; deux retirés par le bloc RF du plan 29.
-    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
+    expect(offertA("relancer-impaye")).toEqual(expect.arrayContaining(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]));
     // W9 : deux spécialistes rattachés en fin de liste ; le bloc RF retire chief-financial-officer et ajoute engineering-payments-billing-engineer.
-    expect(partage("repondre-litige").specialistes).toEqual([
-      "finance-bookkeeper-controller", "support-finance-tracker", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer",
-    ]);
+    expect(offertA("repondre-litige")).toEqual(expect.arrayContaining([
+      "finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer",
+    ]));
     // La fiche avant un rendez-vous : des spécialistes de la famille CRM seulement.
     const fiche = ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller", "sales-deal-strategist"];
-    expect(partage("fiche-avant-rendez-vous").specialistes).toEqual(fiche);
+    expect(offertA("fiche-avant-rendez-vous")).toEqual(expect.arrayContaining(fiche));
     for (const s of fiche) expect(specialiste(definition(), s)!.familles_applications, s).toContain("crm");
     // Fixer un rendez-vous s'ouvre au recrutement et à l'intégration des nouveaux employés.
-    expect(partage("fixer-rendez-vous").specialistes).toEqual(expect.arrayContaining(["recruitment-specialist", "hr-onboarding"]));
+    expect(AVANT["fixer-rendez-vous"]).toEqual(expect.arrayContaining(["recruitment-specialist", "hr-onboarding"]));
   });
 
   it("une seule lecture d'application par workflow, en premier ; les outils de MEGGA après", () => {
     const attendus: Record<string, string[]> = {
-      // Le lot E du plan 29 (version 2) : le rappel facultatif dans l'agenda, entre la relance rédigée et son mail (test/workflows-e.test.ts).
-      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_creer_evenement", "clone_envoyer_mail"],
-      "customer-service.relancer-ticket": ["geste_support_client__lire_ticket", "geste_support_client__repondre"],
-      "specialized-chief-of-staff.resume-canaux": ["geste_messagerie_equipe__messages_veille", "clone_envoyer_mail"],
-      "project-management-meeting-notes-specialist.taches-compte-rendu": ["geste_gestion_projet__creer_tache"],
-      "project-management-meeting-notes-specialist.compte-rendu": ["clone_voir_agenda", "clone_envoyer_mail"],
-      "project-management-meeting-notes-specialist.compte-rendu-document": ["clone_voir_agenda", "geste_documents_notes__creer_page"],
-      "sales-account-strategist.fiche-avant-rendez-vous": ["geste_crm__chercher_contact", "clone_voir_agenda", "clone_chercher_mails", "clone_envoyer_mail"],
+      // Le lot E du plan 29 : le rappel facultatif dans l'agenda, après le mail depuis la version 3 (test/workflows-e.test.ts).
+      "relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_envoyer_mail", "clone_creer_evenement"],
+      "relancer-ticket": ["geste_support_client__lire_ticket", "geste_support_client__repondre"],
+      "resume-canaux": ["geste_messagerie_equipe__messages_veille", "clone_envoyer_mail"],
+      "taches-compte-rendu": ["geste_gestion_projet__creer_tache"],
+      "compte-rendu": ["clone_voir_agenda", "clone_envoyer_mail"],
+      "compte-rendu-document": ["clone_voir_agenda", "geste_documents_notes__creer_page"],
+      "fiche-avant-rendez-vous": ["geste_crm__chercher_contact", "clone_voir_agenda", "clone_chercher_mails", "clone_envoyer_mail"],
       // Aucune lecture du litige : les en-têtes des mails du client, puis la réponse proposée.
-      "finance-bookkeeper-controller.repondre-litige": ["clone_chercher_mails", "geste_facturation_paiement__repondre_litige"],
+      "repondre-litige": ["clone_chercher_mails", "geste_facturation_paiement__repondre_litige"],
       // Préparer un rendez-vous reste comme avant W6 : les seuls outils du clone.
-      "specialized-chief-of-staff.preparer-rendez-vous": ["clone_voir_agenda", "clone_chercher_mails", "clone_envoyer_mail"],
+      "preparer-rendez-vous": ["clone_voir_agenda", "clone_chercher_mails", "clone_envoyer_mail"],
     };
     for (const [id, outils] of Object.entries(attendus)) {
       expect(outilsDe(id), id).toEqual(outils);
       expect(gestesDe(id).filter((x) => x.geste.genre === "lire").length, id).toBeLessThanOrEqual(1);
     }
-    expect(WORKFLOWS.get("specialized-chief-of-staff.preparer-rendez-vous")!.metadata.version).toBe(1);
-    expect(gestesDe("finance-bookkeeper-controller.repondre-litige").map((x) => x.geste.genre)).toEqual(["engager"]);
+    expect(WORKFLOWS.get("preparer-rendez-vous")!.metadata.version).toBe(1);
+    expect(gestesDe("repondre-litige").map((x) => x.geste.genre)).toEqual(["engager"]);
   });
 
   it("la relance d'un impayé : la rédaction ne voit que l'extraction, la date du jour et l'entrée, jamais la liste lue", () => {
-    const g = WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")! as unknown as Json;
+    const g = WORKFLOWS.get("relancer-impaye")! as unknown as Json;
     const consigne = JSON.parse((g.graph as Json[]).find((e) => e.id === "consigne")!.mapConfig).prompt.template as string;
     expect(consigne).not.toContain("stepResults.retard");
     // Chaque référence avec son champ : les cinq champs de l'extraction, la date calculée, trois champs tapés (le niveau de la
@@ -324,19 +324,19 @@ describe("les workflows de W6 : relus au chargement", () => {
   it("un identifiant ou une adresse tirés d'un contenu lu sont refusés au chargement", () => {
     // La page parente tirée de l'agenda lu, l'adresse de la relance tirée de la liste lue, le ticket tiré des échanges lus.
     const casses = [
-      avecCorrespondance("project-management-meeting-notes-specialist.compte-rendu-document", "page-prepare", (c) => ({ ...c, page: { step: "agenda", path: "contenu" } })),
-      avecCorrespondance("finance-bookkeeper-controller.relancer-impaye", "envoi-prepare", (c) => ({ ...c, a: { step: "retard", path: "contenu" } })),
-      avecCorrespondance("customer-service.relancer-ticket", "reponse-prepare", (c) => ({ ...c, ticket: { step: "lecture", path: "contenu" } })),
+      avecCorrespondance("compte-rendu-document", "page-prepare", (c) => ({ ...c, page: { step: "agenda", path: "contenu" } })),
+      avecCorrespondance("relancer-impaye", "envoi-prepare", (c) => ({ ...c, a: { step: "retard", path: "contenu" } })),
+      avecCorrespondance("relancer-ticket", "reponse-prepare", (c) => ({ ...c, ticket: { step: "lecture", path: "contenu" } })),
       // Le litige tiré des mails lus, ou du texte rédigé.
-      avecCorrespondance("finance-bookkeeper-controller.repondre-litige", "depot-prepare", (c) => ({ ...c, litige: { step: "echanges", path: "contenu" } })),
-      avecCorrespondance("finance-bookkeeper-controller.repondre-litige", "depot-prepare", (c) => ({ ...c, litige: { step: "texte", path: "text" } })),
+      avecCorrespondance("repondre-litige", "depot-prepare", (c) => ({ ...c, litige: { step: "echanges", path: "contenu" } })),
+      avecCorrespondance("repondre-litige", "depot-prepare", (c) => ({ ...c, litige: { step: "texte", path: "text" } })),
     ];
     for (const g of casses) expect(() => verifier(g as never), g.id).toThrow(/un contenu lu ne remplit pas/);
   });
 
   // Vingt depuis le lot E du plan 29 (dix avant) : BOUCLE_MAX.
   it("la boucle des tâches : vingt au plus, comme la liste extraite ; une boucle plus courte que la liste est refusée", () => {
-    const g = structuredClone(WORKFLOWS.get("project-management-meeting-notes-specialist.taches-compte-rendu")!) as unknown as Json;
+    const g = structuredClone(WORKFLOWS.get("taches-compte-rendu")!) as unknown as Json;
     const boucle = (g.graph as Json[]).find((e) => e.type === "foreach")!;
     expect(boucle.max).toBe(20);
     boucle.max = 19;
@@ -355,23 +355,22 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
       const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
       const parAgent: Record<string, string[]> = {};
       for (const n of SEULS)
-        for (const s of partage(n).specialistes as string[]) {
-          const g = WORKFLOWS.get(`${s}.${n}`)!;
+        for (const s of AVANT[n]) {
+          const g = workflowDe(`${s}.${n}`)!;
           const outils = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && !gesteDe(e.toolId) ? [e.toolId.slice("clone_".length)] : []));
           const applications = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && gesteDe(e.toolId) ? Object.keys(gesteDe(e.toolId)!.geste.applications) : []));
           parAgent[`${s}.${n}`] = enumDe(workflows.lanceur(v, s, { outils, applications, lecture: false }));
         }
       return { parAgent, clone: enumDe(workflows.lanceur(v)), routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })) };
     });
-    for (const [id, offerts] of Object.entries(offres.parAgent)) expect(offerts, id).not.toContain(id);
+    for (const [id, offerts] of Object.entries(offres.parAgent)) expect(offerts, id).not.toContain(id.split(".")[1]);
     for (const n of SEULS) {
-      const copie = [...WORKFLOWS.values()].find((g) => g.id.endsWith(`.${n}`) && copieDuClone(g))!;
-      expect(reserveAuTitulaire(copie), n).toBe(true);
-      expect(offres.clone, n).toContain(copie.id);
-      expect(offres.routine, n).not.toContain(copie.id);
+      expect(reserveAuTitulaire(WORKFLOWS.get(n)!), n).toBe(true);
+      expect(offres.clone, n).toContain(n);
+      expect(offres.routine, n).not.toContain(n);
     }
-    // Chaque copie des quatre a été essayée, une par spécialiste.
-    expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + (partage(x).specialistes as string[]).length, 0));
+    // Chaque spécialiste des quatre a été essayé.
+    expect(Object.keys(offres.parAgent).length).toBe(SEULS.reduce((n, x) => n + AVANT[x].length, 0));
   });
 
   it("tout workflow livré qui lit une application porte la marque, et chacun lit en premier ; un workflow marqué lit d'abord une application, la boîte ou l'agenda du clone", () => {
@@ -381,10 +380,10 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
     // ensuite une tâche du CRM), les pièces manquantes la boîte du clone.
     expect(() => verifierChacun(WORKFLOWS.values(), "marque des lisants", marqueDesLisants)).not.toThrow();
     for (const n of ["rappel-rendez-vous", "suivi-apres-rendez-vous", "pieces-manquantes"]) {
-      const g = [...WORKFLOWS.values()].find((y) => y.id.endsWith(`.${n}`))!;
+      const g = WORKFLOWS.get(n)!;
       expect([g.metadata.parLeTitulaire, litUneApplication(g)], n).toEqual([true, false]);
     }
-    const noms = new Set(lisants.map((g) => g.id.slice(g.metadata.specialiste.length + 1)));
+    const noms = new Set(lisants.map((g) => g.id));
     // Ceux d'avant S3, tous encore lisants ; un workflow nouveau qui lit une application tient la même règle.
     for (const n of [
       ...SEULS, "synthese-demandes", "repondre-ticket", "relancer-prospect", "point-paiements", "point-mensuel", "revue-pipeline", "tableau-publicite-semaine", "tableau-visites-semaine", "resultats-campagnes", "point-avancement",
@@ -406,18 +405,18 @@ describe("les quatre workflows qui lisent une application en premier : lancés p
 
   it("la marque se relit au chargement : vraie ou absente, rien d'autre", () => {
     for (const v of [false, "oui", 1, null]) {
-      const g = structuredClone(WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")!) as unknown as Json;
+      const g = structuredClone(WORKFLOWS.get("relancer-impaye")!) as unknown as Json;
       g.metadata.parLeTitulaire = v;
       expect(() => verifier(g as never), String(v)).toThrow(/métadonnées invalides/);
     }
-    const g = structuredClone(WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")!) as unknown as Json;
+    const g = structuredClone(WORKFLOWS.get("relancer-impaye")!) as unknown as Json;
     g.metadata.parUnAgent = true;
     expect(() => verifier(g as never)).toThrow(/métadonnées invalides/);
   });
 });
 
 describe("la relance d'un impayé", () => {
-  const ID = "finance-bookkeeper-controller.relancer-impaye";
+  const ID = "relancer-impaye";
   const ENTREE = { facture: "1042", client: "Boulangerie Rive", courriel: "compta@boulangerie.example", sujet: "Facture 1042" };
 
   it("la liste des factures en retard part seule ; la rédaction ne reçoit que la facture tapée ; la relance est proposée à l'adresse tapée", async () => {
@@ -497,7 +496,7 @@ describe("la relance d'un impayé", () => {
 
   it("l'arrêt d'une rédaction se relit au chargement : de la liste fermée, sur une rédaction seulement", () => {
     const avec = (etape: string, arret: unknown) => {
-      const g = structuredClone(WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")!) as unknown as Json;
+      const g = structuredClone(WORKFLOWS.get("relancer-impaye")!) as unknown as Json;
       (g.graph as Json[]).find((e) => e.id === etape)!.arret = arret;
       return () => verifier(g as never);
     };
@@ -547,7 +546,7 @@ describe("la relance d'un impayé", () => {
 describe("la relance d'un ticket", () => {
   it("les échanges du ticket tapé partent seuls ; la relance est proposée sur le même ticket", async () => {
     const { jeton, titulaire } = await titulaireAvec("w6-ticket@exemple.fr", "zendesk");
-    const r = await lancer(titulaire, "customer-service.relancer-ticket", { ticket: "1234" });
+    const r = await lancer(titulaire, "relancer-ticket", { ticket: "1234" });
     expect(r).toMatchObject({ etat: "en_pause" });
     expect(await executions()).toEqual([{ outil: "ZENDESK_GET_TICKET_COMMENTS", args: { ticket_id: 1234 } }]);
     const [redaction] = await redactions();
@@ -563,7 +562,7 @@ describe("la relance d'un ticket", () => {
 });
 
 describe("le résumé des canaux", () => {
-  const ID = "specialized-chief-of-staff.resume-canaux";
+  const ID = "resume-canaux";
   it("les messages d'hier partent seuls, par les constantes de la table ; le résumé va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireAvec("w6-canaux@exemple.fr", "slack");
     const r = await lancer(titulaire, ID, { sujet: "Le résumé" });
@@ -583,7 +582,7 @@ describe("le résumé des canaux", () => {
     const { titulaire } = await titulaireAvec("w6-canaux-direct@exemple.fr", "slack");
     expect(await lancer(titulaire, ID, { sujet: "Le résumé" }, false)).toEqual({ refus: "titulaire" });
     const parUnAgent = await dans(titulaire, async (m) =>
-      workflows.lancer(m as unknown as VraiMagasin, ID, { sujet: "Le résumé" }, { parLeTitulaire: true, agent: 1, droits: { outils: ["envoyer_mail"], applications: ["slack"], lecture: false } }),
+      workflows.lancer(m as unknown as VraiMagasin, ID, { sujet: "Le résumé" }, { parLeTitulaire: true, agent: 1, specialiste: "specialized-chief-of-staff", droits: { outils: ["envoyer_mail"], applications: ["slack"], lecture: false } }),
     );
     expect(parUnAgent).toEqual({ refus: "titulaire" });
     expect(await executions()).toEqual([]);
@@ -592,7 +591,7 @@ describe("le résumé des canaux", () => {
 });
 
 describe("les tâches d'un compte rendu", () => {
-  const ID = "project-management-meeting-notes-specialist.taches-compte-rendu";
+  const ID = "taches-compte-rendu";
   const taches = (n: number) => Array.from({ length: n }, (_, i) => ({ titre: `Tache ${i + 1}`, description: `Avant vendredi ${i + 1}` }));
   /** Le compte rendu collé par le titulaire, avec ce que l'extraction rendra. */
   const compteRendu = (n: number) => `Compte rendu du lundi.\nPrésents : l'équipe atelier.\n${extraitUri({ taches: taches(n) })}`;
@@ -743,7 +742,7 @@ describe("le compte rendu d'une réunion", () => {
   it("par e-mail : l'agenda et les notes entre balises, le compte rendu proposé à l'adresse tapée", async () => {
     const { jeton, titulaire } = await inscrire("w6-cr@exemple.fr");
     await evenement(titulaire, "Réunion d'atelier", "2026-12-15T09:00:00Z", "2026-12-15T10:00:00Z");
-    const r = await lancer(titulaire, "project-management-meeting-notes-specialist.compte-rendu", { du: DU, au: AU, notes: NOTES, courriel: "equipe@atelier.example", sujet: "Compte rendu" });
+    const r = await lancer(titulaire, "compte-rendu", { du: DU, au: AU, notes: NOTES, courriel: "equipe@atelier.example", sujet: "Compte rendu" });
     expect(r).toMatchObject({ etat: "en_pause" });
     const [redaction] = await redactions();
     expect(redaction).toContain(`<notes>${NOTES}</notes>`);
@@ -756,7 +755,7 @@ describe("le compte rendu d'une réunion", () => {
     expect(await executions()).toEqual([]);
   });
 
-  const DOC = "project-management-meeting-notes-specialist.compte-rendu-document";
+  const DOC = "compte-rendu-document";
   it("dans un document : la page proposée sous la page tapée, son titre tapé, son corps rédigé", async () => {
     const { jeton, titulaire } = await titulaireAvec("w6-cr-doc@exemple.fr", "notion");
     await evenement(titulaire, "Réunion d'atelier", "2026-12-15T09:00:00Z", "2026-12-15T10:00:00Z");
@@ -784,7 +783,7 @@ describe("le compte rendu d'une réunion", () => {
 });
 
 describe("la fiche avant un rendez-vous", () => {
-  const FICHE = "sales-account-strategist.fiche-avant-rendez-vous";
+  const FICHE = "fiche-avant-rendez-vous";
   const entree = { personne: "Julie", courriel: "julie@exemple.fr", du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Julie" };
 
   it("lancée par le titulaire, la lecture du CRM part seule, la première, par l'adresse tapée ; la fiche va au titulaire", async () => {
@@ -836,17 +835,17 @@ describe("la fiche avant un rendez-vous", () => {
         clone: enumDe(workflows.lanceur(v)),
       };
     });
-    expect(offre.sansCrm).toContain("sales-account-strategist.preparer-rendez-vous");
+    expect(offre.sansCrm).toContain("preparer-rendez-vous");
     expect(offre.sansCrm).not.toContain(FICHE);
     // La fiche lit le CRM en premier : le titulaire seul la lance (metadata.parLeTitulaire), même pour un agent qui a le CRM.
-    expect(offre.avecCrm).toContain("sales-account-strategist.preparer-rendez-vous");
+    expect(offre.avecCrm).toContain("preparer-rendez-vous");
     expect(offre.avecCrm).not.toContain(FICHE);
     expect(offre.clone).toContain(FICHE);
   });
 });
 
 describe("la réponse à un litige", () => {
-  const ID = "finance-bookkeeper-controller.repondre-litige";
+  const ID = "repondre-litige";
   const MOTIF = "Le client dit ne pas avoir reçu la commande 512 ; elle a été livrée le 2 décembre, signée à la réception.";
   const entree = (x: Json = {}) => ({ litige: LITIGE_TAPE, motif: MOTIF, courriel: "client@boutique.example", ...x });
 
@@ -880,7 +879,7 @@ describe("la réponse à un litige", () => {
 
   it("« submit » vient de la table seule : une étape qui donnerait « submit: true » ne change rien, la réponse reste non soumise", async () => {
     const g = avecCorrespondance(ID, "depot-prepare", (c) => ({ ...c, submit: { const: true } }));
-    g.id = "finance-bookkeeper-controller.essai-litige";
+    g.id = "essai-litige";
     WORKFLOWS.set(g.id, verifier(g as never));
     try {
       const { jeton, titulaire } = await titulaireAvec("w6-litige-submit@exemple.fr", "stripe");
@@ -928,7 +927,7 @@ describe("la réponse à un litige", () => {
 
 describe("les routines", () => {
   it("aucune routine ne se voit offrir un workflow de W6, ni ne le lance ; le titulaire les voit", async () => {
-    const copies = W6.map((n) => ({ nom: n, specialiste: partage(n).specialistes[0] as string, id: `${partage(n).specialistes[0]}.${n}` }));
+    const copies = W6.map((n) => ({ nom: n, specialiste: AVANT[n][0] as string, id: n }));
     const entrees: Record<string, Json> = {
       "relancer-impaye": { facture: "1042", client: "Boulangerie Rive", courriel: "compta@boulangerie.example", sujet: "Facture" },
       "relancer-ticket": { ticket: "1234" },

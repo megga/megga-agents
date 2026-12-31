@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { applicationsDe, DefinitionInvalide, definition, gabarit, lireDefinition, specialiste, VERSION } from "../commun/specialistes";
 import cas from "../commun/specialistes.cas.json";
 
-type Attendu = { nom: string; metier: string; categorie: string; garde_fous: string[]; familles_applications: string[]; gabarit_longueur: number; gabarit_empreinte: string };
+type Attendu = { nom: string; metiers: string[]; categorie: string; garde_fous: string[]; familles_applications: string[]; gabarit_longueur: number; gabarit_empreinte: string };
 
 /** L'empreinte d'un texte, comme le noyau la calcule : le SHA-256 de son UTF-8, en hexadécimal. */
 async function empreinte(texte: string): Promise<string> {
@@ -32,7 +32,7 @@ describe("la définition du spécialiste, comme le noyau la lit", () => {
       }
       expect({
         nom: s?.nom,
-        metier: s?.metier,
+        metiers: s?.metiers,
         categorie: s?.categorie,
         garde_fous: s?.garde_fous,
         familles_applications: s?.familles_applications,

@@ -1,13 +1,8 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "preparer-signature",
-    "specialistes": [
-      "sales-proposal-strategist",
-      "hr-onboarding",
-      "legal-client-intake",
-      "loan-officer-assistant",
-      "real-estate-buyer-seller"
-    ],
+    "metiers": ["vente", "rh"],
+    "sauf": [],
     "workflow": {
       "description": "Préparer un document à signer : proposer de le créer en brouillon dans l'outil de signature branché, depuis le modèle donné (son identifiant, tel que le titulaire l'a écrit), pour un seul destinataire (son adresse et son rôle, tels qu'il les a écrits), sans l'envoyer.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -34,13 +29,8 @@
   },
   {
     "nom": "envoyer-a-signer",
-    "specialistes": [
-      "sales-proposal-strategist",
-      "hr-onboarding",
-      "legal-client-intake",
-      "loan-officer-assistant",
-      "real-estate-buyer-seller"
-    ],
+    "metiers": ["vente", "rh"],
+    "sauf": [],
     "workflow": {
       "description": "Envoyer un document à signer : rédiger le message et son objet d'après ce que le titulaire veut dire, proposer d'envoyer à ses destinataires le document en brouillon donné (son identifiant, tel que le titulaire l'a écrit), depuis l'outil de signature branché.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -82,13 +72,8 @@
   },
   {
     "nom": "relancer-signature",
-    "specialistes": [
-      "sales-proposal-strategist",
-      "hr-onboarding",
-      "legal-client-intake",
-      "loan-officer-assistant",
-      "real-estate-buyer-seller"
-    ],
+    "metiers": ["vente", "rh"],
+    "sauf": [],
     "workflow": {
       "description": "Relancer la signature d'un document : proposer d'envoyer, depuis l'outil de signature branché, son rappel aux destinataires qui n'ont pas encore signé le document donné (son identifiant, tel que le titulaire l'a écrit), sans texte de plus.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -110,4 +95,4 @@
       ]
     }
   }
-]
+] }

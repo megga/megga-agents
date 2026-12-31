@@ -8,7 +8,7 @@ import { GarderOffreVoulue } from "@/app/clone/inscription/offre-voulue";
 // borné à dix secondes puis le logiciel, l'offre venue du site (l'adresse d'abord, puis le cookie) qui suit un onboarding pas
 // fini, et la porte muette qui mène au logiciel. Toutes les combinaisons avec les autres pages : clone-place.test.ts.
 
-const etat = vi.hoisted(() => ({ paiement: null as unknown, accueil: null as unknown, retours: [] as unknown[], appels: [] as number[], cookie: undefined as string | undefined }));
+const etat = vi.hoisted(() => ({ paiement: null as unknown, accueil: null as unknown, profil: null as unknown, retours: [] as unknown[], appels: [] as number[], cookie: undefined as string | undefined }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => (etat.cookie ? { value: etat.cookie } : undefined) }) }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -28,6 +28,7 @@ vi.mock("@/lib/clone-profil", async (garder) => ({
   borne: ((await garder()) as { borne: unknown }).borne,
   paiementDuClone: async () => etat.paiement,
   etatDuClone: async () => etat.accueil,
+  profilDeLaPorte: async () => etat.profil,
 }));
 
 const PAIEMENT = {
@@ -40,6 +41,7 @@ const ouvrir = (q: Record<string, string> = {}) => PageEssai({ searchParams: Pro
 beforeEach(() => {
   etat.paiement = PAIEMENT;
   etat.accueil = { termine: true };
+  etat.profil = null;
   etat.retours = [];
   etat.appels = [];
   etat.cookie = undefined;
@@ -72,6 +74,16 @@ describe("la page « Votre essai »", () => {
     const [rien, ecran2] = await enfants({});
     expect(rien).toBeFalsy();
     expect(ecran2 && ecran2.props.voulue).toEqual({ offre: "ultra", rythme: "mois" });
+  });
+
+  it("la mascotte du clone accompagne encore cet écran ; un avatar, ou une porte muette : Nilo", async () => {
+    const mascotte = async () => ((await ouvrir()).props.children as ReactElement<Record<string, unknown>>[])[1].props.mascotte;
+    etat.profil = { nom: "Kumo", mascotte: "Kumo", avatar: false };
+    expect(await mascotte()).toBe("Kumo");
+    etat.profil = { nom: "Camille", mascotte: null, avatar: true };
+    expect(await mascotte()).toBeNull();
+    etat.profil = null;
+    expect(await mascotte()).toBeNull();
   });
 
   it("la porte muette sur le paiement, ou sur tout : le logiciel, avec ou sans lien d'offre, jamais l'onboarding", async () => {

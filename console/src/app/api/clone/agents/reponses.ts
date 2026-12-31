@@ -38,7 +38,7 @@ export const refusAvant = (r: Refus): Response => refus(400, texteDuChamp(r.cham
 export function refusDeLaPorte(e: unknown): Response {
   if (!(e instanceof RefusPorte)) return refus(503);
   if (e.statut === 400) {
-    if (e.champ === "prenom" || e.champ === "specialite" || e.champ === "image" || e.champ === "couleur") return refus(400, texteDuChamp(e.champ), e.champ);
+    if (e.champ === "prenom" || e.champ === "specialite" || e.champ === "image" || e.champ === "couleur" || e.champ === "voix") return refus(400, texteDuChamp(e.champ), e.champ);
     return refus(400, TC.erreurChamps);
   }
   if (e.statut === 409 && e.champ === "agents") return refus(409, TC.agents.tropDAgents(AGENTS_MAX), "agents");

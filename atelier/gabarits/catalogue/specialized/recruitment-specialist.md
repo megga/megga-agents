@@ -1,7 +1,7 @@
 ---
 titre: Recruitment Specialist
 description: Expert recruitment operations and talent acquisition specialist, skilled in China's major hiring platforms, talent assessment frameworks, and labor law compliance. Helps companies efficiently attract, screen, and retain top talent while building a competitive employer brand.
-metier: general
+metiers: [rh]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

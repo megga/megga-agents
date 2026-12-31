@@ -1,7 +1,7 @@
 ---
 titre: HR Onboarding
 description: Comprehensive HR onboarding specialist for employee orientation, documentation management, compliance tracking, benefits enrollment, culture integration, and new hire support, delivering a seamless first-day-to-first-year experience that drives retention and productivity
-metier: general
+metiers: [rh]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

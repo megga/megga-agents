@@ -14,8 +14,8 @@ import { dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 const vrai = (m: unknown) => m as VraiMagasin;
-const MODELE = "finance-bookkeeper-controller.relance-facture";
-const ESSAI = "finance-bookkeeper-controller.style-essai";
+const MODELE = "relance-facture";
+const ESSAI = "style-essai";
 const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
 const REDACTION = { type: "agent", id: "brouillon", agentId: "redaction" };
 /** La même rédaction, dans une branche. */
@@ -165,13 +165,13 @@ describe("la voix du clone dans un workflow", () => {
 
   it("dans le catalogue, seuls les mails à quelqu'un d'autre prennent le style", () => {
     const ecrivent = [...WORKFLOWS].flatMap(([id, g]) =>
-      toutesLesEtapes(g).some((e) => e.type === "agent" && e.agentId === "redaction" && ecritAQuelquUn(g, e.id)) ? [id.split(".").at(-1)] : [],
+      toutesLesEtapes(g).some((e) => e.type === "agent" && e.agentId === "redaction" && ecritAQuelquUn(g, e.id)) ? [id] : [],
     );
-    expect([...new Set(ecrivent)].sort()).toEqual([
+    expect(ecrivent.sort()).toEqual([
       "accueil-salarie", "compte-rendu", "fixer-rendez-vous", "pieces-manquantes", "rappel-rendez-vous", "relance-facture", "relancer-candidat",
       "relancer-impaye", "relancer-prospect", "repondre-prospect", "retour-commande", "suivi-apres-rendez-vous",
     ]);
-    const accueil = [...WORKFLOWS.values()].find((g) => g.id.endsWith(".accueil-salarie"))!;
+    const accueil = WORKFLOWS.get("accueil-salarie")!;
     expect([ecritAQuelquUn(accueil, "bienvenue"), ecritAQuelquUn(accueil, "taches")]).toEqual([true, false]);
   });
 

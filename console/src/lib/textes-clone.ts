@@ -256,6 +256,13 @@ export const TC = {
     sonNom: "Son nom",
     image: "Image",
     couleur: "Couleur",
+    // Sa voix (la toile, Main : .f-voix). Les noms et les caractères des voix viennent de la porte.
+    voix: "Voix",
+    vitesse: "Vitesse",
+    normale: "Normale",
+    langue: "Langue",
+    /** Une langue que la porte propose sans nom ici ne se montre pas. */
+    langues: { auto: "Automatique", fr: "Français", en: "Anglais", de: "Allemand", it: "Italien", es: "Espagnol" } as Record<string, string>,
     supprimerConfirmer: (prenom: string) => `Supprimer ${prenom} et tout ce qu’il garde\u00A0?`,
     // Les refus de la porte (pas dans la toile : à valider par Julien)
     prenomRefuse: "Prénom refusé.",
@@ -444,6 +451,12 @@ export const TC = {
   preparePar: (prenom: string) => `Préparé par ${prenom}`,
   /** Une routine à relais : le clone écrit d'après ce qu'un agent lui a remis, et cet agent a pu lire des contenus d'autres. */
   prepareDApres: (clone: string, agent: string | null) => `Préparé par ${clone}, d'après le travail ${agent ? `de\u00A0${agent}` : "d'un de vos agents"}`,
+  /** Ce qu'il faut vérifier avant de valider (30.12.2026, à relire par Julien). */
+  signaux: {
+    inconnu: "Un destinataire est nouveau pour votre clone. Vérifiez son adresse.",
+    non_verifie: "Votre clone n'a pas pu vérifier qui verra cela. Vérifiez avant de valider.",
+    lien: "Un lien est nouveau pour votre clone. Vérifiez où il mène.",
+  },
   relaisPrudence: "Ce travail a pu s'appuyer sur des messages reçus. Vérifiez le destinataire, les liens et les montants.",
   journal: "Journal",
   // La planche Marketplace (textes de la toile, au signe près).
@@ -1048,9 +1061,9 @@ export const TC = {
     jauge: (u: string, total: string) => `${u} crédit${u === "1" || u === "0" ? "" : "s"} sur ${total}`,
     autres: "Autres",
   },
-  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, sur le dégradé, et
-  // le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription par Google, Microsoft ou Apple (K), et
-  // celle du repli par e-mail (R).
+  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, pour les lecteurs
+  // d'écran seulement (Julien, 29.12.2026), et le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription
+  // par Google, Microsoft ou Apple (K), et celle du repli par e-mail (R).
   onboarding: {
     etapes: "Étapes",
     fait: "fait",
@@ -1065,6 +1078,17 @@ export const TC = {
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {
+    // Le premier écran, avant les questions : ce qu'est un clone, et ce qui le distingue d'un agent (docs/clones-et-agents.md).
+    presentation: {
+      onglet: "Présentation",
+      titre: "Votre clone",
+      points: [
+        { nom: "Il apprend de vous", texte: "Il part de vos réponses\u00A0: votre métier, vos outils et ce qu'il ne doit pas faire seul." },
+        { nom: "Il attend votre accord", texte: "Il ne paie et ne supprime jamais rien sans vous demander. Au départ, il n'envoie rien non plus sans votre accord." },
+        { nom: "Il confie aux agents", texte: "Un agent a appris un métier, comptable par exemple. Votre clone lui confie une tâche et vous donne le résultat." },
+      ],
+      commencer: "Commencer",
+    },
     choisirClone: "Choisissez votre clone",
     importerAvatar: "Importer un avatar",
     avatarTitre: "Votre avatar",

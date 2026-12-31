@@ -39,7 +39,8 @@ Routes :
   GET  /sante     l'état du conteneur, sans rien de privé
   GET  /whatsapp  l'abonnement du webhook de Meta (chez le client ; chez MEGGA, la porte s'en charge)
   POST /whatsapp  un webhook de Meta, transmis tel quel (corps et signature) ; sans numéro configuré, 404
-  POST /api/messages  un logiciel parle à l'agent (clé du logiciel, noyau/api.py et docs/api.md)
+  POST /api/messages  un logiciel parle à l'agent (clé du logiciel, noyau/api.py et docs/api.md) ; toujours en JSON
+                      (no-store, nosniff)
   POST /site/bien      le site signale un bien entré en ligne {reference} : rapprochement et réseau (clé SITE_CLE)
   POST /site/demande   une demande d'information laissée sur une fiche du site (clé SITE_CLE)
   POST /site/acces     un avis du site sur ses accès nominatifs : une entrée, la veille d'une fin, des mots de passe
@@ -49,7 +50,8 @@ Routes :
   POST /site/recherche une recherche de client enregistrée dans la gestion {recherche} : les recherches nouvelles de chaque
                        compte relues et annoncées au courtier, l'identifiant ne sert que de déclencheur (clé SITE_CLE,
                        202 {signale: true} ; réglage gestion.recherches_nouvelles éteint : 202 {signale: false}, rien de fait)
-  GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
+  GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE ; le compte signé
+                       d'un gestionnaire (X-Gestion-Compte) quand gestion.journal_signe est allumé)
   GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
                        en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
   POST /site/fiche-pdf?carte=1 {slug, version, langue, fiche} la carte des pages d'un brouillon de fiche, pour l'éditeur de
@@ -160,6 +162,7 @@ import os
 import re
 import signal
 import time
+import traceback
 import urllib.parse
 from collections import OrderedDict
 
@@ -173,6 +176,7 @@ from . import base_locale
 from . import dictee as dictees
 from . import config as configuration
 from . import credit
+from . import garde
 from . import licence as licences
 from . import panneau
 from . import phrases
@@ -909,7 +913,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not signature_valide(corps, requete.headers.get("x-hub-signature-256"), secret):
             return Response("signature", status_code=401)
         try:
-            evenement = json.loads(corps)
+            evenement = garde.lire_json(corps)
         except ValueError:
             return Response("corps", status_code=400)
         # Rejoué par la porte (un webhook qu'elle a gardé pendant une panne du conteneur) : lu jusqu'à 24 heures après.
@@ -955,12 +959,24 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Meta veut une réponse rapide : le tour se poursuit après.
         return Response(f"reçu {lus}", media_type="text/plain")
 
+    # Une réponse que personne ne garde, et dont le type ne se devine pas.
+    sans_garde = {"cache-control": "no-store", "x-content-type-options": "nosniff"}
+
     def erreur(statut: int, message: str, entetes: dict | None = None, **autres) -> JSONResponse:
-        return JSONResponse({"erreur": message, **autres}, status_code=statut, headers=entetes)
+        return JSONResponse({"erreur": message, **autres}, status_code=statut, headers={**sans_garde, **(entetes or {})})
 
     @app.post("/api/messages")
     async def api_messages(requete: Request):
         """Un logiciel parle à l'agent : la réponse vient dans la même requête (noyau/api.py, docs/api.md)."""
+        try:
+            return await message_par_api(requete)
+        except Exception as e:  # le logiciel lit du JSON, sans rien de l'erreur
+            # Le type et les appels avec le texte, qui est parfois vide ; jamais la pile entière, elle cite des valeurs.
+            appels = " > ".join(f"{os.path.basename(a.filename)}:{a.lineno}" for a in traceback.extract_tb(e.__traceback__, 30))
+            log.error("message par API en échec (%s) : %s %s (%s)", conf.id, type(e).__name__, _message(e), appels)
+            return erreur(500, "l'agent n'a pas pu répondre")
+
+    async def message_par_api(requete: Request) -> JSONResponse:
         if licence_echue():
             return erreur(503, "licence échue")
         if cles_api is None:
@@ -976,7 +992,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             if len(corps) > entree_api.CORPS_MAX:
                 return erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(bytes(corps))
+            donnees = garde.lire_json(bytes(corps))
         except ValueError:
             return erreur(400, "corps : du JSON")
         if not isinstance(donnees, dict) or set(donnees) - {"personne", "texte"}:
@@ -1014,7 +1030,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         reponse, echec = tour
         if echec:  # le tour a échoué : le logiciel peut réessayer, ou montrer l'excuse
             return erreur(503, "l'agent n'a pas pu répondre", reponse=reponse)
-        return {"reponse": reponse}
+        return JSONResponse({"reponse": reponse}, headers=sans_garde)
 
     async def site(requete: Request, relations_requises: bool = True, corps_max: int = entree_api.CORPS_MAX):
         """Une requête du site du client (lot 7.4) : sa clé, puis son corps JSON borné ; sinon la réponse de refus. Sans
@@ -1036,7 +1052,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             if len(corps) > corps_max:
                 return None, None, erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(bytes(corps))
+            donnees = garde.lire_json(bytes(corps))
         except ValueError:
             return None, None, erreur(400, "corps : du JSON")
         if not isinstance(donnees, dict):
@@ -1130,15 +1146,36 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         conversations._lancer(conversations._sans_echec(recherches.signal()))
         return JSONResponse({"signale": True}, status_code=202)
 
+    sans_compte = {"note": 0.0}  # la dernière note d'un passage sans compte signé (GET /site/journal)
+
     @app.get("/site/journal")
     async def site_journal(requete: Request, jours: int = 1):
         """Le journal des conversations, pour la page « Alix » de la gestion du site (16.11.2026) : qui a écrit, son nom
-        WhatsApp, son numéro, ce qu'il a écrit. La clé du site, comme /site/bien ; rien n'est écrit."""
+        WhatsApp, son numéro, ce qu'il a écrit. La clé du site, puis le compte signé d'un gestionnaire (X-Gestion-Compte, comme
+        /site/appels, en v3) : exigé quand gestion.journal_signe est allumé, vérifié dès qu'il est présenté. Sans lui et réglage
+        éteint, la clé seule passe encore, le temps que la gestion signe cet appel, et chaque passage est noté. Rien d'autre
+        n'est écrit."""
         if relations is None or len(cle_site) < 32:
             return erreur(404, "introuvable")
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
             return erreur(401, "clé refusée")
+        compte = requete.headers.get("x-gestion-compte")
+        if compte is not None or (conf.gestion is not None and conf.gestion.journal_signe):
+            # v3 seulement : la signature porte « jours ». La v2 de la transition ne signe pas les paramètres de l'adresse, et
+            # cette route n'a jamais eu de v2 à servir.
+            if compte is not None and not compte.startswith("v3:"):
+                return erreur(403, "compte refusé")
+            _, refus = await personne_du_panneau(requete, "GET", "/site/journal")
+            if refus is not None:
+                return refus
+        else:
+            # Au journal de la base, que le suivi lit : on voit qui passe encore sans compte, avant d'allumer le réglage.
+            # Une note par heure au plus : la page de la gestion se recharge souvent.
+            if time.time() - sans_compte["note"] >= 3600:
+                sans_compte["note"] = time.time()
+                log.warning("journal_sans_compte %s", conf.id)
+                conversations.noter_journal("journal_sans_compte")
         # Ni nom ni numéro dans l'adresse : elle finit dans les journaux de Cloudflare (relecture du 16.11.2026).
         j = await relations.visiteurs.journal(jours, maximum=200)
         if j is None:
@@ -1779,7 +1816,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             morceaux.append(morceau)
         brut = b"".join(morceaux)
         try:
-            corps = json.loads(brut)
+            corps = garde.lire_json(brut)
         except ValueError:
             corps = None
         if not isinstance(corps, dict):
@@ -1813,7 +1850,6 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
     # La remise au propre d'un texte dicté : le modèle principal en service, une consigne à part (noyau/dictee_consigne.py).
     remettre = remettre or dictees.remise(lambda: _redactrice(conversations.conf, cles))
-    sans_garde = {"cache-control": "no-store"}
     bornes_jeton = dictees.Bornes(dictees.DEBITS_JETON, rendus=(2,))
     bornes_propre = dictees.Bornes(dictees.DEBITS_PROPRE)
 
@@ -1898,7 +1934,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if len(corps) > entree_api.CORPS_MAX:
             return erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(corps)
+            donnees = garde.lire_json(corps)
         except ValueError:
             return erreur(400, "corps : du JSON")
         numero = str((donnees or {}).get("numero") or "").strip() if isinstance(donnees, dict) else ""
@@ -1946,7 +1982,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
     async def corps_json(requete: Request) -> dict:
         try:
-            d = json.loads(await requete.body() or b"{}")
+            d = garde.lire_json(await requete.body() or b"{}")
         except ValueError:
             return {}
         return d if isinstance(d, dict) else {}
@@ -2163,7 +2199,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if (refus := cles_lisibles(requete)) is not None:
             return refus
         try:
-            d = await requete.json()
+            d = garde.lire_json(await requete.body())
             ident, logiciel, empreinte = d["id"], d["logiciel"], d["empreinte"]
             debit = entree_api.par_minute(d.get("par_minute"))
         except (ValueError, KeyError, TypeError):

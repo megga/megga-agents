@@ -3,8 +3,8 @@ import { expect, type Page, test } from "@playwright/test";
 // L'onboarding du clone (onboarding K, pré-production du 20.12.2026) : votre métier, vos outils parmi tout le catalogue, votre
 // clone (ou un avatar importé avec un prénom), ses limites, puis le portrait et la construction. Chaque écran a
 // son adresse ; les réponses sont gardées dans le navigateur à chaque geste : un rechargement reprend au même écran, le bouton
-// Précédent du navigateur et une étape faite de la liste reviennent en arrière sans rien perdre. Sur ordinateur et sur
-// téléphone. Le clone tourne en local (CLONE_DIR) : l'inscription y crée un vrai compte.
+// Précédent du navigateur revient en arrière sans rien perdre. Sur ordinateur et sur téléphone. Le clone tourne en local
+// (CLONE_DIR) : l'inscription y crée un vrai compte.
 
 test.skip(!process.env.CLONE_DIR, "CLONE_DIR : une copie du clone, pour sa porte en local");
 // Son adresse à lui : l'inscription compte ses codes par adresse IP.
@@ -38,6 +38,15 @@ const titre = (page: Page) => page.getByRole("heading", { level: 1 });
 const etapes = (page: Page) => page.getByRole("navigation", { name: "Étapes" });
 const ici = (page: Page) => etapes(page).locator('[aria-current="step"]');
 const PP = `${APP}/clone/premiers-pas`;
+
+/** La liste des étapes, pour les lecteurs d'écran seulement : un point qui coupe tout ce qui dépasse, et aucun bouton. */
+async function listeCachee(page: Page) {
+  const liste = etapes(page).locator("ol");
+  const place = (await liste.boundingBox())!;
+  expect(Math.max(place.width, place.height)).toBeLessThanOrEqual(1);
+  await expect(liste).toHaveCSS("overflow", "hidden");
+  await expect(etapes(page).getByRole("button")).toHaveCount(0);
+}
 
 /** L'écran arrivé : son adresse, son étape dans la liste, le nom de l'onglet, et son titre qui a pris le focus. */
 async function arrive(page: Page, adresse: string, etape: string, texte: string | RegExp) {
@@ -104,12 +113,37 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByRole("heading", { name: "Presque fini" })).toHaveCount(0);
   await page.goto(`${APP}/clone/securite/premiere`);
   await page.getByRole("button", { name: "Passer" }).click();
-  // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini : son premier écran.
+  // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini : la présentation du clone, hors de la liste des étapes.
+  const presentation = async () => {
+    await expect(page).toHaveURL(`${PP}/presentation`);
+    await expect(page).toHaveTitle("Présentation | MEGGA");
+    await expect(titre(page)).toHaveText("Votre clone");
+    await expect(titre(page)).toBeFocused();
+    await expect(etapes(page)).toHaveCount(0);
+  };
+  await presentation();
+  await expect(page.locator("main").getByRole("term")).toHaveText(["Il apprend de vous", "Il attend votre accord", "Il confie aux agents"]);
+  await capture(page, "premiers-pas-presentation");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "premiers-pas-presentation-telephone");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Rechargée, elle reste ; Précédent y revient depuis la première question.
+  await page.reload();
+  await presentation();
+  await page.getByRole("button", { name: "Commencer" }).click();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
-  // Le repli : la liste de K, comme pour tout compte (la pré-production) ; les deux premières étapes, faites, ne mènent plus
-  // nulle part.
+  await page.goBack();
+  await presentation();
+  // Une question ouverte par son adresse, sans être passé par « Commencer » : ce qu'on y répond la garde comme écran où reprendre.
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("megga-premiers-pas")).forEach((k) => localStorage.removeItem(k)));
+  await page.goto(`${PP}/metier`);
+  await page.getByLabel("Votre travail").fill("Graphiste");
+  await page.goto(PP);
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  await page.getByLabel("Votre travail").fill("");
+  // Le repli : la liste de K, comme pour tout compte (la pré-production) ; elle ne se voit pas.
   await expect(etapes(page).getByRole("listitem")).toHaveText([/Connexion/, /Vos accords/, /Votre métier/, /Vos outils/, /Votre clone/, /Ses limites/, /Portrait/, /Abonnement/]);
-  await expect(etapes(page).getByRole("button")).toHaveCount(0);
+  await listeCachee(page);
 
   // Votre métier : « Continuer » éteint tant que le champ est vide, ou n'a que des espaces ; « Passer » reste.
   const continuer = () => page.getByRole("button", { name: "Continuer" });
@@ -175,18 +209,14 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await outil("Stripe").click();
   await capture(page, "premiers-pas-outils");
 
-  // Une étape faite de la liste mène à son écran, ses réponses gardées ; Précédent revient à l'écran d'où l'on venait.
-  await etapes(page).getByRole("button", { name: /Votre métier/ }).click();
+  // Précédent mène à l'écran d'avant, Suivant à celui d'où l'on venait ; chacun a gardé ses réponses.
+  await page.goBack();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
   await expect(page.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
-  await page.goBack();
+  await page.goForward();
   await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
   await page.getByRole("radio", { name: "Toutes" }).click();
   await expect(page.locator('.ob-outil[aria-checked="true"]')).toHaveCount(3);
-  await page.goBack();
-  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
-  await page.goForward();
-  await arrive(page, "outils", "Vos outils", /Quels outils utilisez-vous/);
   await continuer().click();
 
   // Votre clone : aucune mascotte cochée d'avance, « Continuer » éteint ; les flèches passent d'un visage à l'autre.
@@ -198,7 +228,9 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Mimo" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: "Mimo" })).toBeFocused();
-  await page.getByRole("radio", { name: "Zephi" }).click();
+  // Le clic donne la main au visage choisi, même là où le navigateur ne la donne pas à un bouton (Safari).
+  await page.getByRole("radio", { name: "Zephi" }).dispatchEvent("click");
+  await expect(page.getByRole("radio", { name: "Zephi" })).toBeFocused();
   // Son prénom, facultatif pour une mascotte : un prénom refusé se dit sous le champ et éteint « Continuer ».
   await page.getByLabel("Son prénom").fill("R2D2");
   await expect(page.locator("main").getByRole("alert")).toBeVisible();
@@ -264,29 +296,27 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.getByLabel("Autre règle").fill("Jamais après 20 heures");
   await expect(page.getByRole("button", { name: "Créer mon clone" })).toHaveCount(0);
   await capture(page, "premiers-pas-limites");
-  // Sur téléphone : la liste des étapes reste pour les lecteurs d'écran, sans bouton ; Précédent garde son rôle.
+  // Sur téléphone : la liste cachée aussi ; Précédent garde son rôle.
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(etapes(page).getByRole("button")).toHaveCount(0);
+  await listeCachee(page);
   await expect(ici(page)).toHaveText("Ses limites");
   await capture(page, "premiers-pas-limites-tel");
   await page.goBack();
   await capture(page, "premiers-pas-clone-tel");
   await page.goForward();
   // Un écran bas (720 × 450 : zoom, téléphone couché) : la page défile, le titre ne sort pas par le haut, la carte et son
-  // bouton restent atteignables ; la liste, masquée sous 960 px, n'est recouverte par rien.
+  // bouton restent atteignables.
   await page.setViewportSize({ width: 720, height: 450 });
-  await expect(etapes(page).getByRole("button")).toHaveCount(0);
+  await listeCachee(page);
   await page.evaluate(() => window.scrollTo(0, 0));
   expect((await titre(page).boundingBox())!.y).toBeGreaterThanOrEqual(0);
   await continuer().scrollIntoViewIfNeeded();
   await expect(continuer()).toBeInViewport();
   await capture(page, "premiers-pas-limites-720x450");
-  // 1280 × 600 : la liste et la colonne côte à côte, sans se recouvrir ; le titre entier, le bouton dans l'écran.
+  // 1280 × 600 : le titre entier, le bouton dans l'écran.
   await page.setViewportSize({ width: 1280, height: 600 });
+  await listeCachee(page);
   await page.evaluate(() => window.scrollTo(0, 0));
-  const liste = (await etapes(page).locator("ol").boundingBox())!;
-  const carte = (await page.locator(".ob-carte").boundingBox())!;
-  expect(liste.x + liste.width).toBeLessThanOrEqual(carte.x);
   expect((await titre(page).boundingBox())!.y).toBeGreaterThanOrEqual(0);
   await expect(continuer()).toBeInViewport();
   await capture(page, "premiers-pas-limites-1280x600");
@@ -536,7 +566,7 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   expect(corrections).toEqual([{ correction: "Ajouter une formule de politesse" }]);
   await continuer().click();
   await expect(page.locator("main").getByRole("alert")).toHaveText("Jamais de mot de passe ni de code.");
-  // Une question passée se lit « passée », un tiret à la place de la coche ; une question répondue, « fait ».
+  // Une question passée se lit « passée » ; une question répondue, « fait ».
   await expect(etapes(page).getByRole("listitem").filter({ hasText: "Ses limites" })).toHaveText(/Ses limites\s+passée/);
   await expect(etapes(page).getByRole("listitem").filter({ hasText: "Votre métier" })).toHaveText(/Votre métier\s+fait/);
   await capture(page, "premiers-pas-portrait-refus");
@@ -581,8 +611,7 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await continuer().click();
   await expect(titre(page)).toHaveText("Zephi se construit");
   await expect(page.getByRole("listitem").filter({ hasText: "Vos réponses" })).toContainText("2 sur 3");
-  // Les réponses parties : les étapes faites ne mènent plus nulle part.
-  await expect(etapes(page).getByRole("button")).toHaveCount(0);
+  await expect(ici(page)).toHaveText("Portrait");
   await capture(page, "premiers-pas-portrait");
   // L'échec se dit sur sa ligne ; « Réessayer » reprend.
   await expect(page.getByRole("listitem").filter({ hasText: "Ses outils" })).toContainText("Échec");

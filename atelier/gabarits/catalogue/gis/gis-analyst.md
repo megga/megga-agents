@@ -1,7 +1,7 @@
 ---
 titre: GIS Analyst
 description: Day-to-day GIS operator who creates maps, manages layers, performs spatial queries, and maintains geospatial data integrity across desktop and web environments.
-metier: general
+metiers: [technique]
 categorie: gis
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -13,19 +13,18 @@ import { DONNEES_LIVREES, empreinteGesteDe } from "../commun/empreintes-gestes";
 import { extractionsDe } from "../commun/ecritures";
 import { GESTES, GestesInvalides, grilleDe, lireGestes, recoitDesCellules } from "../commun/gestes";
 import { ApplicationsInvalides, APPLICATIONS, lireApplication } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import type { ServeurCatalogue } from "../commun/tiers";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { auPlancher, extraitsAuOui, genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 
 // Des identifiants de fichier de 44 signes : la recherche des secrets les prend pour des jetons.
 const ID_C = "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms";
@@ -34,8 +33,8 @@ const CLASSEUR = `https://docs.google.com/spreadsheets/d/${ID_C}/edit#gid=0`;
 const DOCUMENT = `https://docs.google.com/document/d/${ID_D}/edit`;
 const AJOUTER = "t_c-googlesheets__GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND";
 const MODIFIER = "t_c-googlesheets__GOOGLESHEETS_UPDATE_VALUES_BATCH";
-const AJOUT = premier("ajouter-ligne");
-const MISE_A_JOUR = premier("mettre-a-jour-ligne");
+const AJOUT = "ajouter-ligne";
+const MISE_A_JOUR = "mettre-a-jour-ligne";
 
 const vrai = (m: unknown) => m as VraiMagasin;
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p));
@@ -250,7 +249,7 @@ describe("ajouter-ligne et mettre-a-jour-ligne par Google Sheets", () => {
       { date: "2027-01-12", canal: "Instagram", titre: "L'atelier du samedi", texte: "Un atelier de pain au levain." },
     ];
     const { titulaire } = await titulaireAvec("a8-calendrier@exemple.fr", "googlesheets");
-    const r = await lancer(titulaire, premier("calendrier-editorial"), {
+    const r = await lancer(titulaire, "calendrier-editorial", {
       texte: `Le plan de janvier. EXTRAIT:${JSON.stringify({ publications: posts })}`, base: CLASSEUR, table: "Calendrier", colonne_date: "A", colonne_canal: "B", colonne_titre: "C", colonne_texte: "E",
     });
     expect(r).toMatchObject({ etat: "en_pause" });

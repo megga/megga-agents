@@ -1,7 +1,7 @@
 ---
 titre: BIM/GIS Specialist
 description: Integration specialist who bridges Building Information Modeling and Geographic Information Systems, Revit/IFC data conversion, indoor mapping, digital twin architecture, and facility management data models.
-metier: general
+metiers: []
 categorie: gis
 ton: professional, clear and precise, formal address
 garde_fous: []
