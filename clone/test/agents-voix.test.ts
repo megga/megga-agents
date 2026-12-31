@@ -64,7 +64,7 @@ describe("VOIX_AGENTS", () => {
 
   it("ouvert, GET /voix rend les voix, les langues et les bornes, au titulaire connecté", async () => {
     const { jeton } = await inscrire("voix-ouvert@exemple.fr");
-    expect(await appel("/voix", jeton)).toEqual({ statut: 200, corps: { voix: VOIX_MONTREES, langues: [...LANGUES_VOIX], vitesse: { min: 0.75, max: 1.5, normale: 1 } } });
+    expect(await appel("/voix", jeton)).toEqual({ statut: 200, corps: { voix: VOIX_MONTREES, langues: [...LANGUES_VOIX], vitesse: { min: 0.75, max: 1.2, normale: 1 } } });
     expect((await appel("/voix")).statut).toBe(401);
   });
 });
@@ -82,11 +82,11 @@ describe("la voix de départ", () => {
 
   it("suit l'image tant qu'aucune voix n'est choisie, même la vitesse et la langue réglées", async () => {
     const { jeton, titulaire, agent } = await avecAgent("voix-suit@exemple.fr");
-    const regle = { vitesse: 1.25, langue: "de" };
+    const regle = { vitesse: 1.15, langue: "de" };
     expect((await poser(jeton, agent, { voix: regle })).corps.voix).toMatchObject({ cle: VOIX_DE_DEPART.Nilo, ...regle });
     expect((await poser(jeton, agent, { image: { mascotte: "Kumo" } })).corps.voix).toMatchObject({ cle: VOIX_DE_DEPART.Kumo, ...regle });
     for (const image of [PNG, null]) expect((await poser(jeton, agent, { image })).corps.voix).toMatchObject({ cle: voixDe(null, null).cle, ...regle });
-    expect(await gardee(titulaire, agent)).toEqual({ voix: null, voix_vitesse: 1.25, voix_langue: "de" });
+    expect(await gardee(titulaire, agent)).toEqual({ voix: null, voix_vitesse: 1.15, voix_langue: "de" });
   });
 });
 
@@ -110,8 +110,8 @@ describe("la voix choisie", () => {
     const { jeton, titulaire, agent } = await avecAgent("voix-champ@exemple.fr", { voix: { cle: A.cle, vitesse: 1.1, langue: "fr" } });
     const suite: [Json, Json][] = [
       [{ cle: B.cle }, { voix: B.cle, voix_vitesse: 1.1, voix_langue: "fr" }],
-      [{ vitesse: 1.23456 }, { voix: B.cle, voix_vitesse: 1.23, voix_langue: "fr" }],
-      [{ langue: "auto" }, { voix: B.cle, voix_vitesse: 1.23, voix_langue: null }],
+      [{ vitesse: 1.12345 }, { voix: B.cle, voix_vitesse: 1.12, voix_langue: "fr" }],
+      [{ langue: "auto" }, { voix: B.cle, voix_vitesse: 1.12, voix_langue: null }],
       [{ vitesse: VITESSE.min }, { voix: B.cle, voix_vitesse: VITESSE.min, voix_langue: null }],
       [{ vitesse: VITESSE.max }, { voix: B.cle, voix_vitesse: VITESSE.max, voix_langue: null }],
     ];
@@ -130,7 +130,7 @@ describe("la voix choisie", () => {
     const refuses: unknown[] = [
       null, {}, [], [A.cle], A.cle, 1, true,
       { cle: "inconnue" }, { cle: "" }, { cle: null }, { cle: 1 }, { cle: A.nom }, { cle: [A.cle] }, { cle: Object.values(A.ids)[0] }, { cle: "constructor" },
-      { vitesse: 0.74 }, { vitesse: 1.51 }, { vitesse: 0 }, { vitesse: -1 }, { vitesse: null }, { vitesse: "1" }, { vitesse: [1] }, { vitesse: NaN }, { vitesse: Infinity },
+      { vitesse: 0.74 }, { vitesse: 1.21 }, { vitesse: 1.5 }, { vitesse: 0 }, { vitesse: -1 }, { vitesse: null }, { vitesse: "1" }, { vitesse: [1] }, { vitesse: NaN }, { vitesse: Infinity },
       { langue: "pt" }, { langue: "FR" }, { langue: "" }, { langue: null }, { langue: 1 }, { langue: ["fr"] },
       { cle: B.cle, autre: 1 }, { nom: B.nom }, { cle: B.cle, vitesse: 9 }, { cle: B.cle, vitesse: 1, langue: "pt" },
     ];
@@ -148,12 +148,21 @@ describe("la voix choisie", () => {
   });
 
   it("une clé ou une langue retirée de la liste : la voix de départ et « auto » valent, le choix reste gardé", async () => {
-    const { jeton, titulaire, agent } = await avecAgent("voix-retiree@exemple.fr", { voix: { vitesse: 1.3 } });
+    const { jeton, titulaire, agent } = await avecAgent("voix-retiree@exemple.fr", { voix: { vitesse: 1.1 } });
     await lignes(titulaire, "UPDATE agents SET voix = 'voix-retiree', voix_langue = 'pt' WHERE id = ?", agent);
     const depart = voixDe(VOIX_DE_DEPART.Nilo, null);
-    expect((await agents(jeton))[1].voix).toEqual({ cle: depart.cle, nom: depart.nom, vitesse: 1.3, langue: "auto" });
+    expect((await agents(jeton))[1].voix).toEqual({ cle: depart.cle, nom: depart.nom, vitesse: 1.1, langue: "auto" });
     expect((await poser(jeton, agent, { voix: { langue: "es" } })).corps.voix).toMatchObject({ cle: depart.cle, langue: "es" });
-    expect(await gardee(titulaire, agent)).toEqual({ voix: "voix-retiree", voix_vitesse: 1.3, voix_langue: "es" });
+    expect(await gardee(titulaire, agent)).toEqual({ voix: "voix-retiree", voix_vitesse: 1.1, voix_langue: "es" });
+  });
+
+  it("une vitesse gardée au-delà de la jauge : sa borne vaut partout, et l'agent se règle encore", async () => {
+    const { jeton, titulaire, agent } = await avecAgent("voix-trop-vite@exemple.fr", { voix: { cle: A.cle } });
+    await lignes(titulaire, "UPDATE agents SET voix_vitesse = 1.5 WHERE id = ?", agent);
+    expect((await agents(jeton))[1].voix).toMatchObject({ cle: A.cle, vitesse: VITESSE.max });
+    expect(await vrai(titulaire, (m) => voixDeLAgent(m, agent, "fr"))).toMatchObject({ vitesse: VITESSE.max });
+    expect(await poser(jeton, agent, { voix: { langue: "es" } })).toMatchObject({ statut: 200, corps: { voix: { vitesse: VITESSE.max, langue: "es" } } });
+    expect(await poser(jeton, agent, { voix: { vitesse: 1.1 } })).toMatchObject({ statut: 200, corps: { voix: { vitesse: 1.1, langue: "es" } } });
   });
 });
 
@@ -163,12 +172,12 @@ describe("le clone", () => {
     expect((await agents(jeton))[0].voix).toMatchObject({ cle: VOIX_DE_DEPART.Zephi, ...DEPART });
     await vrai(titulaire, (m) => poserProfil(m, { mascotte: "Mimo" }));
     expect((await agents(jeton))[0].voix).toMatchObject({ cle: VOIX_DE_DEPART.Mimo });
-    expect(await poser(jeton, 1, { voix: { cle: A.cle, vitesse: 1.5 } })).toMatchObject({ statut: 200, corps: { id: 1, premier: true, prenom: "Mimo", voix: { cle: A.cle, nom: A.nom, vitesse: 1.5, langue: "auto" } } });
+    expect(await poser(jeton, 1, { voix: { cle: A.cle, vitesse: 1.2 } })).toMatchObject({ statut: 200, corps: { id: 1, premier: true, prenom: "Mimo", voix: { cle: A.cle, nom: A.nom, vitesse: 1.2, langue: "auto" } } });
     await vrai(titulaire, (m) => poserProfil(m, { mascotte: "Nilo" }));
     expect((await agents(jeton))[0]).toMatchObject({ prenom: "Nilo", voix: { cle: A.cle } });
     // Son prénom et son image restent au profil.
     expect(await poser(jeton, 1, { prenom: "Autre", voix: { cle: B.cle } })).toMatchObject({ statut: 409, corps: { champ: "prenom" } });
-    expect(await gardee(titulaire, 1)).toEqual({ voix: A.cle, voix_vitesse: 1.5, voix_langue: null });
+    expect(await gardee(titulaire, 1)).toEqual({ voix: A.cle, voix_vitesse: 1.2, voix_langue: null });
   });
 });
 
@@ -199,11 +208,11 @@ describe("l'export", () => {
   it("donne ce qui a été choisi, null sinon, que le réglage soit ouvert ou fermé", async () => {
     const { jeton, agent } = await avecAgent("voix-export@exemple.fr");
     await poser(jeton, agent, { voix: { cle: A.cle, langue: "es" } });
-    await poser(jeton, 1, { voix: { vitesse: 1.4 } });
+    await poser(jeton, 1, { voix: { vitesse: 1.15 } });
     for (const v of ["ouverte", "fermee"]) {
       regler(v);
       const exporte = (await appel("/export", jeton)).corps.agents as Json[];
-      expect(exporte.map((a) => a.voix), v).toEqual([{ cle: null, vitesse: 1.4, langue: null }, { cle: A.cle, vitesse: null, langue: "es" }]);
+      expect(exporte.map((a) => a.voix), v).toEqual([{ cle: null, vitesse: 1.15, langue: null }, { cle: A.cle, vitesse: null, langue: "es" }]);
     }
   });
 });

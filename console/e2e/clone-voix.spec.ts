@@ -130,8 +130,8 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
     await page.keyboard.press("End");
     for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
   });
-  await expect(f.vitesse).toHaveAttribute("aria-valuetext", "×1,35");
-  expect(partis).toEqual([{ voix: { vitesse: 1.35 } }]);
+  await expect(f.vitesse).toHaveAttribute("aria-valuetext", "×1,05");
+  expect(partis).toEqual([{ voix: { vitesse: 1.05 } }]);
 
   // À la souris : rien ne part avant le relâchement ; près de la normale, elle s'y aimante. Échap annule le glissement, et la
   // fiche reste ouverte.
@@ -141,10 +141,10 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   const [y, a] = [b.y + b.height / 2, (part: number) => b.x + b.width * part];
   await page.mouse.move(a(0.8), y);
   await page.mouse.down();
-  await page.mouse.move(a(0.35), y, { steps: 5 });
+  await page.mouse.move(a(0.55), y, { steps: 5 });
   await expect(f.vitesse).toHaveAttribute("aria-valuetext", "Normale");
   await page.keyboard.press("Escape");
-  await expect(f.vitesse).toHaveAttribute("aria-valuetext", "×1,35");
+  await expect(f.vitesse).toHaveAttribute("aria-valuetext", "×1,05");
   await page.mouse.up();
   await expect(f.fiche).toBeVisible();
   expect(partis).toEqual([]);

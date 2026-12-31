@@ -110,8 +110,14 @@ describe("la vitesse", () => {
     expect(voixPour({ ...AUTO, vitesse: 1.15 }, "Nilo", "fr").vitesse).toBe(1.15);
   });
 
-  it("absente, invalide ou hors bornes, est la normale", () => {
-    for (const v of [null, undefined, NaN, Infinity, -Infinity, "1.2", {}, 0, -1, VITESSE.min - 0.01, VITESSE.max + 0.01]) expect(vitesseDe(v), String(v)).toBe(VITESSE.normale);
+  it("gardée hors bornes, est ramenée à la plus proche", () => {
+    for (const v of [VITESSE.max + 0.01, 1.5, 9]) expect(vitesseDe(v), String(v)).toBe(VITESSE.max);
+    for (const v of [VITESSE.min - 0.01, 0, -1]) expect(vitesseDe(v), String(v)).toBe(VITESSE.min);
+    expect(voixPour({ ...AUTO, vitesse: 1.5 }, null, "fr").vitesse).toBe(1.2);
+  });
+
+  it("absente ou invalide, est la normale", () => {
+    for (const v of [null, undefined, NaN, Infinity, -Infinity, "1.2", {}]) expect(vitesseDe(v), String(v)).toBe(VITESSE.normale);
     expect(voixPour(AUTO, null, "fr").vitesse).toBe(VITESSE.normale);
   });
 });

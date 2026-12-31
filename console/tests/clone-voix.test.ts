@@ -33,7 +33,7 @@ const LISTE = {
     { cle: "tres-grave", nom: "Très grave", caractere: "Posée" },
   ],
   langues: ["fr", "en"],
-  vitesse: { min: 0.75, max: 1.5, normale: 1 },
+  vitesse: { min: 0.75, max: 1.2, normale: 1 },
 };
 const B = LISTE.vitesse;
 
@@ -59,7 +59,7 @@ describe("la relecture de la liste des voix", () => {
   });
 
   it("illisible : sans voix, ou sans bornes de vitesse qui tiennent", () => {
-    for (const v of [null, [], {}, { ...LISTE, voix: [] }, { ...LISTE, voix: "x" }, { ...LISTE, vitesse: undefined }, { ...LISTE, vitesse: { ...B, min: 0 } }, { ...LISTE, vitesse: { ...B, max: 0.5 } }, { ...LISTE, vitesse: { ...B, normale: 2 } }, { ...LISTE, vitesse: { ...B, max: "1.5" } }])
+    for (const v of [null, [], {}, { ...LISTE, voix: [] }, { ...LISTE, voix: "x" }, { ...LISTE, vitesse: undefined }, { ...LISTE, vitesse: { ...B, min: 0 } }, { ...LISTE, vitesse: { ...B, max: 0.5 } }, { ...LISTE, vitesse: { ...B, normale: 2 } }, { ...LISTE, vitesse: { ...B, max: "1.2" } }])
       expect(voixDe(v), JSON.stringify(v)).toBeNull();
   });
 });
@@ -67,7 +67,7 @@ describe("la relecture de la liste des voix", () => {
 describe("l'écriture d'une voix", () => {
   it("un champ au moins, chacun relu, sans rien d'autre", () => {
     expect(modificationDe({ voix: { cle: "tres-grave" } })).toEqual({ voix: { cle: "tres-grave" } });
-    expect(modificationDe({ voix: { cle: "energique", vitesse: 1.25, langue: "auto", nom: "Autre" } })).toEqual({ voix: { cle: "energique", vitesse: 1.25, langue: "auto" } });
+    expect(modificationDe({ voix: { cle: "energique", vitesse: 1.15, langue: "auto", nom: "Autre" } })).toEqual({ voix: { cle: "energique", vitesse: 1.15, langue: "auto" } });
     expect(modificationDe({ voix: { langue: "de" }, couleur: "#EF4444" })).toEqual({ couleur: "#ef4444", voix: { langue: "de" } });
   });
 
@@ -80,35 +80,37 @@ describe("l'écriture d'une voix", () => {
 
 describe("la jauge de vitesse", () => {
   it("se lit « Normale », sinon le facteur, à la virgule", () => {
-    expect([1, 0.75, 0.8, 1.05, 1.15, 1.5].map((v) => texteVitesse(v, 1))).toEqual(["Normale", "×0,75", "×0,8", "×1,05", "×1,15", "×1,5"]);
+    expect([1, 0.75, 0.8, 1.05, 1.15, 1.2].map((v) => texteVitesse(v, 1))).toEqual(["Normale", "×0,75", "×0,8", "×1,05", "×1,15", "×1,2"]);
   });
 
   it("va de cran en cran, s'aimante sur la normale et tient ses bornes", () => {
     expect(vitesseA(0, B)).toBe(0.75);
-    expect(vitesseA(1, B)).toBe(1.5);
+    expect(vitesseA(1, B)).toBe(1.2);
     expect(vitesseA(-3, B)).toBe(0.75);
-    expect(vitesseA(4, B)).toBe(1.5);
+    expect(vitesseA(4, B)).toBe(1.2);
     // 0,96 et 1,04 : la normale ; 1,06 : le cran d'après.
     expect([0.96, 1.04, 1.06].map((v) => vitesseA(partDe(v, B), B))).toEqual([1, 1, 1.05]);
     const lues = new Set(Array.from({ length: 401 }, (_, i) => vitesseA(i / 400, B)));
-    expect([...lues]).toEqual([0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5]);
+    expect([...lues]).toEqual([0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2]);
   });
 
   it("la place d'une vitesse, même hors bornes ; l'étirement au-delà d'un bord, 7 % au plus", () => {
-    expect([0.75, 1.125, 1.5, 0.2, 9].map((v) => partDe(v, B))).toEqual([0, 0.5, 1, 0, 1]);
+    expect([0.75, 1.2, 0.2, 9].map((v) => partDe(v, B))).toEqual([0, 1, 0, 1]);
+    // La normale, cinq crans sur neuf.
+    expect(partDe(1, B)).toBeCloseTo(5 / 9);
     expect([0, 0.4, 1].map(etirementA)).toEqual([0, 0, 0]);
     expect(etirementA(1.5)).toBeCloseTo(0.045);
     expect([etirementA(-9), etirementA(9)]).toEqual([-0.07, 0.07]);
   });
 
   it("au clavier : un cran par flèche, les bornes par Début et Fin, rien pour une autre touche", () => {
-    expect(["ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown", "Home", "End"].map((t) => vitesseAuClavier(t, 1.1, B))).toEqual([1.15, 1.15, 1.05, 1.05, 0.75, 1.5]);
-    expect([vitesseAuClavier("ArrowRight", 1.5, B), vitesseAuClavier("ArrowLeft", 0.75, B)]).toEqual([1.5, 0.75]);
+    expect(["ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown", "Home", "End"].map((t) => vitesseAuClavier(t, 1.1, B))).toEqual([1.15, 1.15, 1.05, 1.05, 0.75, 1.2]);
+    expect([vitesseAuClavier("ArrowRight", 1.2, B), vitesseAuClavier("ArrowLeft", 0.75, B)]).toEqual([1.2, 0.75]);
     for (const t of ["Enter", " ", "Escape", "Tab", "a"]) expect(vitesseAuClavier(t, 1, B)).toBeNull();
-    // Seize pas d'un bout à l'autre, sans dérive des virgules.
+    // Neuf crans d'un bout à l'autre, sans dérive des virgules.
     let v = 0.75;
-    for (let i = 0; i < 15; i++) v = vitesseAuClavier("ArrowRight", v, B)!;
-    expect(v).toBe(1.5);
+    for (let i = 0; i < 9; i++) v = vitesseAuClavier("ArrowRight", v, B)!;
+    expect(v).toBe(1.2);
   });
 });
 
@@ -235,7 +237,7 @@ describe("la ligne à l'écran", async () => {
     expect(h.match(/role="radio"/g)).toHaveLength(2);
     expect(arrets(h)).toHaveLength(1);
     expect(arrets(h)[0]).toContain('aria-checked="true"');
-    expect(h).toMatch(/role="slider"[^>]*aria-valuemin="0.75" aria-valuemax="1.5" aria-valuenow="1.15" aria-valuetext="×1,15"/);
+    expect(h).toMatch(/role="slider"[^>]*aria-valuemin="0.75" aria-valuemax="1.2" aria-valuenow="1.15" aria-valuetext="×1,15"/);
     expect(h).toContain('<span class="val">Français</span>');
     // La ligne, deux voix, la langue : pas un bouton de plus.
     expect(h.match(/<button/g)).toHaveLength(4);

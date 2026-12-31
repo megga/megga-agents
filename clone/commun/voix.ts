@@ -7,8 +7,8 @@ import type { Mascotte } from "../src/titulaire/onboarding";
 export const LANGUES_VOIX = ["fr", "en", "de", "it", "es"] as const;
 export type LangueVoix = (typeof LANGUES_VOIX)[number];
 
-/** Les bornes de la jauge de la fiche et la vitesse normale. */
-export const VITESSE = { min: 0.75, max: 1.5, normale: 1 } as const;
+/** Les bornes de la jauge de la fiche et la vitesse normale ; en appel, une voix ne va pas plus vite que 1,2. */
+export const VITESSE = { min: 0.75, max: 1.2, normale: 1 } as const;
 
 /** Une voix : un identifiant par langue ; l'anglais, toujours là, sert aux langues qui n'en ont pas. */
 export interface VoixAgent {
@@ -105,9 +105,9 @@ export function voixDe(cle: string | null, mascotte: Mascotte | null, liste: rea
   return liste[0];
 }
 
-/** Une vitesse gardée ; absente, non finie ou hors bornes : la normale. */
+/** Une vitesse gardée ; hors bornes : la borne la plus proche ; absente ou illisible : la normale. */
 export function vitesseDe(v: unknown): number {
-  return typeof v === "number" && v >= VITESSE.min && v <= VITESSE.max ? v : VITESSE.normale;
+  return typeof v === "number" && Number.isFinite(v) ? Math.min(VITESSE.max, Math.max(VITESSE.min, v)) : VITESSE.normale;
 }
 
 const connue = (l: string | null | undefined): LangueVoix | undefined => LANGUES_VOIX.find((x) => x === l);

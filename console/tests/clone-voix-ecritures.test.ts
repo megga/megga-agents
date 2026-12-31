@@ -14,7 +14,7 @@ const agent = (id: number, reste: object = {}) => ({ id, premier: id === 1, pren
 const LISTE = {
   voix: ["douce", "grave", "claire"].map((cle) => ({ cle, nom: cle[0].toUpperCase() + cle.slice(1), caractere: "" })),
   langues: ["fr"],
-  vitesse: { min: 0.75, max: 1.5, normale: 1 },
+  vitesse: { min: 0.75, max: 1.2, normale: 1 },
 };
 
 let lus: string[];
@@ -99,14 +99,14 @@ describe("régler la voix", () => {
 
   it("plusieurs choix rapides : le dernier gagne, rien n'est perdu, une réponse en retard n'y touche pas", async () => {
     const v = await monter();
-    const issues = [v.reglerVoix(2, { cle: "grave" }), v.reglerVoix(2, { cle: "claire" }), v.reglerVoix(2, { vitesse: 1.25 }), v.reglerVoix(2, { langue: "fr" })];
-    const voulue = { cle: "claire", nom: "Claire", vitesse: 1.25, langue: "fr" };
+    const issues = [v.reglerVoix(2, { cle: "grave" }), v.reglerVoix(2, { cle: "claire" }), v.reglerVoix(2, { vitesse: 1.15 }), v.reglerVoix(2, { langue: "fr" })];
+    const voulue = { cle: "claire", nom: "Claire", vitesse: 1.15, langue: "fr" };
     expect(voixDe(vue())).toEqual(voulue);
     expect(ecritures).toHaveLength(1);
     await ecritures[0].repondre(agent(2, { voix: { ...VOIX, cle: "grave", nom: "Grave" } }));
     expect(voixDe(vue())).toEqual(voulue);
     expect(ecritures).toHaveLength(2);
-    expect(ecritures[1].corps).toEqual({ voix: { cle: "claire", vitesse: 1.25, langue: "fr" } });
+    expect(ecritures[1].corps).toEqual({ voix: { cle: "claire", vitesse: 1.15, langue: "fr" } });
     await ecritures[1].repondre(agent(2, { voix: voulue }));
     expect(await Promise.all(issues)).toEqual(issues.map(() => ({ ok: true })));
     expect(voixDe(vue())).toEqual(voulue);
@@ -115,8 +115,8 @@ describe("régler la voix", () => {
 
   it("un refus ramène la voix d'avant et se dit", async () => {
     const v = await monter();
-    const issue = v.reglerVoix(2, { vitesse: 1.4 });
-    expect(voixDe(vue())?.vitesse).toBe(1.4);
+    const issue = v.reglerVoix(2, { vitesse: 1.2 });
+    expect(voixDe(vue())?.vitesse).toBe(1.2);
     await ecritures[0].repondre({ erreur: TC.erreurGenerale, champ: "voix" }, 400);
     expect(await issue).toEqual({ ok: false, erreur: TC.erreurGenerale, champ: "voix" });
     expect(voixDe(vue())).toEqual(VOIX);
