@@ -2018,7 +2018,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "personne : un numéro au format +41… ou un identifiant d'API")
         from . import effacement
 
-        def de_la_base(avant: float | None = None, demande: float | None = None) -> dict:
+        demande = time.time()  # ce qu'un gestionnaire pose sur elle depuis reste, pendant l'attente d'un tour aussi
+
+        def de_la_base(avant: float | None = None) -> dict:
             try:
                 traces.vider()  # les spans encore en attente d'écriture sont dans la base avant l'effacement
                 return effacement.effacer(url, personne, avant, demande)
@@ -2031,20 +2033,18 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             async with conversations._a_son_tour(personne), un_effacement:
                 yield
 
-        async def passer(demande: float | None = None, dernier: bool = False) -> dict:
+        async def passer(dernier: bool = False) -> dict:
             """Un passage : la base, puis la mémoire, vidée même si la base refuse ; son compte du jour, au dernier passage seulement
-            (la reprise n'y touche pas : ce que la mémoire garde ensuite, la personne l'a laissé en revenant). Le premier efface tout ;
-            ceux d'après gardent ce qu'un gestionnaire a posé depuis la demande."""
+            (la reprise n'y touche pas : ce que la mémoire garde ensuite, la personne l'a laissé en revenant)."""
             async with a_son_tour():
                 try:
-                    return await asyncio.to_thread(conversations.plafond.effacer, personne, lambda: de_la_base(demande=demande), dernier)
+                    return await asyncio.to_thread(conversations.plafond.effacer, personne, de_la_base, dernier)
                 finally:
                     conversations.oublier_en_memoire(personne)
                     personnes.oublier(personne)
                     for tour in [t for t, e in tours_du_panneau.items() if e["personne"] == personne and e["fini"] is not None]:
                         del tours_du_panneau[tour]
 
-        demande = time.time()
         tables = await passer()
         limite = time.time() + effacement.MARGE_S
 
@@ -2052,14 +2052,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             """Le dernier passage, refusé par la base et rejoué : les lignes d'avant la fin du premier, avec la marge du registre. Ce
             qu'une personne revenue a écrit depuis reste."""
             async with a_son_tour():
-                await asyncio.to_thread(de_la_base, limite, demande)
+                await asyncio.to_thread(de_la_base, limite)
 
         # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement, un envoi en
         # route) : d'autres passages ensuite (relecture de la phase 3). Le dernier se rejoue si la base le refuse ; avant lui,
         # le suivant prend la suite.
         async def plus_tard(delai: float, dernier: bool):
             await asyncio.sleep(delai)
-            if not await conversations.essayer("passage d'effacement refusé", passer, demande, dernier) and dernier:
+            if not await conversations.essayer("passage d'effacement refusé", passer, dernier) and dernier:
                 conversations.insister("passage d'effacement refusé", reprendre)
         # Hors des tâches des tours : un arrêt n'attend pas ces passages (au pire, le rejeu du registre s'en charge).
         for i, delai in enumerate(EFFACEMENT_REPASSE_S, 1):

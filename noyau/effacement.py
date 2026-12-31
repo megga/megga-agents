@@ -12,10 +12,13 @@ de la base dont l'empreinte est au registre est effacée de nouveau (rejouer), m
 demande (plus une marge de 5 minutes) : une personne effacée qui revient plus tard garde ce qu'elle a écrit depuis
 (relecture de la phase 3). Chaque table a sa colonne d'heure (HEURES) ; une ligne sans heure connue est effacée. Une
 session d'Agno continuée après cette heure garde ses tours d'après. Un blocage ou une inscription de partenaire posés
-depuis la demande restent, sans marge (DU_GESTIONNAIRE) : un gestionnaire en a décidé après elle.
+depuis la demande restent, sans marge (DU_GESTIONNAIRE) : un gestionnaire en a décidé après elle. Une base qui garde
+une ligne d'elle d'avant la demande n'a pas encore été effacée (_d_avant) : ses états (megga_etats), qui résument
+l'avant avec l'après, partent alors tous.
 
 Une règle apprise « pour une personne » la nomme (packs/immobilier/travail.py) : elle part quand ce nom est l'un de
-ceux que la base lui donnait à la demande (contact, partenaire), sans tenir compte de la casse ni des espaces.
+ceux que la base lui donne au premier effacement (contact, partenaire), sans tenir compte de la casse ni des espaces ;
+ensuite, un nom pris depuis la demande ne compte plus, il peut être celui d'un autre.
 
 Les identifiants des messages de Meta déjà traités (megga_vus, contre les webhooks renvoyés) ne nomment personne par une
 colonne, mais chacun porte le numéro de son expéditeur. À l'effacement et au rejeu, ceux de la personne sont voilés
@@ -73,11 +76,18 @@ A_VIDER: dict[str, tuple[str, ...]] = {
     "megga_questions": ("gestionnaire",),
     "megga_releves": ("par",),
 }
+# Un numéro que le visiteur a tapé dans le formulaire du site : sans forme fixe (_tape_par).
+TAPE = "telephone"
 # Ce que l'état d'un autre (megga_etats, par clé) garde d'une personne, une liste ou un seul élément : l'élément est retiré.
-# clé -> (la colonne de la personne, son heure) : les biens partis à inscrire, puis l'envoi préparé, celui en route et la
-# dernière issue (packs/immobilier/visiteurs.py, INSCRIPTIONS, PREPARE, EN_COURS et ISSUE).
-A_ELAGUER: dict[str, tuple[str, str]] = {"envois_a_inscrire": ("vers", "depuis"), "envoi_a_confirmer": ("numero", "quand"),
-                                         "envoi_en_cours": ("numero", "quand"), "envoi_issue": ("numero", "quand")}
+# clé -> (où l'élément la désigne, son heure) : les biens partis à inscrire, puis l'envoi préparé, celui en route et la
+# dernière issue (packs/immobilier/visiteurs.py, INSCRIPTIONS, PREPARE, EN_COURS et ISSUE) ; les visiteurs mis en relation et
+# les demandes du site (même fichier) ; l'action qui attend un oui (packs/immobilier/annonces.py, retenir_envoi).
+A_ELAGUER: dict[str, tuple[tuple[str, ...], str]] = {
+    "envois_a_inscrire": (("vers",), "depuis"), "envoi_a_confirmer": (("numero",), "quand"),
+    "envoi_en_cours": (("numero",), "quand"), "envoi_issue": (("numero",), "quand"),
+    "contacts_visiteurs": (("personne",), "quand"), "demandes_site": ((TAPE,), "quand"),
+    "a_confirmer": (("envoi.vers", "regle.personne"), "quand"),
+}
 CLE = re.compile(r"^[0-9a-f]{64}$")
 # L'heure de chaque ligne, en secondes depuis 1970 : le rejeu daté n'efface que les lignes d'avant la demande.
 HEURES: dict[str, str] = {
@@ -90,6 +100,9 @@ HEURES: dict[str, str] = {
 MARGE_S = 300.0
 # Ce qu'un gestionnaire pose lui-même sur une personne, daté sans marge : aucun tour de la personne ne l'écrit.
 DU_GESTIONNAIRE = ("megga_bloques", "megga_partenaires")
+# Un message reçu ou un tour d'après la demande peut porter une heure un peu plus tôt : tronquée à la seconde, et pour un
+# message à l'horloge de Meta (noyau/whatsapp.py, ECART_META).
+ECART_S = 2.0
 
 
 def empreinte(cle: str, personne: str) -> str:
@@ -106,18 +119,32 @@ def _valide(personne: str) -> str:
     return personne
 
 
-def _avant(t, avant: float | None):
-    """La condition « ligne d'avant la demande » d'une table, ou None (pas de limite, ou une table sans heure)."""
-    if avant is None:
-        return None
+def _heure(t):
+    """La colonne d'heure d'une table, ou None."""
     col = HEURES.get(t.name) or ("created_at" if t.name.startswith("agno_") else None)
     if col is None or col not in t.c:
         return None
     # Une heure qui n'est pas un nombre de secondes (agno_traces la garde en texte) ne se compare pas : la ligne est
     # effacée sans limite, le choix prudent (seconde relecture de la phase 3).
-    if not isinstance(t.c[col].type, (Integer, Float, Numeric)):
+    return t.c[col] if isinstance(t.c[col].type, (Integer, Float, Numeric)) else None
+
+
+def _avant(t, avant: float | None):
+    """La condition « ligne d'avant la demande » d'une table, ou None (pas de limite, ou une table sans heure)."""
+    if avant is None or (heure := _heure(t)) is None:
         return None
-    return or_(t.c[col].is_(None), t.c[col] <= avant)
+    return or_(heure.is_(None), heure <= avant)
+
+
+def _d_avant(c, tables: dict, personne: str, demande: float) -> bool:
+    """La base garde-t-elle une ligne de la personne d'avant la demande ? Si oui, aucun effacement n'y a abouti : refusé, ou défait
+    par une restauration."""
+    for t in tables.values():
+        conditions = _a_elle(t, personne)
+        if conditions and (heure := _heure(t)) is not None:
+            if c.execute(select(heure).where(or_(*conditions), heure < demande - ECART_S).limit(1)).first() is not None:
+                return True
+    return False
 
 
 def _nom(x) -> str:
@@ -167,13 +194,45 @@ def _elements(valeur) -> list[dict]:
     return v if isinstance(v, list) else [v]
 
 
+def _designes(x: dict, chemins: tuple[str, ...]) -> list[tuple[str, str]]:
+    """Ce qu'un élément garde à ces endroits (« vers », « envoi.vers ») : [(l'endroit, la valeur)]."""
+    lus = []
+    for chemin in chemins:
+        v = x
+        for cle in chemin.split("."):
+            v = v.get(cle) if isinstance(v, dict) else None
+        if isinstance(v, str) and v:
+            lus.append((chemin, v))
+    return lus
+
+
+def _tape_par(ecrit: str, personne: str) -> bool:
+    """Un numéro tapé à la main (« 079… », « 0041 79… », « +41 (0)79… ») est-il celui de la personne ? Ses neuf derniers chiffres
+    en décident : l'indicatif manque souvent, et rien ne dit de quel pays."""
+    chiffres = re.sub(r"\D", "", ecrit).lstrip("0")[-9:]
+    return len(chiffres) >= 8 and personne.startswith("+") and personne.endswith(chiffres)
+
+
+def _international(ecrit: str) -> str | None:
+    """Le numéro tapé, au format +41…, un numéro sans indicatif étant suisse (comme numero_international, packs/immobilier/reseau.py) ;
+    None s'il ne se lit pas."""
+    n = re.sub(r"\(0\)|[^\d+]", "", ecrit)
+    n = re.sub(r"^00", "+", n)
+    n = "+41" + n[1:] if re.fullmatch(r"0\d{9}", n) else n
+    return n if re.fullmatch(r"\+\d{8,15}", n) else None
+
+
+def _vise(x: dict, chemins: tuple[str, ...], personne: str) -> bool:
+    return any(_tape_par(v, personne) if chemin == TAPE else v == personne for chemin, v in _designes(x, chemins))
+
+
 def _elaguer(c, etats, personne: str, avant: float | None) -> int:
     """Les éléments qui visent la personne, retirés des états d'A_ELAGUER ; l'heure de la ligne ne bouge pas. Rend leur nombre."""
     n = 0
-    for cle, (qui, heure) in A_ELAGUER.items() if etats is not None else ():
+    for cle, (chemins, heure) in A_ELAGUER.items() if etats is not None else ():
         for a, valeur in list(c.execute(select(etats.c.personne, etats.c.valeur).where(etats.c.cle == cle))):
             liste = _elements(valeur)
-            restent = [x for x in liste if x.get(qui) != personne or (avant is not None and (x.get(heure) or 0) > avant)]
+            restent = [x for x in liste if not _vise(x, chemins, personne) or (avant is not None and (x.get(heure) or 0) > avant)]
             if len(restent) < len(liste):
                 n += len(liste) - len(restent)
                 ligne = (etats.c.personne == a) & (etats.c.cle == cle)
@@ -194,6 +253,12 @@ def _de_la_personne(t, personne: str) -> list:
     return conditions
 
 
+def _a_elle(t, personne: str) -> list:
+    """Les conditions « ligne à effacer avec la personne » d'une table ; aucune, si rien n'y est à elle."""
+    conditions = [t.c[col] == personne for col in A_EFFACER.get(t.name, ()) if col in t.c]
+    return conditions + (_de_la_personne(t, personne) if t.name.startswith("agno_") else [])
+
+
 def _continuer(c, sessions, runs, siennes, avant: float) -> int:
     """Les sessions d'Agno ouvertes avant l'heure et continuées après : elles repartent de leur premier tour gardé, sans ce qu'elles
     disaient des tours effacés (les effacer emporterait les tours gardés, liés par leur clé étrangère). Rend leur nombre."""
@@ -206,9 +271,9 @@ def _continuer(c, sessions, runs, siennes, avant: float) -> int:
 def effacer(url: str, personne: str, avant: float | None = None, demande: float | None = None, rejeu: bool = False) -> dict[str, int]:
     """Efface une personne de toutes les tables, en une transaction. Rend, par table, le nombre de lignes effacées,
     vidées ou voilées (des comptes, jamais une valeur). `avant` (secondes) : seulement les lignes d'avant cette heure.
-    `demande` (`avant` moins MARGE_S sans elle) : ce qu'un gestionnaire a posé depuis reste (DU_GESTIONNAIRE), et une règle pour un
-    autre dont la personne a pris le nom. `rejeu` : le registre rejoué, où rien ne dépend de l'heure qu'il est (megga_vus n'y est pas
-    purgée)."""
+    `demande` (`avant` moins MARGE_S sans elle) : ce qu'un gestionnaire a posé depuis reste (DU_GESTIONNAIRE) ; après un premier
+    effacement (_d_avant), une règle pour un autre dont la personne a pris le nom aussi. `rejeu` : le registre rejoué, où rien ne dépend
+    de l'heure qu'il est (megga_vus n'y est pas purgée)."""
     personne = _valide(personne)
     if demande is None and avant is not None:
         demande = avant - MARGE_S
@@ -227,7 +292,8 @@ def effacer(url: str, personne: str, avant: float | None = None, demande: float 
         # jamais par son numéro : elle part avec la personne quand ce nom est l'un des siens (son nom de contact, son nom de
         # partenaire), lus avant que leurs lignes partent. La comparaison (casse, espaces) se fait ici, pareille sur les deux
         # moteurs (troisième relecture de la phase 3).
-        noms = _noms(c, tables, personne, demande)
+        jamais = demande is not None and _d_avant(c, tables, personne, demande)
+        noms = _noms(c, tables, personne, None if jamais else demande)
         if noms and "megga_regles" in tables:
             r = tables["megga_regles"]
             q = select(r.c.id, r.c.qui).where(r.c.portee == "personne", r.c.qui.is_not(None))
@@ -265,14 +331,12 @@ def effacer(url: str, personne: str, avant: float | None = None, demande: float 
                 compter(tr.name, c.execute(delete(tr).where(tr.c.trace_id.in_(ids))).rowcount)
         # Dans l'ordre des clés étrangères (agno_runs avant agno_sessions) : les tables qui en référencent d'autres d'abord.
         for t in reversed(meta.sorted_tables):
-            conditions = [t.c[col] == personne for col in A_EFFACER.get(t.name, ()) if col in t.c]
-            if t.name.startswith("agno_"):
-                conditions += _de_la_personne(t, personne)
-            if conditions:
+            if conditions := _a_elle(t, personne):
                 if t.name == "agno_sessions" and avant is not None and "agno_runs" in tables:
                     compter(t.name, _continuer(c, t, tables["agno_runs"], or_(*conditions), avant))
                 q = delete(t).where(or_(*conditions))
-                if (borne := _avant(t, demande if t.name in DU_GESTIONNAIRE else avant)) is not None:
+                limite = demande if t.name in DU_GESTIONNAIRE else None if jamais and t.name == "megga_etats" else avant
+                if (borne := _avant(t, limite)) is not None:
                     q = q.where(borne)
                 compter(t.name, c.execute(q).rowcount)
         for nom, colonnes in A_VIDER.items():
@@ -307,9 +371,10 @@ def personnes(url: str) -> set[str]:
                 if col in t.c:
                     vues.update(v for (v,) in c.execute(select(t.c[col]).distinct()) if isinstance(v, str) and v)
             if t.name == "megga_etats":
-                for cle, (qui, _) in A_ELAGUER.items():
+                for cle, (chemins, _) in A_ELAGUER.items():
                     for (v,) in c.execute(select(t.c.valeur).where(t.c.cle == cle)):
-                        vues.update(x[qui] for x in _elements(v) if x.get(qui))
+                        lus = [lu for x in _elements(v) for lu in _designes(x, chemins)]
+                        vues.update(n for chemin, ecrit in lus if (n := _international(ecrit) if chemin == TAPE else ecrit))
             if t.name == "megga_vus":
                 vues.update(n for (i,) in c.execute(select(t.c.id)) for n in stockage.Vus.numeros(i))
     return vues

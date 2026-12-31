@@ -1396,14 +1396,14 @@ class Bloques:
         )
 
     def bloquer(self, personne: str, par: str = "", quand: float | None = None, nom: str = "") -> bool:
-        """Faux s'il l'était déjà (son nom est alors mis à jour, s'il en est donné un)."""
-        t = self._t
+        """Faux s'il l'était déjà : son heure avance alors, et son nom est mis à jour s'il en est donné un."""
+        t, quand = self._t, quand or time.time()
         with ecriture(self._e) as c:
-            if c.execute(select(t.c.personne).where(t.c.personne == personne)).first() is not None:
-                if nom:
-                    c.execute(update(t).where(t.c.personne == personne).values(nom=nom[:120]))
+            depuis = c.execute(select(t.c.quand).where(t.c.personne == personne)).scalar()
+            if depuis is not None:
+                c.execute(update(t).where(t.c.personne == personne).values(quand=max(depuis, quand), **({"nom": nom[:120]} if nom else {})))
                 return False
-            c.execute(insert(t).values(personne=personne, quand=quand or time.time(), par=par, nom=nom[:120]))
+            c.execute(insert(t).values(personne=personne, quand=quand, par=par, nom=nom[:120]))
             return True
 
     def debloquer(self, personne: str) -> bool:
@@ -1444,15 +1444,15 @@ class Partenaires:
         )
 
     def inscrire(self, personne: str, nom: str = "", par: str = "", quand: float | None = None, famille: str = "", agence: str = "") -> bool:
-        """Faux s'il l'était déjà (son nom, sa famille et son agence sont alors mis à jour)."""
-        t = self._t
+        """Faux s'il l'était déjà : son heure avance alors, et son nom, sa famille et son agence sont mis à jour."""
+        t, quand = self._t, quand or time.time()
         with ecriture(self._e) as c:
-            if c.execute(select(t.c.personne).where(t.c.personne == personne)).first() is not None:
+            depuis = c.execute(select(t.c.ajoute).where(t.c.personne == personne)).scalar()
+            if depuis is not None:
                 champs = {k: v for k, v in {"nom": nom[:120], "famille": famille[:60], "agence": agence[:120]}.items() if v}
-                if champs:
-                    c.execute(update(t).where(t.c.personne == personne).values(**champs))
+                c.execute(update(t).where(t.c.personne == personne).values(ajoute=max(depuis, quand), **champs))
                 return False
-            c.execute(insert(t).values(personne=personne, nom=nom[:120], ajoute=quand or time.time(), par=par, famille=famille[:60],
+            c.execute(insert(t).values(personne=personne, nom=nom[:120], ajoute=quand, par=par, famille=famille[:60],
                                        agence=agence[:120], regle=""))
             return True
 

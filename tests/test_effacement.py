@@ -209,13 +209,14 @@ def test_rien_de_la_personne_ne_reste_en_memoire(tmp_path, monkeypatch):
 
 def test_le_passage_suivant_garde_ce_qu_un_gestionnaire_a_pose(tmp_path, monkeypatch):
     """Bloquée, inscrite parmi les partenaires puis effacée, elle ne l'est plus ; bloquée et inscrite de nouveau avant le passage suivant,
-    elle le reste. Le premier passage efface la règle à son nom, même vue depuis la demande ; elle réécrit sous le nom d'un autre, et la
-    règle qui le nomme reste."""
+    elle le reste. Le premier passage efface la règle à son nom, qu'elle ait écrit depuis la demande ou non ; elle réécrit sous le nom
+    d'un autre, et la règle qui le nomme reste."""
     partir = a_la_demande(monkeypatch)
     app, _, _, url = serveur(tmp_path)
     bloques, partenaires, regles, debut = stockage.Bloques(url), stockage.Partenaires(url), stockage.Regles(url), set(module_app.EN_FOND)
     bloques.bloquer(VISITEUR, P1)
-    partenaires.inscrire(VISITEUR, "Jeanne Dupont", P1)
+    partenaires.inscrire(VISITEUR, "Agence du Lac", P1)
+    stockage.Fil(url).noter(VISITEUR, "recu", "texte", "Bonjour", quand=time.time() - 3600)
     stockage.Contacts(url).noter(VISITEUR, time.time() + 60, "Jeanne Dupont")
     regles.apprendre(P1, "Ne pas la rappeler", "personne", "Jeanne Dupont")
     regles.apprendre(P1, "Toujours le vouvoyer", "personne", "Anna Keller")
@@ -225,11 +226,37 @@ def test_le_passage_suivant_garde_ce_qu_un_gestionnaire_a_pose(tmp_path, monkeyp
         poster(t, {**message(VISITEUR, "Une villa couleur bleuet", "w1"), "timestamp": str(int(time.time()) + 1)})
         t.portal.call(attendre(app))
         bloques.bloquer(VISITEUR, P1)
-        partenaires.inscrire(VISITEUR, "Jeanne Dupont", P1)
+        partenaires.inscrire(VISITEUR, "Agence du Lac", P1)
         partir.set()
         assert jusqu_a(lambda: module_app.EN_FOND <= debut)
     assert bloques.bloque(VISITEUR) and partenaires.inscrit(VISITEUR) and "Toujours le vouvoyer" in valeurs(url)
     assert not any("bleuet" in v for v in valeurs(url)) and stockage.Contacts(url).dernier(VISITEUR) is None
+
+
+def test_un_blocage_pose_pendant_l_attente_du_premier_passage_reste(tmp_path, monkeypatch):
+    """L'effacement attend la fin d'un tour de la personne ; un gestionnaire la bloque et l'inscrit pendant ce temps."""
+    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", ())
+    app, _, _, url = serveur(tmp_path)
+    c, bloques, partenaires = app.state.conversations, stockage.Bloques(url), stockage.Partenaires(url)
+    stockage.Fil(url).noter(VISITEUR, "recu", "texte", "Une villa couleur bleuet", quand=time.time() - 3600)
+    fini = threading.Event()
+
+    async def tenir():
+        async with c._a_son_tour(VISITEUR):
+            while not fini.is_set():
+                await asyncio.sleep(0.005)
+
+    with TestClient(app) as t, ThreadPoolExecutor(1) as fils:
+        tour = t.portal.start_task_soon(tenir)
+        assert jusqu_a(lambda: VISITEUR in c._verrous and c._verrous[VISITEUR][0].locked())
+        demande = fils.submit(effacer, t, VISITEUR)
+        assert jusqu_a(lambda: c._verrous[VISITEUR][1] == 2)
+        bloques.bloquer(VISITEUR, P1)
+        partenaires.inscrire(VISITEUR, "Agence du Lac", P1)
+        fini.set()
+        tour.result(10)
+        demande.result(10)
+    assert bloques.bloque(VISITEUR) and partenaires.inscrit(VISITEUR) and not any("bleuet" in v for v in valeurs(url))
 
 
 def test_les_effacements_passent_un_par_un(tmp_path, monkeypatch):
@@ -664,7 +691,8 @@ def test_le_rejeu_date_garde_les_tours_d_une_session_continuee(nouvelle, genre):
 @pytest.mark.parametrize("genre", MOTEURS)
 def test_le_rejeu_date_garde_ce_qu_un_gestionnaire_a_pose(nouvelle, genre):
     """Un blocage ou une inscription de partenaire posés depuis la demande, dans la marge aussi ; une règle qui nomme un autre, dont la
-    personne porte le nom depuis. Ceux d'avant et une règle sur le nom qu'elle avait partent."""
+    personne porte le nom depuis. Ceux d'avant et une règle sur le nom qu'elle avait partent. Un message reçu juste après le premier
+    effacement, que Meta date d'une seconde plus tôt, n'y change rien."""
     demande = time.time()
     registre = [{"e": effacement.empreinte(CLE, P1), "quand": int(demande * 1000)}]
     for quand, nom, reste in ((demande - 60, "Jean Dupont", False), (demande + 60, "Marie Curie", True), (demande + 3600, "Marie Curie", True)):
@@ -673,6 +701,7 @@ def test_le_rejeu_date_garde_ce_qu_un_gestionnaire_a_pose(nouvelle, genre):
         bloques.bloquer(P1, P2, quand)
         partenaires.inscrire(P1, nom, P2, quand)
         stockage.Contacts(url).noter(P1, quand, nom)
+        stockage.Fil(url).noter(P1, "recu", "texte", "Bonjour", quand=demande - 1)
         regles.apprendre(P2, "Toujours la vouvoyer", "personne", nom)
         e = stockage.moteur(url)
         with e.begin() as c:
@@ -681,7 +710,112 @@ def test_le_rejeu_date_garde_ce_qu_un_gestionnaire_a_pose(nouvelle, genre):
         assert (bloques.bloque(P1), partenaires.inscrit(P1), "Toujours la vouvoyer" in valeurs(url)) == (reste,) * 3
 
 
+def dater(url: str, table: str, **heure) -> None:
+    e = stockage.moteur(url)
+    with e.begin() as c:
+        c.execute(update(stockage._tables(e, c).tables[table]).values(**heure))
+
+
+@pytest.mark.parametrize("retour", [20, 3600], ids=["dans la marge", "une heure après"])
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_une_demande_refusee_se_rejoue_apres_son_retour(nouvelle, genre, retour):
+    """La base a refusé la demande, la personne a réécrit avant le rejeu : la règle à son nom part, et ce que ses états résument d'avant.
+    Ce qu'elle a écrit après la marge reste, le blocage et l'inscription reposés par un gestionnaire aussi."""
+    url, demande = nouvelle(genre), time.time() - 7200
+    bloques, partenaires, contacts = stockage.Bloques(url), stockage.Partenaires(url), stockage.Contacts(url)
+    fil, etats, regles = stockage.Fil(url), stockage.Etats(url), stockage.Regles(url)
+    fil.noter(P1, "recu", "texte", "Une villa couleur bleuet", quand=demande - 3600)
+    contacts.noter(P1, demande - 3600, "Anna Keller")
+    bloques.bloquer(P1, P2, demande - 3600)
+    partenaires.inscrire(P1, "Agence du Lac", P2, demande - 3600)
+    regles.apprendre(P2, "Ne pas la rappeler", "personne", "Anna Keller")
+    regles.apprendre(P2, "Toujours le vouvoyer", "personne", "Marie Curie")
+    dater(url, "megga_regles", cree=demande - 3600)
+    fil.noter(P1, "recu", "texte", "Un bureau couleur mauve", quand=demande + retour)
+    contacts.noter(P1, demande + retour, "Anna Keller")
+    etats.ecrire(P1, "fil", {"texte": "Cherche une villa couleur bleuet", "quand": time.time(), "jusqua": demande + retour})
+    assert not bloques.bloquer(P1, P2) and not partenaires.inscrire(P1, "Agence du Lac", P2)
+    registre = [{"e": effacement.empreinte(CLE, P1), "quand": int(demande * 1000)}]
+    assert effacement.rejouer(url, CLE, registre)["effacees"] == 1
+    vues = valeurs(url)
+    assert not {"Ne pas la rappeler", "anna keller"} & vues and "Toujours le vouvoyer" in vues and not any("bleuet" in v for v in vues)
+    assert any("mauve" in v for v in vues) == (retour > effacement.MARGE_S) and bloques.bloque(P1) and partenaires.inscrit(P1)
+    # Le rejeu suivant ne trouve plus rien d'avant la demande : ce que ses états gardent depuis reste.
+    etats.ecrire(P1, "fil", {"texte": "Cherche un bureau couleur mauve", "quand": time.time(), "jusqua": time.time()})
+    assert effacement.rejouer(url, CLE, registre)["lignes"] == 0 and etats.lire(P1, "fil")
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_l_heure_d_un_blocage_repose_avance_sans_reculer(nouvelle, genre):
+    url, t = nouvelle(genre), time.time()
+    bloques, partenaires = stockage.Bloques(url), stockage.Partenaires(url)
+    for quand, garde in ((t - 60, t - 60), (t, t), (t - 3600, t)):
+        bloques.bloquer(P1, P2, quand, "Marc")
+        partenaires.inscrire(P1, "Marc", P2, quand)
+        assert bloques.lister()[0]["quand"] == partenaires.lire(P1)["ajoute"] == pytest.approx(garde, abs=1e-3)
+
+
 COURTIER, AUTRE_COURTIER = "+41790000051", "+41790000052"
+
+
+def du_formulaire(nom: str, telephone: str, quand: float) -> dict:
+    return {"nom": nom, "email": f"{nom}@exemple.ch", "telephone": telephone, "langue": "fr", "bien": "", "quand": quand}
+
+
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_les_notes_d_un_courtier_oublient_le_visiteur_efface(nouvelle, genre):
+    """Ses contacts récents, les demandes du formulaire du site et la réponse qui attend son oui : ceux de la personne partent, ceux
+    d'une autre restent. Au rejeu, ceux d'après la demande restent aussi."""
+    url, t = nouvelle(genre), time.time()
+    etats = stockage.Etats(url)
+    contact = {"personne": P1, "nom": "Anna Essai", "profil": "acheteur", "quand": t}
+    reponse = {"action": "répondre à un visiteur", "slug": "envoi-visiteur-1", "envoi": {"vers": P1, "nom": "Anna Essai", "message": "Oui."},
+               "tour": "g1", "quand": t}
+    regle = {"action": "régler les envois à un partenaire", "slug": "envoi-regle-1", "regle": {"personne": P1, "nom": "Anna Essai"}, "quand": t}
+
+    def remplir_les_notes():
+        etats.ecrire(COURTIER, "contacts_visiteurs", [contact, {**contact, "personne": P2, "nom": "Paul"}])
+        etats.ecrire(COURTIER, "demandes_site", [du_formulaire("Anna", P1, t), du_formulaire("Paul", "", t)])
+        etats.ecrire(COURTIER, "a_confirmer", reponse)
+        etats.ecrire(AUTRE_COURTIER, "a_confirmer", regle)
+
+    remplir_les_notes()
+    etats.ecrire(P2, "a_confirmer", {"action": "supprimer", "slug": "villa", "quand": t})
+    assert effacement.effacer(url, P1) == {"megga_etats": 4}
+    assert P1 not in effacement.personnes(url) and not any(P1 in v or "Anna" in v for v in valeurs(url))
+    assert [c["nom"] for c in etats.lire(COURTIER, "contacts_visiteurs")] == [d["nom"] for d in etats.lire(COURTIER, "demandes_site")] == ["Paul"]
+    assert etats.lire(P2, "a_confirmer")
+    remplir_les_notes()
+    registre = [{"e": effacement.empreinte(CLE, P1), "quand": int((t - 3600) * 1000)}]
+    assert effacement.rejouer(url, CLE, registre)["lignes"] == 0
+    assert effacement.rejouer(url, CLE, [{**registre[0], "quand": int(t * 1000)}])["lignes"] == 4
+
+
+@pytest.mark.parametrize("cle, element", [
+    ("contacts_visiteurs", {"personne": P1}), ("demandes_site", {"telephone": P1}),
+    ("a_confirmer", {"envoi": {"vers": P1}}), ("a_confirmer", {"regle": {"personne": P1}})])
+def test_le_rejeu_trouve_la_personne_dans_les_notes_d_un_courtier(tmp_path, cle, element):
+    """Elle n'a plus que cette trace dans la base."""
+    url = f"sqlite:///{tmp_path}/n.db"
+    etats = stockage.Etats(url)
+    etats.ecrire(COURTIER, cle, [{**element, "quand": time.time() - 60}])
+    registre = [{"e": effacement.empreinte(CLE, P1), "quand": int(time.time() * 1000)}]
+    assert effacement.rejouer(url, CLE, registre)["effacees"] == 1 and etats.lire(COURTIER, cle) is None
+
+
+@pytest.mark.parametrize("ecrit, personne, connu", [
+    ("+41 79 123 45 67", "+41791234567", True), ("079 123 45 67", "+41791234567", True), ("0041 79 123 45 67", "+41791234567", True),
+    ("+41 (0)79 123 45 67", "+41791234567", True), ("06 12 34 56 78", "+33612345678", False), ("(669) 323-1234", "+16693231234", False),
+    ("93 15 00 00", "+37793150000", False), ("02 123 45 67", "+3221234567", False), ("079 123 45 68", "+41791234567", None), ("1234567", "+41791234567", None), ("", "+41791234567", None),
+    ("079 123 45 67", "api:logiciel:791234567", None)])
+def test_un_numero_tape_dans_le_formulaire_se_reconnait(tmp_path, ecrit, personne, connu):
+    """`connu` : le numéro se lit aussi sans autre trace de la personne ; None, il n'est pas le sien."""
+    url = f"sqlite:///{tmp_path}/n.db"
+    etats = stockage.Etats(url)
+    etats.ecrire(COURTIER, "demandes_site", [du_formulaire("Anna", ecrit, time.time())])
+    assert (personne in effacement.personnes(url)) is bool(connu)
+    assert effacement.effacer(url, personne) == ({} if connu is None else {"megga_etats": 1})
+    assert (etats.lire(COURTIER, "demandes_site") is None) is (connu is not None)
 
 
 def un_envoi(vers: str, quand: float) -> dict:
