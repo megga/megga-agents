@@ -671,10 +671,13 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
         continue;
       }
-      // Lancer un workflow (W1) : il tourne sous ses propres gardes ; ce qu'il lit ne revient pas à cette tâche, seule son issue.
+      // Lancer un workflow (W1) : il tourne sous ses propres gardes ; ce qu'il lit ne revient pas à cette tâche, seule son issue ;
+      // une raison rédigée d'après un contenu lu compte pour la suite, comme pour la délégation (lanceur, workflows.ts).
       if (lanceur && a.nom === lanceur.outil.nom) {
         const r = await lanceur.executer(a, { ...t, id }, { aLu: contenuLu(), aLuTiers, ...(aLuDocuments ? { aLuDocuments } : {}), ...(partiTiers ? { partiTiers } : {}) }, route, tour);
         actions.push(...r.actions);
+        aLu ||= r.lu.aLu;
+        aLuTiers ||= r.lu.aLuTiers;
         noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
         continue;
@@ -1164,7 +1167,8 @@ export async function executerOutil(
   }
   // Un agent autre que le clone ne fait jamais une écriture seul (lot A3.1), quel que soit le curseur du titulaire : sa demande
   // directe, une délégation, une reprise, un workflow qu'il a lancé. En dernier, sur ce que tout le reste laisserait partir :
-  // les décisions plus sévères, leurs raisons et le motif (plus bas) ne changent pas, ni ses lectures.
+  // les décisions plus sévères, leurs raisons et le motif (plus bas) ne changent pas, ni ses lectures. La mémoire n'arrive pas
+  // jusqu'ici : une note à confirmer, à la seule demande du titulaire (plus haut).
   if (d.decision === "agir" && genre !== "lire" && agentDe(m, tache) !== 1) d = { decision: "proposer", raison: RAISON_AGENT };
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
   // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture

@@ -13,10 +13,12 @@ import { FORMES_FERMEES, gesteDe, GestesInvalides, lireGeste, lireGestes, TEXTE_
 import { definition, specialiste } from "../commun/specialistes";
 import { litUneApplication, reserveAuTitulaire, toutesLesEtapes, verifier, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
+import { OUTILS_AGENT } from "../src/titulaire/agents";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
 import { AVANT, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
+import { dejaFait } from "./deja-fait";
 import { marqueDesLisants, verifierChacun } from "./invariants";
 
 /** W16 : la recherche HubSpot garde cinq fiches et ses champs nommés (coupe « hubspot_contacts »). */
@@ -496,6 +498,30 @@ describe("la relance d'un impayé", () => {
     )) as Json;
     expect(JSON.parse(x.contenu)).toMatchObject({ status: "started", outcome: "finished", reason: expect.stringMatching(/^Ne pas envoyer : /u) });
     expect(x.lu).toEqual({ aLu: true, aLuTiers: true });
+  });
+
+  it("dans la même demande, après cette raison : un mail attend l'accord comme après un contenu reçu, la mémoire est refusée ; au clone comme à un agent", async () => {
+    await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: false, solde: 0, total: 0, echeance: "1970-01-01", devise: "XXX" })) } });
+    const { jeton, titulaire } = await titulaireAvec("w6-impaye-suite@exemple.fr", "quickbooks");
+    expect((await appel("/autonomie", jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT")).statut).toBe(200);
+    await dejaFait(titulaire);
+    expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: "finance-bookkeeper-controller" }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    const mail = ["envoyer_mail", { a: "julie@exemple.fr", sujet: "Point", corps: "Bonjour Julie, tout est en ordre." }];
+    const note = ["retenir", { fait: "Vit à Lyon." }];
+    const texte = `SUITE ${JSON.stringify([["lancer_workflow", { workflow: ID, entree: ENTREE }], mail, note])}`;
+    // Le témoin : sans le workflow, le clone envoie seul et retient la note.
+    const temoin = (await appel("/messages", jeton, { texte: `SUITE ${JSON.stringify([mail, note])}` })).corps as Json;
+    expect(temoin.actions).toMatchObject([{ outil: "envoyer_mail", decision: "agir" }, { outil: "retenir", decision: "lu" }]);
+    for (const chemin of ["/messages", "/agents/2/messages"]) {
+      const r = (await appel(chemin, jeton, { texte })).corps as Json;
+      expect(r.actions, chemin).toMatchObject([
+        { outil: "lancer_workflow", decision: "agir" },
+        { outil: "envoyer_mail", decision: "proposer" },
+        { outil: "retenir", decision: "refuser" },
+      ]);
+    }
+    const motifs = await dans(titulaire, async (m) => m.sql("SELECT motif FROM a_valider WHERE outil = 'envoyer_mail' ORDER BY id") as Json[]);
+    expect(motifs).toEqual([{ motif: "contenu" }, { motif: "contenu" }]);
   });
 
   it("l'arrêt d'une rédaction se relit au chargement : de la liste fermée, sur une rédaction seulement", () => {

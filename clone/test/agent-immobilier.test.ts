@@ -1,4 +1,4 @@
-// L'agent de l'immobilier (lot A3.1) : créé sans liste, il a tous les outils du clone, les autres métiers gardent les lectures.
+// L'agent de l'immobilier (lot A3.1) : créé sans liste, il a les outils du clone, sauf `retenir`, et les autres métiers gardent les lectures.
 // Aucune écriture d'un agent ne part seule, même quand le titulaire laisse son clone agir : en direct, confiée, reprise après un
 // « oui » ou dans un workflow. Et les workflows que le titulaire seul lance (metadata.parLeTitulaire) s'ouvrent à un agent qui
 // n'est pas en lecture seule, quand le titulaire les lui demande lui-même avant toute lecture. Face au faux Pipedrive
@@ -23,6 +23,8 @@ type Json = Record<string, any>;
 const IMMOBILIER = "real-estate-buyer-seller";
 const COMPTABLE = "finance-bookkeeper-controller";
 const LECTURES = ["chercher_mails", "lire_mail", "voir_agenda"];
+/** Les outils de départ de l'immobilier : ceux du clone, sauf la mémoire, qui n'attend pas de « oui ». */
+const PROPOSITIONS = ["chercher_mails", "lire_mail", "envoyer_mail", "archiver_mail", "voir_agenda", "creer_evenement", "etiqueter_mail", "modifier_evenement", "repondre_invitation"];
 const JETON = "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0";
 const VISITE = "compte-rendu-visite";
 const MANDATS = "echeances-mandats";
@@ -89,9 +91,9 @@ beforeEach(async () => {
 afterEach(() => reglerApplications({ defaut: true }));
 
 describe("les outils de départ", () => {
-  it("l'immobilier : tous ceux du clone ; un autre métier, une spécialité libre : les lectures", async () => {
+  it("l'immobilier : ceux du clone, sauf la mémoire ; un autre métier, une spécialité libre : les lectures", async () => {
     const { jeton } = await inscrire("immo-depart@exemple.fr");
-    expect((await creer(jeton, { specialite: { catalogue: IMMOBILIER } })).outils).toEqual([...agents.OUTILS_AGENT]);
+    expect((await creer(jeton, { specialite: { catalogue: IMMOBILIER } })).outils).toEqual(PROPOSITIONS);
     expect((await creer(jeton, { specialite: { catalogue: COMPTABLE } })).outils).toEqual(LECTURES);
     expect((await creer(jeton, { specialite: { libre: "Agent immobilier" } })).outils).toEqual(LECTURES);
   });
@@ -109,7 +111,7 @@ describe("les outils de départ", () => {
       }
       return r;
     });
-    for (const s of definition().specialistes) expect(parId[s.id], s.id).toEqual(s.metiers?.includes("immobilier") ? [...agents.OUTILS_AGENT] : LECTURES);
+    for (const s of definition().specialistes) expect(parId[s.id], s.id).toEqual(s.metiers?.includes("immobilier") ? PROPOSITIONS : LECTURES);
     expect(Object.keys(parId).filter((id) => parId[id].length > LECTURES.length)).toEqual([IMMOBILIER]);
   });
 
@@ -138,13 +140,15 @@ describe("rien ne part seul d'un agent, le curseur sur « agir »", () => {
     ]);
   });
 
-  it("chaque écriture du clone, pas seulement l'envoi ; une lecture reste faite sans demande", async () => {
+  it("un événement sans invité aussi, pas seulement un envoi ; une lecture reste faite sans demande", async () => {
     const { jeton } = await toutAgir("immo-genres@exemple.fr");
     await creer(jeton, { specialite: { catalogue: IMMOBILIER } });
     const evenement = ["creer_evenement", { titre: "Visite", debut: "2027-01-14T09:00:00Z", fin: "2027-01-14T09:30:00Z" }];
     expect(faites((await appel("/messages", jeton, { texte: suite([evenement]) })).corps as Json)).toEqual([["creer_evenement", "agir"]]);
     expect(faites(await demander(jeton, 2, suite([evenement])))).toEqual([["creer_evenement", "proposer"]]);
     expect(faites(await demander(jeton, 2, suite([["chercher_mails", {}]])))).toEqual([["chercher_mails", "lu"]]);
+    // La mémoire n'attend pas de « oui » : il n'a pas cet outil.
+    expect(faites(await demander(jeton, 2, suite([["retenir", { fait: "Vit à Lyon." }]])))).toEqual([["retenir", "refuser"]]);
   });
 
   it("confiée par le clone : la tâche de l'agent propose", async () => {
