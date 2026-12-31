@@ -47,6 +47,22 @@ def test_la_table_des_metiers_vient_du_fichier_a_cote_du_catalogue():
     assert all("sante" in s["metiers"] for s in d["specialistes"] if "sante" in s["garde_fous"])
 
 
+# Aucun des métiers de _metiers.yaml ne leur va. Un nouveau spécialiste arrive sans métier (scripts/catalogue_agency_agents.py) :
+# lui en donner un dans son en-tête, ou l'ajouter ici en le sachant.
+SANS_METIER = {
+    "academic-anthropologist", "academic-geographer", "academic-historian", "academic-narratologist",
+    "academic-psychologist", "economy-designer", "game-audio-engineer", "game-designer", "gis-bim-specialist",
+    "gis-cartography-designer", "gis-drone-reality-mapping", "level-designer", "narrative-designer",
+    "roblox-avatar-creator", "roblox-experience-designer", "specialized-focus-music-architect",
+    "specialized-korean-business-navigator", "specialized-strategy-duel-agent", "technical-artist",
+    "unity-shader-graph-artist", "unreal-technical-artist", "unreal-world-builder",
+}
+
+
+def test_un_specialiste_sans_metier_est_un_choix():
+    assert {s["id"] for s in charger()["specialistes"] if not s["metiers"]} == SANS_METIER
+
+
 def test_la_table_des_metiers_mal_formee_est_refusee(tmp_path):
     texte = specialistes.TABLE_METIERS.read_text(encoding="utf-8")
     for avant, apres in (("version: 1", "version: 2"), ("  vente:\n", "  vente:\n    genre: fonction\n"),

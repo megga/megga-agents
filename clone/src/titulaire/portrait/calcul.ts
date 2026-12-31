@@ -43,9 +43,9 @@ export const VERSION_CALCUL = 4;
 /**
  * La version du catalogue dans la clé. Restée à 2 : la version 3 (commun/specialistes.ts) n'ajoute que les métiers, que le
  * Portrait ne lit pas, et la suivre recalculerait chaque Portrait en cours. À changer quand un nom, une description, une
- * catégorie ou une famille change la lecture.
+ * catégorie ou une famille change la lecture ; un essai le demande à chaque nouvelle version (portrait-vecteurs.test.ts).
  */
-const VERSION_CATALOGUE = 2;
+export const VERSION_CATALOGUE = 2;
 /** Le budget du Portrait d'un compte, en millionièmes de dollar (l'unité de la passerelle) : 0,05 $. */
 export const BUDGET_MICRO = 50_000;
 /** Les lectures d'un compte au plus : la première, puis deux après un métier changé. */
