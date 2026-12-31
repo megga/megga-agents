@@ -1,7 +1,7 @@
 ---
 titre: Agents Orchestrator
 description: Autonomous pipeline manager that orchestrates the entire development workflow. You are the leader of this process.
-metier: general
+metiers: [technique]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -1,0 +1,63 @@
+# Les métiers de MEGGA, écrits et relus par MEGGA.
+#
+# Un métier relie un spécialiste à un workflow : l'en-tête d'un spécialiste dit les siens (`metiers`, une liste prise ici,
+# vide quand aucun ne convient), une entrée de _workflows/ dit les siens de même. Deux genres : `secteur`, ce que fait
+# l'entreprise ; `fonction`, un travail que toute entreprise peut avoir. Chacun avec ses familles d'applications (prises dans
+# _familles.yaml ; vide tant qu'aucune n'est choisie) et ses garde-fous (_<nom>.md).
+#
+# Lue par noyau/specialistes.py (definition), exportée dans clone/commun/specialistes.json. Rien ne s'en sert encore pour
+# offrir un workflow : sa liste `specialistes` décide seule. Après un changement :
+#     python -m noyau.specialistes > clone/commun/specialistes.json
+
+version: 1
+metiers:
+  # Les secteurs.
+  immobilier:
+    genre: secteur
+    familles: [crm, agenda_rendezvous, signature_contrats]
+    garde_fous: []
+  sante:
+    genre: secteur
+    familles: []
+    garde_fous: [sante]
+  hotellerie_restauration:
+    genre: secteur
+    familles: [agenda_rendezvous, avis_clients, support_client]
+    garde_fous: []
+  juridique_fiduciaire:
+    genre: secteur
+    familles: [documents_notes, stockage_fichiers, signature_contrats, suivi_temps]
+    garde_fous: [juridique]
+  artisans_services:
+    genre: secteur
+    familles: [agenda_rendezvous, facturation_paiement, avis_clients]
+    garde_fous: []
+  # Les fonctions.
+  vente:
+    genre: fonction
+    familles: [crm, emailing, agenda_rendezvous, signature_contrats]
+    garde_fous: []
+  support:
+    genre: fonction
+    familles: [support_client, avis_clients, messagerie_equipe]
+    garde_fous: []
+  comptabilite_finance:
+    genre: fonction
+    familles: [comptabilite, facturation_paiement, tableurs_bases]
+    garde_fous: []
+  marketing:
+    genre: fonction
+    familles: [emailing, reseaux_sociaux, publicite, analytique, referencement, site_web]
+    garde_fous: []
+  rh:
+    genre: fonction
+    familles: [rh_recrutement, signature_contrats, documents_notes]
+    garde_fous: []
+  projet:
+    genre: fonction
+    familles: [gestion_projet, documents_notes, messagerie_equipe]
+    garde_fous: []
+  technique:
+    genre: fonction
+    familles: [developpement, gestion_projet, documents_notes]
+    garde_fous: []

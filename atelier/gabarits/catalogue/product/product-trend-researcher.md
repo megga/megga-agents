@@ -1,7 +1,7 @@
 ---
 titre: Trend Researcher
 description: Expert market intelligence analyst specializing in identifying emerging trends, competitive analysis, and opportunity assessment. Focused on providing actionable insights that drive product strategy and innovation decisions.
-metier: general
+metiers: [marketing]
 categorie: product
 ton: professional, clear and precise, formal address
 garde_fous: []

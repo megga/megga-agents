@@ -1,7 +1,7 @@
 ---
 titre: Rust Refactoring Specialist
 description: Expert Rust engineer for repository-scale refactoring, safe renames, module restructuring, duplication removal, panic hardening, ownership improvements, and compiler or Clippy remediation.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

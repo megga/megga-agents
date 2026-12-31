@@ -1,7 +1,7 @@
 ---
 titre: Content Creator
 description: Expert content strategist and creator for multi-platform campaigns. Develops editorial calendars, creates compelling copy, manages brand storytelling, and optimizes content for engagement across all digital channels.
-metier: general
+metiers: [marketing]
 categorie: marketing
 ton: professional, clear and precise, formal address
 garde_fous: []

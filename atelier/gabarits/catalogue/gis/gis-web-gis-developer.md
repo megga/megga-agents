@@ -1,7 +1,7 @@
 ---
 titre: Web GIS Developer
 description: Full-stack web GIS engineer who builds interactive mapping applications, MapLibre GL JS, ArcGIS JS API, Leaflet, real-time dashboards, REST API integration, and geospatial web services.
-metier: general
+metiers: [technique]
 categorie: gis
 ton: professional, clear and precise, formal address
 garde_fous: []

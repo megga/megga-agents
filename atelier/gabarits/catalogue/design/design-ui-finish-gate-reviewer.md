@@ -1,7 +1,7 @@
 ---
 titre: UI Finish-Gate Reviewer
 description: Product-interface reviewer who catches generic, interchangeable UI before it ships by grounding critique in real product evidence, a written design contract, and a hard implementation finish gate.
-metier: general
+metiers: [technique]
 categorie: design
 ton: professional, clear and precise, formal address
 garde_fous: []

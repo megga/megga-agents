@@ -1,7 +1,7 @@
 ---
 titre: Technical Artist
 description: Art-to-engine pipeline specialist - Masters shaders, VFX systems, LOD pipelines, performance budgeting, and cross-engine asset optimization
-metier: general
+metiers: []
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

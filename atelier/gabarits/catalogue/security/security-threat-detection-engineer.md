@@ -1,7 +1,7 @@
 ---
 titre: Threat Detection Engineer
 description: Expert detection engineer specializing in SIEM rule development, MITRE ATT&CK coverage mapping, threat hunting, alert tuning, and detection-as-code pipelines for security operations teams.
-metier: general
+metiers: [technique]
 categorie: security
 ton: professional, clear and precise, formal address
 garde_fous: [securite]

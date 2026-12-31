@@ -1,4 +1,4 @@
-// La migration 41 → 42 (src/titulaire/schema.ts) : les brouillons gardent leurs lignes et leurs numéros, et un numéro effacé ne
+// La migration 42 → 43 (src/titulaire/schema.ts) : les brouillons gardent leurs lignes et leurs numéros, et un numéro effacé ne
 // ressert plus ; la suite part du plus grand que la base connaît encore.
 
 import { env, runInDurableObject } from "cloudflare:test";
@@ -15,13 +15,13 @@ const reveiller = async (titulaire: string) =>
     etat.storage.sql.exec(INDEX);
   });
 
-/** La table comme au schéma 41, vide. */
+/** La table comme au schéma 42, vide. */
 const AVANT = [
   "DROP TABLE brouillons",
   `CREATE TABLE brouillons (
     id INTEGER PRIMARY KEY, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose',
     cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL)`,
-  "UPDATE reglages SET valeur = '41' WHERE cle = 'schema'",
+  "UPDATE reglages SET valeur = '42' WHERE cle = 'schema'",
 ];
 /** La même, avec trois brouillons et des trous dans leurs numéros. */
 const PLEINE = [...AVANT, "INSERT INTO brouillons VALUES (2, 31, 't2', 'garde', 10, 15), (5, 12, 't5', 'propose', 11, 11), (9, 20, 't9', 'ecarte', 12, 18)"];
@@ -42,9 +42,9 @@ const suivant = (m: any): number => {
 
 beforeEach(viderJournaux);
 
-describe("la migration 41 → 42", () => {
+describe("la migration 42 → 43", () => {
   it("garde chaque ligne sous son numéro ; rejouée, elle ne change rien, la suite ne recule pas et il ne reste rien d'elle", async () => {
-    const { titulaire } = await inscrire("migration-42@exemple.fr");
+    const { titulaire } = await inscrire("migration-43@exemple.fr");
     await dans(titulaire, async (m: any) => PLEINE.forEach((q) => m.sql(q)));
     await reveiller(titulaire);
     expect(await dans(titulaire, async (m: any) => ({ schema: m.reglage("schema"), lignes: lignes(m) }))).toEqual({ schema: String(VERSION_SCHEMA), lignes: ATTENDU });
@@ -52,7 +52,7 @@ describe("la migration 41 → 42", () => {
     await dans(titulaire, async (m: any) => {
       expect(suivant(m)).toBe(10);
       m.sql("DELETE FROM brouillons WHERE id = 10");
-      m.poser("schema", 41);
+      m.poser("schema", 42);
     });
     await reveiller(titulaire);
     expect(
@@ -71,7 +71,7 @@ describe("la migration 41 → 42", () => {
     ["celui d'un exemple, sa ligne effacée", 4, 9, 3, 9],
     ["le compteur des brouillons préparés", 3, 4, 9, 9],
   ])("la suite part du plus grand numéro que la base connaît : %s", async (_, ligne, exemple, compteur, connu) => {
-    const { titulaire } = await inscrire(`migration-42-suite-${ligne}-${exemple}-${compteur}@exemple.fr`);
+    const { titulaire } = await inscrire(`migration-43-suite-${ligne}-${exemple}-${compteur}@exemple.fr`);
     await dans(titulaire, async (m: any) => {
       AVANT.forEach((q) => m.sql(q));
       if (ligne) m.sql("INSERT INTO brouillons VALUES (?, 1, 't', 'garde', 0, 0)", ligne);
@@ -86,7 +86,7 @@ describe("la migration 41 → 42", () => {
   });
 
   it("une instance au schéma 6, le premier à avoir des brouillons, passe toutes les migrations", async () => {
-    const { titulaire } = await inscrire("migration-42-ancienne@exemple.fr");
+    const { titulaire } = await inscrire("migration-43-ancienne@exemple.fr");
     await dans(titulaire, async (m: any) => {
       PLEINE.forEach((q) => m.sql(q));
       // Sans les colonnes ajoutées depuis, ni les index, qui les lisent.
@@ -106,8 +106,8 @@ describe("la migration 41 → 42", () => {
     });
   });
 
-  it("une instance pas encore née, construite sous le schéma 41, a la table refaite", async () => {
-    const { titulaire } = await inscrire("migration-42-naissance@exemple.fr");
+  it("une instance pas encore née, construite sous le schéma 42, a la table refaite", async () => {
+    const { titulaire } = await inscrire("migration-43-naissance@exemple.fr");
     await dans(titulaire, async (m: any) => {
       PLEINE.forEach((q) => m.sql(q));
       m.sql("DELETE FROM reglages WHERE cle = 'schema'");
@@ -121,7 +121,7 @@ describe("la migration 41 → 42", () => {
   });
 
   it("une instance neuve et une instance migrée ont la même table ; la neuve ne passe par aucune migration", async () => {
-    const [neuve, migree] = [(await inscrire("migration-42-neuve@exemple.fr")).titulaire, (await inscrire("migration-42-migree@exemple.fr")).titulaire];
+    const [neuve, migree] = [(await inscrire("migration-43-neuve@exemple.fr")).titulaire, (await inscrire("migration-43-migree@exemple.fr")).titulaire];
     await dans(migree, async (m: any) => PLEINE.forEach((q) => m.sql(q)));
     await reveiller(migree);
     const table = (titulaire: string) =>

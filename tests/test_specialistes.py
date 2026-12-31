@@ -29,7 +29,49 @@ def test_l_export_porte_tout_le_catalogue_et_rien_d_autre():
     for s in d["specialistes"]:
         modele = gabarits.CATALOGUE[s["id"]]
         assert (s["nom"], s["description"], s["categorie"], s["garde_fous"]) == (modele["titre"], modele["description"], modele["categorie"], modele["garde_fous"])
-        assert s["metier"] == modele["reglages"]["metier"]
+        assert s["metiers"] == modele["metiers"]
+        # Le métier de Config est autre chose : aucun modèle du catalogue n'est immobilier au sens d'un agent d'entreprise.
+        assert modele["reglages"]["metier"] == "general"
+
+
+def test_la_table_des_metiers_vient_du_fichier_a_cote_du_catalogue():
+    assert specialistes.TABLE_METIERS == gabarits.CATALOGUE_DIR / "_metiers.yaml"
+    d = charger()
+    assert d["metiers"] == yaml.safe_load(specialistes.TABLE_METIERS.read_text(encoding="utf-8"))["metiers"]
+    assert {g: [m for m, x in d["metiers"].items() if x["genre"] == g] for g in specialistes.GENRES} == {
+        "secteur": ["immobilier", "sante", "hotellerie_restauration", "juridique_fiduciaire", "artisans_services"],
+        "fonction": ["vente", "support", "comptabilite_finance", "marketing", "rh", "projet", "technique"],
+    }
+    # Chaque métier sert au moins à un spécialiste ; un spécialiste sous le garde-fou de santé est de la santé.
+    assert {m for s in d["specialistes"] for m in s["metiers"]} == set(d["metiers"])
+    assert all("sante" in s["metiers"] for s in d["specialistes"] if "sante" in s["garde_fous"])
+
+
+# Aucun des métiers de _metiers.yaml ne leur va. Un nouveau spécialiste arrive sans métier (scripts/catalogue_agency_agents.py) :
+# lui en donner un dans son en-tête, ou l'ajouter ici en le sachant.
+SANS_METIER = {
+    "academic-anthropologist", "academic-geographer", "academic-historian", "academic-narratologist",
+    "academic-psychologist", "economy-designer", "game-audio-engineer", "game-designer", "gis-bim-specialist",
+    "gis-cartography-designer", "gis-drone-reality-mapping", "level-designer", "narrative-designer",
+    "roblox-avatar-creator", "roblox-experience-designer", "specialized-focus-music-architect",
+    "specialized-korean-business-navigator", "specialized-strategy-duel-agent", "technical-artist",
+    "unity-shader-graph-artist", "unreal-technical-artist", "unreal-world-builder",
+}
+
+
+def test_un_specialiste_sans_metier_est_un_choix():
+    assert {s["id"] for s in charger()["specialistes"] if not s["metiers"]} == SANS_METIER
+
+
+def test_la_table_des_metiers_mal_formee_est_refusee(tmp_path):
+    texte = specialistes.TABLE_METIERS.read_text(encoding="utf-8")
+    for avant, apres in (("version: 1", "version: 2"), ("  vente:\n", "  vente:\n    genre: fonction\n"),
+                         ("  vente:\n", "  ventes:\n"), ("[sante]", "[magie]"), ("version: 1\n", "")):
+        assert avant in texte
+        chemin = tmp_path / "_metiers.yaml"
+        chemin.write_text(texte.replace(avant, apres, 1), encoding="utf-8")
+        with pytest.raises(DefinitionInvalide):
+            definition(chemin_metiers=chemin)
 
 
 def test_la_table_des_familles_vient_du_fichier_a_cote_du_catalogue():
@@ -115,7 +157,7 @@ def test_les_lectures(cas):
         assert s is None and g is None
         return
     assert {
-        "nom": s["nom"], "metier": s["metier"], "categorie": s["categorie"], "garde_fous": s["garde_fous"],
+        "nom": s["nom"], "metiers": s["metiers"], "categorie": s["categorie"], "garde_fous": s["garde_fous"],
         "familles_applications": s["familles_applications"], "gabarit_longueur": len(g), "gabarit_empreinte": empreinte(g),
     } == cas["attendu"]
 

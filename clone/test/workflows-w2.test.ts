@@ -239,7 +239,7 @@ describe("le chargement : un workflow écrit une fois, recopié sous chacun de s
     expect(() => deplier([{ ...une(), workflow: { ...une().workflow, metadata: { specialiste: "sales-outreach", version: 1, source: "MEGGA" } } }])).toThrow(/métadonnées/);
     expect(() => deplier([{ ...une(), autre: 1 }])).toThrow(WorkflowInvalide);
     // Une copie qui aurait l'identifiant d'un workflow d'un fichier de spécialiste.
-    const fichier = [{ ...structuredClone(WORKFLOWS.get(F9)!) }];
+    const fichier = [{ ...structuredClone(WORKFLOWS.get(F9)!), metiers: ["projet"], sauf: [] }];
     expect(() => charger({ "specialized-chief-of-staff": fichier }, [une()])).toThrow(/identifiant repris/);
     // Une copie dont le graphe est invalide est refusée comme un fichier de spécialiste.
     const casse = une();

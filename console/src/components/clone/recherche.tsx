@@ -294,7 +294,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
   appel: number;
 }) {
   const router = useRouter();
-  const { agents, relire, versions } = useAgents();
+  const { agents, relire, versions, fermerFiche } = useAgents();
   const profil = useProfilClone();
   const [q, setQ] = useState("");
   // La ligne choisie, retenue par sa clé : des résultats arrivés après coup ne la déplacent pas sur une autre.
@@ -686,6 +686,8 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
     if (!(x.vers === "ecran" && x.ecran === "conversation")) garderRecente(stockage(), cleRecentes(compte), q);
     versResultat.current = true;
     fermer();
+    // Restée ouverte, la fiche d'un agent passerait devant l'écran demandé, inerte sous son voile (garde-fiche.ts).
+    fermerFiche();
     if (x.vers === "clone") router.push("/clone");
     // Un agent : sa conversation, comme le clone la sienne (docs/clones-et-agents.md, lot 2).
     else if (x.vers === "agent") router.push(`/clone/agents/${x.id}`);

@@ -1,7 +1,7 @@
 ---
 titre: China Network Engineer
 description: Expert in mainland China's mainstream enterprise networking stacks (Huawei VRP, H3C Comware, Ruijie RGOS, and Hillstone StoneOS) covering routing, switching, firewalling, NAT, and MLPS 2.0 (等保) compliant border design for domestic deployments.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

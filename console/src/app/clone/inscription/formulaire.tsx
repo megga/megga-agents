@@ -9,6 +9,8 @@ import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { pousser, useChemin, useRecherche } from "@/components/clone/onboarding/chemin";
 import { Bouton, Coquille, Ecran, Fa, LienDiscret, type Panneau, Pied, usePouce } from "@/components/clone/onboarding/coquille";
 import { Fournisseurs } from "@/components/clone/onboarding/fournisseurs";
+import type { NomScene } from "@/components/nilo/scenes";
+import { reagir } from "@/components/nilo/vivant";
 import { authClient } from "@/lib/auth-client";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
@@ -514,7 +516,10 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
       // Un code refusé : le curseur revient au champ, qui porte la phrase.
-      if (corps.erreur === TC.erreurCode) requestAnimationFrame(() => document.getElementById("code-courriel")?.focus());
+      if (corps.erreur === TC.erreurCode) {
+        reagir("desole");
+        requestAnimationFrame(() => document.getElementById("code-courriel")?.focus());
+      }
       // Un autre compte connecté depuis (401) : la page est relue, pour le compte de la session.
       if (r?.status === 401) router.refresh();
       return;
@@ -524,6 +529,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     } catch {
       // rien à effacer
     }
+    if (avecCode) reagir("oui");
     // L'effet plus haut part vers la suite, et y revient si le formulaire se remontre.
     setCree(corps.suite);
   }
@@ -567,13 +573,11 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   }
 
   // La liste et le dégradé de la pré-production : K pour un compte né d'un fournisseur et pour le premier écran ; le repli
-  // (R) pour l'e-mail. Dans le repli, « Connexion » mène au formulaire (R1) tant que le compte n'existe pas.
+  // (R) pour l'e-mail.
   const repli = !compte && vue !== "fournisseurs";
   const liste = repli ? TC.onboarding.listeR : TC.onboarding.listeK;
-  const place: { ici: number; panneau: Panneau } =
-    vue === "code" ? { ici: 1, panneau: "eau" } : vue === "accords" ? { ici: 1, panneau: "rose" } : { ici: 0, panneau: "rose" };
-  // Depuis le code, « Connexion » revient par l'entrée d'avant (l'e-mail), comme « Changer d'adresse ».
-  const versConnexion = repli && place.ici > 0 ? () => window.history.back() : null;
+  const place: { ici: number; panneau: Panneau; scene: NomScene } =
+    vue === "code" ? { ici: 1, panneau: "eau", scene: "code" } : vue === "accords" ? { ici: 1, panneau: "rose", scene: "accords" } : { ici: 0, panneau: "rose", scene: "compte" };
   const dejaUnCompte = <LienDiscret href="/connexion">{TC.dejaUnCompte}</LienDiscret>;
   // Le compte d'une entreprise : la sortie est son espace, jamais « Changer de compte » (qui efface un compte pas fini).
   const versEntreprise = compte?.entreprise?.espace ? <LienDiscret href={compte.entreprise.espace}>{TC.votreEntreprise}</LienDiscret> : undefined;
@@ -793,7 +797,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   }
 
   return (
-    <Coquille liste={liste} ici={place.ici} panneau={place.panneau} aller={(k) => (k === 0 ? versConnexion : null)}>
+    <Coquille liste={liste} ici={place.ici} panneau={place.panneau} scene={place.scene}>
       {ecran}
     </Coquille>
   );

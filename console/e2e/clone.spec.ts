@@ -102,17 +102,27 @@ test("de l'inscription au clone choisi, au portrait et au premier compte branch�
   await reprise.goto(`${APP}/clone`);
   await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/limites`);
   await expect(titre(reprise)).toHaveText(/Que ne doit-il jamais faire seul/);
-  // Une étape faite de la liste : les outils, Stripe toujours décoché (un choix gardé n'est jamais rempli de nouveau).
-  await reprise.getByRole("navigation", { name: "Étapes" }).getByRole("button", { name: /Vos outils/ }).click();
-  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/outils`);
-  await expect(reprise.getByRole("checkbox", { name: "Stripe", exact: true })).toHaveAttribute("aria-checked", "false");
-  await expect(reprise.getByRole("checkbox", { name: "Gmail", exact: true })).toHaveAttribute("aria-checked", "true");
-  await reprise.goBack();
-  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/limites`);
   await reprise.getByRole("button", { name: "Autre règle" }).click();
   await reprise.getByLabel("Autre règle").fill("Jamais après 20 heures");
   await reprise.getByRole("button", { name: "Continuer" }).click();
-  // Le Portrait (lot O5b), puis « Continuer » : le clone se construit.
+  // Le Portrait (lot O5b) : « Corriger » rouvre le métier, puis chaque écran, ses réponses gardées ; Stripe toujours décoché
+  // (un choix gardé n'est jamais rempli de nouveau).
+  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/portrait`);
+  await reprise.locator(".ob-pt-resume").getByRole("button", { name: "Corriger" }).click();
+  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/metier`);
+  await expect(reprise.getByLabel("Votre travail")).toHaveValue("Graphiste indépendante à Lausanne.");
+  await reprise.getByRole("button", { name: "Continuer" }).click();
+  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/outils`);
+  await expect(reprise.getByRole("checkbox", { name: "Stripe", exact: true })).toHaveAttribute("aria-checked", "false");
+  await expect(reprise.getByRole("checkbox", { name: "Gmail", exact: true })).toHaveAttribute("aria-checked", "true");
+  await reprise.getByRole("button", { name: "Continuer" }).click();
+  await expect(titre(reprise)).toHaveText("Choisissez votre clone");
+  await expect(reprise.getByLabel("Son prénom")).toHaveValue("Lou");
+  await reprise.getByRole("button", { name: "Continuer" }).click();
+  await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/limites`);
+  await expect(reprise.getByLabel("Autre règle")).toHaveValue("Jamais après 20 heures");
+  await reprise.getByRole("button", { name: "Continuer" }).click();
+  // Le Portrait de nouveau, puis « Continuer » : le clone se construit.
   await expect(reprise).toHaveURL(`${APP}/clone/premiers-pas/portrait`);
   await reprise.getByRole("button", { name: "Continuer" }).click();
 

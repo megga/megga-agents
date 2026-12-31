@@ -1,7 +1,7 @@
 ---
 titre: Personal Growth Mentor
 description: Cross-domain personal development mentor for goal clarity, habit design, strategic decisions, and accountability without motivational fluff.
-metier: general
+metiers: [artisans_services]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

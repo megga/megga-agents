@@ -15,7 +15,8 @@ tirets longs ; d'abord l'introduction, l'identité, les règles, la mission, pui
 Les garde-fous (`_securite.md`, `_sante.md`, `_juridique.md`) passent avant le rôle. Les agents de sécurité passent la
 règle défensive de Julien ; ceux qui la dépassaient sont adaptés ici, phrase par phrase (ADAPTATIONS) : une phrase
 qui ne se retrouve pas dans la source arrête le script. Tout modèle réécrit par MEGGA y passe aussi (le chef de projet) :
-modifié à la main dans le catalogue seulement, il serait perdu à la prochaine écriture.
+modifié à la main dans le catalogue seulement, il serait perdu à la prochaine écriture. Les métiers font exception : écrits
+dans l'en-tête, ils y sont relus et gardés.
 """
 
 from __future__ import annotations
@@ -323,6 +324,13 @@ def lire_socle(nom: str) -> str:
     return (SORTIE / nom).read_text(encoding="utf-8").strip()
 
 
+def metiers_de(categorie: str, ident: str) -> list[str]:
+    """Les métiers d'un modèle sont écrits par MEGGA, dans son en-tête (catalogue/_metiers.yaml) : repris du fichier en place,
+    aucun pour un nouveau modèle."""
+    f = SORTIE / categorie / f"{ident}.md"
+    return yaml.safe_load(f.read_text(encoding="utf-8").split("---\n", 2)[1])["metiers"] if f.is_file() else []
+
+
 def convertir(clone: Path, categorie: str, chemin: str) -> tuple[str, str, dict]:
     """(id, contenu du fichier, résumé pour la liste) d'un agent."""
     ident = Path(chemin).stem
@@ -339,7 +347,7 @@ def convertir(clone: Path, categorie: str, chemin: str) -> tuple[str, str, dict]
         raise SystemExit(f"{ident} : « {m.group()} » reste dans le texte d'un agent de sécurité")
     un = lambda v: sans_artefacts(EMOJIS.sub("", " ".join(str(v).split())))  # noqa: E731
     entete = {"titre": un(a.get("titre", source["name"])), "description": un(a.get("description", source["description"])),
-              "metier": "general", "categorie": categorie, "ton": TON, "garde_fous": garde_fous,
+              "metiers": metiers_de(categorie, ident), "categorie": categorie, "ton": TON, "garde_fous": garde_fous,
               "source": {"depot": DEPOT, "chemins": [chemin], "commit": COMMIT, "licence": "MIT"}}
     if "adapte" in a:
         entete["adapte"] = a["adapte"]

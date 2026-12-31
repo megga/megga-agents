@@ -1515,6 +1515,11 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   async modifierAgent(id: number, corps: Record<string, unknown>): Promise<agents.Ecriture> {
+    // Dans la file, la voix seule attendrait la fin de la demande en cours.
+    if (Object.keys(corps).join() === "voix") {
+      this.m.titulaire;
+      return agents.poserVoix(this.m, id, corps);
+    }
     return this.enSerie(async () => {
       this.m.titulaire;
       return agents.modifier(this.m, id, corps);

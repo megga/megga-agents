@@ -87,7 +87,7 @@ export function EcranEssai({ utilisateur, prenom, paiement, voulue: v }: { utili
   ];
 
   return (
-    <Coquille liste={TC.onboarding.listeK} ici={7} panneau="eau">
+    <Coquille liste={TC.onboarding.listeK} ici={7} panneau="eau" scene="essai">
       <Ecran
         titre={essai ? E.titre : E.titreSans}
         pied={

@@ -1,7 +1,7 @@
 ---
 titre: Filament Optimization Specialist
 description: Expert in restructuring and optimizing Filament PHP admin interfaces for maximum usability and efficiency. Focuses on impactful structural changes, not just cosmetic tweaks.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

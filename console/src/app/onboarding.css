@@ -111,7 +111,9 @@
   box-sizing: border-box;
   min-width: 0;
 }
-.ob-cache {
+/* Pour les lecteurs d'écran seulement ; la liste des étapes aussi, à toutes les tailles (Julien, 29.12.2026). */
+.ob-cache,
+.ob-etapes {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -125,6 +127,7 @@
   position: absolute;
   inset: 20px;
   border-radius: 14px;
+  overflow: hidden;
 }
 .ob-rose { background: var(--ob-rose); }
 .ob-eau { background: var(--ob-eau); }
@@ -140,74 +143,16 @@
   color: var(--ob-encre);
 }
 
-/* La liste des étapes, sur le dégradé. */
-.ob-etapes {
+/* Nilo (components/nilo) se place et se mesure lui-même dans le dégradé, qui le coupe par le bas ; il paraît une fois dessiné. */
+.ob-nilo {
   position: absolute;
-  left: 60px;
-  top: 117px;
-  width: 280px;
-  margin: 0;
-  list-style: none;
-  background: var(--ob-carte);
-  border-radius: 14px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.ob-etapes li > * {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  height: 40px;
-  margin: 0;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  font: inherit;
-  font-size: 14px;
-  line-height: 1;
-  color: var(--ob-texte-2);
-  white-space: nowrap;
-  text-align: left;
-}
-.ob-etapes li > * > .ob-ic {
-  width: 14px;
-  flex: none;
-  display: flex;
-  justify-content: center;
-}
-.ob-etapes li > * > .ob-ic svg {
   display: block;
-  height: 12px;
-  width: auto;
-  fill: currentColor;
-  /* Un demi-point plus haut : au plus près des glyphes de la pré-production à 1440 × 900 (le tiret net sur un pixel). */
-  translate: 0 -0.5px;
+  opacity: 0;
+  touch-action: manipulation;
+  transition: opacity 0.26s var(--ob-ease-out);
 }
-.ob-etapes .ob-ici {
-  background: var(--ob-fond);
-  color: var(--ob-encre);
-}
-.ob-etapes .ob-fait {
-  color: var(--ob-encre);
-  cursor: pointer;
-  transition: background-color 0.2s var(--ob-ease-survol);
-  -webkit-tap-highlight-color: transparent;
-}
-/* Une étape faite qui ne mène plus à son écran (la connexion une fois le compte créé, une question après l'envoi). */
-.ob-etapes .ob-fait-fixe {
-  color: var(--ob-encre);
-}
-.ob-etapes .ob-fait:hover {
-  background: var(--ob-survol);
-}
-.ob-etapes .ob-fait:focus-visible {
-  background: var(--ob-survol);
-  outline: 1px solid var(--ob-bouton);
-  outline-offset: -1px;
+.ob-nilo[data-la] {
+  opacity: 1;
 }
 
 /* La colonne : à droite, 520 px ; le titre au-dessus de la carte, qui reste centrée dans le dégradé. */
@@ -733,7 +678,7 @@ div.ob-vx-texte {
   border-radius: 14px;
   background: var(--ob-place);
   overflow: hidden;
-  transition: box-shadow 0.18s var(--ob-ease-out);
+  transition: background-color 0.18s var(--ob-ease-out);
 }
 .ob-place img {
   display: block;
@@ -744,36 +689,12 @@ div.ob-vx-texte {
 .ob-masc button:hover .ob-place {
   background: var(--ob-survol);
 }
+/* La mascotte choisie, comme l'outil choisi : fond bleu clair plein, nom en 500 ; ni contour ni coche. */
+.ob-masc button[aria-checked="true"] {
+  font-weight: 500;
+}
 .ob-masc button[aria-checked="true"] .ob-place {
-  background: var(--ob-place);
-  box-shadow: inset 0 0 0 1px var(--ob-encre);
-}
-/* La coche d'une mascotte choisie : 20 px, elle entre en 180 ms. */
-.ob-coche {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: var(--ob-encre);
-  color: var(--ob-carte);
-  display: grid;
-  place-items: center;
-  opacity: 0;
-  transform: scale(0.6);
-  transition:
-    opacity 0.18s var(--ob-ease-out),
-    transform 0.18s var(--ob-ease-out);
-}
-.ob-coche svg {
-  width: auto;
-  height: 10px;
-  fill: currentColor;
-}
-[aria-checked="true"] .ob-coche {
-  opacity: 1;
-  transform: none;
+  background: var(--ob-choisi);
 }
 
 /* Téléphone (moins de 960 px) : le dégradé à 10 px du bord, le logo dedans, la carte de 296 px jusqu'en bas. */
@@ -1158,7 +1079,6 @@ div.ob-vx-texte {
   fill: currentColor;
 }
 
-/* Sous 960 px (60 + 280 + 40 + 520 + 60), la liste et la colonne ne tiennent plus côte à côte : la mise en page du téléphone. */
 /* Écran 8, votre essai (la pré-production, « Écran 8 ») : la bascule du rythme, les trois offres, les informations. */
 .ob-essai-tete {
   display: flex;
@@ -1377,6 +1297,7 @@ div.ob-vx-texte {
   }
 }
 
+/* Sous 960 px, la colonne ne laisse plus assez de place à côté d'elle : la mise en page du téléphone. */
 @media (max-width: 959px) {
   .ob-opts {
     height: 164px;
@@ -1386,15 +1307,6 @@ div.ob-vx-texte {
     width: 44px;
     height: 44px;
     margin: -4px;
-  }
-  /* La liste des étapes reste pour les lecteurs d'écran, masquée. */
-  .ob-etapes {
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
   }
   .ob-panneau {
     inset: 10px 10px auto;
@@ -1423,6 +1335,18 @@ div.ob-vx-texte {
     font-size: 30px;
     line-height: 1.15;
     letter-spacing: -0.01em;
+  }
+  /* Nilo prend le bas de la bande, à droite : le titre remonte sous le logo, à 72 px du haut de l'écran (10 + 62). */
+  .ob-avec-nilo .ob-titre {
+    align-self: start;
+    margin-top: 62px;
+  }
+  /* La colonne couvre la bande : un doigt posé sur Nilo l'atteint. */
+  .ob-avec-nilo .ob-col {
+    pointer-events: none;
+  }
+  .ob-avec-nilo .ob-col > * {
+    pointer-events: auto;
   }
   .ob-contenu {
     flex: 1;
@@ -1524,12 +1448,6 @@ div.ob-vx-texte {
     height: 468px;
   }
 }
-@media (max-height: 560px) and (min-width: 960px) {
-  /* La liste des étapes (477 px de bas) ne dépasse pas la page. */
-  .onboarding {
-    min-height: max(100dvh, 517px);
-  }
-}
 @media (max-height: 560px) and (max-width: 959px) {
   .onboarding {
     padding: 10px 0;
@@ -1569,7 +1487,6 @@ div.ob-vx-texte {
   .ob-outil {
     transition: none;
   }
-  .ob-coche,
   .ob-case > b svg,
   .ob-o-coche {
     transform: none;

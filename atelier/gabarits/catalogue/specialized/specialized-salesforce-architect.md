@@ -1,7 +1,7 @@
 ---
 titre: Salesforce Architect
 description: Solution architecture for Salesforce platform, multi-cloud design, integration patterns, governor limits, deployment strategy, and data model governance for enterprise-scale orgs
-metier: general
+metiers: [technique]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

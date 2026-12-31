@@ -25,7 +25,7 @@ Les 283 agents du commit `8ae6164602c95ca78828b148b9052460ee426885`, un fichier 
 
 `scripts/catalogue_agency_agents.py <clone d'agency-agents>` lit chaque agent au commit épinglé (`git show`, quel que soit l'état du clone) et réécrit tout le catalogue ; `--verifier` compare sans écrire, `--liste` donne la liste en Markdown. Même commit, mêmes socles, même résultat.
 
-- **L'en-tête** : le nom et la description de la source (en anglais), `metier: general`, la catégorie, le ton, les garde-fous, la source (dépôt, chemin, commit, MIT) et, s'il a fallu changer le texte, `adapte`.
+- **L'en-tête** : le nom et la description de la source (en anglais), `metiers` (une liste prise dans `catalogue/_metiers.yaml`, vide quand aucun ne convient), la catégorie, le ton, les garde-fous, la source (dépôt, chemin, commit, MIT) et, s'il a fallu changer le texte, `adapte`.
 - **Les consignes** : le socle `catalogue/_catalogue.md`, les garde-fous de l'en-tête, puis le rôle. Le rôle est le texte de l'agent, en anglais, raccourci pour que le tout tienne dans les 8 000 caractères de `Config` : sans blocs de code, emojis, filets ni tirets longs (`noyau.typographie`) ; d'abord l'introduction, l'identité, les règles et la mission, puis le reste tant qu'il y a la place.
 - **En anglais** : les agents servent dans toutes les langues, donc tout ce qu'ils lisent est en anglais, comme le rôle de la source : le socle, les garde-fous et le ton (« professional, clear and precise, formal address »). L'agent répond toujours dans la langue de la personne (décision de Julien, 21.11.2026).
 - **Le socle** : répondre dans la langue de la personne, d'après ce qu'on sait de l'entreprise et ce que rendent les outils ; ne jamais faire comme si une action avait eu lieu ; ne confirmer ni commande, ni rendez-vous, ni paiement ; aucun avis médical ni juridique ; le 112 en cas de danger ; ni attaquer, ni surveiller, ni tromper quelqu'un, ni contourner une protection ; aucune donnée bancaire, aucun mot de passe.
@@ -35,7 +35,7 @@ Les 283 agents du commit `8ae6164602c95ca78828b148b9052460ee426885`, un fichier 
 
 ## Changer un modèle
 
-Un modèle ne se change pas à la main dans le catalogue : la prochaine exécution du script effacerait le changement. Il s'inscrit dans `ADAPTATIONS` (`scripts/catalogue_agency_agents.py`), avec `adapte`, qui dit ce qui a changé.
+Un modèle ne se change pas à la main dans le catalogue : la prochaine exécution du script effacerait le changement. Il s'inscrit dans `ADAPTATIONS` (`scripts/catalogue_agency_agents.py`), avec `adapte`, qui dit ce qui a changé. Les métiers font exception : ils s'écrivent dans l'en-tête, et le script les y reprend. Un nouveau modèle entre sans métier ; `tests/test_specialistes.py` échoue tant qu'il n'en a pas reçu un ou rejoint la liste de ceux qui n'en ont pas.
 
 Un client créé auparavant garde l'ancien texte dans sa configuration. L'empreinte SHA-256 de ses anciennes consignes entre donc dans `ANCIENNES_CONSIGNES` (`atelier/gabarits/__init__.py`), sinon l'atelier les prend pour du sur-mesure et ce client garde les consignes de son ancien modèle quand il en choisit un autre. C'est vrai aussi du socle, qui entre dans les 283 consignes, et des garde-fous. `tests/donnees/empreintes-consignes.json` tient la liste des consignes livrées, et `tests/test_lot11.py` échoue s'il en manque une.
 

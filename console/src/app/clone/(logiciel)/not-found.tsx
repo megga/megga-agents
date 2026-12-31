@@ -14,7 +14,7 @@ export default function Introuvable() {
   const ou = useOuReglages();
   const corps = (
     <div className="flex flex-col items-center gap-6 px-4 pt-[120px] pb-10 text-center @max-[700px]:pt-[72px]">
-      <VisageClone className="flotte size-[96px]" />
+      <VisageClone place="milieu" className="flotte size-[96px]" />
       <h1 className="m-0 text-[28px] leading-[35px] font-medium tracking-[-0.84px] text-c-texte">{T.pageIntrouvable}</h1>
       <Link href="/clone" className={BOUTON}>
         {T.retourAccueil}

@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 42;
+export const VERSION_SCHEMA = 43;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -233,23 +233,26 @@ export const MIGRATIONS: Record<number, string[]> = {
     "ALTER TABLE routines ADD COLUMN proposee INTEGER NOT NULL DEFAULT 0",
     "UPDATE routines SET proposee = 1 WHERE id IN (SELECT routine FROM routines_proposees WHERE routine IS NOT NULL)",
   ],
+  // La voix d'un agent (agents.ts) : sa clé, sa vitesse, sa langue, en clair comme la couleur. NULL, pas choisi : la voix de
+  // départ se lit de la mascotte du moment. Rien à recopier.
+  42: ["ALTER TABLE agents ADD COLUMN voix TEXT", "ALTER TABLE agents ADD COLUMN voix_vitesse REAL", "ALTER TABLE agents ADD COLUMN voix_langue TEXT"],
   // Un numéro de brouillon ne ressert plus : arrêter une source efface ses brouillons, et l'exemple tiré d'une correction garde le
   // numéro du sien (exemples.ref, négatif). La table est refaite avec AUTOINCREMENT, chaque ligne sous son numéro. La suite part du
   // plus grand numéro que la base connaît encore : celui d'un exemple, le compteur des brouillons préparés (un de plus par numéro
   // donné), la suite d'avant si la migration est rejouée. Elle est posée avant la copie, qui la relève si une ligne la dépasse :
   // posée après, elle ferait une seconde ligne dans sqlite_sequence, que SQLite ne lit pas.
-  42: [
-    `CREATE TABLE brouillons_42 (
+  43: [
+    `CREATE TABLE brouillons_43 (
       id INTEGER PRIMARY KEY AUTOINCREMENT, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose',
       cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL)`,
-    `INSERT INTO sqlite_sequence (name, seq) SELECT 'brouillons_42', IFNULL(MAX(n), 0) FROM (
+    `INSERT INTO sqlite_sequence (name, seq) SELECT 'brouillons_43', IFNULL(MAX(n), 0) FROM (
       SELECT -ref AS n FROM exemples WHERE ref < 0
       UNION ALL SELECT valeur FROM compteurs WHERE nom = 'brouillons_prepares'
       UNION ALL SELECT seq FROM sqlite_sequence WHERE name = 'brouillons')`,
-    `INSERT INTO brouillons_42 (id, mail, texte_c, etat, cree_le, maj_le)
+    `INSERT INTO brouillons_43 (id, mail, texte_c, etat, cree_le, maj_le)
       SELECT id, mail, texte_c, etat, cree_le, maj_le FROM brouillons`,
     "DROP TABLE brouillons",
-    "ALTER TABLE brouillons_42 RENAME TO brouillons",
+    "ALTER TABLE brouillons_43 RENAME TO brouillons",
   ],
 };
 
@@ -348,7 +351,8 @@ export const PREUVES: [number, string, string][] = [
   [39, "routines", "relais"],
   [40, "a_valider", "signaux"],
   [40, "routines", "proposee"],
-  [41, "brouillons", "AUTOINCREMENT"],
+  [41, "agents", "voix"],
+  [42, "brouillons", "AUTOINCREMENT"],
 ];
 
 export const SCHEMA = `
@@ -458,11 +462,13 @@ CREATE TABLE IF NOT EXISTS etapes (
 -- gabarit d'un spécialiste, relu du catalogue à chaque tâche) ; outils, les noms des outils permis, en JSON (des
 -- identifiants de MEGGA seulement) ; couleur ; image, son genre en clair (mascotte, importee) pour ne pas ouvrir l'image
 -- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON ; pause, 1 s'il est en pause ; archive_le, l'heure
--- de son archive (NULL : pas archivé). Le clone garde pause à 0 : sa pause est le réglage « pause » du titulaire. Un
+-- de son archive (NULL : pas archivé). Le clone garde pause à 0 : sa pause est le réglage « pause » du titulaire. voix (une
+-- clé de commun/voix.ts), voix_vitesse, voix_langue : ce que le titulaire a choisi, le clone compris (NULL : rien). Un
 -- identifiant ne resert jamais (AUTOINCREMENT) : les tâches d'un agent supprimé ne passent pas à un autre.
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
-  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER);
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER,
+  voix TEXT, voix_vitesse REAL, voix_langue TEXT);
 -- Les groupes d'agents (lot M2 de la barre, groupes.ts) : nom_c, le nom ; maj_le, l'heure de son dernier nom. Un identifiant ne
 -- resert jamais (AUTOINCREMENT), sauf pour rétablir le même groupe.
 CREATE TABLE IF NOT EXISTS groupes (

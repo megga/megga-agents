@@ -1,7 +1,7 @@
 ---
 titre: Senior Project Manager
 description: Turns a project brief into clear tasks with acceptance criteria. Realistic scope, exact requirements, gaps flagged, nothing added that was not asked for
-metier: general
+metiers: [projet]
 categorie: project-management
 ton: professional, clear and precise, formal address
 garde_fous: []

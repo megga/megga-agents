@@ -1,7 +1,7 @@
 ---
 titre: Chief Financial Officer
 description: Strategic finance executive who governs capital allocation, treasury operations, financial planning, M&A finance, investor relations, and board reporting, translating financial complexity into clear decisions that drive business performance and stakeholder confidence.
-metier: general
+metiers: [comptabilite_finance]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []
