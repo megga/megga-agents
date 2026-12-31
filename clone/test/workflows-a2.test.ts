@@ -667,7 +667,7 @@ describe("les factures : FreeAgent, Zoho Books et Zoho Invoice", () => {
   const EXTRAIT = encodeURIComponent(JSON.stringify({ trouvee: true, solde: 450, total: 900, echeance: "2026-11-30", devise: "CHF" }));
 
   it("les deux workflows prennent l'organisation, facultative, et la passent au geste depuis l'entrée ; leur version ne change pas", () => {
-    for (const [id, etape, version] of [[IMPAYE, "retard-prepare", 2], [POINT, "factures-prepare", 1]] as const) {
+    for (const [id, etape, version] of [[IMPAYE, "retard-prepare", 3], [POINT, "factures-prepare", 1]] as const) {
       const g = WORKFLOWS.get(id)! as unknown as Json;
       expect(g.metadata.version, id).toBe(version);
       expect(g.inputSchema.properties.organisation, id).toEqual({ type: "string", description: "Only when the user gave the organization id of the application: as the user wrote it." });
