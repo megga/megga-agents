@@ -20,7 +20,7 @@ const TERRITOIRES = livre.territoires as unknown as {
   montants: Record<string, Record<string, number[][]>>;
 }[];
 
-const PARIS = { commune: "Paris", quartier: "Invalides", location: "vide", pieces: 1, construction: "avant 1946", date_bail: "2026-12-31", surface: 20 };
+const PARIS = { commune: "Paris 7e", quartier: "Invalides", location: "vide", pieces: 1, construction: "avant 1946", date_bail: "2026-12-31", surface: 20 };
 const lire = (entree: unknown): Json => JSON.parse(contenuLoyer(entree));
 /** Les montants d'un résultat : référence, majoré, minoré, plafond. */
 const montants = (entree: unknown) => {
@@ -52,7 +52,7 @@ describe("le montant", () => {
         applies_from: "2026-07-01",
         read_on: "2026-12-31",
       },
-      scope: "This is the general rule. The homes it leaves out and the rent supplement (complément de loyer) are in the rule encadrement-loyers. You may point out that a base rent is above the majoré, and by how much; never conclude that a rent is legal or not.",
+      scope: "This is the general rule. The homes it leaves out and the rent supplement (complément de loyer) are in the rule encadrement-loyers. You may point out that a base rent is above the majoré, and by how much, with the order number and the date it was read; never conclude that a rent is legal or not.",
     });
   });
 
@@ -162,7 +162,7 @@ describe("le montant", () => {
 
 describe("la commune et le secteur", () => {
   it("un nom se lit sans accents, tirets, apostrophes ni majuscules ; Paris et Lyon avec leur arrondissement", () => {
-    for (const commune of ["PARIS", "Paris 7e", "paris 7ème arrondissement", " Paris  "]) expect(lire({ ...PARIS, commune }).facts.secteur, commune).toBe("1");
+    for (const commune of ["PARIS 7", "Paris 7e", "paris 7ème arrondissement", " Paris  7e "]) expect(lire({ ...PARIS, commune }).facts.secteur, commune).toBe("1");
     expect(lire({ ...PARIS, commune: "Paris 1er", quartier: "saint germain l auxerrois" }).facts.secteur).toBe("2");
     expect(lire({ ...PARIS, commune: "Lyon 3e", secteur: "zone 2" }).facts.secteur).toBe("2");
     expect(lire({ ...PARIS, commune: "epinay sur seine", type: "maison" }).facts.secteur).toBe("315");
@@ -175,7 +175,7 @@ describe("la commune et le secteur", () => {
       expect(contenuLoyer({ ...PARIS, commune })).toBe(contenuLoyer({ commune: "Marseille" }));
     }
     expect(manque({ ...PARIS, quartier: "Les Invalides de Paris" })).toEqual(["quartier"]);
-    expect(sansMontant({ ...PARIS, quartier: "Zébulon" }).missing.quartier).toBe("the one given is not one of the 80 administrative quarters of Paris, by its official name. Leave it out if the sector is known");
+    expect(sansMontant({ ...PARIS, commune: "Paris", quartier: "Zébulon", secteur: "1" }).missing.quartier).toBe("the one given is not one of the 80 administrative quarters of Paris, by its official name. Leave it out if the sector is known");
   });
 
   it("le code postal, avant ou après la commune, ou au bout d'une adresse", () => {
@@ -187,7 +187,7 @@ describe("la commune et le secteur", () => {
       expect(lieu(paris), paris).toEqual(["Paris", "1", 42.6]);
     expect(lieu("Paris", { code_postal: "75007" })).toEqual(["Paris", "1", 42.6]);
     for (const meylan of ["3 avenue de la Plaine 38240 Meylan", "Meylan (38)", "38240 MEYLAN CEDEX"]) expect(lieu(meylan)[1], meylan).toBe("A");
-    for (const [autre, territoire] of [["93100 Montreuil", "Est Ensemble"], ["Lyon 69003", "Lyon et Villeurbanne"], ["Paris (75)", "Paris"], ["1 place X, 33000 Bordeaux", "Bordeaux"]])
+    for (const [autre, territoire] of [["93100 Montreuil", "Est Ensemble"], ["Lyon 69003", "Lyon et Villeurbanne"], ["1 place X, 33000 Bordeaux", "Bordeaux"]])
       expect(lieu(autre), autre).toEqual([territoire, undefined, undefined]);
     const quartiers = (commune: string) => sansMontant({ ...PARIS, quartier: undefined, commune }).missing.quartier;
     expect(quartiers("Paris 1er arr.")).toBe("one of the four administrative quarters of this arrondissement: Saint-Germain-l'Auxerrois, Halles, Palais-Royal, Place-Vendôme");
@@ -245,7 +245,7 @@ describe("la commune et le secteur", () => {
     const quartiers = (commune: string) => sansMontant({ ...PARIS, quartier: undefined, commune }).missing.quartier;
     for (const premier of ["Paris 1ère", "Paris 1er", "Paris (1)"]) expect(quartiers(premier), premier).toContain("Saint-Germain-l'Auxerrois");
     expect(quartiers("Paris (15)")).toContain("Saint-Lambert, Necker, Grenelle, Javel");
-    for (const ville of ["Ville de Paris", "Paris (75)", "Paris, Île-de-France"]) expect(quartiers(ville), ville).toContain("one of the 80");
+    for (const ville of ["Ville de Paris", "Paris (75)", "Paris, Île-de-France"]) expect(manque({ ...PARIS, commune: ville }), ville).toEqual(["commune"]);
   });
 
   it("chaque code postal de chaque commune, avant et après son nom ; celui d'une voisine ne donne aucun montant", () => {
@@ -292,13 +292,19 @@ describe("la commune et le secteur", () => {
     const secteur = (e: Json) => lire({ ...PARIS, type: "maison", date_bail: "2027-01-05", ...e }).facts.secteur;
     expect(["Pré-Saint-Gervais", "Le Pré St Gervais", "St-Ouen (93)", "Lilas"].map((commune) => secteur({ commune }))).toEqual(["308", "308", "310", "307"]);
     expect(sansMontant({ ...PARIS, commune: "Pont-de-Claix", date_bail: "2027-01-05" }).sector.possible).toEqual(["A"]);
-    const quartiers = ["Les Halles", "La Muette", "La Villette", "La Chapelle", "Quartier Invalides", "quartier des Halles", "Quartier de l’Odéon"];
-    expect(quartiers.map((quartier) => secteur({ quartier }))).toEqual(["5", "3", "13", "13", "1", "5", "2"]);
+    const quartiers = [["Les Halles", 1], ["La Muette", 16], ["La Villette", 19], ["La Chapelle", 18], ["Quartier Invalides", 7], ["quartier des Halles", 1], ["Quartier de l’Odéon", 6]];
+    expect(quartiers.map(([quartier, n]) => secteur({ commune: `Paris ${n}`, quartier }))).toEqual(["5", "3", "13", "13", "1", "5", "2"]);
   });
 
   it("à Paris, l'arrondissement borne le secteur ; celui du quartier retenu est rendu", () => {
     const paris = (e: Json) => lire({ ...PARIS, quartier: undefined, ...e });
-    expect(paris({ quartier: "Belleville" }).facts).toEqual({ arrondissement: 20, secteur: "11", location: "vide", pieces: 1, construction: "avant 1946", date_bail: "2026-12-31", surface: 20 });
+    // « Belleville » se dit aussi d'adresses du 19e : seul, un quartier ne donne ni montant ni arrondissement.
+    const seul = sansMontant({ ...PARIS, commune: "Paris", quartier: "Belleville" });
+    expect([Object.keys(seul.missing), seul.facts.arrondissement, seul.facts.secteur]).toEqual([["commune"], undefined, undefined]);
+    expect(seul.missing.commune).toContain("arrondissement");
+    expect(manque({ ...PARIS, commune: "Paris 19e", quartier: "Belleville" })).toEqual(["quartier"]);
+    expect(paris({ commune: "Paris", quartier: "Belleville", secteur: "11" }).facts.secteur).toBe("11");
+    expect(paris({ commune: "Paris 20e", quartier: "Belleville" }).facts).toEqual({ arrondissement: 20, secteur: "11", location: "vide", pieces: 1, construction: "avant 1946", date_bail: "2026-12-31", surface: 20 });
     for (const [commune, secteur, possibles] of [["Paris 10e", "10", ["5", "11"]], ["Paris 7e", "13", ["1"]]] as [string, string, string[]][]) {
       const r = sansMontant({ ...PARIS, quartier: undefined, commune, secteur });
       expect([Object.keys(r.missing), r.facts.secteur, r.sector.possible], commune).toEqual([["secteur"], "?", possibles]);
@@ -308,7 +314,7 @@ describe("la commune et le secteur", () => {
     const contredit = sansMontant({ ...PARIS, commune: "Paris 8e" });
     expect([contredit.facts.quartier, contredit.missing.quartier]).toEqual(["?", "the one given is not one of the four administrative quarters of this arrondissement: Champs-Élysées, Faubourg-du-Roule, Madeleine, Europe. Leave it out if the sector is known"]);
     expect(manque({ ...PARIS, commune: "Paris 3e" })).toEqual(["quartier"]);
-    expect(manque({ ...PARIS, quartier: "Les Halles", secteur: "1" })).toEqual(["secteur"]);
+    expect(manque({ ...PARIS, commune: "Paris 1er", quartier: "Les Halles", secteur: "1" })).toEqual(["secteur"]);
   });
 
   it("une carte tranche : les secteurs possibles et l'adresse officielle", () => {
@@ -336,7 +342,7 @@ describe("la commune et le secteur", () => {
       expect([Object.keys(r.missing), r.facts.secteur, r.sector.possible], String(secteur)).toEqual([["secteur"], "?", ["318"]]);
     }
     expect(manque({ ...PARIS, secteur: "2" })).toEqual(["secteur"]);
-    const seul = { ...PARIS, quartier: undefined };
+    const seul = { ...PARIS, commune: "Paris", quartier: undefined };
     for (const secteur of ["1-4", "1/2", "1, 3", "1.0", "1 4", "5e", "secteur 1 ou 4", 1.5, true]) expect(sansMontant({ ...seul, secteur }).facts.secteur, String(secteur)).toBe("?");
     for (const secteur of ["5", 5, "secteur 5", "Zone 05", " SECTEUR 5 "]) expect(lire({ ...seul, secteur }).facts.secteur, String(secteur)).toBe("5");
     expect(lire({ ...PARIS, commune: "Meylan (38)", date_bail: "2027-01-05", secteur: "zone a" }).facts.secteur).toBe("A");
@@ -360,8 +366,8 @@ describe("la date du bail et ce qui manque", () => {
     expect(raison("Lille", "2027-03-31", "1")).toBe(undefined);
     expect(raison("Lille", "2027-04-01", "1")).toContain("stop at leases signed on 2027-03-31");
     // Paris n'écrit pas de fin : un nouvel arrêté est attendu à sa date de relecture.
-    expect(raison("Paris", "2027-06-30")).toBe(undefined);
-    expect(raison("Paris", "2027-07-01")).toContain("expected from 2027-07-01");
+    expect(raison("Paris 7e", "2027-06-30")).toBe(undefined);
+    expect(raison("Paris 7e", "2027-07-01")).toContain("expected from 2027-07-01");
     expect(sansMontant({ commune: "Lille", date_bail: "2027-04-01" }).order.applies_until).toBe("2027-03-31");
   });
 
@@ -370,7 +376,7 @@ describe("la date du bail et ce qui manque", () => {
       expect(manque(vide), JSON.stringify(vide)).toEqual(["commune", "location", "pieces", "construction", "date_bail"]);
     expect(manque({ code_postal: "75007" })).toEqual(["commune", "location", "pieces", "construction", "date_bail"]);
     expect(manque({ commune: "75007" })).toEqual(["commune", "location", "pieces", "construction", "date_bail"]);
-    expect(manque({ commune: "Paris" })).toEqual(["quartier", "location", "pieces", "construction", "date_bail"]);
+    expect(manque({ commune: "Paris" })).toEqual(["commune", "location", "pieces", "construction", "date_bail"]);
     for (const [fait, illisibles] of Object.entries({
       location: ["loué", 1, null],
       pieces: [0, -1, 2.5, "deux", "2", 100, null],
@@ -384,7 +390,7 @@ describe("la date du bail et ce qui manque", () => {
 describe("un résultat se reconnaît en refaisant son calcul (la passerelle s'y fie)", () => {
   // Chaque commune, chaque arrondissement, chaque quartier et chaque secteur, avec des faits complets ou non.
   const communes = TERRITOIRES.flatMap((t) => t.communes.flatMap((c) => [undefined, "?", ...c.secteurs].map((secteur) => ({ commune: `${c.nom} (${t.departement})`, secteur }))));
-  const quartiers = livre.quartiers.flatMap((q) => [{ commune: "Paris", quartier: q.nom }, { commune: "Paris", quartier: q.nom, secteur: "9" }]);
+  const quartiers = livre.quartiers.flatMap((q) => [{ commune: "Paris", quartier: q.nom }, { commune: `Paris ${q.arrondissement}e`, quartier: q.nom }, { commune: "Paris", quartier: q.nom, secteur: "9" }]);
   const arrondissements = Array.from({ length: 20 }, (_, i) => `Paris ${i + 1}e`).flatMap((commune) => [{ commune }, { commune, quartier: "Marais" }, { commune, quartier: "Marais", secteur: "9" }, { commune, secteur: "5" }]);
   const doutes = [{ commune: "Pau, Biarritz" }, { commune: "Paris 21e" }, { commune: "38000 Meylan" }, { commune: "Stains", code_postal: "x" }];
   const lieux: Json[] = [{}, ...doutes, { commune: "Marseille" }, { commune: "Montreuil" }, { commune: "28500 Montreuil" }, { commune: "Paris", quartier: "Marais" }, ...communes, ...quartiers, ...arrondissements];
