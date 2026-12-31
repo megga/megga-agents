@@ -871,12 +871,13 @@ class Conversations(Envois, Autour):
         return self._lancer(self._sans_echec(asyncio.to_thread(f, *args)))
 
     async def essayer(self, echec: str, f, *args) -> bool:
-        """`f(*args)`, hors de la boucle si elle n'est pas asynchrone ; faux si elle lève, `echec` au journal du conteneur."""
+        """`f(*args)`, hors de la boucle si elle n'est pas asynchrone ; faux si elle lève : `echec` et le genre de l'erreur au journal
+        du conteneur, jamais son texte."""
         try:
             await (f(*args) if inspect.iscoroutinefunction(f) else asyncio.to_thread(f, *args))
             return True
         except Exception as e:
-            log.warning("%s : %s", echec, _message(e))
+            log.warning("%s : %s", echec, type(e).__name__)
             return False
 
     def insister(self, echec: str, f, *args) -> None:

@@ -303,10 +303,10 @@ def test_l_agent_demarre_sans_ses_comptes(sqlite, monkeypatch):
 
 @pytest.mark.parametrize("ratees", [0, 4])
 def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatch, ratees):
-    """En arrière-plan, aux délais de REPRISES_S, le dernier répété ; jamais quand le démarrage l'a réussie. Réussie, elle efface les
-    lignes des jours passés sans attendre les rappels."""
+    """En arrière-plan et hors de la boucle, aux délais de REPRISES_S, le dernier répété ; jamais quand le démarrage l'a réussie.
+    Réussie, elle efface les lignes des jours passés sans attendre les rappels."""
     _, _, _, app = agent_api(sqlite)
-    p, delais, lectures, sleep = app.state.conversations.plafond, [], [], asyncio.sleep
+    p, delais, lectures, fils, sleep = app.state.conversations.plafond, [], [], set(), asyncio.sleep
     monkeypatch.setattr(module_tour, "REPRISES_S", (0.001, 0.002))
     p.etats.ecrire("+41790000001", "tours_jour", {"jour": time.strftime("%Y-%m-%d", time.gmtime()), "n": 3})
     p.etats.ecrire("+41790000002", "tours_jour", {"jour": "2026-01-01", "n": 3})
@@ -314,6 +314,7 @@ def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatc
 
     def lire(prefixe):
         lectures.append(prefixe)
+        fils.add(threading.current_thread())
         if len(lectures) <= ratees:
             raise OSError("base muette")
         return par_prefixe(prefixe)
@@ -333,7 +334,7 @@ def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatc
     monkeypatch.setattr(asyncio, "sleep", dormir)
     asyncio.run(asyncio.wait_for(demarrer(), 20))
     assert delais == [0.001, 0.002, 0.002, 0.002][:ratees] and lectures == ["tours_jour"] * (ratees + 1) + ["plafond:"]
-    assert (p.etats.lire("+41790000002", "tours_jour") is None) == bool(ratees)
+    assert (p.etats.lire("+41790000002", "tours_jour") is None) == bool(ratees) and threading.main_thread() not in fils
 
 
 def test_la_purge_d_apres_une_lecture_rejouee_se_rejoue_seule(sqlite, monkeypatch, caplog):
@@ -366,8 +367,8 @@ def test_la_purge_d_apres_une_lecture_rejouee_se_rejoue_seule(sqlite, monkeypatc
     monkeypatch.setattr(p, "purger", effacer)
     asyncio.run(asyncio.wait_for(demarrer(), 20))
     assert lectures == ["tours_jour"] * 2 + ["plafond:"] and len(purges) == 3 and p.etats.lire("+41790000002", "tours_jour") is None
-    assert [r.getMessage() for r in caplog.records if "base muette" in r.getMessage()] == \
-        ["comptes du jour non lus : base muette"] + ["comptes des jours passés non effacés : base muette"] * 2
+    assert [r.getMessage() for r in caplog.records if "OSError" in r.getMessage()] == \
+        ["comptes du jour non lus : OSError"] + ["comptes des jours passés non effacés : OSError"] * 2
 
 
 @pytest.mark.parametrize("quoi", ["comptes", "journal", "journal pendant l'arrêt"])

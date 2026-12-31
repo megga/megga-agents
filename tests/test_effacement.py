@@ -273,17 +273,19 @@ def test_une_personne_qui_reecrit_pendant_un_passage(tmp_path, monkeypatch):
     assert etats.lire(VISITEUR, "tours_jour")["n"] == p._compte(VISITEUR, "tours_jour") == 1
 
 
-@pytest.mark.parametrize("refuses", [1, 4])
-def test_un_passage_refuse_se_rejoue(tmp_path, monkeypatch, caplog, refuses):
+@pytest.mark.parametrize("refuses, refus", [
+    (1, lambda personne: OperationalError("DELETE", {"personne": personne}, sqlite3.OperationalError(f"verrou {personne}"))),
+    (4, KeyError)], ids=["une fois", "quatre fois"])
+def test_un_passage_refuse_se_rejoue(tmp_path, monkeypatch, caplog, refuses, refus):
     """La base refuse les passages d'après, elle a réécrit entre-temps : le premier laisse la suite au second, qui se rejoue jusqu'à la
-    réussite. Une ligne par refus au journal du conteneur, sans la personne."""
+    réussite. Une ligne par refus au journal du conteneur, avec le genre de l'erreur, sans la personne."""
     app, _, _, url = serveur(tmp_path)
     debut, origine, partir, essais, delais, sleep = set(module_app.EN_FOND), effacement.effacer, threading.Event(), [], [], asyncio.sleep
 
     def refuser(*a):
         essais.append(a)
         if 1 < len(essais) <= 1 + refuses:
-            raise OperationalError("DELETE", {"personne": a[1]}, sqlite3.OperationalError(f"verrou {a[1]}"))
+            raise refus(a[1])
         return origine(*a)
 
     async def dormir(delai, *a):
@@ -307,7 +309,69 @@ def test_un_passage_refuse_se_rejoue(tmp_path, monkeypatch, caplog, refuses):
     assert delais == [PASSAGE, PASSAGE + 1, 0.001, 0.002, 0.002][:refuses + 1] and len(essais) == max(3, refuses + 2)
     assert VISITEUR not in valeurs(url) and porteurs(app, VISITEUR, "anna keller", "bleuet") == set()
     dites = [r.getMessage() for r in caplog.records if r.name == "megga" and "effacement" in r.getMessage()]
-    assert dites == ["passage d'effacement refusé : OperationalError (OperationalError)"] * refuses and VISITEUR not in caplog.text
+    assert dites == [f"passage d'effacement refusé : {type(refus('')).__name__}"] * refuses and VISITEUR not in caplog.text
+
+
+@pytest.mark.parametrize("revient", [True, False], ids=["revient", "ne revient pas"])
+def test_la_reprise_s_arrete_a_l_heure_de_l_effacement(tmp_path, monkeypatch, revient):
+    """La base refuse le dernier passage, la mémoire se vide quand même : ni les mots de la personne ni un tour que la base n'a pas ne
+    reviennent avec le tour d'une autre. La reprise efface ses lignes d'avant la fin du premier passage (plus la marge du registre) ;
+    ce qu'elle écrit en revenant reste, compté juste, et le blocage qu'un gestionnaire pose aussi."""
+    app, _, _, url = serveur(tmp_path)
+    c, etats, bloques, origine, sleep = app.state.conversations, stockage.Etats(url), stockage.Bloques(url), effacement.effacer, asyncio.sleep
+    departs, limites, limite = {PASSAGE: threading.Event(), PASSAGE + 1: threading.Event()}, [], 0.0
+    fins = []
+
+    async def dormir(delai, *a):
+        while delai in departs and not departs[delai].is_set():
+            await sleep(0.005)
+        if delai not in departs:
+            await sleep(delai, *a)
+
+    def dater(url, personne, avant):
+        limites.append(avant)
+        if len(limites) == 2:
+            raise OSError("base muette")
+        rendu = origine(url, personne, avant and limite)
+        fins.append(time.time())
+        return rendu
+
+    def muette(*_, **__):
+        raise OSError("base muette")
+
+    def ecrire(personne, texte, ident, plus_tard=0):
+        poster(t, {**message(personne, texte, ident), "timestamp": str(int(time.time()) + plus_tard)})
+        t.portal.call(attendre(app))
+
+    def dans_la_base(mot) -> bool:
+        return any(mot in v for v in valeurs(url))
+
+    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", (PASSAGE,))
+    monkeypatch.setattr(module_tour, "REPRISES_S", (PASSAGE + 1,))
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    monkeypatch.setattr(effacement, "effacer", dater)
+    with TestClient(app) as t:
+        effacer(t, VISITEUR)
+        fins.append(time.time())
+        with monkeypatch.context() as m:
+            m.setattr(c.plafond.etats, "ensemble", muette)
+            ecrire(VISITEUR, "Une villa couleur bleuet", "w1")
+        departs[PASSAGE].set()
+        assert jusqu_a(lambda: bool(c.reprises))
+        assert porteurs(app, VISITEUR, "anna keller", "bleuet") == set() and dans_la_base("bleuet")
+        limite = time.time()
+        ecrire(VISITEUR if revient else P1, "Un bureau couleur mauve", "w2", 1)
+        if revient:
+            bloques.bloquer(VISITEUR, P1, limite + 1)
+        departs[PASSAGE + 1].set()
+        assert jusqu_a(lambda: not c.reprises)
+    assert limites[:2] == [None, None] and fins[0] <= limites[2] - effacement.MARGE_S <= fins[1] and len(limites) == 3
+    assert dans_la_base("mauve") and not dans_la_base("bleuet") and "_entendus" in porteurs(app, "mauve")
+    if revient:
+        assert bloques.bloque(VISITEUR) and stockage.Contacts(url).dernier(VISITEUR)
+        assert etats.lire(VISITEUR, "tours_jour")["n"] == c.plafond._compte(VISITEUR, "tours_jour") == 1
+    else:
+        assert not dans_la_base(VISITEUR) and porteurs(app, VISITEUR) == set()
 
 
 def test_ni_agno_ni_les_requetes_preparees_ne_gardent_la_personne(tmp_path):

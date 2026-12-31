@@ -564,7 +564,7 @@ def test_la_ligne_du_journal_se_rejoue_seule(etats, monkeypatch, caplog):
 
     asyncio.run(asyncio.wait_for(refuser(), 20))
     assert lignes == [("plafond", 1, "client", 1_800_000_000.0)] and delais == [0.001, 0.002, 0.002, 0.002]
-    assert [r.getMessage() for r in caplog.records if "base muette" in r.getMessage()] == ["plafond du jour non noté : base muette"] * 4
+    assert [r.getMessage() for r in caplog.records if "OSError" in r.getMessage()] == ["plafond du jour non noté : OSError"] * 4
     assert gardes == [None] * 5 and etats.lire("", "plafond:client")["avis"] == ["client"]
 
 
@@ -991,9 +991,11 @@ def test_la_base_deja_au_lendemain(etats):
     un_tour(Plafond(etats=etats), MOI, maintenant=minuit, cle=cle)
     avant = [etats.lire(*ligne) for ligne in lignes]
     p.charger(JOUR)
-    for n in range(1, 4):
-        assert p.libre(MOI, "visiteur", JOUR) is None
-        un_tour(p, MOI, maintenant=JOUR, cle=cle)
+    for ensemble, n in ((1, 1), (2, 3)):  # un tour, puis deux d'une même écriture
+        for _ in range(ensemble):
+            assert p.libre(MOI, "visiteur", JOUR) is None
+            p.compter(MOI, "visiteur", JOUR, cle=cle)
+        p.ecrire()
         assert [p._compte(*ligne) for ligne in lignes] == [n] * 4 and not p._a_garder
     assert p.libre(MOI, "visiteur", JOUR) == "personne"
     p.compter(MOI, "visiteur", JOUR, cle=cle)
@@ -1086,8 +1088,9 @@ def test_aucune_ecriture_entre_l_effacement_et_l_oubli(etats):
     assert etats.lire(MOI, "tours_jour") is None and comptes(p) == (0, 1, 2) and etats.lire("", CLIENT)["n"] == 2
 
 
-def test_un_effacement_refuse_garde_le_compte(etats):
-    """La ligne est restée dans la base : la mémoire la connaît encore."""
+@pytest.mark.parametrize("refus_compris", [False, True])
+def test_un_effacement_refuse(etats, refus_compris):
+    """La ligne est restée dans la base : la mémoire la connaît encore, ou l'oublie à la demande et la retrouve au tour suivant."""
     p = Plafond(etats=etats)
     un_tour(p, MOI, maintenant=JOUR)
     assert donne(p, p.prevenir(MOI, "plafond"))
@@ -1096,8 +1099,10 @@ def test_un_effacement_refuse_garde_le_compte(etats):
         raise OSError("base muette")
 
     with pytest.raises(OSError):
-        p.effacer(MOI, muette)
-    assert comptes(p) == (1, 0, 1) and p.prevenir(MOI, "plafond") is None
+        p.effacer(MOI, muette, refus_compris)
+    assert comptes(p) == (0 if refus_compris else 1, 0, 1) and (p.prevenir(MOI, "plafond") is None) != refus_compris
+    un_tour(p, MOI, maintenant=JOUR)
+    assert comptes(p) == (2, 0, 2) and etats.lire(MOI, "tours_jour")["n"] == 2
 
 
 def test_une_plaquette_piegee_est_refusee():

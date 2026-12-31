@@ -319,18 +319,27 @@ class Plafond:
         self._comptes[(personne, ligne)] = compte["n"]
         self._avis.update((personne, quoi) for quoi in compte.get("avis", ()))
 
-    def effacer(self, personne: str, de_la_base):
+    def effacer(self, personne: str, de_la_base, refus_compris: bool = False):
         """Efface une personne par `de_la_base` (dont le résultat est rendu), puis de la mémoire : son compte, ses avis et ses tours à
-        garder. Aucune écriture des comptes ne passe entre les deux. Si la base refuse, la mémoire garde tout. Hors de la boucle."""
+        garder. Aucune écriture des comptes ne passe entre les deux. Si la base refuse, la mémoire garde tout, sauf `refus_compris`.
+        Hors de la boucle."""
         with self._acces:
-            rendu = de_la_base()
-            with self._verrou:
-                self._comptes.pop((personne, TOURS_JOUR), None)
-                self._avis = {avis for avis in self._avis if avis[0] != personne}
-                self._attentes = {avis: t for avis, t in self._attentes.items() if avis[1] != personne}
-                self._perimes.discard(personne)
-                self._a_garder = {ligne: v for ligne, v in self._a_garder.items() if ligne[1] != personne}
+            try:
+                rendu = de_la_base()
+            except Exception:
+                if refus_compris:
+                    self._oublier(personne)
+                raise
+            self._oublier(personne)
             return rendu
+
+    def _oublier(self, personne: str) -> None:
+        with self._verrou:
+            self._comptes.pop((personne, TOURS_JOUR), None)
+            self._avis = {avis for avis in self._avis if avis[0] != personne}
+            self._attentes = {avis: t for avis, t in self._attentes.items() if avis[1] != personne}
+            self._perimes.discard(personne)
+            self._a_garder = {ligne: v for ligne, v in self._a_garder.items() if ligne[1] != personne}
 
     def purger(self, maintenant: float | None = None) -> None:
         """Les comptes par personne des jours passés s'effacent, par lots, chacun relu par sa clé ; ceux du client, de l'API et
