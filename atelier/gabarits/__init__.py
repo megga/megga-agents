@@ -8,7 +8,7 @@ Meta) ne viennent jamais d'un gabarit.
 Le catalogue (lot 11, `catalogue/<catégorie>/<id>.md`) : les 283 agents d'agency-agents (licence MIT,
 `LICENCE-agency-agents.txt`), écrits par `scripts/catalogue_agency_agents.py`. Un fichier par agent : un en-tête YAML
 entre deux lignes `---`, puis le rôle. Ses consignes sont le socle `catalogue/_catalogue.md`, les garde-fous de
-l'en-tête (`_securite.md`, `_sante.md`, `_juridique.md`) puis le rôle. Tout est vérifié à l'import : un fichier mal
+l'en-tête (`_securite.md`, `_sante.md`, `_juridique.md`, `_immobilier.md`) puis le rôle. Tout est vérifié à l'import : un fichier mal
 formé arrête l'import, donc la CI et le démarrage de l'atelier.
 
 On dit « gabarit » dans le code pour ne pas confondre avec les modèles de langue
@@ -75,7 +75,7 @@ INTERDITS = re.compile(r"[\u2014\u2013\u00b7]")  # tiret long, tiret moyen, poin
 CATEGORIES = ("academic", "design", "engineering", "finance", "game-development", "gis", "healthcare", "marketing",
               "paid-media", "product", "project-management", "research", "sales", "security", "spatial-computing",
               "specialized", "support", "testing")
-GARDE_FOUS = ("securite", "sante", "juridique")
+GARDE_FOUS = ("securite", "sante", "juridique", "immobilier")
 CHAMPS = ("titre", "description", "metiers", "categorie", "ton", "garde_fous", "source")
 FACULTATIFS = ("adapte",)  # ce qui a été changé dans le texte de la source (règle de sécurité, réécriture)
 CHAMPS_SOURCE = ("depot", "chemins", "commit", "licence")
@@ -185,6 +185,7 @@ CONSIGNES_CONNUES: frozenset[str] = frozenset(g["reglages"]["consignes"] for g i
 ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
     "60ebfe7c09d3390360b3132687cf846afdcf9cf09414622591fe913f60f0f0a0",  # project-manager-senior, avant le 29.12.2026
     "cb86958883dcc4a782b19cb1bc780dd214e99564ea786329496f51cac0db2ba5",  # project-manager-senior, première réécriture (PR 788)
+    "2ffc9edd217d098e4b1544d94970ce1e952a5cf9c23b0a15b2f0ba005315324c",  # real-estate-buyer-seller, avant sa réécriture pour tous les pays
 })
 
 
