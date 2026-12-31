@@ -39,7 +39,12 @@
     "nom": "alerte-budget-publicite",
     "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer"],
     "metiers": ["marketing"],
-    "sauf": ["paid-media-search-query-analyst", "paid-media-tracking-specialist"],
+    "sauf": [
+      "paid-media-search-query-analyst",
+      "paid-media-tracking-specialist",
+      "marketing-china-ecommerce-operator",
+      "marketing-social-media-strategist"
+    ],
     "workflow": {
       "description": "L'alerte de budget : lire la dépense du mois et le budget quotidien des campagnes actives dans la régie publicitaire branchée, envoyer au titulaire par e-mail celles qui dépensent plus vite que leur budget ; aucune, rien n'est envoyé.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -84,7 +89,7 @@
       "marketing-growth-hacker"
     ],
     "metiers": ["marketing"],
-    "sauf": [],
+    "sauf": ["marketing-china-ecommerce-operator", "marketing-social-media-strategist", "paid-media-programmatic-buyer"],
     "workflow": {
       "description": "Les termes de recherche : lire les termes de recherche qui ont coûté sur les 30 derniers jours dans la régie publicitaire branchée, relever ceux qui coûtent sans conversion, envoyer le point au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },

@@ -68,6 +68,95 @@ const ECARTEES: Record<string, string[]> = {
   "saisir-facture-fournisseur": ["finance-tax-strategist", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
 };
 
+/**
+ * Celles que le tri des autres a écartées (Julien, 31.12.2026) : le workflow est étranger au travail du spécialiste, ou contredit
+ * une de ses règles. Par exemple, `rediger-post` n'écrit que pour LinkedIn, `resultats-publications` ne lit que YouTube,
+ * Pinterest et Instagram.
+ */
+const TRIEES: Record<string, string[]> = {
+  "accueil-salarie": ["organizational-psychologist"],
+  "affaires-dormantes": ["data-consolidation-agent", "sales-data-extraction-agent"],
+  "ajouter-abonne": ["report-distribution-agent", "sales-outbound-strategist"],
+  "alerte-budget-publicite": ["marketing-china-ecommerce-operator", "marketing-social-media-strategist"],
+  "avancer-affaire": ["data-consolidation-agent", "sales-coach", "sales-data-extraction-agent", "sales-discovery-coach"],
+  "budget-reel": ["accounts-payable-agent"],
+  "calendrier-editorial": [
+    "marketing-x-twitter-intelligence-analyst", "paid-media-auditor", "paid-media-ppc-strategist", "paid-media-search-query-analyst",
+    "support-analytics-reporter",
+  ],
+  "candidat-depuis-mail": ["corporate-training-designer", "organizational-psychologist"],
+  "candidatures-poste": ["corporate-training-designer", "organizational-psychologist"],
+  "cloture-mois": ["accounts-payable-agent"],
+  "commenter-ticket": ["specialized-fedramp-rmf-compliance"],
+  "compte-rendu-document": ["zk-steward"],
+  "creer-affaire": ["data-consolidation-agent", "sales-coach", "sales-data-extraction-agent", "sales-discovery-coach", "sales-pipeline-analyst"],
+  "creer-page": ["marketing-agentic-search-optimizer", "marketing-baidu-seo-specialist", "marketing-multi-platform-publisher", "paid-media-tracking-specialist"],
+  "decliner-contenu": [
+    "design-image-prompt-engineer", "design-inclusive-visuals-specialist", "design-persona-walkthrough", "marketing-agentic-search-optimizer",
+    "marketing-short-video-editing-coach", "marketing-x-twitter-intelligence-analyst", "paid-media-search-query-analyst", "paid-media-tracking-specialist",
+    "support-analytics-reporter",
+  ],
+  "fiche-avant-entretien": ["corporate-training-designer", "organizational-psychologist"],
+  "fiche-avant-rendez-vous": ["data-consolidation-agent", "sales-data-extraction-agent"],
+  "fixer-rendez-vous": ["data-consolidation-agent", "report-distribution-agent", "sales-data-extraction-agent"],
+  "noter-echange": ["data-consolidation-agent", "sales-data-extraction-agent"],
+  "pages-a-retravailler": ["marketing-baidu-seo-specialist"],
+  "paiements-echoues": ["accounts-payable-agent", "specialized-pricing-analyst"],
+  "pieces-manquantes": ["data-consolidation-agent", "report-distribution-agent", "sales-data-extraction-agent"],
+  "point-abonnements": ["accounts-payable-agent"],
+  "point-acquisition": ["marketing-baidu-seo-specialist"],
+  "point-creances": ["accounts-payable-agent"],
+  "point-mensuel": ["accounts-payable-agent"],
+  "point-paiements": ["accounts-payable-agent", "specialized-pricing-analyst"],
+  "postes-ouverts": ["corporate-training-designer", "organizational-psychologist"],
+  "preparer-rendez-vous": ["data-consolidation-agent", "report-distribution-agent", "sales-data-extraction-agent"],
+  "rappel-rendez-vous": ["data-consolidation-agent", "report-distribution-agent", "sales-data-extraction-agent"],
+  "rapport-positions": ["marketing-baidu-seo-specialist"],
+  "rediger-annonces": [
+    "design-image-prompt-engineer", "design-inclusive-visuals-specialist", "design-persona-walkthrough", "design-visual-storyteller",
+    "design-whimsy-injector", "marketing-aeo-foundations", "marketing-agentic-search-optimizer", "marketing-ai-citation-strategist",
+    "marketing-bilibili-content-strategist", "marketing-book-co-author", "marketing-carousel-growth-engine", "marketing-china-market-localization-strategist",
+    "marketing-developer-community-builder", "marketing-email-strategist", "marketing-global-podcast-strategist", "marketing-instagram-curator",
+    "marketing-kuaishou-strategist", "marketing-linkedin-content-creator", "marketing-livestream-commerce-coach", "marketing-multi-platform-publisher",
+    "marketing-podcast-strategist", "marketing-pr-communications-manager", "marketing-private-domain-operator", "marketing-reddit-community-builder",
+    "marketing-short-video-editing-coach", "marketing-social-media-strategist", "marketing-tiktok-strategist", "marketing-twitter-engager",
+    "marketing-video-optimization-specialist", "marketing-wechat-official-account", "marketing-weibo-strategist", "marketing-x-twitter-intelligence-analyst",
+    "marketing-xiaohongshu-specialist", "marketing-zhihu-strategist", "paid-media-programmatic-buyer", "paid-media-tracking-specialist",
+    "product-trend-researcher", "specialized-developer-advocate", "support-analytics-reporter",
+  ],
+  "rediger-article": ["paid-media-tracking-specialist"],
+  "rediger-post": [
+    "marketing-bilibili-content-strategist", "marketing-carousel-growth-engine", "marketing-china-market-localization-strategist", "marketing-douyin-strategist",
+    "marketing-instagram-curator", "marketing-kuaishou-strategist", "marketing-livestream-commerce-coach", "marketing-podcast-strategist",
+    "marketing-short-video-editing-coach", "marketing-tiktok-strategist", "marketing-twitter-engager", "marketing-video-optimization-specialist",
+    "marketing-wechat-official-account", "marketing-weibo-strategist", "marketing-x-twitter-intelligence-analyst", "marketing-xiaohongshu-specialist",
+    "marketing-zhihu-strategist",
+  ],
+  "relance-facture": [
+    "accounts-payable-agent", "chief-financial-officer", "engineering-payments-billing-engineer", "finance-financial-analyst",
+    "finance-fpa-analyst", "finance-investment-researcher", "specialized-pricing-analyst",
+  ],
+  "relancer-candidat": ["corporate-training-designer", "organizational-psychologist"],
+  "relancer-impaye": ["finance-financial-analyst", "finance-fpa-analyst"],
+  "relancer-prospect": ["data-consolidation-agent", "sales-coach", "sales-data-extraction-agent", "sales-discovery-coach", "sales-pipeline-analyst"],
+  "repondre-litige": ["accounts-payable-agent", "specialized-pricing-analyst"],
+  "repondre-prospect": ["data-consolidation-agent", "sales-coach", "sales-data-extraction-agent", "sales-discovery-coach", "sales-pipeline-analyst"],
+  "resultats-campagnes": ["report-distribution-agent"],
+  "resultats-publications": [
+    "marketing-bilibili-content-strategist", "marketing-douyin-strategist", "marketing-kuaishou-strategist", "marketing-linkedin-content-creator",
+    "marketing-livestream-commerce-coach", "marketing-multi-platform-publisher", "marketing-podcast-strategist", "marketing-reddit-community-builder",
+    "marketing-twitter-engager", "marketing-wechat-official-account", "marketing-weibo-strategist", "marketing-x-twitter-intelligence-analyst",
+    "marketing-xiaohongshu-specialist", "marketing-zhihu-strategist",
+  ],
+  "resume-pr": ["specialized-fedramp-rmf-compliance"],
+  "saisir-facture-fournisseur": ["chief-financial-officer", "finance-financial-analyst", "finance-fpa-analyst"],
+  "suivi-apres-rendez-vous": ["data-consolidation-agent", "sales-coach", "sales-data-extraction-agent", "sales-discovery-coach", "sales-pipeline-analyst"],
+  "tableau-visites-semaine": ["marketing-baidu-seo-specialist"],
+  "taches-du-jour": ["data-consolidation-agent", "sales-data-extraction-agent"],
+  "termes-de-recherche": ["marketing-china-ecommerce-operator", "marketing-social-media-strategist", "paid-media-programmatic-buyer"],
+  "trier-ticket": ["specialized-fedramp-rmf-compliance"],
+};
+
 /** Les paires déjà refusées par Julien ou par le plan 29 : la règle n'en rend aucune. */
 const REFUSEES: Record<string, string[]> = {
   // Annexe F, les retraits du rattachement final.
@@ -140,7 +229,7 @@ describe("la règle des métiers, calculée sur les workflows livrés", () => {
 
   it("ne rend aucune paire déjà refusée", () => {
     const parNom = new Map(tous().map((w) => [w.nom, w]));
-    for (const [nom, refuses] of [...Object.entries(REFUSEES), ...Object.entries(ECARTEES)]) {
+    for (const [nom, refuses] of [...Object.entries(REFUSEES), ...Object.entries(ECARTEES), ...Object.entries(TRIEES)]) {
       const r = rendus(parNom.get(nom)!, definition());
       for (const s of refuses) expect(r, `${s}.${nom}`).not.toContain(s);
     }

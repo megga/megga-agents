@@ -231,7 +231,13 @@
       "paid-media-paid-social-strategist"
     ],
     "metiers": ["marketing"],
-    "sauf": [],
+    "sauf": [
+      "marketing-x-twitter-intelligence-analyst",
+      "paid-media-auditor",
+      "paid-media-ppc-strategist",
+      "paid-media-search-query-analyst",
+      "support-analytics-reporter"
+    ],
     "workflow": {
       "description": "Le calendrier éditorial : tirer les publications du texte donné, vingt au plus, et proposer pour chacune une ligne (date, canal, titre, texte) dans la table et la base données (telles que le titulaire les a écrites) de l'outil de bases branché ; dans Google Sheets, l'onglet du classeur donné, chaque colonne désignée par sa lettre.",
       "metadata": {

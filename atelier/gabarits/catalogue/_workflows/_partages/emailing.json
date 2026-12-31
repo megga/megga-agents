@@ -3,7 +3,7 @@
     "nom": "resultats-campagnes",
     "specialistes": ["marketing-email-strategist", "marketing-growth-hacker", "sales-outreach"],
     "metiers": ["vente", "marketing"],
-    "sauf": ["customer-success-manager"],
+    "sauf": ["customer-success-manager", "report-distribution-agent"],
     "workflow": {
       "description": "Les résultats des campagnes : lire les rapports des dernières campagnes d'e-mails dans l'outil d'e-mailing branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -96,7 +96,7 @@
       "sales-outreach"
     ],
     "metiers": ["vente", "marketing"],
-    "sauf": [],
+    "sauf": ["report-distribution-agent", "sales-outbound-strategist"],
     "workflow": {
       "description": "Un abonné depuis un e-mail : lire l'e-mail de la personne, en tirer son prénom et son nom, proposer de l'ajouter à l'outil d'e-mailing branché, dans l'audience donnée pour Mailchimp.",
       "metadata": { "version": 1, "source": "MEGGA" },

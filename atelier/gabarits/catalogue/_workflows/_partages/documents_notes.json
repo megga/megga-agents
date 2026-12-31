@@ -3,7 +3,7 @@
     "nom": "compte-rendu-document",
     "specialistes": ["project-management-meeting-notes-specialist", "specialized-chief-of-staff", "project-manager-senior", "product-manager", "project-management-studio-producer", "ma-integration-manager", "change-management-consultant", "project-management-project-shepherd"],
     "metiers": ["projet"],
-    "sauf": [],
+    "sauf": ["zk-steward"],
     "workflow": {
       "description": "Le compte rendu d'une réunion dans un document : voir la réunion dans l'agenda, rédiger le compte rendu d'après les notes données, proposer de le créer comme page dans l'outil de notes branché, sous la page donnée.",
       "metadata": { "version": 1, "source": "MEGGA" },
