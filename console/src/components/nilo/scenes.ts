@@ -54,8 +54,9 @@ export const vers = (cote: Cote): Pose => VERS[cote];
 export const regarder = (repos: Pose, cote: Cote, h: number): Pose => (cote === "droite" ? { ...repos, ry: 0.8 * h, tangage: (repos.tangage ?? 0) + 0.05 * h } : repos);
 
 export function sceneDe(nom: NomScene, cote: Cote, propres?: Propres): Scene {
-  // « Votre clone » se montre comme « Vos outils », chacune avec ses bras à elle.
-  const sienne = propres?.scenes?.[nom === "presentation" ? "outils" : nom];
+  // « Votre clone » : Nilo y dit la bulle ; une autre, déjà choisie, s'y montre comme à « Vos outils », avec ses bras à elle.
+  if (nom === "presentation" && propres) return sceneDe("outils", cote, propres);
+  const sienne = propres?.scenes?.[nom];
   if (sienne) return sienne(cote);
   const vers = VERS[cote];
   const sens = cote === "droite" ? 1 : -1;
@@ -85,8 +86,11 @@ export function sceneDe(nom: NomScene, cote: Cote, propres?: Propres): Scene {
     // Il écoute.
     case "metier":
       return { jeu: [[0, { ...NOUS, roulis: 0.08, grand: 0.25, sourire: 0.6, tigeG: -0.1, tigeD: 0.12 }]], duree: 1.5, repos: { ...vers, roulis: 0.05 * sens, sourire: 0.4 } };
-    // Il montre la carte ; la présentation a son nom à elle, pour que « Vos outils » joue encore sa scène ensuite.
+    // C'est lui qui parle : il regarde la personne, sourit, cligne, puis regarde sa bulle. Les bras au repos : sa main
+    // prendrait la place de la pointe.
     case "presentation":
+      return { jeu: [[0, { ...NOUS, roulis: 0.05, grand: 0.2, sourire: 0.6, tigeG: -0.12, tigeD: 0.1 }], [1.1, { ...NOUS, roulis: 0.02, sourire: 0.75, cligne: 1 }]], duree: 2.2, repos: { ...attentif, sourire: 0.6 } };
+    // Il montre la carte.
     case "outils": {
       const montre: Pose = cote === "droite" ? { D: ["presente", -14, -8] } : { G: ["paumes", 4, -3] };
       return {
@@ -161,8 +165,14 @@ export type Cadre = { cx: number; bas: number; haut: number; cote: Cote };
  * Le cadrage choisi par Julien : à 1440 × 900, 860 px de haut, coupé par le bas du panneau, au plus près de la carte (large de
  * 520 px, à 60 px du bord). Sur un téléphone, en bas à droite de la bande : ses tiges passent sous un titre de deux lignes, de
  * trois sous 360 px de large ; dans une bande large, il grandit à côté du titre (604 px au plus, d'une ligne).
+ * `presentation` : sur un téléphone, au milieu, au-dessus de la pointe de sa bulle ; il prend la hauteur sous le titre, d'une
+ * ligne, et la largeur tant qu'un bras tendu y tient (Kumo, le plus large : 0,46 de cette hauteur de chaque côté).
  */
-export function cadrer(l: number, h: number, telephone: boolean): Cadre {
+export function cadrer(l: number, h: number, telephone: boolean, presentation = false): Cadre {
+  if (telephone && presentation) {
+    const haut = Math.max(40, Math.min((h - 104) / 0.8, 1.02 * l));
+    return { cx: 0.5 * l, bas: h + 0.2 * haut, haut, cote: "dessous" };
+  }
   if (telephone) {
     const haut = Math.max(40, Math.min(0.6 * h, 162, 1.2 * l - 246), Math.min(0.95 * h, l - 590));
     return { cx: l - 0.58 * haut, bas: h + 0.2 * haut, haut, cote: "dessous" };

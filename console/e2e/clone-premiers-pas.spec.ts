@@ -122,7 +122,7 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
     await expect(etapes(page)).toHaveCount(0);
   };
   await presentation();
-  await expect(page.locator("main").getByRole("term")).toHaveText(["Il apprend de vous", "Il attend votre accord", "Il confie aux agents"]);
+  await expect(page.locator("main").getByRole("paragraph")).toHaveText(["Il apprend de vous.", "Il ne paie rien sans votre accord.", "Il confie des tâches aux agents."]);
   await capture(page, "premiers-pas-presentation");
   await page.setViewportSize({ width: 390, height: 844 });
   await capture(page, "premiers-pas-presentation-telephone");

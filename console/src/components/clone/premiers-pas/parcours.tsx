@@ -151,10 +151,17 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
     if (pret && estMascotte && etape !== "clone" && etape !== "avatar" && image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
   }, [pret, estMascotte, etape, image, utilisateur]);
 
-  // Rien n'est dessiné avant la lecture du navigateur : la coquille de l'écran que l'adresse nomme, sans son contenu.
+  // Rien n'est dessiné avant la lecture du navigateur : la coquille de l'écran que l'adresse nomme, sans son contenu. Sur un
+  // téléphone, le dégradé de la présentation dépend de la hauteur de sa carte : elle tient déjà sa place, sans se montrer.
   if (!pret) {
     return adresse ? (
-      <Coquille {...placeDe(adresse)} scene={sceneDe(adresse, !!construction)} />
+      <Coquille {...placeDe(adresse)} scene={sceneDe(adresse, !!construction)}>
+        {adresse === "presentation" && (
+          <div className="invisible contents">
+            <Presentation bulle={false} />
+          </div>
+        )}
+      </Coquille>
     ) : (
       <div className="onboarding" />
     );
@@ -202,7 +209,7 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   let ecran: React.ReactNode;
   switch (etape) {
     case "presentation":
-      ecran = <Presentation commencer={() => avancer(r, "metier")} />;
+      ecran = <Presentation bulle={!mascotte} commencer={() => avancer(r, "metier")} />;
       break;
     case "metier":
       ecran = (

@@ -106,6 +106,7 @@ vi.mock("@/components/nilo/mascottes", () => {
 type Vivant = typeof import("@/components/nilo/vivant");
 let v: Vivant;
 let moins = false;
+let telephone = false;
 /** L'écran imité : ses images par seconde, et la part qu'il en perd. */
 let ecran = { hz: 60, perd: 0 };
 /** Ce que la page écoute : le champ qui prend la main, et la préférence de mouvement. */
@@ -145,7 +146,7 @@ beforeEach(async () => {
     return setTimeout(() => f(n), Math.ceil(n - performance.now()));
   });
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
-  vi.stubGlobal("window", { matchMedia: (q: string) => ({ matches: q.includes("reduced") && moins, addEventListener: (_: string, f: () => void) => void (ecoute.mouvement = f), removeEventListener() {} }), devicePixelRatio: 2 });
+  vi.stubGlobal("window", { matchMedia: (q: string) => ({ matches: q.includes("reduced") ? moins : telephone, addEventListener: (_: string, f: () => void) => void (ecoute.mouvement = f), removeEventListener() {} }), devicePixelRatio: 2 });
   tailles = [];
   vi.stubGlobal("ResizeObserver", class { constructor(f: () => void) { tailles.push(f); } observe() {} disconnect() {} });
   vi.stubGlobal("HTMLElement", class {});
@@ -158,7 +159,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 async function neuf() {
-  moins = false;
+  moins = telephone = false;
   ecran = { hz: 60, perd: 0 };
   ecoute = {};
   monde.joues.length = 0;
@@ -297,6 +298,53 @@ describe("le relais des mascottes", () => {
     monde.joues.length = 0;
     await passer(1000);
     expect([monde.vu, monde.joues]).toEqual(["Nilo", [JSON.stringify(tenir(sceneDe("limites", "droite").jeu))]]);
+  });
+
+  it.each([[false], [true]])("sur un téléphone, elle reparaît en fondu à la présentation et en la quittant, nulle part ailleurs (moins de mouvement : %s)", async (calme) => {
+    telephone = true;
+    moins = calme;
+    const { noeud, panneau } = toile();
+    /** À chaque lecture du style : l'image est-elle montrée ? */
+    const montree: boolean[] = [];
+    vi.stubGlobal("getComputedStyle", () => (montree.push("la" in noeud.dataset), { opacity: "0" }));
+    const aller = (nom: Parameters<Vivant["entrer"]>[0], h: number) => {
+      panneau.clientHeight = h;
+      v.entrer(nom);
+      return [noeud.style.left, noeud.style.top, "la" in noeud.dataset, montree.length];
+    };
+    Object.assign(panneau, { clientWidth: 370 });
+    v.poser(noeud);
+    v.choisir(null);
+    aller("presentation", 435);
+    await passer(3000);
+    // La première venue paraît comme partout, sans être effacée.
+    expect([monde.vu, "la" in noeud.dataset, montree.length]).toEqual(["Nilo", true, 0]);
+    const grande = [noeud.style.left, noeud.style.top];
+    const petite = aller("metier", 270);
+    expect(petite.slice(2)).toEqual([true, 1]);
+    expect(petite.slice(0, 2)).not.toEqual(grande);
+    await passer(3000);
+    expect(aller("outils", 270)).toEqual(petite);
+    await passer(3000);
+    expect(aller("presentation", 435)).toEqual([...grande, true, 2]);
+    // Interrompue aussitôt : elle repart de sa nouvelle place.
+    expect(aller("metier", 270)).toEqual([...petite.slice(0, 3), 3]);
+    expect(montree).toEqual([false, false, false]);
+  });
+
+  it("sur un ordinateur, la présentation a le cadrage des autres écrans : rien ne s'efface", async () => {
+    const { noeud } = toile();
+    const lu = vi.fn();
+    vi.stubGlobal("getComputedStyle", lu);
+    v.poser(noeud);
+    v.choisir(null);
+    v.entrer("presentation");
+    await passer(3000);
+    const ici = { ...noeud.style };
+    v.entrer("metier");
+    await passer(3000);
+    expect(noeud.style).toEqual(ici);
+    expect(lu).not.toHaveBeenCalled();
   });
 
   it("moins de mouvement demandé pendant le relais : la choisie est là tout de suite", async () => {
