@@ -1,4 +1,5 @@
-import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
+import { Children, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GarderOffreVoulue } from "@/app/clone/inscription/offre-voulue";
 import MiseEnPage from "@/app/clone/premiers-pas/layout";
@@ -39,6 +40,12 @@ describe("un écran de l'onboarding, au rendu du serveur", () => {
     demander("/clone/premiers-pas/presentation");
     expect((await generateMetadata()).title).toEqual({ absolute: "Présentation | MEGGA" });
     expect(await premierRendu()).toBe("presentation");
+  });
+
+  it("tient déjà la place de la carte de la présentation, sans la montrer ; les autres écrans n'ont que leur dégradé", () => {
+    const rendre = (adresse: "presentation" | "metier") => renderToStaticMarkup(createElement(PremiersPas, { utilisateur: "u1", construction: null, profil: null, adresse }));
+    expect(rendre("presentation")).toMatch(/<div class="invisible contents"><main/);
+    expect(rendre("metier")).not.toContain("<main");
   });
 
   it("n'en nomme aucun pour l'adresse seule, une adresse inconnue ou sans en-tête", async () => {

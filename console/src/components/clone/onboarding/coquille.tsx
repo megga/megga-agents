@@ -49,9 +49,10 @@ export function Fa({ nom, className }: { nom: NomFa; className?: string }) {
 }
 
 /**
- * La page : le dégradé, le logo, Nilo, et la colonne de l'écran (children). Avant la lecture du navigateur, `children` est
- * vide : la page ne montre que son dégradé et Nilo. La connexion, une preuve d'identité et une suppression n'ont ni étapes ni
- * Nilo : sans `liste`, `onglet` donne le nom de l'onglet ; sans `scene`, le dégradé reste seul.
+ * La page : le dégradé, le logo, Nilo, et la colonne de l'écran (children). Avant la lecture du navigateur, la page ne montre
+ * que son dégradé et Nilo : `children` est vide, ou invisible quand la carte fixe la hauteur du dégradé (la présentation). La
+ * connexion, une preuve d'identité et une suppression n'ont ni étapes ni Nilo : sans `liste`, `onglet` donne le nom de
+ * l'onglet ; sans `scene`, le dégradé reste seul.
  */
 export function Coquille({ liste = [], ici = 0, onglet, passees, scene, mascotte, panneau, children }: {
   liste?: readonly string[];

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FICHES } from "@/components/nilo/mascottes";
 import { type Bras, type Esprit, type Etat, type Jeu, type Moteur, type NomBras, type Pose } from "@/components/nilo/moteur.js";
-import { cadrer, type Cote, detourne, gesteDe, type NomGeste, type NomScene, sceneDe, tenir } from "@/components/nilo/scenes";
+import { cadrer, type Cote, detourne, gesteDe, type Gestes, type NomGeste, type NomScene, sceneDe, tenir, vers } from "@/components/nilo/scenes";
 
 // Les scènes de chaque mascotte jouées par son vrai moteur, sans l'écran : elles tiennent dans le temps permis, finissent posées,
 // et ne demandent à chaque bras que ce qui est dessiné pour lui. Une mascotte de plus dans FICHES passe par les mêmes essais ;
@@ -139,6 +139,62 @@ describe("la mascotte choisie mène la suite", () => {
   });
 });
 
+describe("la présentation du clone", () => {
+  it("Nilo regarde la personne, sourit, cligne une fois, puis regarde sa bulle, sans un bras ni un pas de côté", () => {
+    for (const cote of COTES) {
+      const s = sceneDe("presentation", cote);
+      const jeu = poses(s.jeu);
+      expect(jeu.every((p) => p.rx === 0 && p.ry === 0 && (p.sourire ?? 0) > 0.5)).toBe(true);
+      expect(jeu.filter((p) => p.cligne)).toHaveLength(1);
+      expect([...jeu, s.repos].some((p) => p.G || p.D)).toBe(false);
+      expect(s.repos).toMatchObject({ rx: vers(cote).rx, ry: vers(cote).ry });
+      expect(s.pas ?? 0).toBe(0);
+      expect(s.duree).toBeLessThanOrEqual(2.8);
+    }
+  });
+
+  it("une autre, déjà choisie, s'y montre comme à « Vos outils »", () => {
+    for (const f of Object.values(FICHES).filter((x) => x.nom !== "Nilo"))
+      for (const cote of COTES) expect(sceneDe("presentation", cote, f.jeu), f.nom).toEqual(sceneDe("outils", cote, f.jeu));
+  });
+
+  /** Jusqu'où vont ses bras pendant sa scène, de son axe au bout de leur fourrure, en parts de la hauteur du cadre : la maille que
+   * le moteur dessine (hors de son contrat, moteur.d.ts), avec le buste qui penche et le bassin qui glisse. */
+  async function portee(f: (typeof FICHES)["Nilo"]) {
+    const moteur = await f.moteur();
+    const { maille } = moteur as unknown as { maille: { V: Float32Array; tisser(q: unknown, plus: unknown, cote: "G" | "D", poids: unknown, autre: number, p: unknown): void } };
+    const s = sceneDe("presentation", "dessous", f.jeu);
+    const e = ouvrir(moteur);
+    let loin = 0;
+    const jouer = (jeu: Jeu, duree: number) => {
+      e.jouer({ jeu: tenir(jeu as Gestes["jeu"]), avant: 0 });
+      for (let a = 0; a < duree; a += 1 / 60) {
+        const p = e.avance(1 / 60) as Etat & Record<string, unknown>;
+        for (const c of ["G", "D"] as const) {
+          maille.tisser(p[`bras${c}`], p[`plus${c}`], c, p[`poids${c}`], 0, p);
+          const V = c === "G" ? maille.V.subarray(0, maille.V.length / 2) : maille.V.subarray(maille.V.length / 2);
+          for (let i = 0; i < V.length; i += 2) loin = Math.max(loin, V[i] - f.axe + Math.abs(Number(p.bassin ?? 0)) + 1500 * Math.abs(Number(p.torse ?? 0)));
+        }
+      }
+    };
+    jouer(s.jeu, s.duree);
+    jouer([[0, s.repos]], 1.5);
+    return (loin * f.taille) / f.hauteur;
+  }
+
+  it.each(Object.values(FICHES))("sur un téléphone, $nom tient dans la largeur, geste compris", async (f) => {
+    const p = await portee(f);
+    // Les bras sont bien mesurés : le corps seul en fait le quart au moins.
+    expect(p).toBeGreaterThan(0.25);
+    for (const l of [320, 359, 390, 430, 600, 768, 959])
+      for (const h of [202, 270, 438, 735, 1000]) {
+        const c = cadrer(l - 20, h, true, true);
+        expect(c.cx - p * c.haut).toBeGreaterThan(0);
+        expect(c.cx + p * c.haut).toBeLessThan(l - 20);
+      }
+  });
+});
+
 describe("le cadre de Nilo", () => {
   it("est celui choisi à 1440 × 900 : 860 points de haut, coupé par le bas, au plus près de la carte", () => {
     const c = cadrer(1400, 860, false);
@@ -167,6 +223,22 @@ describe("le cadre de Nilo", () => {
       const aCote = c.cx - 0.3 * c.haut > 594 && c.bas - c.haut > 0;
       expect(sous || aCote).toBe(true);
     }
+    expect(cadrer(370, 270, true)).toEqual({ cx: 370 - 0.58 * 162, bas: 270 + 0.2 * 162, haut: 162, cote: "dessous" });
+  });
+  it("à la présentation, sur un téléphone, est au milieu, sous le titre d'une ligne, et grandit avec le dégradé", () => {
+    for (const l of [320, 359, 390, 430, 600, 768, 959])
+      for (const h of [202, 270, 438, 735, 1000]) {
+        const c = cadrer(l - 20, h, true, true);
+        expect(c.cote).toBe("dessous");
+        expect(c.cx).toBe((l - 20) / 2);
+        expect(c.bas).toBeGreaterThan(h);
+        // Le titre finit à 62 + 34,5 px du haut.
+        expect(c.bas - c.haut).toBeGreaterThan(62 + 34.5);
+        expect(cadrer(l - 20, h + 40, true, true).haut).toBeGreaterThanOrEqual(c.haut);
+      }
+    // L'écran validé, 390 × 797.
+    expect(cadrer(370, 438, true, true).haut).toBeCloseTo(377.4, 1);
+    expect(cadrer(1400, 860, false, true)).toEqual(cadrer(1400, 860, false));
   });
 });
 

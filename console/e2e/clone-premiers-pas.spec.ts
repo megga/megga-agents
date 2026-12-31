@@ -57,6 +57,25 @@ async function arrive(page: Page, adresse: string, etape: string, texte: string 
   await expect(titre(page)).toBeFocused();
 }
 
+/** Ce que la présentation mesure : la carte, le dégradé, le bout de la pointe et les yeux de Nilo. Sa toile fait 0,848 de sa
+ * hauteur, et ses yeux sont à 0,498 de celle-ci au-dessus du bord (nilo/scenes.ts, nilo/vivant.ts). */
+async function bulle(page: Page) {
+  await expect(page.locator(".ob-nilo[data-la]")).toBeVisible();
+  await page.waitForTimeout(400);
+  return page.evaluate(() => {
+    const boite = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+    const [carte, degrade, toile, contenu] = [boite(".ob-carte"), boite(".ob-panneau"), boite(".ob-nilo"), document.querySelector(".ob-contenu")!];
+    const pointe = getComputedStyle(document.querySelector(".ob-carte")!, "::before");
+    return {
+      carte: { haut: carte.top, bas: carte.bottom },
+      degrade: { haut: degrade.top, bas: degrade.bottom },
+      pointe: pointe.content === "none" ? null : carte.top + parseFloat(pointe.top) + 28,
+      yeux: degrade.bottom - (0.498 / 0.848) * toile.height,
+      defile: contenu.scrollHeight > contenu.clientHeight || document.documentElement.scrollHeight > innerHeight,
+    };
+  });
+}
+
 test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ page }) => {
   test.setTimeout(6 * 60_000);
   const erreurs: string[] = [];
@@ -122,9 +141,23 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
     await expect(etapes(page)).toHaveCount(0);
   };
   await presentation();
-  await expect(page.locator("main").getByRole("term")).toHaveText(["Il apprend de vous", "Il attend votre accord", "Il confie aux agents"]);
+  await expect(page.locator("main").getByRole("paragraph")).toHaveText(["Il apprend de vous.", "Il ne paie rien sans votre accord.", "Il confie des tâches aux agents."]);
+  // La carte est la bulle de Nilo : sa pointe est à la hauteur de ses yeux, même quand la fenêtre le rapetisse ; dans une page
+  // étroite et haute, il est sous la carte, et la pointe s'arrête en bas de la carte.
+  for (const [width, height] of [[1024, 768], [1024, 1366], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    const b = await bulle(page);
+    expect(Math.abs(b.pointe! - Math.min(b.yeux, b.carte.bas - 30))).toBeLessThan(4);
+    expect(b.defile).toBe(false);
+  }
   await capture(page, "premiers-pas-presentation");
+  // Sur téléphone : la carte prend la hauteur de ses phrases, en bas, et le dégradé tout le reste, à 16 px au-dessus d'elle.
   await page.setViewportSize({ width: 390, height: 844 });
+  const tel = await bulle(page);
+  expect(tel.pointe).not.toBeNull();
+  expect([tel.degrade.haut, tel.carte.haut - tel.degrade.bas, tel.carte.bas]).toEqual([10, 16, 834]);
+  expect(tel.degrade.bas - tel.degrade.haut).toBeGreaterThan(400);
+  expect(tel.defile).toBe(false);
   await capture(page, "premiers-pas-presentation-telephone");
   await page.setViewportSize({ width: 1440, height: 900 });
   // Rechargée, elle reste ; Précédent y revient depuis la première question.
@@ -300,6 +333,8 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await listeCachee(page);
   await expect(ici(page)).toHaveText("Ses limites");
+  // Le dégradé des autres écrans garde ses 270 px.
+  expect((await page.locator(".ob-panneau").boundingBox())!.height).toBe(270);
   await capture(page, "premiers-pas-limites-tel");
   await page.goBack();
   await capture(page, "premiers-pas-clone-tel");
@@ -585,6 +620,10 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
     autre: "Les relances du lundi",
     livrable: true,
   });
+  // La présentation, une fois la mascotte choisie : elle ne dirait pas « il » d'elle-même, la carte n'a plus de pointe.
+  await page.goto(`${PP}/presentation`);
+  await presentation();
+  expect((await bulle(page)).pointe).toBeNull();
   // Le deuxième refus : « Retour » ramène à l'écran en cause.
   await page.goto(`${PP}/limites`);
   await arrive(page, "limites", "Ses limites", /Que ne doit-il jamais faire seul/);

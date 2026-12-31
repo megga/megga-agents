@@ -1079,13 +1079,14 @@ export const TC = {
   // écran, avant le logiciel.
   premiersPas: {
     // Le premier écran, avant les questions : ce qu'est un clone, et ce qui le distingue d'un agent (docs/clones-et-agents.md).
+    // Trois phrases dites par Nilo : l'espace simple est la seule place où une ligne se coupe.
     presentation: {
       onglet: "Présentation",
       titre: "Votre clone",
-      points: [
-        { nom: "Il apprend de vous", texte: "Il part de vos réponses\u00A0: votre métier, vos outils et ce qu'il ne doit pas faire seul." },
-        { nom: "Il attend votre accord", texte: "Il ne paie et ne supprime jamais rien sans vous demander. Au départ, il n'envoie rien non plus sans votre accord." },
-        { nom: "Il confie aux agents", texte: "Un agent a appris un métier, comptable par exemple. Votre clone lui confie une tâche et vous donne le résultat." },
+      phrases: [
+        "Il\u00A0apprend\u00A0de\u00A0vous.",
+        "Il\u00A0ne\u00A0paie\u00A0rien sans\u00A0votre\u00A0accord.",
+        "Il\u00A0confie\u00A0des\u00A0tâches aux\u00A0agents.",
       ],
       commencer: "Commencer",
     },
