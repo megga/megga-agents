@@ -16,8 +16,9 @@ const CONNUES = new Set(LIVREES.flatMap((f) => [contenuFiche(f, false), contenuF
 export const estFiche = (contenu: unknown): boolean => typeof contenu === "string" && (CONNUES.has(contenu) || estLoyer(contenu));
 
 /**
- * Ce que le contrôle de sortie lit d'un texte reconnu : rien d'une fiche ; d'un loyer, les faits qu'il répète, qui viennent de
- * l'appel. Une valeur masquée que le modèle y a glissée (un numéro de dossier dans `construction`) garde la tâche chez MEGGA.
+ * Ce que le contrôle de sortie lit d'un texte reconnu : rien d'une fiche ; d'un loyer, les faits qu'il répète. Une valeur masquée
+ * que le modèle y a glissée (un numéro de dossier dans `construction`) garde la tâche chez MEGGA. Le reste n'est pas lu, même
+ * `missing` et `sector`, qui dépendent aussi de l'appel : ce sont des phrases de MEGGA, choisies selon le lieu, sans mot de l'appel.
  */
 export function faitsDe(contenu: string): string {
   const { facts } = JSON.parse(contenu) as { facts?: unknown };

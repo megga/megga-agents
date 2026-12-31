@@ -2,15 +2,17 @@
 // (src/titulaire/loyers.ts). La passerelle refait le même calcul pour reconnaître un résultat (passerelle/src/fiches.ts) : une
 // seule écriture, ici. Aucune date du jour : c'est la date du bail qui dit si l'arrêté vaut.
 //
-// Un résultat ne répète que des faits remis en forme : jamais un mot de l'entrée, ni la commune, ni le code postal, ni le quartier.
-// Il nomme le territoire, et donc parfois la ville que le sas avait masquée dans un message (« Paris ») : c'est voulu, on ne peut
-// ni citer l'arrêté ni donner sa source sans elle.
+// Un résultat ne recopie aucun mot de l'entrée, ni commune, ni code postal, ni quartier. Il en dit pourtant quelque chose : le
+// territoire et les secteurs possibles laissent déduire la ville et, à Paris, l'arrondissement (rendu avec un quartier), que le sas
+// avait pu masquer. C'est voulu : on ne peut ni citer l'arrêté ni demander le bon quartier sans eux.
 
 import exporte from "./loyers.json";
 
 interface Territoire {
   nom: string;
   departement: string;
+  /** Les noms du département et de la région. */
+  environs: string[];
   arrete: string;
   source: { titre: string; adresse: string; version: string };
   /** Les dates de bail qui ont un montant (AAAA-MM-JJ) ; `au` : null, l'arrêté n'écrit pas de fin, un nouveau est attendu à `relire`. */
@@ -23,7 +25,7 @@ interface Territoire {
   /** `apres` : la fin écrite par l'arrêté lu, avant `au` ; au-delà, le montant sort avec `texte`. */
   reserve: { apres: string; texte: string } | null;
   /** `homonymes` : les noms de la commune, entier ou court, qu'une commune d'un autre département porte aussi. */
-  communes: { nom: string; secteurs: string[]; en_partie: boolean; homonymes: string[]; note: string | null }[];
+  communes: { nom: string; secteurs: string[]; en_partie: boolean; codes_postaux: string[]; autres_noms: string[]; homonymes: string[]; note: string | null }[];
   epoques: string[];
   pieces: string[];
   /** Par secteur et par type : une ligne par nombre de pièces puis par époque ; vide puis meublé, référence, majoré, minoré, en centimes. */
@@ -36,12 +38,21 @@ interface Lieu {
   secteurs: string[];
   enPartie: boolean;
   note: string | null;
+  codes: string[];
   /** À Paris, s'il est connu ; `parQuartier` : le quartier l'a donné, avec le secteur. */
   arrondissement?: number;
   parQuartier?: boolean;
 }
-/** Sans lieu : le fait à demander d'abord. */
-type SansLieu = "commune" | "code_postal";
+/** Un lieu qui manque, qui ne se lit pas ou qui se contredit : le fait à demander, et pourquoi. */
+const A_PRECISER = {
+  absente: { commune: "the commune where the home is, by its official name, with its own postal code if you have it" },
+  plusieurs: { commune: "what was given may name two places: ask which commune the home is in, then pass it alone with its postal code" },
+  arrondissements: { commune: "two arrondissements were given, or one that does not exist: ask which one the home is in, then pass the commune with that one only" },
+  homonyme: { code_postal: "the postal code or the department: several communes have this name" },
+  illisible: { code_postal: "the one given cannot be read: ask for its five digits, or for the department" },
+  autre: { code_postal: "the one given is not a postal code of this commune: ask for the right one, and check the commune" },
+};
+type SansLieu = keyof typeof A_PRECISER;
 interface Quartier {
   nom: string;
   arrondissement: number;
@@ -65,15 +76,14 @@ const trouver = <T>(table: Map<string, T>, m: string): T | undefined => {
 
 const COMMUNES = new Map(
   territoires.flatMap((t) =>
-    t.communes.flatMap((c) =>
-      [c.nom, ...c.homonymes].flatMap((nom) =>
-        cles(mots(nom)).map((k): [string, { lieu: Lieu; homonyme: boolean }] => [k, { lieu: { t, secteurs: c.secteurs, enPartie: c.en_partie, note: c.note }, homonyme: c.homonymes.includes(nom) }]),
-      ),
-    ),
+    t.communes.flatMap((c) => {
+      const lieu: Lieu = { t, secteurs: c.secteurs, enPartie: c.en_partie, note: c.note, codes: c.codes_postaux };
+      return [c.nom, ...c.autres_noms, ...c.homonymes].flatMap((nom) => cles(mots(nom)).map((k): [string, { lieu: Lieu; homonyme: boolean }] => [k, { lieu, homonyme: c.homonymes.includes(nom) }]));
+    }),
   ),
 );
 const QUARTIERS = new Map(quartiers.flatMap((q) => cles(mots(q.nom)).map((k): [string, Quartier] => [k, q])));
-const PARIS = COMMUNES.get("paris")!.lieu;
+const [PARIS, LYON] = ["paris", "lyon"].map((k) => COMMUNES.get(k)!.lieu);
 const quartiersDe = (arrondissement: number) => quartiers.filter((q) => q.arrondissement === arrondissement);
 const arrondissementDe = (arrondissement: number): Lieu => ({ ...PARIS, arrondissement, secteurs: PARIS.secteurs.filter((s) => quartiersDe(arrondissement).some((q) => q.secteur === s)) });
 const quartierDe = (q: Quartier): Lieu => ({ ...PARIS, arrondissement: q.arrondissement, parQuartier: true, secteurs: [q.secteur] });
@@ -93,43 +103,61 @@ const EN_PARTIE = "Only part of this commune is covered: the official map must p
 
 const ROMAINS = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv", "xvi", "xvii", "xviii", "xix", "xx"];
 
+/** Un numéro seul, ou après ou avant une commune : « 93 », « Montreuil 93 », « Paris VIIe », « 7e arrondissement de Paris ». */
+const NUMERO = /^(?:(.+?) )?(?:(\d{1,3}|2[ab])|([ivx]+)) ?(er|e?re|i?eme|e)?( arr(?:ondissement)?)?(?: (?:de )?(.+))?$/;
+
 /**
- * Une commune seule, ou au bout d'une adresse, après une virgule ou à côté du code postal : le sas masque souvent le code postal
- * et la ville ensemble, et la passerelle rend l'adresse entière à l'appel. Ailleurs dans une adresse, un nom peut être une rue.
+ * Ce qu'une adresse dit du lieu. Le sas masque souvent le code postal et la ville ensemble, et la passerelle rend l'adresse
+ * entière à l'appel. Le texte se coupe aux virgules, aux parenthèses et autour de chaque code postal ; un morceau est un code, un
+ * numéro, une rue (elle commence par le sien) ou un nom. Tout nom compte : lieuDe redemande s'il en reste un de trop.
  */
-function lireAdresse(v: unknown): { nom: string; departements: string[]; arrondissements: number[] } {
-  const texte = plat(v);
-  const codes: string[] = texte.match(/(?<!\d)\d{5}(?!\d)/g) ?? [];
-  const seuls = [...texte.matchAll(/\((\d{2,3}|2[ab])\)|^(\d{2,3}|2[ab])$/g)].map((m) => (m[1] ?? m[2]).toUpperCase());
-  const parties = (x: string) => x.replace(/\((?:\d{2,3}|2[ab])\)/g, " ").split(/[,;\n]/).map((y) => mots(y).replace(/(?:^| )(?:cedex.*|france)$/, "")).filter(Boolean);
-  const coupe = codes.length ? texte.lastIndexOf(codes.at(-1)!) : 0;
-  const nom = (codes.length ? parties(texte.slice(coupe + 5))[0] : undefined) ?? parties(codes.length ? texte.slice(0, coupe) : texte).at(-1) ?? "";
-  // « Paris 7e », « Lyon 3e arrondissement », « Paris VII ».
-  const [, ville, numero] = /^(paris|lyon) ?(\d{1,2}|[ivx]+) ?(?:er|re|e|eme)?(?: arr(?:ondissement)?)?$/.exec(nom) ?? [];
-  const n = Number(numero) || ROMAINS.indexOf(numero) + 1;
-  const juste = !!ville && n >= 1 && n <= (ville === "paris" ? 20 : 9);
-  return {
-    nom: juste ? ville : nom,
-    departements: [...seuls, ...codes.map((c) => c.slice(0, /^9[78]/.test(c) ? 3 : 2))],
-    arrondissements: [...(juste ? [n] : []), ...codes.flatMap((c) => (c === "75116" ? [16] : /^(?:750(?:0[1-9]|1\d|20)|6900[1-9])$/.test(c) ? [Number(c.slice(3))] : []))],
-  };
+function lireAdresse(texte: string) {
+  const lu = { noms: [] as string[], codes: [] as string[], numeros: [] as string[], arrondissements: [] as number[] };
+  const net = texte
+    .replace(/(?<!\d)(\d\d)\s(\d{3})(?!\d)/g, "$1$2")
+    // « 12, rue X », et les numéros qui ne sont pas des codes postaux : « Lot 12345 », « BP 10203 ».
+    .replace(/^(\d{1,4}(?: ?(?:bis|ter))?),/, "$1")
+    .replace(/\b(?:lot|bp|cs|tsa|bat(?:iment)?|app(?:t|artement)?|escalier|porte)\W*(?:n\W+)?\d+/g, " ");
+  for (const brut of net.split(/[,;/()\n]|(?<!\d)(\d{5})(?!\d)/)) {
+    const m = mots(brut).replace(/(?:^| )cedex.*$|(?<!\bde)(?:^| )france$/, "").replace(/^(?:ville|commune) (?:des?|du|d) /, "");
+    if (!m) continue;
+    const [, avant, chiffres, romains, rang, arr, apres] = NUMERO.exec(m) ?? [];
+    const noms = [avant, apres].filter(Boolean);
+    if (/^\d{5}$/.test(m)) lu.codes.push(m);
+    else if ((chiffres || romains) && noms.every((n) => trouver(COMMUNES, n))) {
+      lu.noms.push(...noms);
+      if (romains || rang || arr) lu.arrondissements.push(Number(chiffres) || ROMAINS.indexOf(romains) + 1);
+      else lu.numeros.push(chiffres.toUpperCase());
+    } else if (!/^\d{1,4}[a-z]* \w+ \w/.test(m)) lu.noms.push(m);
+  }
+  return lu;
 }
 
 /** Un fait est-il donné, lisible ou non ? */
 const donne = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
 
-/** Le lieu d'une entrée, ce qu'il faut demander pour le trouver, ou INCONNUE, ou AILLEURS. */
+/** Le lieu d'une entrée, ou ce qu'il faut préciser pour le trouver, ou INCONNUE, ou AILLEURS. Un doute se redemande. */
 function lieuDe(e: Record<string, unknown>): Lieu | string {
-  const [a, b] = [lireAdresse(e.commune), lireAdresse(e.code_postal)];
-  if (!a.nom) return "commune";
-  const c = trouver(COMMUNES, a.nom);
-  if (!c) return INCONNUE;
-  const departements = [...a.departements, ...b.departements];
-  if (departements.some((d) => d !== c.lieu.t.departement)) return AILLEURS;
-  if (c.homonyme && !departements.length) return "code_postal";
-  if (c.lieu.t !== PARIS.t) return c.lieu;
-  const [arrondissement, ...autres] = new Set([...a.arrondissements, ...b.arrondissements]);
-  if (autres.length) return "commune";
+  const code = lireAdresse(plat(e.code_postal));
+  if (donne(e.code_postal) && ![...code.codes, ...code.numeros, ...code.arrondissements].length) return "illisible";
+  const lu = lireAdresse(`${plat(e.commune)}, ${plat(e.code_postal)}`);
+  const connues = lu.noms.flatMap((n) => trouver(COMMUNES, n) ?? []);
+  if (!connues.length) return lu.noms.length ? INCONNUE : "absente";
+  const { lieu } = connues[0];
+  const environs = [...lieu.t.environs, lieu.t.nom].map(mots);
+  // Paris et Lyon ont des arrondissements : un petit numéro y en est un, ailleurs c'est un département.
+  const dernier = lieu === PARIS ? 20 : lieu === LYON ? 9 : 0;
+  const petit = (n: string) => Number(n) >= 1 && Number(n) <= dernier;
+  if (connues.some((c) => c.lieu !== lieu) || lu.noms.some((n) => !trouver(COMMUNES, n) && !environs.includes(n)) || (lu.arrondissements.length && !dernier)) return "plusieurs";
+  const departements = [...lu.numeros.filter((n) => !petit(n)), ...lu.codes.map((c) => c.slice(0, /^9[78]/.test(c) ? 3 : 2))];
+  if (departements.some((d) => d !== lieu.t.departement)) return AILLEURS;
+  if (lu.codes.some((c) => !lieu.codes.includes(c))) return "autre";
+  if (connues.every((c) => c.homonyme) && !departements.length && !lu.noms.includes(environs[0])) return "homonyme";
+  if (!dernier) return lieu;
+  // Les deux derniers chiffres du code postal (75116 est au 16e).
+  const [arrondissement, ...autres] = new Set([...lu.arrondissements, ...lu.numeros.filter(petit).map(Number), ...lu.codes.map((c) => Number(c.slice(3)))]);
+  if (autres.length || (arrondissement !== undefined && !petit(String(arrondissement)))) return "arrondissements";
+  if (lieu !== PARIS) return lieu;
   const q = trouver(QUARTIERS, mots(e.quartier).replace(/^quartier (?:(?:des?|du|d) )?/, ""));
   if (q && (!arrondissement || q.arrondissement === arrondissement)) return quartierDe(q);
   return arrondissement ? arrondissementDe(arrondissement) : PARIS;
@@ -138,13 +166,14 @@ function lieuDe(e: Record<string, unknown>): Lieu | string {
 /** Un secteur écrit seul (« 5 », « secteur 5 », « Zone 05 ») ; « ? », jamais recopié, si le texte dit autre chose. */
 const secteurDe = (v: unknown): string => /^(?:(?:secteur|zone)\s*)?0*([1-9]\d{0,2}|[a-z])$/.exec(plat(v))?.[1].toUpperCase() ?? "?";
 
-/** Une année ou une tranche (« avant 1946 », « 1946-1970 », « après 1990 »), en première et dernières années, de 1500 à 2049. */
+/**
+ * Une année ou une tranche, écrite comme dans les arrêtés (« avant 1946 », « 1946-1970 », « après 1990 »), en première et dernières
+ * années, de 1500 à 2049. Rien d'autre : l'année ressort telle que reçue, et le contrôle de sortie y retrouve une valeur masquée.
+ */
 function periode(v: unknown): [number, number] | null {
-  const an = "(1[5-9]\\d\\d|20[0-4]\\d)";
-  const [, borne, seule] = new RegExp(`^(avant|apres)?\\s*${an}$`).exec(plat(v)) ?? [];
-  if (seule) return borne === "avant" ? [0, +seule - 1] : borne ? [+seule + 1, 9999] : [+seule, +seule];
-  const [, de, a] = new RegExp(`^(?:de |entre )?${an}\\s*(?:[-\u2013]|a|et)\\s*${an}$`).exec(plat(v)) ?? [];
-  return de && +de < +a ? [+de, +a] : null;
+  const [, borne, de, a] = /^(?:(avant|apr[eè]s) )?(1[5-9]\d\d|20[0-4]\d)(?:-(1[5-9]\d\d|20[0-4]\d))?$/i.exec(typeof v === "string" || typeof v === "number" ? String(v) : "") ?? [];
+  if (!de || (a && (borne || +de >= +a))) return null;
+  return a ? [+de, +a] : !borne ? [+de, +de] : /^avant$/i.test(borne) ? [0, +de - 1] : [+de + 1, 9999];
 }
 const enMots = ([a, b]: [number, number]) => (a === b ? `${a}` : !a ? `avant ${b + 1}` : b === 9999 ? `après ${a - 1}` : `${a}-${b}`);
 
@@ -187,6 +216,7 @@ function rendre(ou: Lieu | SansLieu, e: Record<string, unknown>): string {
     ...(surface ? { surface } : {}),
   };
   const order = t && { number: t.arrete, title: t.source.titre, url: t.source.adresse, version: t.source.version, applies_from: t.du, ...(t.au ? { applies_until: t.reserve?.apres ?? t.au } : {}), read_on: t.lue };
+  const caveat = t?.reserve && dateBail && dateBail > t.reserve.apres ? { caveat: t.reserve.texte } : {};
   const json = (o: object) => JSON.stringify({ ...(t ? { territory: t.nom } : {}), facts, ...o });
 
   if (t && dateBail) {
@@ -194,11 +224,11 @@ function rendre(ou: Lieu | SansLieu, e: Record<string, unknown>): string {
       dateBail < t.du
         ? `This order applies to leases signed from ${t.du}. An earlier lease follows an earlier order, which is not here: ask the team.`
         : t.au && dateBail > t.au
-          ? `The amounts here stop at leases signed on ${t.au}. A later lease follows a new order, which is not here: ask the team.`
+          ? `${t.reserve ? `This order ends on ${t.reserve.apres}, its extension on ${t.au}` : `The amounts here stop at leases signed on ${t.au}`}. A later lease follows a new order, which is not here: ask the team.`
           : !t.au && dateBail >= t.relire
             ? `This order writes no end date, but a new one is expected from ${t.relire}, and it is not here: ask the team.`
             : null;
-    if (hors) return json({ no_amount: hors, order });
+    if (hors) return json({ no_amount: hors, order, ...caveat });
   }
   // La dernière ligne de l'arrêté : « 4 et plus », ou « 4 » seulement.
   if (t && pieces && pieces > t.pieces.length && !t.pieces.at(-1)!.endsWith("et plus"))
@@ -209,8 +239,7 @@ function rendre(ou: Lieu | SansLieu, e: Record<string, unknown>): string {
   const noms = lieu?.arrondissement ? `one of the four administrative quarters of this arrondissement: ${quartiersDe(lieu.arrondissement).map((q) => q.nom).join(", ")}` : "one of the 80 administrative quarters of Paris, by its official name";
   const separe = !!lieu && (situe ? [secteur] : lieu.secteurs).some((s) => !("tous" in lieu.t.montants[s]));
   const missing = {
-    ...(ou === "commune" ? { commune: "the commune where the home is, by its official name, with its own postal code if you have it" } : {}),
-    ...(ou === "code_postal" ? { code_postal: "the postal code or the department: several communes have this name" } : {}),
+    ...(typeof ou === "string" ? A_PRECISER[ou] : {}),
     ...(parQuartier ? { quartier: quartierFaux ? `the one given is not ${noms}. Leave it out if the sector is known` : noms } : {}),
     ...(lieu && !situe && !(parQuartier && secteur === null) ? { secteur: "what the official map or simulator gives for the address" } : {}),
     ...(!location ? { location: "vide or meublé" } : {}),
@@ -238,7 +267,7 @@ function rendre(ou: Lieu | SansLieu, e: Record<string, unknown>): string {
     max_base_rent_euros_per_month: surface ? Math.floor((majore * Math.round(surface * 100)) / 100) / 100 : "not computed: it needs the living area (surface, in m², two decimals at most)",
     row: { type: ligne, pieces: t!.pieces[rang], construction: t!.epoques[epoque] },
     order,
-    ...(t!.reserve && dateBail! > t!.reserve.apres ? { caveat: t!.reserve.texte } : {}),
+    ...caveat,
     ...(lieu!.enPartie ? { limit: EN_PARTIE } : {}),
     scope: PORTEE,
   });
@@ -253,8 +282,7 @@ export function contenuLoyer(entree: unknown): string {
 
 /** Les lieux qu'un résultat peut avoir : aucun, chaque commune, et à Paris chaque arrondissement et chaque quartier. */
 const LIEUX: (Lieu | SansLieu)[] = [
-  "commune",
-  "code_postal",
+  ...(Object.keys(A_PRECISER) as SansLieu[]),
   ...territoires.flatMap((t) => t.communes.map((c) => trouver(COMMUNES, mots(c.nom))!.lieu)),
   ...ROMAINS.map((_, i) => arrondissementDe(i + 1)),
   ...quartiers.map(quartierDe),

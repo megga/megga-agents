@@ -28,8 +28,8 @@ from .specialistes import TABLE, _liste, _objet, _refus, _yaml
 VERSION = 1
 DOSSIER = TABLE.with_name("_loyers") / "FR"
 FICHE_COMMUNES = regles.DOSSIER / "immobilier" / "FR" / "encadrement-loyers-communes.md"
-CHAMPS = ("nom", "departement", "arrete", "source", "du", "lue", "relire", "communes")
-FACULTATIFS = ("au", "carte", "reserve", "en_partie", "notes", "homonymes")
+CHAMPS = ("nom", "departement", "nom_departement", "region", "arrete", "source", "du", "lue", "relire", "communes", "codes_postaux")
+FACULTATIFS = ("au", "carte", "reserve", "en_partie", "notes", "homonymes", "autres_noms")
 DEPARTEMENT = re.compile(r"[0-9]{2}|2[AB]|97[0-9]")
 SECTEUR = re.compile(r"[0-9]{1,3}|[A-Z]")
 TYPES = ("tous", "appartement", "maison")
@@ -87,12 +87,21 @@ def _territoire(x: Any) -> dict:
             _refus(f"{ou} : homonymes.{nom} : les autres départements seulement")
     communes = {_texte(f"{ou} : commune", c, 80): _secteurs(f"{ou} : {c}", s) for c, s in _objet(f"{ou} : communes", t["communes"]).items()}
     partie, notes = _liste(f"{ou} : en_partie", t.get("en_partie", [])), _objet(f"{ou} : notes", t.get("notes", {}))
-    if inconnues := [c for c in (*partie, *notes, *homonymes) if c not in communes and not (c in homonymes and f"{c}-sur-Seine" in communes)]:
+    codes = _objet(f"{ou} : codes_postaux", t["codes_postaux"])
+    if set(codes) != set(communes):
+        _refus(f"{ou} : codes_postaux : ceux de chaque commune ({', '.join(sorted(set(codes) ^ set(communes)))})")
+    for c, l in codes.items():
+        if not _liste(f"{ou} : codes_postaux.{c}", l) or not all(re.fullmatch(r"[0-9]{5}", x) and x.startswith(departement) for x in l):
+            _refus(f"{ou} : codes_postaux.{c} : cinq chiffres entre guillemets, du département {departement}")
+    autres = {c: [_texte(f"{ou} : autres_noms.{c}", n, 80) for n in _liste(f"{ou} : autres_noms.{c}", l)]
+              for c, l in _objet(f"{ou} : autres_noms", t.get("autres_noms", {})).items()}
+    if inconnues := [c for c in (*partie, *notes, *homonymes, *autres) if c not in communes and not (c in homonymes and f"{c}-sur-Seine" in communes)]:
         _refus(f"{ou} : {', '.join(map(str, inconnues))} : commune absente de ce territoire")
     source = _source(f"{ou} : source", t["source"])
     return {
         "nom": ou,
         "departement": departement,
+        "environs": [_texte(f"{ou} : {k}", t[k], 80) for k in ("nom_departement", "region")],
         "arrete": _texte(f"{ou} : arrete", t["arrete"], 80),
         "source": source,
         "du": du.isoformat(),
@@ -103,7 +112,7 @@ def _territoire(x: Any) -> dict:
         "reserve": {"apres": reserve["apres"].isoformat(),
                     "texte": _texte(f"{ou} : reserve.texte", reserve["texte"], 400)} if reserve else None,
         # `homonymes` : les noms de cette commune, entier ou court, qui ne la désignent qu'avec son département.
-        "communes": [{"nom": c, "secteurs": s, "en_partie": c in partie,
+        "communes": [{"nom": c, "secteurs": s, "en_partie": c in partie, "codes_postaux": codes[c], "autres_noms": autres.get(c, []),
                       "homonymes": [h for h in homonymes if c in (h, f"{h}-sur-Seine")],
                       "note": _texte(f"{ou} : notes.{c}", notes[c], 400) if c in notes else None} for c, s in communes.items()],
     }
@@ -217,8 +226,8 @@ def loyers(dossier: Path | None = None, fiche: Path = FICHE_COMMUNES) -> dict:
     if not paris:
         _refus("arretes.yaml : Paris manque")
     quartiers = _quartiers(dossier / "quartiers-paris.csv", paris)
-    noms_communes = {n for c in communes for n in (c["nom"], *c["homonymes"])}
-    for quoi, l in (("communes", list(noms_communes)), ("quartiers", [q["nom"] for q in quartiers])):
+    noms_communes = [n for c in communes for n in (*{c["nom"], *c["homonymes"]}, *c["autres_noms"])]
+    for quoi, l in (("communes", noms_communes), ("quartiers", [q["nom"] for q in quartiers])):
         lues = [k for nom in l for k in cles(nom)]
         if len(set(lues)) != len(lues):
             _refus(f"{quoi} : deux noms qui se lisent pareil")

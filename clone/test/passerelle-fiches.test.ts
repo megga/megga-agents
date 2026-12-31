@@ -176,7 +176,7 @@ describe("un loyer de référence dans un résultat d'outil", () => {
     return { masque, entree: appel.entree as Json, contenu, r2: await generer([resultat(contenu, appel.id)], connus, r1.fil, reste) };
   };
 
-  it("une adresse masquée revient entière à l'outil, qui y lit le code postal ; elle ne part pas", async () => {
+  it("une adresse masquée revient entière à l'outil, qui y lit le code postal ; la rue et le numéro ne partent pas, l'arrondissement se déduit", async () => {
     const t = await tour({ ...PARIS, quartier: undefined, commune: "12 rue Saint-Dominique, 75007 Paris" });
     expect(t.masque).toContain("[ADRESSE_1]");
     expect(t.masque).not.toContain("75007");
@@ -184,6 +184,14 @@ describe("un loyer de référence dans un résultat d'outil", () => {
     expect(JSON.parse(t.contenu).euros_per_m2.majore).toBe(42.6);
     expect(t.r2.route).toBe("exterieur");
     expect(await parti()).toBe(t.contenu);
+    expect(t.contenu).not.toMatch(/Dominique|75007/);
+    // Au 10e, le résultat donne les quatre quartiers possibles.
+    const dixieme = await tour({ ...PARIS, quartier: undefined, commune: "8 rue Bichat, 75010 Paris" });
+    expect(dixieme.masque).not.toMatch(/Bichat|75010/);
+    expect(dixieme.r2.route).toBe("exterieur");
+    expect(await parti()).toBe(dixieme.contenu);
+    expect(dixieme.contenu).toContain("Saint-Vincent-de-Paul, Porte-Saint-Denis, Porte-Saint-Martin, Hôpital-Saint-Louis");
+    expect(dixieme.contenu).not.toMatch(/Bichat|75010/);
   });
 
   it("une valeur masquée glissée dans un fait : refusée si c'est un texte, sinon la tâche reste chez MEGGA", async () => {

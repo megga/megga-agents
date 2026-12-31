@@ -81,8 +81,6 @@ REFUS = {
     "quartier en moins": ("quartiers-paris.csv", "80;Charonne;20;13", "", "80 quartiers"),
     "quartier dans un autre arrondissement": ("quartiers-paris.csv", "80;Charonne;20;13", "80;Charonne;19;13", "80 quartiers"),
     "deux quartiers qui se lisent pareil": ("quartiers-paris.csv", "80;Charonne;", "80;bel air;", "se lisent pareil"),
-    "commune en moins": ("arretes.yaml", '    Poisat: "A"\n', "", r"communes différentes.*Poisat"),
-    "commune en plus": ("arretes.yaml", '    Venon: "A"\n', '    Venon: "A"\n    Uriage: "A"\n', r"communes différentes.*Uriage"),
     "commune en partie oubliée": ("arretes.yaml", "[Grenoble, Échirolles,", "[Grenoble,", r"en partie différentes.*Échirolles"),
     "note d'une autre commune": ("arretes.yaml", "  notes:\n    Saint-Denis:", "  notes:\n    Nice:", "absente de ce territoire"),
     "champ inconnu": ("arretes.yaml", "  carte: https://encadrement", "  plan: https://encadrement", "champ inconnu"),
@@ -99,6 +97,15 @@ REFUS = {
     "département manquant": ("arretes.yaml", '  departement: "75"\n', "", "departement : manquant"),
     "département sans guillemets": ("arretes.yaml", 'departement: "75"', "departement: 75", "departement"),
     "département en toutes lettres": ("arretes.yaml", 'departement: "75"', 'departement: "Paris"', "un département"),
+    "région manquante": ("arretes.yaml", "  region: Occitanie\n", "", "region : manquant"),
+    "codes postaux d'une commune oubliée": ("arretes.yaml", '    Stains: ["93240"]\n', "", "codes_postaux : .*Stains"),
+    "codes postaux d'une autre commune": ("arretes.yaml", '    Stains: ["93240"]\n', '    Stains: ["93240"]\n    Nice: ["93000"]\n', "codes_postaux : .*Nice"),
+    "code postal absent": ("arretes.yaml", 'Stains: ["93240"]', "Stains: []", "Stains : cinq chiffres"),
+    "code postal trop court": ("arretes.yaml", 'Stains: ["93240"]', 'Stains: ["9324"]', "Stains : cinq chiffres"),
+    "code postal d'un autre département": ("arretes.yaml", 'Stains: ["93240"]', 'Stains: ["28500"]', "du département 93"),
+    "code postal sans guillemets": ("arretes.yaml", 'Stains: ["93240"]', "Stains: [93240]", "codes_postaux.Stains"),
+    "autre nom d'une commune absente": ("arretes.yaml", "Montreuil: [Montreuil-sous-Bois]", "Nice: [Montreuil-sous-Bois]", "absente de ce territoire"),
+    "autre nom déjà pris": ("arretes.yaml", "Montreuil: [Montreuil-sous-Bois]", "Montreuil: [Bondy]", "se lisent pareil"),
     "homonyme d'un autre territoire": ("arretes.yaml", '    Montreuil: ["28", "85"]', '    Venon: ["28", "85"]', "absente de ce territoire"),
     "homonyme du même département": ("arretes.yaml", '    Montreuil: ["28", "85"]', '    Montreuil: ["28", "93"]', "les autres départements"),
     "homonyme sans département": ("arretes.yaml", '    Montreuil: ["28", "85"]', "    Montreuil: []", "un département"),
@@ -111,6 +118,13 @@ REFUS = {
 def test_un_releve_faux_est_refuse(dossier, fichier, avant, apres, message):
     changer(dossier, fichier, avant, apres)
     with pytest.raises(DefinitionInvalide, match=message):
+        exporter(dossier)
+
+
+def test_les_communes_sont_comparees_a_celles_de_la_regle(dossier):
+    changer(dossier, "arretes.yaml", '    Poisat: "A"\n', '    Uriage: "A"\n')
+    changer(dossier, "arretes.yaml", '    Poisat: ["38320"]\n', '    Uriage: ["38320"]\n')
+    with pytest.raises(DefinitionInvalide, match=r"communes différentes.*Poisat, Uriage"):
         exporter(dossier)
 
 

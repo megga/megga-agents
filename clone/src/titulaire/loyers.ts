@@ -18,7 +18,7 @@ const OUTIL: DefOutil = {
     "Look up the capped rent of a home in France: the reference rent (loyer de référence), its majoré and minoré, in euros per m², and the highest monthly base rent when you give the living area. " +
     "MEGGA read these amounts in the official orders. Never state one from memory. " +
     "Pass only what the person or an official document told you, and leave out the rest: what is missing comes back as a list to ask for, without an amount. " +
-    "Give an amount with its territory, sector, row, order number, source and the date it was read, and pass on any caveat or limit. You may point out that a base rent is above the majoré, and by how much; never conclude that a rent is legal or not.",
+    "Give an amount with its territory, arrondissement when the result has one, sector, row, order number, source and the date it was read, and pass on any caveat or limit. You may point out that a base rent is above the majoré, and by how much; never conclude that a rent is legal or not.",
   schema: {
     type: "object",
     properties: {
