@@ -4,14 +4,17 @@
 // Toute méthode publique d'une instance s'appelle à distance : ce qui n'a pas à l'être est privé (#), ou dans le magasin. Un refus
 // attendu se rend, il ne se lève pas : la porte le lit et répond.
 //
-// Aucune requête ne compose : une arrivée garde le message et pose une échéance, l'alarme mène le tour (alarme.ts, tour.ts), et la
-// seule sortie est la passerelle des modèles. Toute méthode vérifie en partant que l'alarme est posée (#servir).
+// Aucune requête ne compose : une arrivée garde le message et pose une échéance, l'alarme mène le tour (alarme.ts, tour.ts). Les
+// seules sorties sont la passerelle des modèles et le relais, pour les gestes (gestes.ts). Toute méthode vérifie en partant que
+// l'alarme est posée (#servir).
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../env";
+import type { RefusSortie } from "../../../commun/relais";
 import { Alarme } from "./alarme";
 import { arriver, type Canal, MESSAGE_MAX, type Rang } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
+import { accorderGestes, relever, type RefusAccord, type Releve } from "./gestes";
 import { lire, type Lecture } from "./lectures";
 import { Magasin, type Naissance, VERSIONS_MAX } from "./magasin";
 import { FIL_SIGNES, signesFil } from "./plafonds";
@@ -154,6 +157,16 @@ export class Entreprise extends DurableObject<Env> {
   /** Les réponses du canal d'essai depuis un rang ; le présenter accuse ce qui le précède. */
   essaiLire(l: { personne: string; rang: Rang | null }): Promise<Lecture | { refus: "personne_inconnue" } | typeof PAS_PRETE> {
     return this.#servir(async () => (this.#m.prete() ? lire(this.#m, ESSAI, l, this.#horloge()) : PAS_PRETE));
+  }
+
+  /** Relire la liste des gestes d'un rôle chez l'entreprise, pour que MEGGA la juge. Coupée, l'entreprise n'appelle rien. */
+  releverGestes(role: string): Promise<Releve | { refus: "role_inconnu" | "coupee" | RefusSortie } | typeof PAS_PRETE> {
+    return this.#servir(async () => (this.#m.prete() ? relever(this.#alarme.x, role) : PAS_PRETE));
+  }
+
+  /** L'accord de MEGGA sur la liste qu'elle a lue. */
+  accorderGestes(a: { role: string; empreinte: string; lectures: string[]; maintenant: number }): Promise<{ gestes: number; lectures: number } | { refus: RefusAccord; geste?: string } | typeof PAS_PRETE> {
+    return this.#servir(async () => (this.#m.prete() ? accorderGestes(this.#m, a) : PAS_PRETE));
   }
 
   /**

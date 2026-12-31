@@ -6,9 +6,10 @@
 // prend une place : ouvrir et envoyer n'en demandent pas, et un mot d'alerte ne fait donc la queue derrière aucune composition, pas
 // même celle de sa conversation. Une conversation n'a qu'une de ces étapes à la fois. Rien n'est tenu en mémoire seule.
 
+import { GARDE_VUS_MS } from "./enveloppe";
 import { envoyer, type Contexte } from "./envoi";
 import { nomDe, noter } from "./journal";
-import { purgerInstance } from "./purges";
+import { purgerAppelsVus, purgerInstance } from "./purges";
 import { type Attente, dernierDe, ouvrir, reprendre } from "./tour";
 
 const MINUTE = 60_000;
@@ -85,6 +86,7 @@ export class Alarme {
       await this.#poser(this.x.horloge() + SECOURS_MS);
       await this.#mener();
       await this.#nuit();
+      await this.#oublierVus();
       const quand = this.#prochaine();
       if (quand !== null) await this.#poser(quand);
     } catch (e) {
@@ -194,6 +196,13 @@ export class Alarme {
     } catch (erreur) {
       await this.#noter("echeance-non-repoussee", erreur, { genre: e.genre });
     }
+  }
+
+  /** Les appels signés déjà vus qu'aucune enveloppe ne pourrait plus rejouer : à chaque passage, la table prend une ligne par appel. */
+  async #oublierVus(): Promise<void> {
+    const { m, horloge } = this.x;
+    if (!m.prete()) return;
+    for (const purge of purgerAppelsVus(m.ctx.storage, horloge(), GARDE_VUS_MS).pannes) await noter(this.x, "purge-en-panne", { purge });
   }
 
   /** La purge, en dernier et une fois par jour, sur les durées de l'entreprise. */

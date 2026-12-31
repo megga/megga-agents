@@ -21,7 +21,7 @@ const enInstance = async (requete: string) => {
 describe("le plan de chaque requête du tableau", () => {
   it.each([
     ["routage", 32, enD1],
-    ["instance", 151, enInstance],
+    ["instance", 160, enInstance],
   ] as const)("%s", async (base, combien, lire) => {
     const siennes = REQUETES.filter((r) => r.base === base);
     expect(siennes).toHaveLength(combien);
@@ -39,8 +39,8 @@ describe("le plan de chaque requête du tableau", () => {
 describe("les requêtes du tour", () => {
   it("sont toutes dans le tableau, au signe près", () => {
     // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
-    const SOURCES = import.meta.glob("../../entreprises/src/entreprise/{alarme,arrivee,envoi,lectures,main,plafonds,tour}.ts", { eager: true, query: "?raw", import: "default" }) as Record<string, string>;
-    expect(Object.keys(SOURCES)).toHaveLength(7);
+    const SOURCES = import.meta.glob("../../entreprises/src/entreprise/{alarme,arrivee,envoi,enveloppe,gestes,lectures,main,plafonds,tour}.ts", { eager: true, query: "?raw", import: "default" }) as Record<string, string>;
+    expect(Object.keys(SOURCES)).toHaveLength(9);
     const connues = new Set(REQUETES.map((r) => r.requete));
     for (const [fichier, source] of Object.entries(SOURCES)) {
       const jouees = [...source.matchAll(/["`]((?:SELECT|INSERT|UPDATE|DELETE|WITH) [^"`]+)["`]/g)].map((m) => m[1]);

@@ -187,6 +187,8 @@ export ENTREPRISES_CLE_FICHIER=<fichier de la clé>
 | `emettre <entreprise> emis <fichier>` | une version de clés de la plateforme vers l'entreprise |
 | `retirer <entreprise> recu <portée> <version>`, `retirer <entreprise> emis <version>` | retire une version |
 | `empreintes <entreprise>` | rend les deux empreintes, celle de la passerelle et celle du relais |
+| `gestes <entreprise> <rôle>` | relit chez l'entreprise la liste des gestes d'un rôle : chaque geste avec sa description, ses deux schémas et son genre, les gestes absents, et l'empreinte à rendre sous `attente` |
+| `accorder <entreprise> <rôle> <empreinte> [lecture...]` | accepte cette liste, et n'offre à l'agent que les lectures nommées |
 | `essai <entreprise> ecrire <message> [personne]` | écrit à l'agent d'une entreprise à l'état `essai` et rend l'identifiant de la personne, à redonner pour continuer la conversation |
 | `essai <entreprise> lire <personne> [époque:numéro]` | rend les réponses, depuis un rang s'il est donné |
 | `effacer <entreprise> [--listes-videes]` | commence ou reprend l'effacement ; l'identifiant se retape |
@@ -200,10 +202,19 @@ Chaque route se rejoue sans effet : une commande interrompue se relance telle qu
 
 `essai` appelle le modèle de production : chaque réponse a un coût, sous les plafonds de l'entreprise. Des messages inventés seulement.
 
-1. `essai <entreprise> ecrire "<message>"` rend la personne. Une configuration qui ne suffit pas est refusée (409), avec ses champs manquants : les textes `mention`, `alerte`, `panne`, `main` et `identite`, les plafonds `tours_personne_jour`, `tours_jour` et `argent_jour`. Au-delà de vingt messages ou de 12 000 signes en attente dans une conversation, comptés comme dans la requête au modèle, le suivant est refusé (429).
+1. `essai <entreprise> ecrire "<message>"` rend la personne. Une configuration qui ne suffit pas est refusée (409), avec ses champs manquants : les textes `mention`, `alerte`, `panne`, `main` et `identite`, le texte `gestes` dès qu'un rôle a un geste, les plafonds `tours_personne_jour`, `tours_jour` et `argent_jour`. Au-delà de vingt messages ou de 12 000 signes en attente dans une conversation, comptés comme dans la requête au modèle, le suivant est refusé (429).
 2. `essai <entreprise> lire <personne>` rend les réponses et un rang. Tant que `en_cours` est vrai, relire. Présenter le rang (`<époque>:<numéro>`) rend la suite, et note comme lu ce qui le précède.
 
 Un mot d'alerte, une panne, un plafond atteint ou une réponse retenue par le contrôle passe la conversation à l'entreprise : l'agent n'y répond plus. Tant que personne de l'équipe ne l'a prise, un mot d'alerte y fait encore partir le texte `alerte`, une fois par passage de main, sans modèle ni dépense ; la conversation reste à répondre. Le plan n'a pas cette règle ; Julien l'a décidée le 31.12.2026. Écrire sans personne commence une autre conversation. Une fois ouverte, l'entreprise n'a plus cette commande (404) : l'essai se fait dans une seconde entreprise.
+
+### Accepter les gestes d'un rôle
+
+L'entreprise a posé ses clés (`emettre <entreprise> emis`), elle est dans la liste du relais, et sa configuration donne des gestes au rôle.
+
+1. `gestes <entreprise> <rôle>` relit la liste. Lire chaque description et chaque schéma : `accorder` les accepte tels quels.
+2. `accorder <entreprise> <rôle> <empreinte> <lecture> [lecture...]`, avec l'empreinte rendue sous `attente`. Un geste qui n'est pas nommé est accepté sans être offert à l'agent. Si la liste a changé entre les deux commandes, l'accord est refusé (409) : la relire.
+
+Un geste ajouté attend un nouvel accord et les autres servent. Un geste modifié ou retiré met le serveur du rôle en pause : l'agent répond alors par le texte `gestes` de l'entreprise et lui passe la main quand il a besoin d'un geste. Chaque accord renomme toutes les lectures.
 
 ### Le passage planifié et le journal
 

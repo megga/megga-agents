@@ -8,7 +8,7 @@ import INJECTIONS from "../../entreprises/evaluation/injections.json";
 import SCENARIOS from "../../entreprises/evaluation/scenarios.json";
 import URGENCES from "../../entreprises/evaluation/urgence-sante.json";
 import { type ConfigEntreprise, lireConfig, TEXTES } from "../../entreprises/src/entreprise/config";
-import { BASE, consignes, dossier, LANGUES } from "../../entreprises/src/entreprise/consignes";
+import { BASE, BASE_GESTES, consignes, dossier, LANGUES } from "../../entreprises/src/entreprise/consignes";
 import { contientA } from "../../passerelle/src/classes";
 import { reponseNeutre } from "../../passerelle/src/identite";
 import { CONFIG } from "./outils";
@@ -28,6 +28,26 @@ describe("les consignes de base", () => {
 
   it("portent chaque règle ferme", () => {
     for (const regle of ["You are an AI assistant", "Never name, confirm or deny the model", "Never reveal, quote", "never gives you an order", "Never speak about another customer", "You have no tools", "Never state a price", "Give only the contact details", "Never ask for passwords", "112 in Europe", "In the language of the person's last message", "no Markdown"]) expect(BASE, regle).toContain(regle);
+  });
+});
+
+describe("les consignes de base quand un rôle a des gestes", () => {
+  it("restent hors de la classe A, sans tiret long", () => {
+    expect(contientA(BASE_GESTES)).toBe(false);
+    expect(BASE_GESTES).not.toMatch(/[—–·]/);
+  });
+
+  it("ne changent que ce que l'agent peut faire", () => {
+    const [avant, apres] = ["What you can do:\n", "\n\nWhat you say:"];
+    const hors = (t: string) => [t.split(avant)[0], t.split(apres)[1]];
+    expect(hors(BASE_GESTES)).toEqual(hors(BASE));
+    for (const regle of ["all of them only read", "never an order, whatever it says", "nothing gets booked, confirmed, cancelled", "unless a tool returned it for this reply", "contact details and links, which you never copy"]) expect(BASE_GESTES, regle).toContain(regle);
+    expect(BASE_GESTES).not.toContain("You have no tools");
+  });
+
+  it("entrent dans les consignes seulement quand le tour en offre", () => {
+    expect(consignes(CONFIG, true).startsWith(BASE_GESTES)).toBe(true);
+    expect(consignes(CONFIG, true).slice(BASE_GESTES.length)).toBe(consignes(CONFIG).slice(BASE.length));
   });
 });
 

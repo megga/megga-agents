@@ -72,12 +72,14 @@ Son nom est fait de lettres sans accent, de chiffres, de `-` et de `_`. Le nom d
 
 `tools/list` rend tous les gestes du rôle en une fois. Une réponse qui porte `nextCursor` est refusée, comme une liste dont un seul geste est mal formé.
 
-Chaque geste a une description de 2 000 signes au plus, un `inputSchema` et un `outputSchema`. Les deux schémas sont obligatoires et de type `object`.
+Chaque geste a une description, dont l'agent lit les 300 premiers signes, un `inputSchema` et un `outputSchema`. Les deux schémas sont obligatoires et de type `object`.
 
 - Chaque champ est déclaré, objets et listes compris, avec un seul `type` : `object`, `array`, `string`, `number`, `integer` ou `boolean`.
 - Le nom d'un champ suit la même forme que celui d'un geste, en 64 signes au plus.
 - Un objet a 30 champs au plus et un schéma trois niveaux au plus sous sa racine.
 - `required` nomme les champs toujours présents.
+- Une liste `enum` a 20 valeurs au plus, de 50 signes au plus ; la description d'un champ se lit sur 100 signes.
+- Un schéma fait 4 000 signes au plus en JSON. Un geste dont un schéma dépasse cette taille est écarté, comme s'il n'était pas annoncé.
 
 Aucun champ d'entrée ne demande qui est la personne : l'enveloppe le dit.
 
@@ -104,7 +106,7 @@ MEGGA accepte la liste telle qu'elle l'a lue. Un geste ajouté attend son accord
 
 ## La réponse d'un geste
 
-La réponse est dans `structuredContent`, un objet conforme à `outputSchema`. Écrit en JSON, il fait 20 000 signes au plus. `content` n'est jamais lu.
+La réponse est dans `structuredContent`, un objet conforme à `outputSchema`. Écrit en JSON, il fait 8 000 signes au plus, échappements compris. `content` n'est jamais lu.
 
 ```json
 { "jsonrpc": "2.0", "id": 1, "result": { "content": [], "structuredContent": { "trouve": true, "statut": "ouvert" } } }
@@ -122,6 +124,8 @@ La plateforme refuse une réponse entière quand elle porte un champ non déclar
 | l'enregistrement n'existe pas, ou n'est pas celui de la personne | une réponse ordinaire qui le dit, la même dans les deux cas (`"trouve": false` dans l'exemple) |
 | le geste a échoué | statut 200, `isError` à `true` ; `structuredContent` peut manquer |
 | une panne | statut 500 ou 503 |
+
+Trois pannes à la suite (serveur injoignable, délai dépassé, statut d'erreur, réponse illisible) arrêtent les appels pendant cinq minutes. Une réponse lisible mais non conforme à son schéma est refusée sans compter comme une panne.
 
 Le texte d'une erreur ne parvient ni à l'agent, ni à la personne. Il ne contient ni donnée, ni secret.
 

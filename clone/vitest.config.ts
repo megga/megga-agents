@@ -98,6 +98,7 @@ export default defineConfig(async () => ({
           // Pour les essais seulement : la porte des entreprises (entreprises/), jointe en direct.
           ENTREPRISES_ESSAI: "megga-clone-entreprises",
           PASSERELLE_ENTREPRISES: "fausse-passerelle",
+          FAUX_RELAIS_ENTREPRISES: "faux-relais",
           // Pour les essais seulement : l'entrée des entreprises du relais, avec sa marque, sans elle et avec une autre.
           RELAIS_ENTREPRISES: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises", props: { appelant: MARQUE_ENTREPRISES } },
           RELAIS_SANS_MARQUE: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises" },
@@ -217,7 +218,7 @@ export default defineConfig(async () => ({
             bindings: ENTREPRISES_ESSAI,
             durableObjects: { ENTREPRISES: { className: "Entreprise", useSQLite: true } },
             d1Databases: { ROUTAGE: "routage-entreprises" },
-            serviceBindings: { PASSERELLE: { name: SIMULATION ? "megga-clone-passerelle" : "fausse-passerelle", entrypoint: "Passerelle" } },
+            serviceBindings: { PASSERELLE: { name: SIMULATION ? "megga-clone-passerelle" : "fausse-passerelle", entrypoint: "Passerelle" }, RELAIS: { name: "faux-relais", entrypoint: "RelaisEntreprises" } },
             ratelimits: {
               DEBIT_REFUS: { namespace_id: "2001", simple: { limit: 20, period: 60 } },
               DEBIT_ENTREPRISE: { namespace_id: "2002", simple: { limit: 600, period: 60 } },
@@ -234,6 +235,8 @@ export default defineConfig(async () => ({
             serviceBindings: { VRAIE: { name: "megga-clone-passerelle", entrypoint: "Passerelle" } },
             outboundService: "garde-sortie",
           },
+          // Le relais que voient les entreprises : l'adresse, les gestes et les réponses que l'essai demande, ou celles du vrai.
+          { name: "faux-relais", modules: true, scriptPath: "./test/entreprises/faux-relais.js", ...COMPAT, serviceBindings: { VRAI: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises", props: { appelant: MARQUE_ENTREPRISES } } }, outboundService: "garde-sortie" },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie", OUTILS_EPINGLES } },
           ...(SIMULES

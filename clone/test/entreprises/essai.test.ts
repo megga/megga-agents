@@ -155,7 +155,7 @@ describe("ce qu'elle refuse", () => {
   it("une configuration qui ne peut pas servir : 409 avant toute écriture, chaque champ nommé", async () => {
     const e = await environnement();
     const id = await creee(e, { config: { ...CONFIG_TOUR, textes: { mention: "Un assistant vous répond.", panne: "Plus tard." }, plafonds: { tours_jour: 5 } } });
-    const champs = ["textes.alerte", "textes.main", "textes.identite", "plafonds.tours_personne_jour", "plafonds.argent_jour"];
+    const champs = ["textes.alerte", "textes.main", "textes.identite", "textes.gestes", "plafonds.tours_personne_jour", "plafonds.argent_jour"];
     expect(await essai({ e, id }, { texte: "Bonjour" })).toEqual({ statut: 409, corps: { erreur: `configuration incomplète pour un tour : ${champs.join(", ")}`, champs } });
     expect(await compter({ e, id })).toEqual([0, 0, 0]);
     // Complétée, elle sert.

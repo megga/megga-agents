@@ -8,12 +8,12 @@
 // En E2, la prise et la remise n'ont pas de route : l'équipe les joue en E4, avec la reprise par l'alarme et la fermeture.
 
 import type { Magasin, Scelle } from "./magasin";
-import { compter, depenser, reserveDe } from "./plafonds";
+import { compter, depenser, rendreReserve, reserveDe } from "./plafonds";
 
 /** Pourquoi une conversation attend une réponse. `equipe` : un humain a pris la main de lui-même. */
 export const RAISONS = [
   "coupure", "alerte", "config_incomplete", "plafond_personne", "plafond_tours", "plafond_argent", "panne", "delai", "plafond_passerelle",
-  "interrompu", "route_refusee", "controle", "equipe",
+  "interrompu", "route_refusee", "controle", "gestes", "equipe",
 ] as const;
 export type Raison = (typeof RAISONS)[number];
 type Etat = "agent" | "a_repondre" | "humain" | "close";
@@ -57,7 +57,8 @@ export function retenir(m: Magasin, conversation: number, par: "a_repondre" | "h
 export function fermer(m: Magasin, conversation: number, issue: "main_prise" | "depasse", canal: string, maintenant: number): void {
   const tour = m.sql<{ id: number; reprises: number }>("SELECT id, ouvert_le, reprises FROM tours WHERE conversation = ? AND clos_le IS NULL", conversation)[0];
   if (!tour) return;
-  const reserve = reserveDe(m);
+  const reserve = reserveDe(m, tour.id);
+  rendreReserve(m, tour.id);
   m.sql("UPDATE tours SET clos_le = ?, issue = ?, route = ?, cout = ? WHERE id = ? AND clos_le IS NULL", maintenant, issue, null, reserve * (tour.reprises + 1), tour.id);
   m.sql("DELETE FROM echeances WHERE conversation = ? AND genre = ?", conversation, "reprise");
   depenser(m, maintenant, reserve);

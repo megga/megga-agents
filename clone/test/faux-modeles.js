@@ -4176,7 +4176,7 @@ export default {
       return requete.method === "PUT" ? televersement(url, octets, requete.headers.get("content-range"), requete.headers.get("authorization")) : msErreur(405);
     }
     const corps = await requete.text();
-    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
+    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.has("megga-enveloppe") ? { enveloppe: requete.headers.get("megga-enveloppe"), signature: requete.headers.get("megga-signature"), cle: requete.headers.get("authorization") } : {}), ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if ((url.pathname === "/v1/messages" || url.pathname.endsWith("/chat/completions")) && retenu(corps)) {
@@ -4199,6 +4199,7 @@ export default {
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
     if (url.host === "outils.example" && url.pathname === "/mcp") return serveurOutils(corps, requete.headers.get("mcp-session-id"));
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
+    if (url.host === "serveur.exemple.test" && url.pathname === "/mcp") return serveurEntreprise(JSON.parse(corps));
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
@@ -4219,6 +4220,19 @@ export default {
     return new Response("introuvable", { status: 404 });
   },
 };
+
+/** Le serveur de gestes d'une entreprise, d'après l'exemple du contrat (docs/clone-agent/32). Il ne vérifie rien : l'essai le fait. */
+function serveurEntreprise({ id, method, params }) {
+  if (method === "tools/list") {
+    const texte = { type: "string" };
+    return json({ jsonrpc: "2.0", id, result: { tools: [{
+      name: "lire_prix", description: "Lit le prix d'une prestation.",
+      inputSchema: { type: "object", properties: { prestation: texte }, required: ["prestation"], additionalProperties: false },
+      outputSchema: { type: "object", properties: { prestation: texte, prix: { type: "number" }, monnaie: texte }, required: ["prix", "monnaie"], additionalProperties: false },
+    }] } });
+  }
+  return json({ jsonrpc: "2.0", id, result: { content: [], structuredContent: { prestation: params.arguments.prestation, prix: 90, monnaie: "EUR" } } });
+}
 
 /** Comme Gmail : au format metadata, seuls les en-têtes demandés (metadataHeaders) ; tous si aucun n'est demandé. */
 function enTetesDemandes(entetes, q) {

@@ -9,6 +9,8 @@
 //   POST /interne/admin/emettre     { entreprise, sens: "recu", portee } ou { entreprise, sens: "emis" }
 //   POST /interne/admin/retirer     { entreprise, sens, portee?, version }
 //   POST /interne/admin/empreintes  { entreprise }
+//   POST /interne/admin/gestes      { entreprise, role }                    (src/entreprise/gestes.ts)
+//   POST /interne/admin/accorder    { entreprise, role, empreinte, lectures }
 //   POST /interne/admin/essai       { entreprise, texte, personne? } ou { entreprise, personne, rang? }
 //   GET  /interne/admin/effacements
 //
@@ -22,9 +24,9 @@
 
 import { egal } from "../../../src/titulaire/chiffrement";
 import { ATTENTE_MESSAGES, MESSAGE_MAX, type Rang } from "../entreprise/arrivee";
-import { ConfigInvalide, lireConfig } from "../entreprise/config";
+import { ConfigInvalide, lireConfig, ROLE } from "../entreprise/config";
 import { effacements, effacer } from "../entreprise/effacement";
-import { ORPHELINE_MS } from "../entreprise/instance";
+import { type Entreprise, ORPHELINE_MS } from "../entreprise/instance";
 import { cleDeZone, VERSIONS_MAX } from "../entreprise/magasin";
 import { FIL_SIGNES } from "../entreprise/plafonds";
 import type { Env } from "../env";
@@ -84,6 +86,8 @@ const GESTES: Record<string, { champs: string[]; faire: (d: Demande) => Promise<
   emettre: { champs: ["sens", "portee"], faire: emettre },
   retirer: { champs: ["sens", "portee", "version"], faire: retirer },
   empreintes: { champs: [], faire: empreintes },
+  gestes: { champs: ["role"], faire: gestes },
+  accorder: { champs: ["role", "empreinte", "lectures"], faire: accorderLaListe },
   essai: { champs: ["texte", "personne", "rang"], faire: essai },
 };
 
@@ -354,6 +358,53 @@ async function empreintes(d: Demande) {
   await connue(d);
   await noter(d, "empreintes").run();
   return empreintesDe(d.env, d.entreprise);
+}
+
+const roleDuCorps = (d: Demande): string => {
+  if (typeof d.corps.role !== "string" || !ROLE.test(d.corps.role)) throw new Refus("role : un rôle de la configuration");
+  return d.corps.role;
+};
+
+/**
+ * Relire, chez l'entreprise, la liste des gestes d'un rôle : ce qu'elle annonce, et l'empreinte à rendre avec l'accord. Rien ne sert
+ * avant l'accord. Une entreprise coupée n'appelle personne : la relancer d'abord.
+ */
+async function gestes(d: Demande) {
+  const role = roleDuCorps(d);
+  const l = await vivante(d);
+  // Le type d'un appel à distance ne sait pas dire un schéma : c'est du JSON, il passe tel quel.
+  const r = (await (await instanceDe(d.env, d.entreprise, l.zone)).releverGestes(role)) as unknown as Awaited<ReturnType<Entreprise["releverGestes"]>>;
+  if ("refus" in r) {
+    if (r.refus === "pas_prete") throw aFinir();
+    if (r.refus === "role_inconnu") throw new Refus("aucun geste pour ce rôle dans la configuration", 404);
+    if (r.refus === "coupee") throw new Refus("entreprise coupée", 409);
+    throw new Refus(`liste non lue : ${r.refus}`, 502, { cause: r.refus });
+  }
+  await noter(d, "gestes").run();
+  return { entreprise: d.entreprise, role, ...r };
+}
+
+const REFUS_ACCORD = {
+  rien_en_attente: "aucune liste en attente pour ce rôle",
+  empreinte_depassee: "la liste a changé depuis : la relire",
+  liste_vide: "la liste en attente n'a aucun geste",
+  geste_absent: "lectures : un geste n'est pas dans la liste en attente",
+  pas_une_lecture: "lectures : un geste n'est pas une simple lecture",
+} as const;
+/** L'accord de MEGGA sur la liste lue : elle devient la liste gardée, et seules les lectures nommées ici s'offrent à l'agent. */
+async function accorderLaListe(d: Demande) {
+  const role = roleDuCorps(d);
+  const { empreinte, lectures } = d.corps;
+  if (typeof empreinte !== "string" || !/^[0-9a-f]{64}$/.test(empreinte)) throw new Refus("empreinte : celle que rend « gestes »");
+  if (!Array.isArray(lectures) || !lectures.every((g) => typeof g === "string") || new Set(lectures).size !== lectures.length) throw new Refus("lectures : la liste des gestes nommés, chacun une fois");
+  const l = await vivante(d);
+  const r = await (await instanceDe(d.env, d.entreprise, l.zone)).accorderGestes({ role, empreinte, lectures, maintenant: d.maintenant });
+  if ("refus" in r) {
+    if (r.refus === "pas_prete") throw aFinir();
+    throw new Refus(REFUS_ACCORD[r.refus], 409, "geste" in r && r.geste ? { geste: r.geste } : undefined);
+  }
+  await noter(d, "accorder").run();
+  return { entreprise: d.entreprise, role, ...r };
 }
 
 /** Un identifiant que la plateforme a tiré (tirerSecret) : 32 octets. Toute autre forme est refusée sans joindre l'instance. */

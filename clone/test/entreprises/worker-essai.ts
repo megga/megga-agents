@@ -6,6 +6,7 @@
 // par être passées, et la nuit d'une instance partirait au milieu d'un essai.
 
 import { Entreprise as DeProduction } from "../../entreprises/src/entreprise/instance";
+import { type Arrivee, recevoirAppel } from "../../entreprises/src/entreprise/enveloppe";
 import { Magasin } from "../../entreprises/src/entreprise/magasin";
 import { prendre, rendre } from "../../entreprises/src/entreprise/main";
 import type { Env } from "../../entreprises/src/env";
@@ -104,6 +105,11 @@ export class Entreprise extends DeProduction {
 
   async essaiRendre(conversation: number): Promise<boolean> {
     return rendre(new Magasin(this.ctx, this.env), { conversation, par: "camille", maintenant: this.#r.heure ?? Date.now() });
+  }
+
+  /** Un appel signé de l'entreprise : aucune route ne le reçoit encore (E4). */
+  async essaiRecevoir(a: Arrivee, maintenant: number) {
+    return recevoirAppel(new Magasin(this.ctx, this.env), a, maintenant);
   }
 
   /** Lire une colonne chiffrée, ou l'erreur de son lien ; chiffrer une valeur qu'aucune route n'écrit encore. */
