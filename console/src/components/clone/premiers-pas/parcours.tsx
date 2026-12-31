@@ -341,7 +341,7 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
     .filter(([, q]) => r.passees.includes(q))
     .map(([k]) => k);
   return (
-    <Coquille liste={liste} ici={place.ici} passees={passees} panneau={place.panneau} scene={sceneDe(etape, enConstruction)}>
+    <Coquille liste={liste} ici={place.ici} passees={passees} panneau={place.panneau} scene={sceneDe(etape, enConstruction)} mascotte={mascotte}>
       {/* Une clé par écran : chaque écran part de son propre état (le champ, l'image, l'erreur), et entre par sa colonne. */}
       <div key={etape} className="contents">
         {ecran}

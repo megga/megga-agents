@@ -1,16 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Bras, type Esprit, type Etat, type Jeu, Nilo, type Pose } from "@/components/nilo/moteur.js";
+import { FICHES } from "@/components/nilo/mascottes";
+import { type Bras, type Esprit, type Etat, type Jeu, type Moteur, type NomBras, type Pose } from "@/components/nilo/moteur.js";
 import { cadrer, type Cote, detourne, gesteDe, type NomGeste, type NomScene, sceneDe, tenir } from "@/components/nilo/scenes";
 
-// Les scènes de Nilo jouées par le vrai moteur, sans l'écran : elles tiennent dans le temps permis, finissent posées, et ne
-// demandent à chaque bras que ce qui est dessiné pour lui.
+// Les scènes de chaque mascotte jouées par son vrai moteur, sans l'écran : elles tiennent dans le temps permis, finissent posées,
+// et ne demandent à chaque bras que ce qui est dessiné pour lui. Une mascotte de plus dans FICHES passe par les mêmes essais ;
+// il ne lui manque qu'une ligne dans BRAS_DE.
 
 const SCENES: NomScene[] = ["compte", "accords", "code", "securite", "secret", "metier", "outils", "clone", "avatar", "limites", "portrait", "construction", "essai"];
-const GESTES: NomGeste[] = ["oui", "lit", "trouve", "desole"];
+/** Après le choix du clone : elle y joue à sa façon. */
+const SUITE: NomScene[] = ["avatar", "limites", "portrait", "construction", "essai"];
+const GESTES: NomGeste[] = ["oui", "lit", "trouve", "desole", "etape"];
 const COTES: Cote[] = ["droite", "dessous"];
 
-const esprit = (hasard = 0.5): Esprit => {
-  const e = Nilo.esprit({ eveil: false, hasard: () => hasard });
+/** Les poses de bras de chacune : des deux côtés, à gauche de l'écran, à droite. */
+const BRAS_DE: Record<string, { deux: NomBras[]; G: NomBras[]; D: NomBras[] }> = {
+  Nilo: { deux: ["long", "ventre", "paumes", "T"], G: ["coucou"], D: ["presente", "menton"] },
+  Kumo: { deux: ["ouvert", "T", "long", "paumes", "paumesbas", "sousmenton", "serre"], G: ["coucou", "ouverte"], D: ["presente", "menton"] },
+  Lumo: { deux: ["long", "T", "paumes", "leves", "croise", "hanches", "applaudit"], G: ["coucou"], D: ["presente", "menton", "doigt", "pouce", "coeur"] },
+  Mimo: { deux: ["coeur", "long", "T", "paumes", "joues", "jointes", "conque", "tenues", "leves"], G: ["coucou", "oreille", "couvre"], D: ["presente", "menton", "porte"] },
+  Ouma: { deux: ["long", "ouvert", "T", "paumes", "ventre", "gros"], G: ["coucou", "gratte", "voix", "reverence"], D: ["presente", "menton", "poing"] },
+  Tilo: { deux: ["long", "paumes", "T", "joint", "dos", "leves"], G: ["presente", "menton", "hanche", "demi"], D: ["coucou", "balaie", "meche", "vague"] },
+  Zephi: { deux: ["long", "paumes", "T", "leves", "hanches", "ballants", "nuque", "poings", "demi"], G: ["presente", "menton"], D: ["coucou", "approche"] },
+  Brio: { deux: ["long", "mi", "T", "paumes", "ventre"], G: ["coucou", "frottehaut"], D: ["presente", "menton", "pouce", "poitrine", "salut", "poing", "frottebas"] },
+};
+
+const ouvrir = (m: Moteur, hasard = 0.5): Esprit => {
+  const e = m.esprit({ eveil: false, hasard: () => hasard });
   passer(e, 1.5);
   return e;
 };
@@ -22,36 +38,50 @@ function passer(e: Esprit, s: number): Etat {
 const poses = (jeu: Jeu) => jeu.flatMap(([, p]) => (p ? [p] : []));
 const nom = (b?: Bras) => (typeof b === "string" || !b ? b : b[0]);
 
-describe("les scènes de Nilo", () => {
+describe.each(Object.values(FICHES))("les scènes de $nom", (fiche) => {
+  const scene = (n: NomScene, cote: Cote) => sceneDe(n, cote, fiche.jeu);
+  const gestes = (n: NomGeste, cote: Cote) => [0, 1].flatMap((rang) => gesteDe(n, cote, fiche.jeu, rang) ?? []);
+
   it.each(COTES)("tiennent en cinq secondes, le retour au calme compris (%s)", (cote) => {
     for (const n of SCENES) {
-      const s = sceneDe(n, cote);
+      const s = scene(n, cote);
       // vivant.ts : 1,15 s pour se poser, 0,7 s de ralenti ; 0,3 s de plus si un clignement tombe à la fin.
       expect(s.duree + 2.15, n).toBeLessThanOrEqual(5);
       expect(s.jeu.every(([t], i) => t < s.duree && (i === 0 ? t === 0 : t > s.jeu[i - 1][0])), n).toBe(true);
       if (s.image !== undefined) expect(s.image, n).toBeLessThan(s.duree);
+      // La posture se relâche avant la fin, et ne monte jamais la tête.
+      const posture = s.corps ?? [];
+      if (posture.length) expect(posture[posture.length - 1], n).toHaveLength(1);
+      expect(posture.every(([t, p]) => t < s.duree && p !== "hausse"), n).toBe(true);
     }
+    for (const g of GESTES.flatMap((n) => gestes(n, cote))) expect(g.duree + 2.15).toBeLessThanOrEqual(5);
   });
 
   it.each(COTES)("ne demandent à chaque bras que ses gestes à lui (%s)", (cote) => {
-    const toutes: Pose[] = [detourne(cote), ...SCENES.flatMap((n) => [sceneDe(n, cote).repos, ...poses(sceneDe(n, cote).jeu)]), ...GESTES.flatMap((n) => poses(gesteDe(n, cote).jeu))];
+    const { deux, G, D } = BRAS_DE[fiche.nom];
+    const toutes: Pose[] = [
+      detourne(cote), fiche.depart, fiche.repos, ...poses(fiche.arrivee.jeu),
+      ...SCENES.flatMap((n) => [scene(n, cote).repos, ...poses(scene(n, cote).jeu)]),
+      ...GESTES.flatMap((n) => gestes(n, cote)).flatMap((g) => [...poses(g.jeu), ...(g.repos ? [g.repos] : [])]),
+    ];
     for (const p of toutes) {
-      expect(["presente", "menton"]).not.toContain(nom(p.G));
-      expect(nom(p.D)).not.toBe("coucou");
+      if (p.G) expect([...deux, ...G]).toContain(nom(p.G));
+      if (p.D) expect([...deux, ...D]).toContain(nom(p.D));
     }
   });
 
-  it("devant le prix et les conditions, il n'approuve pas", () => {
-    for (const cote of COTES) for (const n of ["essai", "accords"] as const) expect(poses(sceneDe(n, cote).jeu).some((p) => p.oui)).toBe(false);
+  it("devant le prix et les conditions, personne n'approuve", () => {
+    for (const cote of COTES) for (const n of ["essai", "accords"] as const) expect(poses(scene(n, cote).jeu).some((p) => p.oui || nom(p.D) === "pouce")).toBe(false);
   });
 
-  it.each(COTES)("finissent posées : les yeux ouverts, sauf quand il se détourne (%s)", (cote) => {
+  it.each(COTES)("finissent posées : les yeux ouverts, sauf quand elle se détourne (%s)", async (cote) => {
+    const moteur = await fiche.moteur();
     for (const n of SCENES)
       for (const hasard of [0.1, 0.5, 0.9]) {
-        const e = esprit(hasard);
-        const s = sceneDe(n, cote);
+        const e = ouvrir(moteur, hasard);
+        const s = scene(n, cote);
         if (s.duree) {
-          e.jouer({ jeu: tenir(s.jeu), avant: 0 });
+          e.jouer({ jeu: tenir(s.jeu), corps: s.corps, avant: 0 });
           passer(e, s.duree);
         }
         e.jouer({ jeu: tenir([[0, s.repos]]), avant: 0 });
@@ -65,15 +95,44 @@ describe("les scènes de Nilo", () => {
       }
   });
 
-  it("l'image d'un écran, sans mouvement, a les yeux ouverts", () => {
+  it("l'image d'un écran, sans mouvement, a les yeux ouverts", async () => {
+    const moteur = await fiche.moteur();
     for (const cote of COTES)
       for (const n of SCENES.filter((x) => x !== "secret")) {
-        const s = sceneDe(n, cote);
-        const e = esprit();
+        const s = scene(n, cote);
+        const e = ouvrir(moteur);
         e.jouer({ jeu: tenir(s.image ? s.jeu : [[0, s.repos]]), avant: 0 });
         const p = passer(e, s.image ?? 1.5);
         expect(Math.min(p.ouvG, p.ouvD), `${n} ${cote}`).toBeGreaterThan(0.9);
       }
+  });
+});
+
+describe("la mascotte choisie mène la suite", () => {
+  const autres = Object.values(FICHES).filter((f) => f.nom !== "Nilo");
+
+  it("avec son propre jeu à chaque écran, jamais celui de Nilo ni d'une autre", () => {
+    for (const cote of COTES)
+      for (const n of SUITE) {
+        const jeux = Object.values(FICHES).map((f) => JSON.stringify(sceneDe(n, cote, f.jeu).jeu));
+        expect(new Set(jeux).size, `${n} ${cote}`).toBe(jeux.length);
+      }
+  });
+
+  it("tient son geste de fin jusqu'au changement d'écran : 1,5 s à la construction, puis la réponse de la porte", () => {
+    for (const cote of COTES) for (const f of Object.values(FICHES)) expect(gesteDe("trouve", cote, f.jeu)?.duree, f.nom).toBe(2);
+  });
+
+  it("donne le départ de chaque étape, en variant ; Nilo n'y répond pas encore", () => {
+    for (const cote of COTES) {
+      expect(gesteDe("etape", cote)).toBeNull();
+      for (const f of autres) {
+        const [un, deux, trois] = [0, 1, 2].map((rang) => gesteDe("etape", cote, f.jeu, rang));
+        expect(un, f.nom).not.toBeNull();
+        expect(deux, f.nom).not.toEqual(un);
+        expect(trois, f.nom).toEqual(un);
+      }
+    }
   });
 });
 
@@ -113,7 +172,7 @@ describe("la carte graphique", () => {
 
   /** Ce que Nilo fait d'une carte de ce nom : ses programmes lancés, la carte rendue. */
   async function essayer(nom: string, cache: boolean) {
-    const vu = { programmes: 0, rendue: 0 };
+    const vu = { programmes: 0, rendue: 0, images: 0 };
     const carte: Record<string, unknown> = {
       RENDERER: 1,
       getParameter: (p: number) => (p === 1 && cache ? "WebKit WebGL" : nom),
@@ -123,9 +182,12 @@ describe("la carte graphique", () => {
     };
     const g = new Proxy(carte, { get: (o, k) => (k in o ? o[k as string] : () => null) });
     vi.stubGlobal("document", { createElement: () => ({ getContext: () => g }) });
-    vi.stubGlobal("Image", class { src = ""; decode = async () => {}; });
-    await Nilo.charger("atlas");
-    await Nilo.preparer();
+    vi.stubGlobal("fetch", async () => new Response("atlas"));
+    vi.stubGlobal("createImageBitmap", async () => (vu.images++, { close: () => vu.images-- }));
+    const moteur = await FICHES.Nilo!.moteur();
+    await moteur.charger("atlas");
+    // La carte imitée est perdue dès l'ouverture : seuls comptent les programmes lancés.
+    await moteur.preparer().catch(() => {});
     return vu;
   }
 
@@ -134,7 +196,7 @@ describe("la carte graphique", () => {
     ["ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0, D3D11)", true],
     ["llvmpipe (LLVM 15.0.7, 256 bits)", false],
   ])("imitée par le processeur, elle est rendue sans rien compiler : l'image fixe (%s)", async (nom, cache) => {
-    expect(await essayer(nom, cache)).toEqual({ programmes: 0, rendue: 1 });
+    expect(await essayer(nom, cache)).toEqual({ programmes: 0, rendue: 1, images: 0 });
   });
 
   it.each([
@@ -142,7 +204,91 @@ describe("la carte graphique", () => {
     ["ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)", true],
     ["Apple GPU", true],
     ["Mali-G78, or similar", false],
-  ])("vraie, elle dessine Nilo (%s)", async (nom, cache) => {
-    expect((await essayer(nom, cache)).programmes).toBe(2);
+  ])("vraie, elle lance ses programmes (%s)", async (nom, cache) => {
+    const vu = await essayer(nom, cache);
+    expect(vu.programmes).toBeGreaterThan(1);
+    expect(vu.images).toBe(0);
+  });
+
+  /** Une vraie carte, dont les programmes se compilent en deux tours ; ce qui y reste ouvert. */
+  function carte({ perdueA = Infinity, posee = undefined as ((rang: number) => void) | undefined } = {}) {
+    const vu = { textures: 0, posees: 0, contextes: 0, images: 0, tours: 0 };
+    const g = new Proxy<Record<string, unknown>>(
+      {
+        RENDERER: 1,
+        LINK_STATUS: 2,
+        COMPLETION_STATUS_KHR: 3,
+        getParameter: () => "Apple GPU",
+        getExtension: (e: string) => (e === "WEBGL_lose_context" ? { loseContext: () => vu.contextes-- } : e === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: 3 } : null),
+        createProgram: () => ({}),
+        getProgramParameter: (_: unknown, quoi: number) => quoi !== 3 || ++vu.tours > 8,
+        createTexture: () => (vu.textures++, vu.posees++, posee?.(vu.posees), {}),
+        deleteTexture: () => vu.textures--,
+        isContextLost: () => vu.posees >= perdueA,
+      },
+      { get: (o, k) => (k in o ? o[k as string] : () => null) },
+    );
+    const feuille = new Proxy<Record<string, unknown>>(
+      { getImageData: (_x: number, _y: number, l: number, h: number) => ({ data: new Uint8ClampedArray(l * h * 4) }) },
+      { get: (o, k) => (k in o ? o[k as string] : () => null) },
+    );
+    vi.stubGlobal("document", { createElement: () => ({ addEventListener: () => {}, getContext: (t: string) => (t === "webgl2" ? (vu.contextes++, g) : feuille) }) });
+    vi.stubGlobal("fetch", async (_: string, { signal }: { signal: AbortSignal }) => {
+      await new Promise((ok) => setTimeout(ok, 2));
+      signal.throwIfAborted();
+      return new Response("atlas");
+    });
+    vi.stubGlobal("createImageBitmap", async () => (vu.images++, { close: () => vu.images-- }));
+    return vu;
+  }
+
+  it("fermée, elle rend ses textures et son contexte ; prête, l'image ouverte est déjà rendue", async () => {
+    const moteur = await FICHES.Nilo!.moteur();
+    const vu = carte();
+    await moteur.charger("atlas");
+    expect(moteur.ouvert()).toBe(false);
+    expect(await moteur.preparer()).toBe(true);
+    expect(moteur.ouvert()).toBe(true);
+    expect(vu.textures).toBeGreaterThan(7);
+    expect(vu.images).toBe(0);
+    moteur.fermer();
+    expect(moteur.ouvert()).toBe(false);
+    expect([vu.textures, vu.contextes]).toEqual([0, 0]);
+  });
+
+  it("fermée en chemin, à chaque texture, elle s'arrête là et rend tout ; elle peut revenir ensuite", async () => {
+    const moteur = await FICHES.Nilo!.moteur();
+    for (let n = 0; n < 9; n++) {
+      const vu = carte({ posee: (rang) => rang === n && moteur.fermer() });
+      await moteur.charger("atlas");
+      const ouverture = moteur.preparer();
+      if (!n) moteur.fermer();
+      expect(await ouverture).toBe(false);
+      expect(vu).toMatchObject({ textures: 0, contextes: 0, images: 0 });
+      expect(vu.posees).toBeLessThan(n + 3);
+    }
+    carte();
+    await moteur.charger("atlas");
+    expect(await moteur.preparer()).toBe(true);
+    moteur.fermer();
+  });
+
+  it("fermée pendant que son image arrive, elle ne l'attend pas", async () => {
+    const moteur = await FICHES.Nilo!.moteur();
+    const vu = carte();
+    const image = moteur.charger("atlas");
+    moteur.fermer();
+    await expect(image).rejects.toThrow();
+    expect(vu.images).toBe(0);
+    expect(await moteur.preparer()).toBe(false);
+  });
+
+  it("reprise par le navigateur pendant l'ouverture, elle le dit et rend tout", async () => {
+    const moteur = await FICHES.Nilo!.moteur();
+    const vu = carte({ perdueA: 4 });
+    await moteur.charger("atlas");
+    await expect(moteur.preparer()).rejects.toThrow("reprise");
+    expect(moteur.ouvert()).toBe(false);
+    expect([vu.textures, vu.contextes, vu.images]).toEqual([0, 0, 0]);
   });
 });

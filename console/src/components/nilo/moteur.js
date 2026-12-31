@@ -1,16 +1,24 @@
-// Nilo en entier : la fourrure de la planche posée sur un volume, les bras de la planche des mouvements dépliés d'une pose à l'autre.
-// Aucune dépendance. Une seule image à charger ; un seul contexte WebGL2 pour tous les Nilo d'une page.
-// `preparer` compile à part, `dessiner` pose une image, `esprit` rend l'état du visage à chaque pas de temps ; la boucle, le
-// cadre et les scènes sont dans vivant.ts et scenes.ts.
-export const Nilo = (() => {
+// Une mascotte MEGGA en entier : la fourrure de sa planche posée sur un volume, les bras de la planche des mouvements dépliés d'une pose à l'autre.
+// Le même moteur pour les huit : ce qui change d'une mascotte à l'autre tient dans sa fiche et ses mesures (D). Aucune dépendance, une seule image à charger, un seul contexte WebGL2 par mascotte.
+// Un ajout dort tant que la fiche ne porte pas son champ. Là où deux mascottes faisaient autre chose sous le même nom, chacune a maintenant le sien :
+//   membre.bande : la bande de poils au pli du coude ne vient qu'à l'arrivée (Kumo, Lumo, Ouma, Tilo, Zephi). Mimo a membre.tourne sans elle
+//   parler.langueL : un nombre, la langue de Lumo ; parler.langue : un objet, celle des autres
+//   parler.facon : la façon de prononcer d'Ouma et de Mimo (borne : le pli de la bouche s'arrête à 300 unités de sa ligne, Ouma) ; parler.eleve : la bouche de surprise de Mimo monte ; parler.surprise : un nombre, celle de Brio, Tilo et Zephi
+//   parler.milieu : 0 pour Mimo (la ligne de la bouche suit les bouches rondes sans se resserrer), une part pour les autres ; parler.lisse, parler.nez : Mimo
+//   maille.formes : une forme sans image à elle, entre deux poses (Ouma) ; maille.habits : l'image qui prête ses poils à une autre, pose par pose (Ouma) ; maille.habit : une seule pour toutes
+//   boule : la masse qui porte les bras (Lumo, Brio, Tilo, Zephi) ; mene : l'épaule qui roule avec le corps (Ouma)
+//   rangees : deux rangées de dents (Mimo) ; dents : les dents d'une image de bouche
+//   membre.contactDoux, maille.teinte, maille.frange, maille.cache, membre.ecart, membre.efface, elan.ecarte, elan.prise, vie.espace, vie.fixe, clair : Mimo
+//   elan.vise : l'allure et l'image du bras suivent la pose visée, détour compris (Brio) ; vie.calmes : Ouma
+// Produit par un script gardé hors du dépôt : une retouche se fait à la source, jamais dans ce fichier. `preparer` compile à part, `fermer` rend la mémoire de la carte graphique.
+export const Mascotte = D => {
   const TAU = Math.PI * 2;
-  const L = 1710, H = 2900; // le cadre d'origine, en unités du dessin
-  const D = {reglageG:[35.7,4.083,12647.516,122.163,7.662,-7.912,69.5,-52,17,22.5,0.42,0.584,-0.593,-1.573],reglageD:[-41.362,6.505,19568.75,121.046,-3.041,-7.141,42.784,-55.075,22.375,25.075,0.493,0.2,-1.733,-1.1],centres:{G:[605.4,823.4],D:[1105.2,820.5]},contours:{hG:[140.29,-3.47,-0.97,0.76,-2.55,0.22,2.36,-1.03,0.6,-0.51,0.27,-0.06,-0.03,-0.18,-0.13],hD:[138.94,-1.73,0.65,1.08,3.35,-0.75,2.58,-1.56,-0.59,1.09,0.33,-1.14,-0.12,0.55,-0.14],sG:[140.98,-11.66,2.83,-2.83,-2.62,0.26,2.69,-1.29,0.74,0.36,-0.08,-0.1,0.27,0.1,0.08],sD:[140.79,-1.67,4.8,-3.12,3.06,0.19,1.62,-1.46,-0.44,0.24,-0.15,0.05,-0.18,0.08,0.22]},oeilG:{haut:[-153.86,-0.0,108.0],bas:[142.53,-10.0,-80.0],pli:[-7.84,28.72,47.57,-8.52,-9.48]},oeilD:{haut:[-148.86,10.0,104.0],bas:[142.35,4.0,-78.0],pli:[-4.64,-20.1,36.21,-2.42,3.1]},boucheh:[850.5,150.5,1070.74,4.27,-41.19,-27.49,3.36,22.74],bouche2:[846.5,182.5,1069.6,2.22,-71.64,-9.94,5.5,7.15],bouche3:[856.0,153.0,1070.59,-6.0,-37.24,-15.05,8.12,-2.63],lampe:[4.01,0.526,-0.815,-0.226,1.218,-0.206,-0.018,0.049,-0.03],blancs:{G:[[0.6797,0.6884,0.7181],[0.1807,0.161,0.1131],[-0.2396,-0.2218,-0.1997],[-0.066,-0.0563,-0.0418],[0.0159,0.008,0.0085],[-0.1141,-0.1095,-0.0978],[0.0081,0.0064,0.0055],[0.0111,0.0097,0.0068],[0.0008,0.0016,0.002],[0.0042,0.0035,0.0021]],D:[[0.8243,0.8202,0.823],[0.066,0.0654,0.053],[-0.1387,-0.1416,-0.1405],[-0.026,-0.0236,-0.0268],[0.0264,0.0255,0.0186],[-0.0689,-0.0655,-0.062],[-0.0067,-0.0063,-0.0064],[0.0021,0.0022,0.0014],[0.0033,0.0033,0.0036],[-0.0013,-0.001,0.0026]]},R2:[392,544,1312,1200],R4:[636,952,1060,1256],planche:{base:[0,0,1284,2176],fermes:[1601,2755,690,492],ronde:[2299,2184,318,228],irisG:[2625,2184,208,208],irisD:[2625,2400,208,208],bras:[1292,0,1600,2176],ombres:[1601,2184,671,563],bouches:[0,2184,1593,796]},epaule:[1470,1372],bras:{ventre:{J:[[1470,1770],[1320,1785],[1205,1790],[1090,1800]],r:[205,210,190,150],o:0,repli:97},long:{J:[[1605,1640],[1675,1930],[1695,2080],[1690,2190]],r:[120,148,120,90],o:0,repli:0},T:{J:[[1690,1422],[1960,1422],[2140,1430],[2340,1455]],r:[178,165,140,95],o:0,repli:0},leves:{J:[[1640,1130],[1810,905],[1905,665],[1950,480]],r:[195,190,205,190],o:1,repli:-196,pli:[-0.7035,-0.7107,-1788.8,0,0,0,0,0]},coucou:{J:[[1734,1335],[1834,1020],[1900,860],[1945,680]],r:[205,200,215,190],o:1,repli:-227},paumes:{J:[[1620,1600],[1820,1560],[2010,1515],[2175,1490]],r:[180,180,180,150],o:1,repli:-136,pli:[0.6423,-0.7665,3.6,-0.2832,-0.9591,-1829.0,165,0.09]},presente:{J:[[1700,1455],[1950,1410],[2150,1345],[2320,1340]],r:[185,190,185,150],o:1,repli:-222},menton:{J:[[1580,1620],[1310,1480],[1135,1380],[1000,1340]],r:[195,195,190,130],o:0.35,repli:4}},pieces:{ventreG:{p:[489,0,481,619],s:0.74971,o:[-797.38,-911.13],b:[305,180,127,149],z:[880,1032]},ventreD:{p:[0,0,481,627],s:0.74971,o:[-801.13,-902.13],b:[526,177,127,151],z:[885,1020]},longG:{p:[0,635,252,531],s:0.5025,o:[-678.43,-604.55],b:[416,0,108,178],z:[1168,1021]},longD:{p:[489,627,252,533],s:0.5025,o:[-679.82,-598.55],b:[305,0,109,178],z:[1169,1009]},coucou:{p:[260,1168,400,517],s:0.5025,o:[-670.44,-312.55],b:[526,0,145,175],z:[1152,438]},TG:{p:[1074,1882,526,244],s:0.5025,o:[-671.43,-585.55],b:[481,451,177,107],z:[1154,982]},TD:{p:[538,1882,528,256],s:0.5025,o:[-670.83,-577.55],b:[302,451,177,110],z:[1151,967]},levesG:{p:[978,616,419,608],s:0.5025,o:[-668.44,-219.55],b:[153,0,150,197],z:[1148,253]},levesD:{p:[978,0,422,608],s:0.5025,o:[-666.82,-218.55],b:[0,0,151,197],z:[1145,252]},paumesG:{p:[1061,1232,445,320],s:0.5025,o:[-686.44,-593.55],b:[144,199,157,126],z:[1183,999]},paumesD:{p:[1061,1560,442,314],s:0.5025,o:[-688.82,-599.55],b:[144,327,156,124],z:[1188,1010]},presente:{p:[0,1693,530,292],s:0.5025,o:[-670.82,-551.55],b:[434,330,178,119],z:[1151,914]},menton:{p:[668,1232,385,346],s:0.5025,o:[-487.83,-579.55],b:[0,199,142,132],z:[788,971]}},levres:{large:{p:[809,566,494,230],r:[506,989,706,328],m:[855.0,250.8,1049.7,0.75],h:[21.72,2.821,-0.019,1.414],b:[120.105,0.444,0.005,-0.341],l:[0,40],j:5},moyenne:{p:[315,345,486,257],r:[511,993,695,367],m:[853.8,245.5,1055.3,-0.29],h:[20.109,2.761,0.086,2.314],b:[160.326,0.477,-0.008,-0.198],l:[0,47],j:65},grande:{p:[315,0,522,337],r:[477,993,746,481],m:[849.8,271.5,1106.2,-0.91],h:[-30.127,0.192,-0.044,1.571],b:[216.019,0.746,0.018,0.159],l:[0,50],j:165},ronde:{p:[0,0,307,344],r:[633,952,438,491],m:[851.0,101.8,1170.8,-0.98],h:[-109.441,0.892,0.026,0.517],b:[106.466,0.86,0.004,0.426],l:[13,59],j:105},ou:{p:[845,286,289,272],r:[656,925,413,389],m:[857.0,105.0,1102.4,-1.26],h:[-33.628,3.789,-0.423,-3.0],b:[27.602,4.556,-0.649,-3.0],l:[44,76],j:50},langue:{p:[1142,286,451,248],r:[529,997,644,354],m:[849.5,222.8,1059.3,-0.6],h:[23.468,1.624,-0.059,0.624],b:[156.444,0.455,0.011,-0.525],l:[0,30],j:52},rire:{p:[845,0,491,278],r:[504,990,702,397],m:[851.5,246.2,1049.9,2.14],h:[34.01,1.6,-0.059,0.675],b:[194.384,0.735,0.004,0.047],l:[0,47],j:75},nu:{p:[0,352,283,107],r:[649,969,404,153]}},fermees:{pressee:[852.0,167.0,1067.08,1.18,-28.08,-7.43,-4.42,5.61],rentree:[852.0,171.0,1055.67,5.77,-12.4,-16.72,-6.46,10.97]}};
+  const [L, H] = D.cadre, AXE = D.axe, PO = D.posture, VO = D.volume; // le cadre d'origine, en unités du dessin ; l'axe de symétrie du corps
   const mel = (a, b, t) => a + (b - a) * t, borne = (x, a, b) => x < a ? a : x > b ? b : x, doux = (a, b, x) => { const t = borne((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
   // ---- Le dessin ----------------------------------------------------------------------------
   const f = n => { const t = String(+(+n).toFixed(4)); return /[.e]/.test(t) ? t : t + "."; };
-  const tab = a => `float[${a.length}](${a.map(f).join(",")})`, v2 = a => `vec2(${a.map(f).join(",")})`, v3 = a => `vec3(${a.map(f).join(",")})`;
+  const tab = a => `float[${a.length}](${a.map(f).join(",")})`, v2 = a => `vec2(${a.map(f).join(",")})`, m2 = a => `mat2(${a.map(f).join(",")})`, v3 = a => `vec3(${a.map(f).join(",")})`;
   const SOMMET = `#version 300 es
     in vec2 a; uniform vec4 uVue; out vec2 v;
     void main() { v = uVue.xy + vec2(a.x, 1. - a.y) * uVue.zw; gl_Position = vec4(a * 2. - 1., 0., 1.); }`;
@@ -19,28 +27,164 @@ export const Nilo = (() => {
   // Un squelette de cinq points ; chaque image de bras est ramenée sur lui, puis leurs contours se fondent. À la pose de la planche, rien n'est déformé.
   // Tout est calculé pour le côté droit de l'écran ; le gauche en est le reflet.
   const RAD = Math.PI / 180, POSES = {};
-  for (const [n, k] of Object.entries(D.bras)) {
-    const J = [D.epaule, ...k.J], a = [], l = []; for (let i = 0; i < 4; i++) { const x = J[i + 1][0] - J[i][0], y = J[i + 1][1] - J[i][1]; let v = Math.atan2(y, x) / RAD; if (i && v < a[i - 1] - 200) v += 360; if (n === "menton" && v < 0) v += 360; a.push(v); l.push(Math.hypot(x, y)); }
-    POSES[n] = { J, l, r: k.r, repli: k.repli, pli: k.pli, abs: a, q: [a[0], a[1] - a[0], a[2] - a[1], a[3] - a[2], k.o] };
+  for (const [n, k] of Object.entries(D.bras)) { const TA = D.membre.taille?.[n], os = K => {
+    const J = [D.epaule, ...K], a = [], l = []; for (let i = 0; i < 4; i++) { const x = J[i + 1][0] - J[i][0], y = J[i + 1][1] - J[i][1]; let v = Math.atan2(y, x) / RAD; if (i && v < a[i - 1] - 200) v += 360; if (k.tour && v < 0) v += 360; a.push(v); l.push(Math.hypot(x, y)); } return [J, l, a]; }, [J, l, a] = os(TA?.J ?? k.J);
+    POSES[n] = { J, l, ...TA && { image: os(k.J), e: [...TA.e, TA.e[4]], ecart: os(k.J)[2][0] - a[0] }, r: k.r, repli: k.repli, creux: k.creux, pli: k.pli, abs: a, q: [a[0], a[1] - a[0], a[2] - a[1], a[3] - a[2], k.o] };
   }
-  const PIECES = { G: {}, D: {} }; for (const [n, p] of Object.entries(D.pieces)) { const c = /[GD]$/.test(n) ? n.slice(-1) : n === "coucou" ? "G" : "D"; PIECES[c][n.replace(/[GD]$/, "")] = p; }
+  const PIECES = { G: {}, D: {} }; for (const [n, p] of Object.entries(D.pieces)) { const c = /[GD]$/.test(n) ? n.slice(-1) : D.cotes[n]; PIECES[c][n.replace(/[GD]$/, "")] = p; }
+  // une forme sans image, entre deux poses : son squelette et sa maille à elle, l'image d'une autre
+  const RELAIS = D.maille?.formes ?? {}; for (const [n, k] of Object.entries(RELAIS)) { const J = [D.epaule, ...k.J], a = [], l = []; for (let i = 0; i < 4; i++) { const x = J[i + 1][0] - J[i][0], y = J[i + 1][1] - J[i][1]; a.push(Math.atan2(y, x) / RAD); l.push(Math.hypot(x, y)); } POSES[n] = { J, l, r: k.r, abs: a, q: [a[0], a[1] - a[0], a[2] - a[1], a[3] - a[2], k.o] }; PIECES[k.cote][n] = PIECES[k.cote][k.image]; }
   // la part de chaque image, selon l'angle du bras, du coude et l'ouverture de la main ; trois au plus
-  function parts(q, cles) {
-    let w = cles.map(n => { const k = POSES[n].q; return 1 / (Math.hypot(q[0] - k[0], .8 * (q[1] - k[1]), 38 * (q[4] - k[4])) ** 3 + 1e-4); });
+  const repartir = (...a) => parts(...a);
+  function parts(q, cles, e = 3) {
+    let w = cles.map(n => { const k = POSES[n].q; return 1 / (Math.hypot(q[0] - k[0], .8 * (q[1] - k[1]), 38 * (q[4] - k[4])) ** e + 1e-4); });
     const seuil = [...w].sort((a, b) => b - a)[3] ?? 0, s = w.reduce((a, v) => a + Math.max(0, v - seuil), 0); return w.map(v => Math.max(0, v - seuil) / s);
   }
   // q : [haut du bras, coude, main, doigts, main ouverte] ; plus : ce qui s'ajoute au geste (balancement, accent), sans changer d'image
   function membre(q, plus, cote) {
-    const cles = Object.keys(PIECES[cote]), w = parts(q, cles), l = [0, 0, 0, 0], r = [0, 0, 0, 0];
+    const cles = Object.keys(PIECES[cote]), w = q.poids ? (s => q.poids.map(v => v / s))(q.poids.reduce((a, v) => a + v, 0)) : parts(q, cles), l = [0, 0, 0, 0], r = [0, 0, 0, 0];
     cles.forEach((n, i) => { for (let j = 0; j < 4; j++) { l[j] += w[i] * POSES[n].l[j]; r[j] += w[i] * POSES[n].r[j]; } });
     const J = [[...D.epaule]], a = []; let v = 0; for (let i = 0; i < 4; i++) { v += q[i] + (plus?.[i] ?? 0); a.push(v); J.push([J[i][0] + l[i] * Math.cos(v * RAD), J[i][1] + l[i] * Math.sin(v * RAD)]); }
     const K = new Float32Array(60), A = new Float32Array(12), B = new Float32Array(12), O = new Float32Array(12), Z = new Float32Array(12), M = new Float32Array(3), N = new Float32Array(3), F = new Float32Array(18); let n = 0, pli = [0, 1, 0];
     cles.map((c, i) => [w[i], c]).filter(x => x[0] > .0005).sort((x, y) => y[0] - x[0]).slice(0, 3).forEach(([p, c]) => {
       const k = POSES[c], m = PIECES[cote][c]; for (let i = 0; i < 5; i++) K.set([k.J[i][0], k.J[i][1], i ? k.r[i - 1] / r[i - 1] : 1, i < 4 ? (k.abs[i] - a[i]) * RAD : 0], (n * 5 + i) * 4);
-      A.set(m.p, n * 4); B.set([m.s, ...m.o, p], n * 4); O.set(m.b, n * 4); Z.set([...m.z, k.repli, k.r[0] + 24], n * 4); const u = Math.abs(K[n * 20 + 7] - K[n * 20 + 3]) + Math.abs(K[n * 20 + 3]), e = k.pli?.[6] ? doux(0, .07, u) : doux(.04, .16, u); M[n] = 12 * (1 - e) / Math.max(e, .004); N[n] = +(c !== "leves"); if (k.pli) F.set(k.pli.slice(0, 6), n * 6); if (k.pli?.[6]) { const e = r[1] / k.r[1]; pli = [doux(0, .05, u) * doux(.2, .55, p), k.pli[6] * e, k.pli[7] * e]; } n++; });
-    const m = 330, xs = J.map(p => p[0]), ys = J.map(p => p[1]);
+      A.set(m.p, n * 4); B.set([m.s, ...m.o, p], n * 4); O.set(m.b, n * 4); Z.set([...m.z, k.repli, k.creux ?? k.r[0] + 24], n * 4); const u = Math.abs(K[n * 20 + 7] - K[n * 20 + 3]) + Math.abs(K[n * 20 + 3]), e = k.pli?.[6] ? doux(0, .07, u) : doux(.04, .16, u); M[n] = 12 * (1 - e) / Math.max(e, .004); N[n] = +!D.bras[c]?.libre; if (k.pli) F.set(k.pli.slice(0, 6), n * 6); if (k.pli?.[6]) { const e = r[1] / k.r[1]; pli = [doux(0, .05, u) * doux(.2, .55, p), k.pli[6] * e, k.pli[7] * e]; } n++; });
+    const m = D.membre.marge, xs = J.map(p => p[0]), ys = J.map(p => p[1]);
     return { J: new Float32Array(J.flat()), K, A, B, O, Z, M, N, F, pli, n, boite: [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m] };
   }
+  const MASSE = D.boule && (() => {
+    const large = y => VO.demi[0] * Math.sqrt(Math.max(1 - ((y - VO.demi[1]) / (y < VO.demi[1] ? VO.demi[2] : VO.demi[4])) ** 2, .02)), profond = y => { const u = borne((y - VO.fond[1]) / VO.fond[2], 0, 1); return VO.fond[0] * u * (2 - u) * (1 - doux(VO.fond[3], VO.fond[4], y)); };
+    const suivi = y => 1 - doux(VO.cou[1], VO.cou[2], y), P = [0, 0], peau = (x, y, o) => { // où la masse emmène un point de son pelage, vu du côté droit
+      const s = borne((x - AXE) / large(y), -1, 1), k = profond(y) * (1 - s * s), w = suivi(y), X = x - AXE + o.l * k, Y = y + o.t * k - VO.cou[0], c = Math.cos(o.r * w), i = Math.sin(o.r * w); P[0] = AXE + c * X - i * Y + w * o.x; P[1] = VO.cou[0] + i * X + c * Y + w * o.y; };
+    return (W, s, p, sens, colle) => { const o = { l: sens * Math.sin(p.lacet), t: Math.sin(p.tangage), r: sens * p.roulis, x: sens * p.bougeX, y: p.bougeY }, [ex, ey] = D.epaule, a = o.r * suivi(ey), c = Math.cos(a), i = Math.sin(a); peau(ex, ey, o); const [px, py] = P;
+      for (let j = 0; j < s.length; j++) { const x = W[2 * j], y = W[2 * j + 1], b = doux(0, .6, s[j]) * (1 - colle); peau(x, y, o); W[2 * j] = mel(P[0], px + c * (x - ex) - i * (y - ey), b); W[2 * j + 1] = mel(P[1], py + i * (x - ex) + c * (y - ey), b); } };
+  })();
+  // la boule qui tourne et penche emmène l'épaule : sa place et l'angle qu'elle donne au bras, vus du côté droit ; vers le dehors, l'épaule reste au bord de la boule
+  const mener = D.mene && ((p, s) => { const [x, y] = D.epaule, t = (y - VO.demi[1]) / (y < VO.demi[1] ? VO.demi[2] : VO.demi[4]), W = VO.demi[0] * Math.sqrt(Math.max(1 - t * t, .02)), u = borne((y - VO.fond[1]) / VO.fond[2], 0, 1), F = VO.fond[0] * u * (2 - u) * (1 - doux(VO.fond[3], VO.fond[4], y)) * (1 - ((x - AXE) / W) ** 2);
+    const d = s * F * Math.sin(p.lacet), X = s * (x - AXE + (d > 0 ? .2 * d : d)), Y = y + F * Math.sin(p.tangage) - VO.cou[0], c = Math.cos(p.roulis), i = Math.sin(p.roulis); return [AXE + s * (c * X - i * Y + p.bougeX), VO.cou[0] + i * X + c * Y + p.bougeY, s * p.roulis / RAD]; });
+  // La maille des bras : les mêmes points pour toutes les poses, doigts compris. Chaque image y tient par ses bords : d'une pose à l'autre c'est la forme qui passe, les contours restent superposés et gardent leurs poils.
+  // Ses points : ceux du bras, dont les c premiers font le contour ; la bande des poils, au-delà ; une jupe plus large, pour l'ombre
+  const LUEUR = !!D.maille?.teinte, CTD = D.maille && D.membre.contactDoux, DR = D.maille && D.membre.derriere, LR = D.maille && D.membre.lumiere?.retiens;
+  const LM = D.maille && D.membre.lumiere, eclaire = c => LM && (LM.cote ?? c) === c, CT = D.maille && D.membre.portee && D.membre.contact, PT = D.maille && D.membre.portee, largeur = y => !D.volume.demi[4] && y > D.volume.demi[1] ? D.volume.demi[0] : D.volume.demi[0] * Math.sqrt(Math.max(1 - ((y - D.volume.demi[1]) / (y < D.volume.demi[1] ? D.volume.demi[2] : D.volume.demi[4])) ** 2, .02));
+  const LUM = (LM ? " j0 = mix(vec3(1.), clamp(l.rgb / max(l0, 4.), .3, 3.), uJour * l.a); j1 = mix(vec3(1.), clamp(l.rgb / max(l1, 4.), .3, 3.), uJour * l.a); j2 = mix(vec3(1.), clamp(l.rgb / max(l2, 4.), .3, 3.), uJour * l.a);" : "") + (LR ? " ja = vec3(dot(l0 * j0, vec3(.299, .587, .114)), dot(l1 * j1, vec3(.299, .587, .114)), dot(l2 * j2, vec3(.299, .587, .114))) / 255.;" : ""); // Ouma la calcule avant les images, les autres après : la même lumière, mais un nuanceur doit garder le texte des moteurs validés, sinon l'arrondi change et des points avec lui
+  const MA = D.maille && (() => {
+    const { n, c, q } = D.maille, c0 = c, N = n + 2 * c, lis = (t, T) => new T(Uint8Array.from(atob(t), x => x.charCodeAt(0)).buffer), F = lis(D.maille.F, Uint16Array), lu = (t, k) => { const v = lis(t, Uint8Array); return Float32Array.from({ length: N }, (_, i) => i < n ? v[i] / k : 0); };
+    const s = lu(D.maille.s, 60), fond = lu(D.maille.d, 30), D2 = D.maille.d2 && lu(D.maille.d2, 30), par = new Uint16Array(N), FO = []; for (let i = 0; i < c; i++) { const o = n + c; par[n + i] = i; s[n + i] = s[o + i] = s[i]; fond[o + i] = -1; }
+    const tour = Array.from({ length: c }, (_, i) => i).filter(i => i <= D.maille.pli[0] || i >= D.maille.pli[1]), T = tour.length; tour.forEach((i, k) => { const j = tour[(k + 1) % T], o = n + c; FO.push(i, j, o + i, j, o + j, o + i); }); // le tour du bras, sans le pli du coude
+    for (let t = 0; t < F.length; t += 3) { let dans = true; for (let a = 0; a < 3; a++) { const i = F[t + a], j = F[t + (a + 1) % 3], h = Math.max(i, j); if (h < n) par[h] = Math.max(par[h], Math.min(i, j)); else dans = false; } if (dans) FO.push(F[t], F[t + 1], F[t + 2]); }
+    // l'orientation le long du bras : celle de chaque os, adoucie aux articulations ; à l'épaule, celle du corps
+    const g = x => x > 1 ? 1 : x * (2 - x), R = [0, 0, 0, 0], repere = (J, a, l, x) => { const i = Math.min(3, x | 0), t = x - i, z = Math.min(.5, D.membre.coude / l[i]); let v = i ? a[i] + .5 * (a[i - 1] - a[i]) * (1 - g(t / z)) : D.membre.racine ? a[0] : a[0] * g(t * l[0] / D.membre.epaule); if (i < 3) v += .5 * (a[i + 1] - a[i]) * (1 - g((1 - t) / z)); R[0] = mel(J[i][0], J[i + 1][0], t); R[1] = mel(J[i][1], J[i + 1][1], t); R[2] = Math.cos(v * RAD); R[3] = Math.sin(v * RAD); };
+    const nu = i => i >= D.maille.nu?.[0] && i <= D.maille.nu?.[1], noms = Object.keys(D.maille.X), caches = Object.entries(D.maille.cache ?? {}), images = noms.length + caches.length, fixe = new Float32Array(images * N * 4 + (D.sombre?.fondu || D.membre.racine ? 2 : 1) * N), U = { G: {}, D: {} }, rang = { G: {}, D: {} }, jour = {}, bee = { G: {}, D: {} }; fixe.set(fond, images * N * 4); if (D.sombre?.fondu) fixe.set(fond.map((v, i) => { const h = i < n ? i : i - n; return h >= D.sombre.fondu[0] && h <= D.sombre.fondu[1] ? 8 : D2 && i < n ? D2[i] : v; }), (noms.length * 4 + 1) * N); if (D.membre.racine) fixe.set(s, noms.length * N * 4 + N);
+    noms.forEach((k, r) => { const e = lis(D.maille.X[k], D.maille.larges?.includes(k) ? Int16Array : Int8Array), P = new Float32Array(2 * N), o = D.maille.o[k], ferme = new Set(D.maille.ferme[k]), fente = new Set(D.maille.fente?.[k]), vu = D.maille.vu[k] && lis(D.maille.vu[k], Uint8Array), b = k.replace(/[GD]$/, ""), p = POSES[b], u = new Float32Array(2 * N), bord = D.maille.anneau?.[k] && lis(D.maille.anneau[k], Int16Array); if (D.maille.jour?.[k]) jour[r] = lis(D.maille.jour[k], Uint8Array);
+      for (let i = 0; i < N; i++) { const h = i - n - c;
+        if (h < 0) for (const a of [0, 1]) P[2 * i + a] = i ? P[2 * par[i] + a] + e[2 * i + a] * q : o[a] * q; else { const r = tour.indexOf(h); P[2 * i] = P[2 * h]; P[2 * i + 1] = P[2 * h + 1]; if (r >= 0) { const [a, z] = [(r + T - 10) % T, (r + 10) % T].map(j => [P[2 * tour[j]], P[2 * tour[j] + 1]]), x = z[0] - a[0], y = z[1] - a[1], d = D.maille.jupe / Math.hypot(x, y); P[2 * i] += y * d; P[2 * i + 1] -= x * d; } if (bord && h >= D.maille.main[0] && h <= D.maille.main[1]) for (const a of [0, 1]) P[2 * i + a] = bord[2 * (h - D.maille.main[0]) + a] * q; }
+        const [oJ, , oa] = p.image ?? [p.J, p.l, p.abs], ep = p.e ? mel(p.e[s[i] | 0], p.e[(s[i] | 0) + 1], s[i] % 1) : 1; repere(oJ, oa, p.l, s[i]); const x = P[2 * i] - R[0], y = P[2 * i + 1] - R[1]; u[2 * i] = ep * (R[2] * x + R[3] * y); u[2 * i + 1] = ep * (R[2] * y - R[3] * x); fixe.set([P[2 * i], P[2 * i + 1], (vu ? Math.max((vu[h < 0 ? i : h] / 255) ** (LUEUR ? 3 : 1), 1e-7) : 1) * (i >= n && h < 0 ? D.maille.poil?.[k] ?? 1 : 1), fente.has(i) ? -3 : ferme.has(i) || i >= n && nu(i - n) ? 0 : nu(i) ? 2 : 1], (r * N + i) * 4); }
+      for (const c of ["G", "D"]) if (RELAIS[k] ? RELAIS[k].cote === c : PIECES[c][b] === D.pieces[k]) { U[c][b] = u; rang[c][b] = RELAIS[k] ? noms.findIndex(n => n.replace(/[GD]$/, "") === RELAIS[k].image && (n === RELAIS[k].image || n.endsWith(c))) : r; bee[c][b] = +(D.maille.plis ?? ["menton"]).includes(b); } });
+    // la part de chaque image, point par point : là où l'une s'étire, une autre plus nette la remplace. Au pli du coude, une image qui le montre fermé s'efface à mesure qu'il s'ouvre ; dans l'ombre, une image s'efface à mesure que le bras tourne
+    const CLR = D.maille.clarte && noms.map(k => D.maille.clarte[D.maille.formes?.[k]?.image ?? k]), V = new Float32Array(4 * N), K = new Float32Array((PT || CTD ? 24 : 16) * N + (DR ? 2 * N : 0)), Z = [0, 0, 0], GA = LUEUR && new Float32Array(6 * N).fill(1), TT = LUEUR && noms.map(k => lis(D.maille.teinte[k], Uint8Array)), [E1, E2] = D.maille.pli, MI = (E1 + E2) / 2, lot = () => [new Float32Array(N), new Float32Array(3 * N)], [aire, net] = lot(), [aireO, netO] = lot(), SO = Uint16Array.from(FO.slice(0, 6 * T)), force = new Float32Array(T);
+    // le pli reste fermé tant que l'avant-bras n'est pas passé devant : ses deux lèvres vont l'une vers l'autre, et la fourrure autour les suit
+    const voisins = Array.from({ length: n }, () => new Set()), suit = []; for (let t = 0; t < F.length; t += 3) for (let a = 0; a < 3; a++) { const i = F[t + a], j = F[t + (a + 1) % 3]; if (i < n && j < n) { voisins[i].add(j); voisins[j].add(i); } }
+    for (let j = E1; j < MI; j++) { let u = new Float64Array(n); for (let r = 0; r < 60; r++) { const x = new Float64Array(n); for (let i = 0; i < n; i++) if (i >= E1 && i <= E2) x[i] = i === j ? 1 : i === E1 + E2 - j ? -1 : 0; else { for (const k of voisins[i]) x[i] += u[k]; x[i] *= .9 / voisins[i].size; } u = x; } const l = []; for (let i = 0; i < N; i++) { const x = u[i < n ? i : (i - n) % c0]; if (Math.abs(x) > .01) l.push([i, x]); } suit.push([j, l]); }
+    const fermer = (W, k) => { if (k > 0) for (const [j, x, y] of suit.map(([j]) => [j, W[2 * (E1 + E2 - j)] - W[2 * j], W[2 * (E1 + E2 - j) + 1] - W[2 * j + 1]])) for (const [i, u] of suit[j - E1][1]) { W[2 * i] += .5 * k * u * x; W[2 * i + 1] += .5 * k * u * y; } };
+    const AR = D.membre.arrondi, bords = AR && Array.from({ length: AR.a - AR.de + 1 }, (_, q) => { const j = AR.de + q; let u = new Float64Array(n); for (let r = 0; r < 60; r++) { const x = new Float64Array(n); for (let i = 0; i < n; i++) if (i < c0) x[i] = +(i === j); else { for (const k of voisins[i]) x[i] += u[k]; x[i] *= .95 / voisins[i].size; } u = x; } const l = []; for (let i = 0; i < N; i++) { const x = u[i < n ? i : (i - n) % c0]; if (x > .01) l.push([i, x]); } return l; });
+    const arrondir = (W, k) => { if (!(k > 0)) return; const a = AR.de - 14, b = AR.a + 14, L = [0], P = []; for (let i = a; i < b; i++) L.push(L[i - a] + Math.hypot(W[2 * i + 2] - W[2 * i], W[2 * i + 3] - W[2 * i + 1]));
+      bords.forEach((l, q) => { const m = q + 14; let t = 0, x = 0, y = 0; for (let i = 0; i < L.length; i++) { const g = Math.exp(-.5 * ((L[i] - L[m]) / AR.large) ** 2) * ((L[i + 1] ?? L[i]) - (L[i - 1] ?? L[i])); t += g; x += g * W[2 * (a + i)]; y += g * W[2 * (a + i) + 1]; } const f = k * doux(0, 4, Math.min(q, bords.length - 1 - q)); P.push([f * (x / t - W[2 * (a + m)]), f * (y / t - W[2 * (a + m) + 1])]); });
+      bords.forEach((l, q) => { const [x, y] = P[q]; for (const [i, u] of l) { W[2 * i] += u * x; W[2 * i + 1] += u * y; } }); };
+    const mesure = (F, W, I, aire, net, jupe) => { aire.fill(0); net.fill(0); const m = I.length; // l'étirement de chaque image dans la forme du moment : 1 si elle est nette ; pour la jupe, combien elle a tourné
+      for (let t = 0; t < F.length; t += 3) { const a = F[t], b = F[t + 1], d = F[t + 2], x1 = W[2 * b] - W[2 * a], y1 = W[2 * b + 1] - W[2 * a + 1], x2 = W[2 * d] - W[2 * a], y2 = W[2 * d + 1] - W[2 * a + 1], A = x1 * y2 - x2 * y1, S = Math.abs(A) + 1e-3; aire[a] += S; aire[b] += S; aire[d] += S;
+        for (let i = 0; i < m; i++) { const o = I[i][2] * N, u = 4 * (o + a), v = 4 * (o + b), w = 4 * (o + d), u1 = fixe[v] - fixe[u], v1 = fixe[v + 1] - fixe[u + 1], u2 = fixe[w] - fixe[u], v2 = fixe[w + 1] - fixe[u + 1], j1 = u1 * y2 - u2 * y1, j2 = u2 * x1 - u1 * x2, j3 = v1 * y2 - v2 * y1, j4 = v2 * x1 - v1 * x2; let z;
+          if (jupe) { const c = (j1 + j4) * Math.sign(A), s = j3 - j2; z = doux(...(I[i][4] ?? [.72, .97]), c / (Math.hypot(c, s) + 1e-6)); } else { const Q = (j1 * j1 + j2 * j2 + j3 * j3 + j4 * j4) / (S * S), E = (u1 * v2 - u2 * v1) / (A < 0 ? -S : S); z = E <= 0 ? 0 : Math.min(1, Math.sqrt(Math.max(0, (Q - Math.sqrt(Math.max(0, Q * Q - 4 * E * E))) / 2))); }
+          z *= S; net[3 * a + i] += z; net[3 * b + i] += z; net[3 * d + i] += z; } } };
+    // la lumière de chaque image, floutée, à chaque point ; là où l'image est découpée, celle des points voisins
+    const LU = LM && { C: new Float32Array(3 * N * noms.length), L: new Float32Array(8 * N) }, eclairer = (a, large) => { const lire = (flou, C) => { const R = Math.ceil(2.2 * flou / 8), pas = Math.max(1, Math.round(flou / 32)), M = n + c0, cloche = d => Math.exp(-32 * d * d / flou ** 2);
+      noms.forEach((k, r) => { if (!D.pieces[k]) return; const { b, z } = D.pieces[k], o = 3 * N * r, su = new Uint8Array(M); for (let i = 0; i < M; i++) { const x = b[0] + (fixe[4 * (r * N + i)] - z[0]) / 8 - .5, y = b[1] + (fixe[4 * (r * N + i) + 1] - z[1]) / 8 - .5, u0 = Math.max(b[0], Math.ceil(x - R)), u1 = Math.min(b[0] + b[2] - 1, Math.floor(x + R)), X = []; let t = 0, p = 0, c0 = 0, c1 = 0, c2 = 0; for (let u = u0; u <= u1; u += pas) X.push(cloche(u - x));
+          for (let v = Math.max(b[1], Math.ceil(y - R)); v <= Math.min(b[1] + b[3] - 1, Math.floor(y + R)); v += pas) { const Y = cloche(v - y); for (let u = u0, h = 0; u <= u1; u += pas, h++) { const j = 4 * (v * large + u), g = Y * X[h], q = g * a[j + 3] / 255; t += g; p += q; c0 += q * a[j]; c1 += q * a[j + 1]; c2 += q * a[j + 2]; } } if (p > .1 * t && p > 0) { su[i] = 1; C.set([c0 / p, c1 / p, c2 / p], o + 3 * i); } }
+        for (let f = 0; f < 90; f++) { const plus = []; for (let i = 0; i < n; i++) if (!su[i] || su[i] === 2) { let p = 0, m = [0, 0, 0]; for (const v of voisins[i]) if (su[v]) { p++; for (let q = 0; q < 3; q++) m[q] += C[o + 3 * v + q]; } if (p) plus.push([i, m.map(x => x / p)]); } if (!plus.length) break; for (const [i, m] of plus) { su[i] = 2; C.set(m, o + 3 * i); } } for (let i = n; i < M; i++) if (!su[i]) C.set(C.subarray(o + 3 * (i - n), o + 3 * (i - n) + 3), o + 3 * i); }); }, y = (A, j) => .299 * A[j] + .587 * A[j + 1] + .114 * A[j + 2], [flou, fin] = [LM.flou].flat(); lire(flou, LU.C); if (fin) { const P = new Float32Array(LU.C.length); lire(fin, P); for (let j = 0; j < P.length; j += 3) { const k = y(P, j) / y(LU.C, j); if (k > 0) for (let q = 0; q < 3; q++) LU.C[j + q] *= k; } } };
+    const FA = D.membre.tourne, CB = FA?.tour?.comble && Object.fromEntries(Object.entries(FA.tour.comble).map(([k, L]) => [k, Float32Array.from({ length: N }, (_, v) => v >= c0 && v < n ? 0 : Math.max(...L.map(j => 1 - doux(1, 4, Math.abs((v < n ? v : (v - n) % c0) - j)))))])), PE = FA && new Float32Array(N), tourner = (K, v, I) => { const h = doux(FA.de, FA.a, s[v]), u = Math.max(-1, Math.min(1, PE[v] / FA.large)), ga = FA.retour ? I.garde ?? 0 : 0, la = I.tour ?? 0, NE = ga ? mel(FA.net, la ? mel(FA.retour.net, FA.tour.net, la) : FA.retour.net, ga) : FA.net, BI = ga ? mel(FA.biais, la ? mel(FA.retour.biais, FA.tour.biais, la) : FA.retour.biais, ga) : FA.biais, k = mel(1, NE, h); if (!h) return; let z = 0; const face = I.map(x => FA.faces[noms[x[2]].replace(/[GD]$/, "")] ?? 0);
+      if (ga) { const pl = I.map(x => x[0] * fixe[4 * (x[2] * N + v) + 2]), S = pl.reduce((a, x) => a + x, 0); if (S > 0) { const sk = i => I.reduce((a, y, j) => a + (face[j] === face[i] ? K[4 * v + j] : 0), 0), sp = i => I.reduce((a, y, j) => a + (face[j] === face[i] ? pl[j] : 0), 0) / S, R = I.map((x, i) => sp(i) / (sk(i) || 1)); I.forEach((x, i) => { K[4 * v + i] *= mel(1, R[i], h * ga); }); } } I.forEach((x, i) => { const g = I.reduce((a, y, j) => a + (face[j] === face[i] ? y[0] : 0), 0); z += K[4 * v + i] *= Math.exp((k - 1) * Math.log(g) + h * NE * BI * (face[i] - .5) * u); }); I.forEach((x, i) => { K[4 * v + i] /= z; }); if (ga && CB && I.tour) { const j = I.findIndex((x, i) => !face[i]); if (j >= 0) I.forEach((x, i) => { const m = face[i] && CB[noms[x[2]].replace(/[GD]$/, "")]; if (m) { const d = K[4 * v + i] * m[v] * ga * I.tour * doux(.5, .7, I.pend); K[4 * v + i] -= d; K[4 * v + j] += d; } }); } };
+    const BO = D.maille.bord, border = (W, I, K, plie) => { const f = 1 - doux(BO[2], BO[3], plie), nom = x => noms[x[2]].replace(/[GD]$/, ""); if (f > 0) I.forEach((x, i) => { const h = D.maille.habits[nom(x)], j = I.findIndex(y => nom(y) === h); if (h && j >= 0) for (let e = BO[0] - 2; e < BO[1]; e++) { const b = f * doux(BO[0] - 3, BO[0] + 1, e) * (1 - doux(BO[1] - 4, BO[1], e)) * doux(BO[4], BO[5], Math.abs(W[2 * e] - D.axe) / largeur(W[2 * e + 1])); for (const v of [e, n + e]) { const d = K[4 * v + i] * b; K[4 * v + i] -= d; K[4 * v + j] += d; } } }); };
+    const CLA = CT?.clair && noms.map(k => lis(D.maille.clair[k], Uint8Array)), VT = CLA && D.maille.ventre, VC = VT && lis(VT.v, Uint8Array), corpsNu = (x, y) => { const u = borne(x / VT.pas, 0, VT.l - 1.001), v = borne((y - VT.y) / VT.pas, 0, VC.length / VT.l - 1.001), i = u | 0, j = v | 0, o = j * VT.l + i; return mel(mel(VC[o], VC[o + 1], u - i), mel(VC[o + VT.l], VC[o + VT.l + 1], u - i), v - j); };
+    const CL = CLA && ((I, h, W, cote) => { let a = 0, b = 0; for (const x of I) { a += x[0] * CLA[x[2]][h]; b += x[0]; } return doux(...CT.clair, a / b - corpsNu(cote === "G" ? 2 * D.axe - W[2 * h] : W[2 * h], W[2 * h + 1])); });
+    const OMB = CT?.vise && noms.map(k => lis(D.maille.ombre[k], Uint8Array)), clarte = t => .299 * t[0] + .587 * t[1] + .114 * t[2], TC = OMB && clarte(CT.teinte), TD = OMB && D.membre.dessous ? clarte(D.membre.dessous.teinte) : 1;
+    const VS = OMB && ((I, h, W, cote, o, r) => { const P = o + 8 * N + 4 * h, S = K[P + 3]; let a = 0, b = 1e-9, e = 0, t = 0; for (let j = 0; j < 3 && j < I.length; j++) { const w = K[o + 4 * h + j], u = K[P + j], k = I[j][2]; a += w * CLA[k][h]; b += w; e += u * OMB[k][h] / 255; t += u; }
+      const L = a / b, V = corpsNu(cote === "G" ? 2 * D.axe - W[2 * h] : W[2 * h], W[2 * h + 1]) * (1 - S * (1 - e - (1 - t) * TD)), g = 1 - r * doux(...(CT.relais ?? [0, 1]), S); return borne((1 - (L - mel(CT.vise[1], CT.vise[0], g)) / V) / (1 - TC), 0, CT.force) / CT.force * doux(...CT.clair, L - V) * (CT.vise[1] ? 1 : doux(0, .25, g)); });
+    const arrive = (cles, t) => { const c = cles.reduce((v, k, i) => v + t[i] * (CT.poses[k] ?? 0), 0), e = doux(...(CT.vient ?? [0, 1]), c), f = CT.vite; return f ? mel(e, doux(f[1], f[2], c), borne((t[cles.indexOf(f[0])] ?? 0) / Math.max(1 - c, 1e-3), 0, 1)) : e; };
+    const PB = CT?.plein && (() => { const p = new Int16Array(n).fill(-1), f = []; for (const i of tour) { p[i] = i; f.push(i); } for (let j = 0; j < f.length; j++) for (const k of voisins[f[j]]) if (p[k] < 0) { p[k] = p[f[j]]; f.push(k); } return p; })(); // pour chaque point du dedans, celui du bord dont il est le plus près
+    const HAB = D.maille.habit; let HB = -1; // la pose dont l'image habille ce qu'une autre cache, et son rang parmi les images du moment
+    const CX = D.membre.creux, CR = CX && Float32Array.from({ length: n }, (_, v) => { const o = 4 * N * noms.indexOf(D.repos + "D"); let m = 1e9, q = 0; for (let k = E1 - 4; k < E2 + 14; k++) { const d = Math.hypot(fixe[o + 4 * v] - fixe[o + 4 * k], fixe[o + 4 * v + 1] - fixe[o + 4 * k + 1]); if (d < m) { m = d; q = k; } } return q <= MI && (v >= c0 || v >= E1 - 4 && v <= MI) ? 1 - doux(CX.de, CX.a, v < c0 ? Math.max(0, E1 - v) * (CX.a - CX.de) / 4 + CX.de : m) : 0; }), DS = D.membre.dessous; // l'ombre calculée
+    // maille.frange (Mimo) : { image: celle qui lui prête ses poils }
+    const FR = D.maille.frange;
+// une image posée sur le corps a le bord lisse : dès que le bras s'en va, la même face du bras dans une autre pose lui prête ses poils, au bord et au-delà
+    const bordure = Float32Array.from({ length: N }, (_, v) => { const c = v < n ? v : v - n; return v >= n + c0 || c >= c0 || nu(c) || c >= E1 && c <= E2 ? 0 : v < n ? .6 : 1; });
+    const couvre = (I, m, c) => { let s = 0; for (let i = 0; i < m; i++) s += I[i][0] * fixe[4 * (I[i][2] * N + c) + 2]; return Math.min(1, 100 * s) ** 4; }; // là où aucune image ne montre le bras, pas de poils non plus
+    // un doigt que l'autre main cache sur la planche : dès qu'elle n'y est plus, une autre image en montre le bout, ici la même pose de l'autre bras. Greffée à l'image qui prête ses poils, elle ne prend pas de place de plus
+    const lien = f => [/[GD]$/.test(f) ? f.slice(-1) : D.cotes[f], f.replace(/[GD]$/, "")], greffes = FR && Object.fromEntries(caches.map(([k, [f, , ...l]], e) => { const b = D.maille.frange[k], [A, B] = [f, b].map(x => { const [c, p] = lien(x), m = PIECES[c][p]; return [m.p[0] + m.o[0], m.p[1] + m.o[1], m.s, noms.indexOf(x)]; }), pris = v => l.includes(v < n ? v : v < n + c0 ? v - n : -1), H = new Uint8Array(N), t = Uint8Array.from(TT[B[3]]);
+      for (let i = 0; i < F.length; i += 3) if (pris(F[i]) || pris(F[i + 1]) || pris(F[i + 2])) for (let j = 0; j < 3; j++) H[F[i + j]] = 1;
+      for (let v = 0; v < N; v++) { const o = 4 * ((H[v] ? A : B)[3] * N + v), w = 4 * ((noms.length + e) * N + v); for (let j = 0; j < 4; j++) fixe[w + j] = H[v] && j < 2 ? (fixe[o + j] * A[2] + A[j] - B[j]) / B[2] : fixe[o + j]; if (H[v] && v < n) for (let j = 0; j < 3; j++) t[3 * v + j] = TT[A[3]][3 * v + j]; }
+      TT.push(t); return [k, { r: noms.length + e, bout: Float32Array.from({ length: N }, (_, v) => +pris(v)) }]; }));
+    // l'image prêtée, à la troisième place si elle est libre : x, la part de ses poils ; l, combien le doigt caché se découvre
+    const preter = (I, cote, w, autre, ecarte = 0) => { const z = I[2]?.[0] ?? 0, j = I.slice(0, 2).findIndex(x => D.maille.frange?.[noms[x[2]]]); if (j < 0) return; const x = I[j][0], k = noms[I[j][2]], f = D.maille.frange[k], r = noms.indexOf(f), G = greffes[k], [c, p] = lien(f);
+      if (G) { const b = Object.keys(PIECES[cote === "G" ? "D" : "G"]).indexOf(D.maille.cache[k][1]), s = autre?.reduce((a, x) => a + Math.max(0, x), 0); I.l = Math.max(Math.min(1, (1 - w[Object.keys(PIECES[cote]).indexOf(k.replace(/[GD]$/, ""))]) / .05), s ? doux(0, .25, 1 - Math.max(0, autre[b]) / s) : 0, doux(0, 6, ecarte)); I.j = j; I.bout = G.bout; I.reste = D.membre.garde?.[k] ?? .3; I.poil = D.maille.poil?.[k] ?? 1; }
+      const poil = I.length > 1 && !I.slice(0, 2).some(x => x[2] === r) ? x * Math.min(1, 4 * (1 - x)) : 0; if (z < .01 && (poil > 0 || I.l > 0)) I.splice(Math.min(2, I.length), 1, [1 - z / .01, PIECES[c][p], G?.r ?? r, POSES[p].abs[0], undefined, poil]); };
+    // avec une image prêtée (maille.frange), elle ne compte pas dans le passage de la paume au dos
+    const face = FR && FA && [...noms, ...caches.map(([k]) => FR[k])].map(k => FA.faces[k.replace(/[GD]$/, "")] ?? 0), retourner = (K, v, I, prete, part) => { const h = doux(FA.de, FA.a, s[v]); if (!h) return; const u = Math.max(-1, Math.min(1, PE[v] / FA.large)), k = mel(1, FA.net, h) - 1; let y = 0, z = 0;
+      for (let i = 0; i < I.length; i++) if (i !== prete) { const w = K[4 * v + i]; y += w; z += K[4 * v + i] = w * Math.exp(k * Math.log(part[i]) + h * FA.net * FA.biais * (face[I[i][2]] - .5) * u); } if (z > 0) for (let i = 0; i < I.length; i++) if (i !== prete) K[4 * v + i] *= y / z; };
+    const flanc = CTD && (y => { const L = CTD.flanc; if (y <= L[0][0]) return L[0][1]; for (let i = 1; i < L.length; i++) if (y < L[i][0]) return mel(L[i - 1][1], L[i][1], (y - L[i - 1][0]) / (L[i][0] - L[i - 1][0])); return L.at(-1)[1]; }); // la demi-largeur du corps
+    const peser = (W, I, K, KO, clos, GA) => { mesure(F, W, I, aire, net); mesure(SO, W, I, aireO, netO, true); const m = I.length, nom = x => noms[x[2]]?.replace(/[GD]$/, ""), JO = I.map(x => { if (!jour[x[2]]) return null; let a = 0, b = 1e-9; for (const y of I) if (y !== x) { b += y[0]; if (!(D.jour ?? D.detour.proches).includes(nom(y))) a += y[0]; } return a > 0 ? [jour[x[2]], 1.25 * a / b] : null; });
+      const prete = FR ? I[m - 1].length > 5 ? m - 1 : 3 : -1, vues = FR && FA && I.map((x, i) => i === prete ? 0 : I.reduce((a, y, j) => a + (j !== prete && face[y[2]] === face[x[2]] ? y[0] : 0), 0)), retourne = vues && I.some((x, i) => i !== prete && face[x[2]] !== face[I[0][2]]);
+      for (let v = 0; v < N; v++) { let s = 0, so = 0, ha = 0; if (HB >= 0) for (let i = 0; i < m; i++) ha += I[i][0] * (1 - fixe[4 * (I[i][2] * N + v) + 2]); if (FR) { const cache = I.bout?.[v], plein = v < n ? 1 : I.poil, net2 = i => (net[3 * v + i] / (aire[v] || 1)) ** 2 + 1e-4, vu = i => fixe[4 * (I[i][2] * N + v) + 2]; for (let i = 0; i < 3; i++) { let w = 0, y = 0; if (i < m) { if (i === prete) w = I[i][0] * (cache ? I[I.j][0] * net2(I.j) * I.l * (plein - vu(I.j)) : bordure[v] && I[i][5] * bordure[v] * couvre(I, m - 1, v < n ? v : v - n) * net2(i));
+          else { y = I[i][0] * (JO[i] ? (Math.max(JO[i][0][v < n + c0 ? v : v - c0], 1) / 255) ** JO[i][1] : 1) * net2(i); w = y * (cache && i === I.j ? plein - I.l * (plein - vu(i)) : vu(i)); if (!cache) y = w; } } s += K[4 * v + i] = w; so += KO[4 * v + i] = y; } }
+        else { for (let i = 0; i < 3; i++) s += K[4 * v + i] = i < m ? (I[i][0] * (JO[i] ? (Math.max(JO[i][0][v < n + c0 ? v : v - c0], 1) / 255) ** JO[i][1] : 1) * fixe[4 * (I[i][2] * N + v) + 2] + (i === HB ? ha : 0)) * ((net[3 * v + i] / (aire[v] || 1)) ** 2 + 1e-4) : 0; } const R = I.R; if (R) { const u = K[4 * v + R[0]], g = u * fixe[4 * (R[1] * N + v) + 2] / fixe[4 * (I[R[0]][2] * N + v) + 2], z = s - u + g; for (let i = 0; i < 3; i++) K[4 * v + i] = (1 - R[2]) * K[4 * v + i] / s + R[2] * (i === R[0] ? g : K[4 * v + i]) / z; s = 1; } // une forme sans image montre l'image de l'autre à sa façon
+        const c = v < n ? v : (v - n) % c0, h = v < n + c0 && c >= E1 && c < MI ? c : -1, e = h < 0 ? 0 : Math.hypot(W[2 * h] - W[2 * (E1 + E2 - h)], W[2 * h + 1] - W[2 * (E1 + E2 - h) + 1]); let a = 1, f = 1;
+        if (h >= 0) a = 0; if (aireO[v]) f = 0; for (let i = 0; i < 3; i++) { const w = K[4 * v + i] /= s, y = FR ? KO[4 * v + i] /= so : w; if (h >= 0 && i < m) { const o = 4 * I[i][2] * N, g = 4 * h + o, k = 4 * (E1 + E2 - h) + o; a += w * (1 - doux(0, 14, e - Math.hypot(fixe[g] - fixe[k], fixe[g + 1] - fixe[k + 1])) * (D.membre.levre ? doux(...D.membre.levre, e) : 1)); } if (aireO[v]) f += y * netO[3 * v + i] / aireO[v]; KO[4 * v + i] = y; }
+        if (CR && CR[v]) a *= 1 - (1 - (I.garde ?? 0)) * CR[v] * (1 - doux(.92, 1, I[0][0])) * (1 - doux(...CX.bord, W[2 * v] - D.axe)); K[4 * v + 3] = v >= n ? a * Math.min(1, Math.abs(c - MI) / 2) * (D.membre.bande && c > MI && c <= E2 ? doux(.92, 1, I[0][0]) : 1) : a; KO[4 * v + 3] = f; if (retourne) retourner(K, v, I, prete, vues); else if (FA && !FR) tourner(K, v, I); } // au bout du pli, la lèvre finit en pointe
+      if (D.membre.couture && clos > 0) for (let j = E1; j <= MI; j++) { const m = j < MI ? E1 + E2 - j : j + 1; for (const [a, b] of [[j, m], [n + j, m]]) for (let i = 0; i < 3; i++) K[4 * a + i] += clos * (K[4 * b + i] - K[4 * a + i]); } // pli fermé, ses deux lèvres portent la même image : sans cela la couture se voit
+      // une image qui prend la place d'une autre au coude ou au bord en prend la lumière : le côté éclairé d'une pose ne fait pas un liseré clair sur le côté sombre de l'autre
+      if (TT) for (let v = 0; v < n + c0; v++) { const c = v < n ? v : v - n; let s = 0; for (let i = 0; i < m; i++) s += Z[i] = i === prete ? 0 : I[i][0] * ((net[3 * c + i] / (aire[c] || 1)) ** 2 + 1e-4); let bas = 9, haut = 0; for (let j = 0; j < 3; j++) { let x = 0, y = 0; for (let i = 0; i < m; i++) { const t = TT[I[i][2]][3 * c + j]; x += Z[i] / s * t; y += K[4 * v + i] * t; } const r = GA[3 * v + j] = x / (y + 1e-3); bas = Math.min(bas, r); haut = Math.max(haut, r); } const r = Math.max(1, .55 / bas) * Math.min(1, 1.6 / haut); for (let j = 0; j < 3; j++) GA[3 * v + j] = (GA[3 * v + j] * r) ** (I.bout?.[v] ? I.reste : 1); } // au bout d'un doigt découvert, un peu d'ombre reste ; membre.garde : { image: 1 }, l'image prêtée y prend toute la lumière de la pose
+      tour.forEach((i, k) => { force[k] = Math.min(KO[4 * i + 3], KO[4 * (n + c0 + i) + 3]); }); for (const z of [1, T - 1]) for (let r = 0, k = 0; r < 2 * T; r++) { const a = tour[k], b = tour[k = (k + z) % T], l = (k - z + T) % T; force[k] = Math.min(force[k], force[l] + Math.hypot(W[2 * a] - W[2 * b], W[2 * a + 1] - W[2 * b + 1]) / D.maille.voile); } tour.forEach((i, k) => { KO[4 * i + 3] = KO[4 * (n + c0 + i) + 3] = force[k]; });
+      if (DS) tour.forEach((i, k) => { const o = n + c0 + i, g = DS.force * doux(-.15, .75, (W[2 * o + 1] - W[2 * i + 1]) / D.maille.jupe) * doux(...DS.racine, s[i]) * (1 - force[k]), S = force[k] + g; for (const v of [i, o]) { KO[4 * v + 3] = S; for (let j = 0; j < 3; j++) KO[4 * v + j] *= S > 1e-6 ? force[k] / S : 1; } }); }; // sa force ne change que lentement le long du bord, sinon un pli de la jupe se voit
+    const TO = FA?.tour, cote_ = c => Math.log(c / (1 - c)), pend = (w, cles) => { if (!TO) return 0; const s = cles.reduce((a, k, i) => a + (FA.faces[k] ? 0 : w[i]), 0); return s > 1e-6 ? w[cles.indexOf(TO.avec)] / s : 0; }, vient = (k, w, q) => TO.entre[k] ? Math.max(q, 1 - doux(.5, .9, w)) : 1;
+    const garder = (t, cles, g, w) => { if (!g) return t; const la = pend(w, cles), r = t.map((x, i) => { const k = cles[i], c = FA.garde[k], q = g[i]; if (!c) return x; if (la > 0) return x * Math.exp(3 * mel(q * cote_(c), TO.entre[k] ? mel(cote_(TO.entre[k]), cote_(TO.sort[k]), q) : q * cote_(TO.sort[k]), la * vient(k, w[i], q))); return q ? x * (c / (1 - c)) ** (3 * q) : x; }), z = r.reduce((a, x) => a + x, 0); return r.map(x => x / z); };
+    // le bord d'une pose qui se perd dans le corps (le haut du bras derrière un avant-bras replié) s'efface à mesure qu'elle arrive, au lieu de se découper sur le ventre
+    const EF = { G: [], D: [] }; for (const [k, [a, b, e]] of Object.entries(D.membre.efface ?? {})) for (const c of "GD") if (rang[c][k] !== undefined) { const o = rang[c][k] * N, l = []; // a, b : du premier au dernier point du bord ; e : jusqu'où il s'efface vers le dedans
+      for (let v = 0; v < n; v++) { let x = 0; if (v >= a && v <= b) x = Math.min(1, (v - a + 1) / 4, (b - v + 1) / 4); else if (v >= c0 && s[v] < 1) { let d = 1e9; for (let i = a; i <= b; i++) d = Math.min(d, Math.hypot(fixe[4 * (o + v)] - fixe[4 * (o + i)], fixe[4 * (o + v) + 1] - fixe[4 * (o + i) + 1])); x = 1 - doux(0, e, d); } if (x > .01) l.push([v, x]); } EF[c].push([k, l]); }
+    // deux doigts serrés sur une image ont entre eux un trait sombre, le contact : quand ils s'écartent, chacun en gardait la moitié, coupée net. membre.ecart : { de, a, bord } : le bord de chaque doigt s'efface quand la fente s'ouvre de « de » à « a » unités de plus que sur l'image ; bord : jusqu'où, de 1 (rien) à 0 (le milieu du doigt)
+    // maille.creux : les creux entre les doigts ; maille.bouts : les bouts de doigt où la maille n'a pas de point au milieu, on s'y arrête. Le signe dit de quel côté du doigt on est, pour que rien ne s'efface en travers
+    const EC = D.membre.ecart, SE = {}, SO_ = EC && new Float32Array(2 * N); if (EC) for (const [k, l] of Object.entries(D.maille.fente ?? {})) { const o = 4 * N * noms.indexOf(k), pris = new Set(l.map(i => i - n)), loin = (a, b) => Math.hypot(fixe[o + 4 * a] - fixe[o + 4 * b], fixe[o + 4 * a + 1] - fixe[o + 4 * b + 1]);
+      SE[noms.indexOf(k)] = D.maille.creux.filter(v => pris.has(v)).flatMap(v => [-1, 1].map(z => { const l = []; for (let i = v + z, x = 1; nu(i) && x > 0; i += z) { if (!pris.has(i)) x = Math.max(0, x - .34); if (D.maille.bouts.some(b => z < 0 && b < v && i < b + 2)) break; let q = v, m = 1e9; for (let j = 1; j < 15 && nu(v - z * j); j++) if (loin(i, v - z * j) < m) m = loin(i, q = v - z * j); l.push([i, q, m, x * Math.min(1, .35 * z * (i - v))]); } return [z, l]; })); }
+    const ecarter = (S, W, I, w, cles) => { S.fill(0); for (const y of I) if (y.length < 6 && SE[y[2]]) { const p = doux(0, .15, y[0]) * doux(0, .08, 1 - w[cles.indexOf(noms[y[2]].replace(/[GD]$/, ""))]); if (p > .001) for (const [z, l] of SE[y[2]]) { let m = 0; for (const [i, j, e, x] of l) { m = Math.max(m, Math.hypot(W[2 * i] - W[2 * j], W[2 * i + 1] - W[2 * j + 1]) - e); const u = EC.bord + (1 - EC.bord) * p * x * doux(EC.de, EC.a, m); if (u > Math.abs(S[i])) S[i] = S[n + i] = z * u; } } } }; // rien dans une pose tenue ; du creux vers le bout : une fente ouverte l'est jusqu'au bout
+    const effacer = (K, KO, cles, w, cote) => { for (const [k, l] of EF[cote]) { const g = doux(0, .5, w[cles.indexOf(k)] ?? 0); if (g) for (const [i, x] of l) for (const v of i < c0 ? [i, n + i, n + c0 + i] : [i]) { K[4 * v + 3] *= 1 - g * x; KO[4 * v + 3] *= 1 - g * x; } } };
+    // deux ordres de peinture : dans le second, le doigt du milieu passe en entier devant ses deux voisins. Il sert aux poses où les doigts se croisent ou se serrent. maille.croise : { image: voix }, le second ordre l'emporte quand la somme des voix, chacune pesée par la part de son image, est positive
+    const F1 = D.maille.F1 ? lis(D.maille.F1, Uint16Array) : [], croise = noms.map(k => D.maille.croise?.[k.replace(/[GD]$/, "")] ?? 0);
+    return { N, F, F1, croise, S: SO_, FO: new Uint16Array(FO), V, K, GA, fixe, LU, eclairer, ...(D.maille.clarte && { clarte: CLR }), images, tisser(q, plus, cote, poids, autre = 0, p, mene) { // la forme du moment, et les images qui la couvrent : [part, pièce, rang]
+      const cles = Object.keys(PIECES[cote]), part = (v, e) => { v = v.map(x => Math.max(0, x) ** e); const s = v.reduce((a, x) => a + x, 0); return v.map(x => x / s); }, w = poids ? part(poids, 1) : parts(q, cles, D.membre.passe), t = garder(poids ? part(cles.map((k, i) => RELAIS[k] ? 0 : poids[i] + cles.reduce((s, n, j) => s + (RELAIS[n]?.image === k ? poids[j] : 0), 0)), D.membre.fondu ?? 3) : parts(q, cles), cles, p?.["garde" + cote], w), l = [0, 0, 0, 0], a = [], J = [mene ?? D.epaule], W = cote === "G" ? V.subarray(0, 2 * N) : V.subarray(2 * N); W.fill(0);
+      for (const [n, k] of Object.entries(RELAIS)) { const i = cles.indexOf(k.image), j = cles.indexOf(n); if (i < 0 || j < 0) continue; const s = w[i] + w[j], u = POSES[n].q[1]; if (s < 1e-5) continue; let x = q[1] + (plus?.[1] ?? 0); cles.forEach((k, h) => { if (h !== i && h !== j) x -= w[h] * POSES[k].q[1]; }); w[i] = s * Math.max(0, Math.min(1, (x / s - u) / (POSES[k.image].q[1] - u))); w[j] = s - w[i]; } // entre ces deux formes, c'est le coude qui décide : la maille reste celle de l'angle du moment
+      cles.forEach((k, j) => { if (w[j] < 1e-5) return; const u = U[cote][k]; for (let i = 0; i < 4; i++) l[i] += w[j] * POSES[k].l[i]; for (let i = 0; i < 2 * N; i++) W[i] += w[j] * u[i]; });
+      l[1] *= 1 + (plus?.[4] ?? 0); let v = mene?.[2] ?? 0; for (let i = 0; i < 4; i++) { v += q[i] + (plus?.[i] ?? 0); a.push(v); J.push([J[i][0] + l[i] * Math.cos(v * RAD), J[i][1] + l[i] * Math.sin(v * RAD)]); }
+      for (let i = 0; i < N; i++) { repere(J, a, l, s[i]); const x = W[2 * i], y = W[2 * i + 1]; if (FA) PE[i] = y; W[2 * i] = R[0] + R[2] * x - R[3] * y; W[2 * i + 1] = R[1] + R[3] * x + R[2] * y; }
+      if (MASSE) MASSE(W, s, p, cote === "G" ? -1 : 1, borne(cles.reduce((v, k, i) => v + w[i] * (D.boule.colle?.[k] ?? 0), 0), 0, 1)); for (const [k, n] of Object.entries(D.maille.habits ?? {})) { const i = cles.indexOf(k), j = cles.indexOf(n); if (i >= 0 && t[i] > 1e-6) t[j] = Math.max(t[j], 1e-3 * t[i]); } const I = cles.map((k, i) => [t[i], PIECES[cote][k], rang[cote][k], POSES[k].abs[0], D.maille.ombres?.[k]]).filter(x => x[0] > 1e-6).sort((x, y) => y[0] - x[0]).slice(0, 3);
+      I.garde = p?.["garde" + cote] ? Math.max(...p["garde" + cote]) : 0; if (TO && p?.["garde" + cote]) { I.tour = pend(w, cles); I.pend = w[cles.indexOf(TO.avec)]; cles.forEach((k, i) => { if (TO.entre[k]) I.garde = Math.max(I.garde, I.tour * doux(0, .03, w[i]) * vient(k, w[i], p["garde" + cote][i])); }); } HB = -1; if (HAB && I.some(x => D.maille.vu[noms[x[2]]])) { HB = I.findIndex(x => x[2] === rang[cote][HAB]); if (HB < 0) { HB = Math.min(I.length, 2); I[HB] = [1e-5, PIECES[cote][HAB], rang[cote][HAB]]; } } for (const [n, k] of Object.entries(RELAIS)) { const i = cles.indexOf(k.image), j = cles.indexOf(n), r = noms.indexOf(n); if (i >= 0 && D.maille.vu[n] && w[j] > 1e-4) { const h = I.findIndex(x => x[2] === rang[cote][k.image]); if (h >= 0) I.R = [h, r, w[j] / (w[i] + w[j])]; } } if (FR) preter(I, cote, w, cote === "G" ? p.poidsD : p.poidsG, p.ecarte); const clos = 1 - doux(...D.maille.ouvre, cles.reduce((s, k, i) => s + w[i] * bee[cote][k], 0)); fermer(W, clos); if (AR) { const part = v => cles.reduce((s, k, i) => s + (v(k) ? w[i] : 0), 0); arrondir(W, (AR.retour ? I.garde : 1) * doux(.5, .95, 4 * part(k => k === AR.avec) * part(k => AR.poses.includes(k)))); } const lc = D.caches?.[cote], ca = lc ? lc.find(c => I.some(x => x[1] === D.pieces[c.image])) : D.cache?.[cote]; if (lc && ca) autre = p["poids" + ca.par]?.[Object.keys(PIECES[ca.par]).indexOf(ca.pose)] ?? 0; const tc = ca && I.find(x => x[1] === D.pieces[ca.image]); if (tc) { I.splice(2); I.push([tc[0] * mel(.3, 1e-4, doux(.95, .999, autre)), D.pieces[ca.habit], noms.indexOf(ca.habit)]); if (LM) I.at(-1).jour = tc[2]; } const o = cote === "G" ? 0 : 4 * N; peser(W, I, K.subarray(o, o + 4 * N), K.subarray(o + 8 * N, o + 12 * N), clos, LUEUR && GA.subarray(3 * o / 4, 3 * o / 4 + 3 * N)); effacer(K.subarray(o, o + 4 * N), K.subarray(o + 8 * N, o + 12 * N), cles, w, cote); if (EC) ecarter(SO_.subarray(o / 4, o / 4 + N), W, I, w, cles); if (BO) border(W, I, K.subarray(o, o + 4 * N), cles.reduce((s, k, i) => s + w[i] * bee[cote][k], 0)); I.J = J; I.a = a[0]; if (D.maille.clarte) I.clarte = cles.reduce((s, k, i) => s + w[i] * CLR[rang[cote][k]], 0); if (D.membre.devant) I.dv = mel(RAC[5], D.membre.devant.fin, borne(cles.reduce((s, k, i) => s + (D.membre.devant.poses.includes(k) ? w[i] : 0), 0), 0, 1)); if (D.sombre?.fondu) I.pli = doux(.1, .6, cles.reduce((s, k, i) => s + w[i] * bee[cote][k], 0));
+      if (DR) { const k = doux(...DR.vient, w[cles.indexOf(DR.pose)] ?? 0), z = (PT ? 24 : 16) * N + (cote === "G" ? 0 : N), r = 4 * N * noms.indexOf(DR.pose + cote) + 1; I.dos = k; if (k > 0) for (let i = 0; i < N; i++) { K[z + i] = 1 - k * (1 - (1 - doux(...DR.devant, s[i])) * (1 - doux(...DR.bas, fixe[r + 4 * i]))); K[o + 8 * N + 4 * i + 3] *= K[z + i]; } }
+      if (eclaire(cote)) { const L = LU.L, z = cote === "G" ? 0 : 4 * N; I.jour = Math.max(...w) < .9995; if (I.jour) { L.fill(0, z, z + 4 * N); const u = cles.map((k, j) => w[j] * (LM.ombre?.[noms[rang[cote][k]]] ?? 1)), S = u.reduce((a, x) => a + x, 0); cles.forEach((k, j) => { if (u[j] < 1e-5) return; const r = rang[cote][k], c = 3 * N * r, h = LM.tient && HAB && D.maille.vu[noms[r]] ? 3 * N * rang[cote][HAB] : -1; for (let i = 0; i < n + c0; i++) { const v = h < 0 ? 1 : fixe[4 * (r * N + i) + 2]; for (let q = 0; q < 3; q++) L[z + 4 * i + q] += u[j] / S * (v < 1 ? v * LU.C[c + 3 * i + q] + (1 - v) * LU.C[h + 3 * i + q] : LU.C[c + 3 * i + q]); } }); for (let i = 0; i < n + c0; i++) L[z + 4 * i + 3] = doux(...LM.depuis, s[i]) * (LM.tient ? 1 - doux(...LM.tient, Math.max(...w)) : 1); } }
+      if (PT) { let a = 0, d = 0, m = 0; const O = n + c0, k = o + 16 * N; for (const i of tour) { a += K[o + 8 * N + 4 * i + 3]; if (s[i] > 1.4) { m++; d += 1 - doux(.7, 1.02, Math.abs(W[2 * i] - D.axe) / largeur(W[2 * i + 1])); } } // plus forte sous le bras qu'au-dessus
+        for (let i = 0; i < N; i++) { const h = i < n ? i : (i - n) % c0, x = W[2 * (O + h)] - W[2 * h], y = W[2 * (O + h) + 1] - W[2 * h + 1]; K[k + 4 * i + 3] = doux(1, 1.5, s[i]) * (h < c0 && (i >= n || i < c0) ? PT.haut + (1 - PT.haut) * doux(-.4, .5, y / (Math.hypot(x, y) || 1)) : 1); }
+        if (CT) { const r = doux(...(CT.pose ?? [.75, 1]), I[0][0]); let z = 0; for (let i = 0; i < N; i++) { const h = i < n ? i : (i - n) % c0, x = h < c0 ? doux(1.1, 1.7, s[i]) * (VS ? VS(I, h, W, cote, o, r) : 1 - r * (CT.cede ? doux(...CT.cede, K[o + 8 * N + 4 * h + 3]) : K[o + 8 * N + 4 * h + 3])) * (1 - doux(...CT.bord, Math.abs(W[2 * h] - D.axe) / largeur(W[2 * h + 1]))) : 0; K[k + 4 * i] = VS ? x : x * (CL ? CL(I, h, W, cote) : 1) * (CT.haut + (1 - CT.haut) * doux(-.6, .6, (W[2 * (O + h % c0) + 1] - W[2 * (h % c0) + 1]) / D.maille.jupe)); if (x > z) z = x; } if (CT.plein) for (let i = c0; i < n; i++) K[k + 4 * i] = K[k + 4 * PB[i]]; if (CT.fondu) { tour.forEach((i, q) => { force[q] = K[k + 4 * i]; }); for (const a of [1, T - 1]) for (let i = 0, q = 0; i < 2 * T; i++) { const l = q, u = tour[l], v = tour[q = (l + a) % T]; force[q] = Math.min(force[q], force[l] + Math.hypot(W[2 * u] - W[2 * v], W[2 * u + 1] - W[2 * v + 1]) / CT.fondu); } z = 0; tour.forEach((i, q) => { K[k + 4 * i] = K[k + 4 * (n + i)] = K[k + 4 * (n + c0 + i)] = force[q]; if (force[q] > z) z = force[q]; }); z = Math.min(1, z); if (CT.plein) for (let i = c0; i < n; i++) K[k + 4 * i] = K[k + 4 * PB[i]]; } I.contact = CT.force * (VS ? +(z > 0) : z) * (CT.poses ? arrive(cles, t) : 1) * (1 - (I.dos ?? 0)); }
+        I.portee = PT.force * doux(...PT.devant, d / m) * doux(.05, .9, 1 - a / T) * (1 - (I.dos ?? 0)); }
+      // l'ombre de contact de Mimo (membre.contactDoux) : { force, large, haut, decale, doux, bord, flanc, teinte }. Entre deux poses, une ombre étroite suit le bord de la main et de l'avant-bras devant le corps ; flanc : la demi-largeur du corps, à chaque hauteur
+      if (CTD) { const r = doux(.75, 1, I[0][0]), k = o + 16 * N, O = n + c0; let z = 0; for (let i = 0; i < N; i++) { const h = i < n ? i : (i - n) % c0, x = h < c0 ? doux(1.1, 1.7, s[i]) * (1 - r * K[o + 8 * N + 4 * h + 3]) * (1 - doux(...CTD.bord, Math.abs(W[2 * h] - D.axe) / flanc(W[2 * h + 1]))) : 0; K[k + 4 * i] = x * (CTD.haut + (1 - CTD.haut) * doux(-.6, .6, (W[2 * (O + h % c0) + 1] - W[2 * (h % c0) + 1]) / D.maille.jupe)); if (x > z) z = x; } I.contact = z; }
+      return I; } };
+  })();
+  // La queue : une grille posée sur son image. Chaque noeud connaît son abscisse le long de l'axe ; plier l'axe emporte la tranche entière, donc les poils tournent avec elle
+  const QU = D.caudale && D.queue && (() => {
+    const { x, y, pas, n: [nx, ny], long, s, cases, axe: A } = D.caudale, lis = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)), S = new Uint16Array(lis(s).buffer), C = lis(cases), N = A.length, V = new Float32Array(3 * nx * ny), T = [], K = 7, de = D.queue.de;
+    for (let j = 0, i = 0; j < ny; j++) for (let k = 0; k < nx; k++, i++) V.set([x + k * pas, y + j * pas, S[i] / 8], 3 * i);
+    for (let j = 0, i = 0; j < ny - 1; j++) for (let k = 0; k < nx - 1; k++, i++) if (C[i >> 3] >> (7 - i % 8) & 1) { const a = j * nx + k; T.push([a, a + 1, a + nx], [a + 1, a + nx + 1, a + nx]); }
+    const loin = t => V[3 * t[0] + 2] + V[3 * t[1] + 2] + V[3 * t[2] + 2]; T.sort((a, b) => loin(a) - loin(b)); // le haut de la queue passe devant sa pointe
+    const U = new Float32Array(3 * N); // pour chaque point de l'axe : son déplacement, puis l'angle de sa tranche
+    return { N, V, F: Uint16Array.from(T.flat()), A, pas: long / (N - 1), plier(q) { // q : l'angle à sept noeuds, de la taille à la pointe
+      const pente = i => i <= 0 ? 0 : i >= K - 1 ? q[K - 1] - q[K - 2] : .5 * (q[i + 1] - q[i - 1]), angle = s => { const u = borne((s - de) / (long - de) * (K - 1), 0, K - 1), i = Math.min(u | 0, K - 2), t = u - i, a = t * t, b = a * t; return (2 * b - 3 * a + 1) * q[i] + (b - 2 * a + t) * pente(i) + (3 * a - 2 * b) * q[i + 1] + (b - a) * pente(i + 1); };
+      let X = 0, Y = 0; for (let i = 0; i < N; i++) { if (i) { const m = angle(40 * (i - .5)), dx = A[i][0] - A[i - 1][0], dy = A[i][1] - A[i - 1][1], c = Math.cos(m), z = Math.sin(m); X += c * dx - z * dy - dx; Y += z * dx + c * dy - dy; } U[3 * i] = X; U[3 * i + 1] = Y; U[3 * i + 2] = angle(40 * i); } return U; } };
+  })();
   // la distance au bord de chaque image de bras, au huitième : elle fait glisser un contour vers l'autre
   function distances(a, l, h, stride, x0, y0) {
     const n = (l + 2) * (h + 2), I = new Float32Array(n), O = new Float32Array(n).fill(1e3), W = l + 2;
@@ -51,16 +195,26 @@ export const Nilo = (() => {
     return (x, y) => { const i = (y + 1) * W + x + 1; return (I[i] - O[i]) * 8; };
   }
   // la posture : les pieds restent plantés, le bassin glisse, le torse penche, le ventre respire
-  const POSTURE = `
+  const FL = D.posture.flotte; // il ne touche pas le sol : le corps entier dérive, les jambes un peu en retard
+  const POSTURE = `${FL ? `
+    uniform vec4 uW; // la dérive du corps, celle des jambes` : ""}
     vec2 tourne(vec2 d, float a) { float c = cos(a), s = sin(a); return vec2(c * d.x - s * d.y, s * d.x + c * d.y); }
-    vec2 posture(vec2 p) {
-      p.y = 2800. - (2800. - p.y) / (1. + uS.z * smoothstep(2800., 2300., p.y)); p.x -= uS.x * smoothstep(2790., 2330., p.y);
-      p = vec2(852., 2350.) + tourne(p - vec2(852., 2350.), -uS.y * smoothstep(2420., 1700., p.y));
-      p.x = 852. + (p.x - 852.) / (1. + uT.w * smoothstep(1150., 1440., p.y) * smoothstep(2640., 2100., p.y)); return p; }`;
-  const FRAGMENT_BRAS = `#version 300 es
+${PO.buste ? `    uniform vec4 uH;
+    float buste(float y) { return 1. - smoothstep(${f(PO.buste[0])}, ${f(PO.buste[1])}, y); }
+    float carrure(vec2 p) { float x = abs(p.x - ${f(AXE)}), l = smoothstep(${f(PO.carrure[0])}, ${f(PO.carrure[1])}, x), a = ${PO.bloc ? `0.` : `smoothstep(${f(PO.carrure[2])}, ${f(PO.carrure[3])}, x)`}; return l * mix(smoothstep(${f(PO.carrure[4])}, ${f(PO.carrure[5])}, p.y), 1., a) * mix(1. - smoothstep(${f(PO.carrure[6])}, ${f(PO.carrure[7])}, p.y), 1., a); }
+` : ""}    vec2 posture(vec2 p) {${FL ? ` p -= mix(uW.xy, uW.zw, smoothstep(${f(FL.jambes[0])}, ${f(FL.jambes[1])}, p.y));` : ""}
+      p.y = ${f(PO.pied)} - (${f(PO.pied)} - p.y) / (1. + uS.z * smoothstep(${f(PO.etend[0])}, ${f(PO.etend[1])}, p.y)); p.x -= uS.x * smoothstep(${f(PO.glisse[0])}, ${f(PO.glisse[1])}, p.y);
+      p = ${v2([AXE, PO.pivot])} + tourne(p - ${v2([AXE, PO.pivot])}, -uS.y * smoothstep(${f(PO.torse[0])}, ${f(PO.torse[1])}, p.y));
+${PO.buste ? `      if (uH != vec4(0.)) { p.y -= uH.x * buste(p.y - uH.x * buste(p.y)); float h = p.x < ${f(AXE)} ? uH.y : uH.z; p.y += h * carrure(p + vec2(0., h * carrure(p)));
+        p.x = ${f(AXE)} + (p.x - ${f(AXE)}) / (1. + uH.w * smoothstep(${f(PO.buste[0])}, ${f(PO.buste[2])}, p.y) * (1. - smoothstep(${f(PO.buste[2])}, ${f(PO.buste[1])}, p.y))); }
+` : ""}      p.x = ${f(AXE)} + (p.x - ${f(AXE)}) / (1. + uT.w * smoothstep(${f(PO.souffle[0])}, ${f(PO.souffle[1])}, p.y) * smoothstep(${f(PO.souffle[2])}, ${f(PO.souffle[3])}, p.y)); return p; }`;
+  const TEINTE = D.membre.teinte; // l'ombre des bras : un gris, ou une couleur
+  const DB = D.maille && D.membre.derriere?.jour; const NUIT = D.sombre; // un pelage clair sur fond sombre : le bord perd la lumière du studio et se resserre, les couleurs ne montent pas ; bord : [flou, de, à, part gardée], pointe : [de, à]
+  const CHAMPS = D.planche.champs; // la forme lisse de chaque bras et le fondu de son épaule, calculés avec l'image
+  const FRAGMENT_BRAS = MA ? null : `#version 300 es
     precision highp float; precision highp int;
     in vec2 v; out vec4 sortie;
-    uniform sampler2D tA, tO; // les bras ; leur distance au bord et leur ombre
+    uniform sampler2D tA, tO${NUIT ? ", tB" : ""}${CHAMPS ? ", tH" : ""}; // les bras ; leur distance au bord et leur ombre
     uniform vec2 uJ[5];  // le squelette du moment
     uniform vec4 uK[15]; // par image : ses articulations, son épaisseur, l'angle qui l'en sépare
     uniform vec4 uA[3], uB[3], uO[3], uZ[3];
@@ -70,28 +224,28 @@ export const Nilo = (() => {
     uniform vec3 relache, ancre; // à la pose de la planche, aucune coupe ; contre le cou, l'épaule ne tourne pas, sauf bras levés
     uniform vec3 uF[6], uP; // par image, les deux bords du pli : celui du haut du bras, celui de l'avant-bras ; uP : le pli du moment
     // le bras vu à la place (i, t) du squelette
-    vec4 couche(vec2 p, int i, float t, float libre, float raide, out float ombre) { // raide : près du pli, chaque os garde sa propre rotation
-      float l = distance(uJ[i], uJ[i + 1]), z = min(.5, 190. / l); vec2 J = mix(uJ[i], uJ[i + 1], t), e = p - J;
-      float champ = 0., net = 0.; vec4 c = vec4(0.); ombre = 0.; vec2 os = (uJ[i + 1] - uJ[i]) / l; // le côté du bras, sans saut au coude
+    ${NUIT ? "float dedans = 0.; // la distance au bord du bras, en huit unités\n    " : ""}vec4 couche(vec2 p, int i, float t, float libre, float raide, out ${TEINTE ? "vec3" : "float"} ombre) { // raide : près du pli, chaque os garde sa propre rotation
+      float l = distance(uJ[i], uJ[i + 1]), z = min(.5, ${f(D.membre.coude)} / l); vec2 J = mix(uJ[i], uJ[i + 1], t), e = p - J;
+      float champ = 0., net = 0.${CHAMPS ? ", rac = 0." : ""}; vec4 c = vec4(0.); ombre = ${TEINTE ? "vec3(0.)" : "0."}; vec2 os = (uJ[i + 1] - uJ[i]) / l; // le côté du bras, sans saut au coude
       if (i < 3) os = mix(os, normalize(uJ[i + 2] - uJ[i + 1]), .5 * (1. - g((1. - t) / z))); if (i > 0) os = mix(os, normalize(uJ[i] - uJ[i - 1]), .5 * (1. - g(t / z))); os = normalize(os); float cote = os.x * e.y - os.y * e.x;
       for (int k = 0; k < 3; k++) { float w = uB[k].w; if (w <= 0.) break; int b = 5 * k + i;
-        float d = uK[b].w; if (i == 0) d *= mix(.5 * mix(1., smoothstep(1452., 1552., p.x), ancre[k]), 1., g(t * l / 230.)); else d += (i == 1 ? 1. - raide : 1.) * .5 * (uK[b - 1].w - uK[b].w) * (1. - g(t / z)); if (i < 3) d += (i == 0 ? 1. - raide : 1.) * .5 * (uK[b + 1].w - uK[b].w) * (1. - g((1. - t) / z));
+        float d = uK[b].w; if (i == 0) d *= mix(.5 * mix(1., smoothstep(${f(D.membre.ancre[0])}, ${f(D.membre.ancre[1])}, p.x), ancre[k]), 1., g(t * l / ${f(D.membre.epaule)})); else d += (i == 1 ? 1. - raide : 1.) * .5 * (uK[b - 1].w - uK[b].w) * (1. - g(t / z)); if (i < 3) d += (i == 0 ? 1. - raide : 1.) * .5 * (uK[b + 1].w - uK[b].w) * (1. - g((1. - t) / z));
         vec2 X = mix(uK[b].xy, uK[b + 1].xy, t) + tourne(e, d) * mix(uK[b].z, uK[b + 1].z, t);
-        vec2 q = (X - uZ[k].xy) / 8., r = clamp(q, vec2(.5), uO[k].zw - .5); vec2 m = texture(tO, (uO[k].xy + r) / vec2(textureSize(tO, 0))).rg; ombre += w * mix(1., m.y, step(distance(q, r), .6));
-        if (uR.y < .5) { float f = (m.x * 255. - 128.) * 1.6 - distance(q, r) * 8.;
+        vec2 q = (X - uZ[k].xy) / 8., r = clamp(q, vec2(.5), uO[k].zw - .5); ${TEINTE ? "vec4" : "vec2"} m = texture(tO, (uO[k].xy + r) / vec2(textureSize(tO, 0)))${TEINTE ? "" : ".rg"}; ombre += w * mix(${TEINTE ? "vec3(1.), m.gba" : "1., m.y"}, step(distance(q, r), .6));
+        if (uR.y < .5) { ${CHAMPS ? "vec2 fo = texture(tH, (uO[k].xy + r) / vec2(textureSize(tH, 0))).rg; rac += w * fo.y; float f = (fo.x * 255. - 128.) * 1.6 - distance(q, r) * 8.;" : "float f = (m.x * 255. - 128.) * 1.6 - distance(q, r) * 8.;"}
           vec2 u = X * uB[k].x + uB[k].yz + .5, h = clamp(u, vec2(-3.), uA[k].zw + 3.); vec4 a = textureLod(tA, (uA[k].xy + h) / vec2(textureSize(tA, 0)), log2(max(uR.w * uB[k].x, .01)) - .35); if (distance(u, h) > .5) a = vec4(0.);
           float lim = 60.; if (i < 2) { vec3 P = uF[2 * k + i]; float relax = libre * relache[k] + (i == 1 ? 60. * smoothstep(.85, 1., t) : 0.); if (libre < .5) relax = min(0., (-20. - dot(p - uJ[1], normalize(uJ[1] - uJ[0]))) / 10.);
-            if (P.z != 0.) lim = (P.z - dot(P.xy, X) + (i == 0 ? 6. + 26. * (1. - smoothstep(.36, .56, t)) : 8.) + 55. * (a.g - .17 * a.a)) / 8. + relax;
+            if (P.z != 0.) lim = (P.z - dot(P.xy, X) + (i == 0 ? 6. + 26. * (1. - smoothstep(.36, .56, t)) : 8.) + ${f(D.membre.poil[0])} * (a.g - ${f(D.membre.poil[1])} * a.a)) / 8. + relax;
             else if (uZ[k].z != 0.) lim = (mix(abs(uZ[k].z), uZ[k].w, i == 0 ? smoothstep(.6, 1., t) : 1.) + 8. - cote * sign(uZ[k].z)) / 8. + relax; }
-          champ += w * min(a.a + f / 8., lim); c += w * a * clamp(lim, 0., 1.); if (k == 0) net = a.a * clamp(lim, 0., 1.); } }
-      float al = mix(clamp(champ, 0., 1.), net, smoothstep(.9, .99, uB[0].w)); if (al < .008 || c.a < .003) return vec4(0.);
+          champ += w * min(a.a + f / ${f(D.membre.bord ?? 8)}, lim); c += w * a * clamp(lim, 0., 1.); if (k == 0) net = a.a * clamp(lim, 0., 1.); } }
+      ${NUIT ? "dedans = max(dedans, champ); " : ""}float al = mix(clamp(champ, 0., 1.)${CHAMPS ? " * clamp(rac, 0., 1.)" : ""}, net, smoothstep(.9, .99, uB[0].w)); if (al < .008 || c.a < .003) return vec4(0.);
       return vec4(min(c.rgb / c.a, vec3(1.)) * al, al);
     }
     void main() {
-      vec2 p = posture(v); if (uR.x < 0.) p.x = 1704. - p.x;
+      vec2 p = posture(v)${NUIT ? ", corps = p" : ""}; if (uR.x < 0.) p.x = ${f(2 * AXE)} - p.x;
       // la place le long du bras : le point du squelette le plus proche, sans saut d'un os à l'autre
-      float ds[4], ts[4], dm = 1e9, s = 0., po = 0., ombre, dessous;
-      for (int i = 0; i < 4; i++) { vec2 D = uJ[i + 1] - uJ[i], e = p - uJ[i]; float t = clamp(dot(e, D) / dot(D, D), 0., 1.); ts[i] = t; ds[i] = length(e - t * D) - (i == 0 ? 0. : i == 1 ? 130. * smoothstep(0., .45, t) : 130.); dm = min(dm, ds[i]); } // replié, l'avant-bras passe devant
+      float ds[4], ts[4], dm = 1e9, s = 0., po = 0.${TEINTE ? "; vec3" : ","} ombre, dessous;
+      for (int i = 0; i < 4; i++) { vec2 D = uJ[i + 1] - uJ[i], e = p - uJ[i]; float t = clamp(dot(e, D) / dot(D, D), 0., 1.); ts[i] = t; ds[i] = length(e - t * D) - (i == 0 ? 0. : i == 1 ? ${f(D.membre.epais)} * smoothstep(0., .45, t) : ${f(D.membre.epais)}); dm = min(dm, ds[i]); } // replié, l'avant-bras passe devant
       for (int i = 0; i < 4; i++) { float w = exp((dm - ds[i]) / 24.); s += w * (float(i) + ts[i]); po += w; }
       s /= po; int i = min(int(s), 3); float t = s - float(i);
       // au pli, le bord de l'avant-bras sépare les deux : devant l'avant-bras, derrière lui le haut du bras
@@ -100,70 +254,187 @@ export const Nilo = (() => {
       if (uR.y > .5) { sortie = vec4(vec3(ombre), 1.); return; }
       if (raide > 0. && i == 1 && c.a < .995) c += (1. - c.a) * raide * couche(p, 0, ts[0], 0., 1., dessous);
       if (c.a < .003) discard; float al = c.a;
-      c.rgb = mix(c.rgb, (c.rgb * 1.08 + vec3(.018, .020, .030) * al) * mix(.5, 1., smoothstep(.25, 1., al)), uR.z);
+      ${NUIT ? `if (uR.z > 0.) { float t = texture(tB, corps / vec2(${f(L)}, ${f(H)})).a, e = mix(smoothstep(${f(NUIT.pointe[0])}, ${f(NUIT.pointe[1])}, al), al, t); c.rgb *= e / al * mix(${f(NUIT.bord[3])}, 1., max(t, smoothstep(0., ${f(NUIT.bras)}, dedans))); al = e; }` : "c.rgb = mix(c.rgb, (c.rgb * 1.08 + vec3(.018, .020, .030) * al) * mix(.5, 1., smoothstep(.25, 1., al)), uR.z);"}
       sortie = vec4(min(c.rgb, vec3(al)), al);
     }`;
+  const VU = i => LUEUR ? `clamp(t${i}.w, 0., 1.)` : `t${i}.w`; // au creux d'un doigt, une image s'efface avant de se retourner
+  const CLAIR = D.clair; // un pelage clair : sur fond sombre, ni ses couleurs ne montent ni ses pointes ne s'éteignent, leur transparence a été lue sur une planche au fond sombre ; le grain laissé par la compression autour de lui est effacé
+  const RAC = MA && D.membre.racine, SOMMET_MAILLE = MA && `#version 300 es
+    precision highp float; layout(location = 0) in vec2 a; layout(location = 1) in vec4 b; layout(location = 2) in vec4 c; layout(location = 3) in vec4 d; layout(location = 4) in float e; layout(location = 5) in vec4 k;${RAC ? " layout(location = 6) in float s; uniform vec4 uEp; uniform vec2 uHa[4]; out vec4 h01; out vec3 h2;" : ""}${LUEUR ? " layout(location = 6) in vec3 g;" : ""}${D.membre.ecart ? " layout(location = 7) in float o; out float cote;" : ""}
+    uniform vec4 uVue, uT, uS; uniform vec3 uA[3], uF; out vec4 t0, t1, t2, part; out vec3 corps${LUEUR ? ", gain" : ""}; // uA : la place de chaque image et son échelle ; uF : côté, taille de la feuille ; t : le point lu, son bord ; part : celle de chaque image, la force de l'ombre
+    ${POSTURE}
+    ${DR ? "layout(location = 11) in float dv; out float devant;\n    " : ""}${D.sombre?.fondu ? "layout(location = 6) in float e2; uniform float uPl;\n    " : ""}${LM ? "layout(location = 7) in vec3 l0; layout(location = 8) in vec3 l1; layout(location = 9) in vec3 l2; layout(location = 10) in vec4 l; uniform float uJour; out vec3 j0, j1, j2; // l0, l1, l2 : la lumière de chaque image ; l : celle du moment, et combien elle compte\n    " : ""}${LR ? "out vec3 ja; // la clarté de chaque image, une fois éclairée\n    " : ""}vec4 lit(vec4 m, vec3 A) { return vec4((A.xy + m.xy * A.z) / uF.yz, m.zw); }
+    void main() {
+      vec2 p = a; if (uF.x < 0.) p.x = ${f(2 * AXE)} - p.x; vec2 v = p; for (int i = 0; i < 4; i++) v += p - posture(v); // la posture, prise à l'envers
+      ${DR ? "devant = dv; " : ""}${RAC ? `p = ${v2(D.epaule)} + tourne(a - uEp.xy, -uEp.z); if (uF.x < 0.) p.x = ${f(2 * AXE)} - p.x; h01 = vec4(uHa[0] + b.xy / 8., uHa[1] + c.xy / 8.) / uHa[3].xyxy; h2 = vec3((uHa[2] + d.xy / 8.) / uHa[3], s + min(0., dot(a - uEp.xy, vec2(cos(uEp.w), sin(uEp.w)))) / 100.${D.membre.devant ? ` * (1. - smoothstep(1., 1.4, s))` : ``}); // la place du corps sous le bras, avec la boule qui tourne et penche ; ce qui est derrière l'épaule, en centaines d'unités, ne se voit pas dehors
+      ` : ""}${D.mene ? LUM.slice(1) + " " : ""}part = k;${LUEUR ? " gain = g;" : ""}${D.membre.ecart ? " cote = o;" : ""} t0 = lit(b, uA[0]); t1 = lit(c, uA[1]); t2 = lit(d, uA[2]); corps = vec3(p / vec2(${f(L)}, ${f(H)}), ${D.sombre?.fondu ? "mix(e, e2, uPl)" : "e"});${D.mene ? "" : LUM} gl_Position = vec4((v.x - uVue.x) / uVue.z * 2. - 1., 1. - (v.y - uVue.y) / uVue.w * 2., 0., 1.);
+    }`, FRAGMENT_MAILLE = MA && `#version 300 es
+    precision highp float; in vec4 t0, t1, t2, part; in vec3 corps${LUEUR ? ", gain" : ""};${D.membre.ecart ? " in float cote;" : ""} out vec4 sortie; uniform sampler2D tA${NUIT || RAC ? ", tB" : ""}${RAC ? ", tH; in vec4 h01; in vec3 h2; uniform vec3 uR" + (D.maille.clarte ? "; uniform vec4 uL" : "") + (D.membre.devant ? "; uniform float uDv" : "") + "" : ""}; uniform vec3 uP, uN;${DR ? " in float devant; uniform float uDos;" : ""}${LM ? " in vec3 j0, j1, j2;" : ""}${LR ? ` in vec3 ja; vec4 jour(vec4 c, vec3 j, float a) { vec3 r = c.rgb * j; float k = dot(j, vec3(.299, .587, .114)), m = a * c.a, e = dot(r, vec3(.299, .587, .114)) - m; return vec4(k > 1. && e > 0. ? r * (m + e / (1. + ${f(LR)} * (k - 1.) * (k - 1.))) / (m + e) : r, c.a); }` : ""} // uP : la part de chaque image ; uN : le flou qui isole les poils, ce que le mélange leur rend, fond sombre
+    void main() {
+      vec4 c = ${VU(0)} * texture(tA, t0.xy, -.35);${LR ? " c = jour(c, j0, ja.x);" : LM ? " c.rgb *= j0;" : ""}
+      if (uP.y > 0.) { // les teintes se mêlent ; les poils, eux, gardent leur netteté au lieu de s'effacer l'un dans l'autre
+        vec3 w = part.xyz; vec4 m = ${LR ? "jour(" : ""}${VU(0)} * textureLod(tA, t0.xy, uN.x)${LR ? ", j0, ja.x)" : LM ? " * vec4(j0, 1.)" : ""}, b = w.x * m, d = w.x * (c - m); m = ${LR ? "jour(" : ""}${VU(1)} * textureLod(tA, t1.xy, uN.x)${LR ? ", j1, ja.y)" : LM ? " * vec4(j1, 1.)" : ""}; b += w.y * m; d += w.y * (${LR ? "jour(" : ""}${VU(1)} * texture(tA, t1.xy, -.35)${LR ? ", j1, ja.y)" : LM ? " * vec4(j1, 1.)" : ""} - m);
+        if (uP.z > 0.) { m = ${LR ? "jour(" : ""}${VU(2)} * textureLod(tA, t2.xy, uN.x)${LR ? ", j2, ja.z)" : LM ? " * vec4(j2, 1.)" : ""}; b += w.z * m; d += w.z * (${LR ? "jour(" : ""}${VU(2)} * texture(tA, t2.xy, -.35)${LR ? ", j2, ja.z)" : LM ? " * vec4(j2, 1.)" : ""} - m); }
+        c = b + d * mix(1., inversesqrt(dot(w, w)), uN.y); c.a = clamp(c.a, 0., 1.); ${D.membre.franc ? `c.rgb = clamp(c.rgb, vec3(0.), c.a * mix(min(vec3(1.), b.rgb / max(b.a, .004)), vec3(1.), smoothstep(.3, 1., c.a))); // un poil presque transparent garde la teinte du pelage, sans blanchir
+        float n = mix(c.a, smoothstep(.2, .8, c.a), smoothstep(0., .25, 1. - max(w.x, max(w.y, w.z)))); c *= n / max(c.a, .003); } // entre deux images, le bord passe de l'un à l'autre au lieu de rester à demi transparent` : `c.rgb = clamp(c.rgb, 0., c.a); }`}
+      ${RAC && D.maille.clarte ? `c.rgb *= mix(1., uL.w / max(dot(uP.y > 0. ? part.xyz : vec3(1., 0., 0.), uL.xyz), .01), smoothstep(.8, 1.3, h2.z)); ` : ``}${RAC ? `{ float b = 0.; for (int j = 0; j < 4; j++) b += .25 * textureLod(tB, corps.xy + ${f(RAC[1])} * vec2(j < 2 ? -1. : 1., j == 0 || j == 3 ? -1. : 1.) / vec2(${f(L)}, ${f(H)}), ${f(RAC[0])}).a;
+        float joint = mix(1. - smoothstep(${f(RAC[2])}, ${f(RAC[3])}, b), 1., smoothstep(${f(RAC[4])}, ${D.membre.devant ? `uDv` : f(RAC[5])}, h2.z)) * smoothstep(-.5, -.15, h2.z); c *= dot(uP.y > 0. ? part.xyz : vec3(1., 0., 0.), mix(vec3(joint), vec3(texture(tH, h01.xy).b, texture(tH, h01.zw).b, texture(tH, h2.xy).b), uR)); }
+      ` : ""}c *= part.w;${D.membre.ecart ? ` c *= 1. - smoothstep(${f(D.membre.ecart.bord)}, 1., abs(cote));` : ""}${LUEUR ? " c.rgb *= gain;" : ""} float al = c.a; if (al < .003) discard;
+      ${CLAIR ? "" : NUIT ? `if (uN.z > 0.) { float t = texture(tB, corps.xy).a, e = mix(smoothstep(${f(NUIT.pointe[0])}, ${f(NUIT.pointe[1])}, al), al, t); c.rgb *= e / al * mix(${f(NUIT.bord[3])}, 1., max(t, smoothstep(0., ${f(NUIT.bras)}, corps.z))); al = e; }`.replace("max(t, ", NUIT.fondu ? `max(smoothstep(${f(NUIT.bord[1])}, ${f(NUIT.bord[2])}, textureLod(tB, corps.xy, ${f(NUIT.bord[0])}).a), ` : "max(t, ") : "if (uN.z > 0.) c.rgb = (c.rgb * 1.08 + vec3(.018, .020, .030) * al) * mix(.5, 1., smoothstep(.25, 1., al));"}
+      sortie = vec4(min(c.rgb, vec3(al)), al);${DR ? " if (uDos > 0.) sortie *= uDos < 1.5 ? devant : (1. - devant) / max(1. - devant * al, .001);" : ""}
+    }`, FRAGMENT_JUPE = MA && `#version 300 es
+    precision highp float; in vec4 t0, t1, t2, part; in vec3 corps; out vec4 sortie; uniform sampler2D tO;${PT ? `\n    uniform vec4 uPT;` : ""}${CTD ? `\n    uniform float uCT;` : ""}
+    void main() { ${CTD ? `if (uCT > 0.) { float q = 1. - smoothstep(0., ${f(CTD.large)}, -corps.z); sortie = vec4(vec3(1.), 1. - uCT * part.x * q * q); return; } ` : ""}${CT ? `if (uPT.w < 0.) { float q = 1. - smoothstep(${CT.depuis ? f(-CT.depuis) : "0."}, ${f(CT.large)}, -corps.z); ${CT.net ? "sortie = vec4(1., 1., 1., 1. + uPT.w * part.x * q * q);" : "sortie = vec4(mix(vec3(1.), uPT.rgb, -uPT.w * part.x * q * q), 1.);"} return; } ` : ""}${PT ? `if (uPT.w > 0.) { float q = 1. - smoothstep(0., ${f(PT.flou)}, -corps.z); sortie = vec4(mix(vec3(1.), uPT.rgb, uPT.w * part.w * q * q), 1.); return; } ` : ""}vec3 w = part.xyz; vec3 o = w.x * texture(tO, t0.xy).${TEINTE ? "gba" : "ggg"} + w.y * texture(tO, t1.xy).${TEINTE ? "gba" : "ggg"} + w.z * texture(tO, t2.xy).${TEINTE ? "gba" : "ggg"}; ${D.membre.dessous ? `{ float e = max(1. + min(corps.z, 0.) / ${f(D.membre.dessous.porte)}, 0.); o += (1. - w.x - w.y - w.z) * (1. - ${v3(D.membre.dessous.teinte.map(x => 1 - x))} * e * e); } ` : ""}sortie = vec4(mix(vec3(1.), o, part.w * (1. - smoothstep(${D.maille.fondu ? D.maille.fondu.map(f).join(", ") : ".85, 1."}, -corps.z))), 1.); }`;
   // La parole : sept bouches ouvertes de la planche, trois mêlées au plus. Chacune est ramenée aux lèvres du moment avant d'être mêlée.
-  const FORMES = ["pressee", "rentree", "large", "moyenne", "grande", "ronde", "ou", "langue", "rire"], IMAGES = FORMES.slice(2).map(n => D.levres[n]);
+  const FORMES = ["pressee", "rentree", "large", "moyenne", "grande", "ronde", "ou", "langue", "rire", ...(D.levres.entrouverte ? ["entrouverte"] : [])], NF = FORMES.length, VUES = FORMES.flatMap((n, i) => D.levres[n] ? [i] : []), IMAGES = VUES.map(i => D.levres[FORMES[i]]), DENTS = D.rangees; // DENTS : deux rangées à part, l'une tient à la tête, l'autre à la mâchoire
+  // VUES : le rang de chaque bouche qui a une image
+  const NI = D.parler.images ?? 3;
   function levres(p, repos) { // repos : la ligne de la bouche quand il ne parle pas
-    const w = p.levres, I = new Float32Array(48), R = new Float32Array(12), P = new Float32Array(12), M = [0, 0, 0, 0], m = [0, 0, 0, 0, 0, 0, 0, 0], [, , fl, fh] = D.planche.bouches;
-    const o = IMAGES.map((_, k) => [Math.max(w[k + 2], 0), k]).sort((a, b) => b[0] - a[0]), seuil = o[3][0], g = o.slice(0, 3).map(([v, k]) => [v - seuil, k]); // la quatrième s'efface d'elle-même
-    const tot = g.reduce((a, b) => a + b[0], 0), plein = Math.min(o.reduce((a, b) => a + b[0], 0), 1), f = tot > 0 ? plein / tot : 0, a = Math.max(w[0], 0), b = Math.max(w[1], 0), reste = 1 - plein, z = a + b > reste ? reste / (a + b) : 1;
+    const w = p.levres, I = new Float32Array(16 * NI), R = new Float32Array(4 * NI), P = new Float32Array(4 * NI), F = new Float32Array(3 * NI), M = [0, 0, 0, 0], N = [0, 0, 0, 0], m = [0, 0, 0, 0, 0, 0, 0, 0], [, , fl, fh] = D.planche.bouches;
+    let DE = [0, 0];
+    const o = IMAGES.map((_, k) => [Math.max(w[VUES[k]], 0), k]).sort((a, b) => b[0] - a[0]), seuil = o[NI]?.[0] ?? 0, g = o.slice(0, NI).map(([v, k]) => [v - seuil, k]); // la quatrième s'efface d'elle-même
+    const tot = g.reduce((a, b) => a + b[0], 0), plein = Math.min(o.reduce((a, b) => a + b[0], 0), 1), f = tot > 0 ? plein / tot : 0, a = Math.max(w[0], 0), b = DENTS && D.levres.rentree ? 0 : Math.max(w[1], 0), reste = 1 - plein, z = a + b > reste ? reste / (a + b) : 1;
     const c = reste > .001 ? [1 - (a + b) * z / reste, a * z / reste, b * z / reste] : [0, 1, 0]; [repos, D.fermees.pressee, D.fermees.rentree].forEach((l, i) => l.forEach((v, j) => m[j] += v * c[i]));
     if (p.moue) { const k = 1 - 1.1 * p.moue; m[2] += .42 * (1 - k) * m[4]; for (let i = 4; i < 8; i++) m[i] *= k; } // sérieux : la ligne de la bouche s'aplatit
-    m[0] *= reste; m[1] *= reste;
-    g.forEach(([v, k], i) => { const q = IMAGES[k], s = v * f, [X, Y, l, h] = q.p; M[0] += s * q.l[0]; M[1] += s * q.l[1]; M[2] += s * q.j; M[3] += s; m[0] += s * q.m[0]; m[1] += s * q.m[1]; I.set([...q.m, ...q.h, ...q.b, q.l[0], q.l[1], q.j, s], i * 16); R.set(q.r, i * 4); P.set([X / fl, Y / fh, l / fl, h / fh], i * 4); });
-    m[1] *= 1 + p.tire; return { m, M, I, R, P };
+    if (DI.eleve && p.tire < 0) { const k = 1 + 1.4 * p.tire; m[2] += .42 * (1 - k) * m[4]; for (let i = 4; i < 8; i++) m[i] *= k; }
+    const ferme = m[1]; m[0] *= reste; m[1] *= reste;
+    if (DI.langue && tot > 0) { const L = DI.langue, basse = i => i === 3 || i === 4 || i === 8 || i === 5 && L.hauts[3] > 0, part = c => g.reduce((s, [v, k]) => s + (c(VUES[k]) ? v : 0), 0) / tot, x = part(i => i === 7), h = doux(L.monte[0], L.monte[1], x), b = part(basse), y = 1 - x - b, haut = i => L.hauts[i === 3 ? 0 : i === 4 ? 1 : i === 5 ? 3 : 2], T = b > 0 ? g.reduce((s, [v, k]) => s + (basse(VUES[k]) ? v * haut(VUES[k]) : 0), 0) / tot / b : 0; g.forEach(([, k], i) => { const q = VUES[k]; F.set(q === 7 ? [1.05 * (1 - h * (L.monte[2] ?? 1)), 2, 1] : [L.cache * Math.max(doux(0, .7, y), h), +basse(q), basse(q) ? (1 - haut(q)) / (1 - T) : 1], 3 * i); }); }
+    if (D.dents && tot > 0) DE = g.reduce((a, [v, k]) => a.map((x, i) => x + v / tot * IMAGES[k].d[i]), DE);
+    g.forEach(([v, k], i) => { const q = IMAGES[k], s = v * f, [X, Y, l, h] = q.p; M[0] += s * q.l[0]; M[1] += s * q.l[1]; M[2] += s * q.j; M[3] += s; m[0] += s * q.m[0]; m[1] += s * q.m[1]; I.set([...q.m, ...q.h, ...q.b, q.l[0], q.l[1], q.j, s], i * 16); R.set(q.r, i * 4); P.set([X / fl, Y / fh, l / fl, h / fh], i * 4); if (DENTS) { N[0] += s * (q.m[2] + q.b[0]); N[1] += s * (q.b[0] - q.h[0]); N[2] += s * (IMAGES[k] === D.levres.rentree); N[3] += s * q.d; } });
+    if (DI.sons && !DI.facon?.courbe) { const k = Math.min(1, m[1] / ferme); for (let i = 4; i < 8; i++) m[i] *= k ** (i - 2); }
+    if (DI.milieu !== undefined) { let r = 0, y = 0, n = 0; o.forEach(([v, k]) => { n += v; if (VUES[k] === 5 || VUES[k] === 6) { const q = IMAGES[k]; r += v; y += v * (q.m[2] + .5 * (q.h[0] + q.b[0])); } }); if (r > 0) { const c = doux(.35, .85, r / n) * plein; m[2] = mel(m[2], y / r, c); for (let i = 3; i < 8; i++) m[i] *= 1 - c; m[1] *= 1 - DI.milieu * c * (1 - p.ouvre); } }
+    m[1] *= 1 + p.tire; if (DENTS) { const y = m[2]; N[0] = y + (N[0] - y * M[3]) * p.ouvre + DENTS.bas.montre * M[3] - N[3]; if (DI.sons) N[0] += Math.max(0, -p.coins) + 16 * p.moue; N[1] *= p.ouvre; } return { m, M, I, R, P, N, F, DE, pince: DI.pince ? doux(.02, .14, 1 - m[1] / repos[1]) : 0 };
   }
-  const NU = D.levres.nu, BOUCHE = `
+  const NU = D.levres.nu, DI = D.parler, BOUCHE = `
     uniform sampler2D tM;
-    uniform vec4 uM;     // lèvre du haut, lèvre du bas, descente du menton, part des bouches ouvertes
-    uniform vec4 uQ[12]; // les trois bouches : coins, courbe du haut, courbe du bas, lèvres et part
-    uniform vec4 uX[3], uY[3]; // leur place dans le dessin et dans la feuille
-    uniform vec3 uL;     // ouverture, coins relevés, finesse de l'image
+${DI?.eleve ? `    uniform float uMo; // de combien monte la bouche de surprise
+` : ``}    uniform vec4 uM;     // lèvre du haut, lèvre du bas, descente du menton, part des bouches ouvertes
+    uniform vec4 uQ[${4 * NI}]; // les trois bouches : coins, courbe du haut, courbe du bas, lèvres et part
+    uniform vec4 uX[${NI}], uY[${NI}];${DI.langue ? ` uniform vec3 uLa[${NI}];` : ``}${DI.pince ? ` uniform float uPi;` : ``}${D.dents ? ` uniform vec2 uDe;` : ``} // leur place dans le dessin et dans la feuille
+    uniform vec3 uL;     // ouverture, coins relevés, finesse de l'image${DENTS ? `
+    uniform vec4 uRa;     // la hauteur de la rangée du bas, l'ouverture au milieu, la part des f et des v, la finesse des dents
+    vec4 rangee(vec2 z, const in vec4 p) { return min(z.x, z.y) > 0. && max(z.x, z.y) < 1. ? textureLod(tM, (p.xy + z * p.zw) / ${v2(D.planche.bouches.slice(2))}, uRa.w) : vec4(0.); }` : ""}
     float courbe(float u, vec4 m, vec4 c) { return m.z + m.w * u + c.x * pow(max(1. - u * u, 0.), c.y) * (1. + u * (c.z + c.w * u)); }`;
-  const PARLER = `
-      vec4 dire = vec4(0.); float suit = 1., releve = 0.; // suit : le pelage du héros suit la ligne de la bouche, tant qu'elle est presque fermée
-      if (uM.w > .001 && abs(q.x - uB[0]) < 560. && q.y > 860. && q.y < 1700.) {
-        float w = (q.x - uB[0]) / uB[1]; releve = uL.y * min(w * w, 1.5) * exp(-pow((q.y - 1090.) / 190., 2.)); q.y += releve;
-        float uc = clamp(w, -1., 1.), y0 = bouche(uB, uc), hk[3], bk[3], h = 0., b = 0., dehors = max(abs(w) - 1., 0.) * uB[1], mince = .3 + .7 * sqrt(max(1. - uc * uc, 0.)), axe = exp(-pow((q.x - 850.) / 330., 2.)), pres = 1. - smoothstep(0., 150., dehors), part = mix(smoothstep(1050., 1120. + 1.7 * uM.z, q.y), 1., 1. - smoothstep(0., 60., dehors));
-        for (int i = 0; i < 3; i++) { hk[i] = courbe(uc, uQ[4 * i], uQ[4 * i + 1]); bk[i] = courbe(uc, uQ[4 * i], uQ[4 * i + 2]); h += uQ[4 * i + 3].w * hk[i]; b += uQ[4 * i + 3].w * bk[i]; }
-        h = y0 + (h - y0 * uM.w) * uL.x; b = max(y0 + (b - y0 * uM.w) * uL.x, h);
-        float lh = h - q.y, lb = q.y - b, eh = uM.x * mince, eb = uM.y * mince, men = uM.z * uL.x, t = clamp((q.y - h) / max(b - h, .5), 0., 1.), trou = smoothstep(0., 5., min(-lh, -lb)), somme = 0.;
-        // loin des lèvres, les coins ne tirent plus le pelage à la verticale
-        float doux = smoothstep(0., 34., max(lh, lb)) * smoothstep(.86, .93, abs(uc)), ub = sign(uc) * .9, H = h, B = b, HK[3] = hk, BK[3] = bk;
-        if (doux > 0.) { float hb = 0., bb = 0., yb = bouche(uB, ub); for (int i = 0; i < 3; i++) { float a = courbe(ub, uQ[4 * i], uQ[4 * i + 1]), z = courbe(ub, uQ[4 * i], uQ[4 * i + 2]); hb += uQ[4 * i + 3].w * a; bb += uQ[4 * i + 3].w * z; HK[i] = a; BK[i] = z; }
-          hb = yb + (hb - yb * uM.w) * uL.x; bb = max(yb + (bb - yb * uM.w) * uL.x, hb); for (int i = 0; i < 3; i++) { HK[i] = hk[i] + (HK[i] - hb - hk[i] + h) * doux; BK[i] = bk[i] + (BK[i] - bb - bk[i] + b) * doux; } }
-        for (int i = 0; i < 3; i++) { vec4 m = uQ[4 * i], e = uQ[4 * i + 3]; if (e.w < .002) continue;
-          float dx = m.x + uc * m.y - uB[0] - uc * uB[1], dv = max(max(lh - eh, lb - eb), 0.), X = q.x + dx * (1. - smoothstep(0., max(90., 2.4 * abs(dx)), dehors)) * exp(-dv * dv / 14400.), Y, a = e.x * mince, z = e.y * mince;
-          if (lh > 0.) Y = lh < eh ? HK[i] - lh * a / eh : q.y + pres * (HK[i] - a - h + eh) * chute((lh - eh) / 150.);
-          else if (lb > 0.) Y = lb < eb ? BK[i] + lb * z / eb : q.y + mix((e.z - men) * axe * part, BK[i] + z - b - eb, pres * chute((lb - eb) / 420.));
+  // la langue se reconnaît à sa couleur : à ce que le rouge a de plus que le vert (Ouma) ; langue.seuils : le fond de cette bouche est rouge sombre et sa lèvre pâle, il faut aussi assez de vert. langue.ombre : le haut de la langue du « l », noyé dans l'ombre de la lèvre, n'est pas montré : son bout serait plat
+  const ROSE = (q, net) => { const S = DI.langue?.seuils, z = S ? S.map(f) : []; return !S ? (net ? `smoothstep(mix(-.045, .03, net), mix(0., .11, net), ${q}.r - ${q}.g)` : `smoothstep(-.045, 0., ${q}.r - ${q}.g)`) : (net ? `(smoothstep(mix(${z[0]}, ${z[2]}, net), mix(${z[1]}, ${z[3]}, net), ${q}.g)` : `(smoothstep(${z[0]}, ${z[1]}, ${q}.g)`) + ` * smoothstep(${z[4]}, ${z[5]}, ${q}.r - ${q}.g))`; };
+  // Les coins, seconde façon (D.parler.eventail et D.parler.sons ; d'après Mimo) : hors de la bouche, un point suit le point du contour le plus proche. Compté à la verticale, le contour d'une bouche ronde tombe d'un coup dans les derniers pixels : la lèvre était coupée net, et l'ombre du coin s'étirait au-dessus
+  const CONTOUR = DI.eventail && DI.sons ? `
+    float bouche(const in float c[8], float u);
+    float ligne(float u, int k) { float s = 0., y = bouche(uB, u); for (int i = 0; i < ${NI}; i++) { float p = uQ[4 * i + 3].w; if (p > .002) s += p * courbe(u, uQ[4 * i], uQ[4 * i + k]); } return y + (s${DI.eleve ? ` + uMo` : ``} - y * uM.w) * uL.x; } // la lèvre du haut (1) ou celle du bas (2), telle qu'elle est mêlée
+    float cote(float u, float y, int k) { return k == 1 ? ligne(u, 1) - y : y - ligne(u, 2); }` : "", COINS = `
+        float lh0 = lh, lb0 = lb, h0 = h, b0 = b, u = uc, l = max(lh, lb), ecart = 0., serree = 0., HK[${NI}] = hk, BK[${NI}] = bk;${DI.langue ? ` vec4 basse = vec4(0.), haute = vec4(0.); float poids = 0.; // la langue : celle qui repose au fond, celle du « l »` : ``}
+        for (int i = 0; i < ${NI}; i++) serree += uQ[4 * i + 3].w * step(uQ[4 * i].y, .6 * B0[1]); // la part des bouches rondes
+        if (l > 0. && abs(w) > .5 && dehors < 150.) { int k = lh > 0. ? 1 : 2; float s = sign(w), g = .5, d = 1., fg = cote(s * g, q.y, k), fd = cote(s, q.y, k), v = .5; // v : là où l'horizontale croise le contour
+          if (fg < 0. && fd > 0.) { for (int j = 0; j < 5; j++) { float x = .5 * (g + d), e = cote(s * x, q.y, k); if (e < 0.) { g = x; fg = e; } else { d = x; fd = e; } } v = g - fg * (d - g) / max(fd - fg, .01); }
+          float dh = (abs(w) - v) * uB[1]; u = s * mix(min(abs(w), 1.), v, l * l / (l * l + dh * dh + .01) * (1. - smoothstep(60., 150., dehors))); ecart = s * (abs(w) - abs(u)) * uB[1];
+          h = ligne(u, 1); b = max(ligne(u, 2), h); lh = h - q.y; lb = q.y - b; l = length(vec2(ecart, max(lh, lb))); mince = (.3 + .7 * sqrt(max(1. - u * u, 0.))) * smoothstep(0., .05, 1. - abs(u)); eh = uM.x * mince; eb = uM.y * mince;
+          for (int i = 0; i < ${NI}; i++) if (uQ[4 * i + 3].w > .002) { HK[i] = courbe(u, uQ[4 * i], uQ[4 * i + 1]); BK[i] = courbe(u, uQ[4 * i], uQ[4 * i + 2]); } }
+        for (int i = 0; i < ${NI}; i++) { vec4 m = uQ[4 * i], e = uQ[4 * i + 3]; if (e.w < .002) continue;
+          float dx = m.x + u * m.y - uB[0] - u * uB[1], dv = max(max(lh - eh, lb - eb), 0.), X = q.x + dx * (1. - smoothstep(0., max(90., 2.4 * abs(dx)), dehors)) * exp(-dv * dv / 14400.), Y;
+          if (l > 0.) { bool sur = lh > lb; float k = sur ? (e.x * mince - eh) / max(l, eh) : (e.y * mince - eb) / max(l, eb), o = pres * chute(max(sur ? (lh - eh) / 150. : (lb - eb) / 420., 0.)); X += ecart * k * o; // k : l'épaisseur des lèvres
+            Y = q.y + (sur ? o * (HK[i] - h - lh * k) : mix((e.z - men) * axe * part, BK[i] - b + lb * k, o)); }
           else Y = mix(hk[i], bk[i], t);
           float g = e.w * mix(1., smoothstep(0., 26., bk[i] - hk[i]) + .002, trou); somme += g; // dans la gueule, une bouche presque fermée ne pose pas ses lèvres
+          // près des coins, une bouche étroite posée sur une bouche large n'étire pas son menton, et une bouche large posée sur une bouche ronde ne laisse pas ses fossettes
+          g *= 1. - mix(smoothstep(.08, .4, 1. - m.y / uB[1]) * smoothstep(.45, 1., abs(w)), smoothstep(.1, .5, m.y / uB[1] - 1.) * smoothstep(.55, .95, abs(w)), smoothstep(.4, .65, serree / uM.w)) * smoothstep(0., 30., l);
+          vec2 c = (vec2(X, Y) - uX[i].xy) / uX[i].zw; if (min(c.x, c.y) > 0. && max(c.x, c.y) < 1.) ${DI.langue || DI.part ? `{ vec4 z = textureLod(tM, uY[i].xy + c * uY[i].zw, uL.z);` : `dire += g * textureLod(tM, uY[i].xy + c * uY[i].zw, uL.z); }`}${DI.langue ? `
+            if (uLa[i].y > .5 && l < 3.) { float ys = bk[i] - (bk[i] - Y + uLa[i].x * (bk[i] - hk[i])) * uLa[i].z; z.rgb = mix(z.rgb, ${v3(DI.langue.gorge)} * z.a, ${ROSE('z', 0)} * mix(smoothstep(0., 7., -lb0), 1., min(4. * uLa[i].x, 1.))${DI.langue.bord ? ` * (1. - smoothstep(${f(-DI.langue.bord)}, ${f(DI.langue.bord / 3)}, max(lh0, lb0)))` : ``}); ${DI.langue.ombre ? `float yo = uLa[i].y > 1.5 ? bk[i] - (bk[i] - max(ys, hk[i])) * ${f(1 - DI.langue.ombre)} : max(ys, hk[i]); ` : ``}vec4 o = textureLod(tM, uY[i].xy + vec2(c.x, (${DI.langue.ombre ? `yo` : `max(ys, hk[i])`} - uX[i].y) / uX[i].w) * uY[i].zw, uL.z); float net = uLa[i].y > 1.5 ? 0. : min(4. * uLa[i].x, 1.), rose = ${ROSE('o', 1)}${DI.langue.bord ? ` * smoothstep(8., 30., bk[i] - hk[i])` : ``}; // enfoncée, la langue basse perd son bord sombre
+              if (uLa[i].y > 1.5) { float s = min(abs(X - ${f(DI.langue.pointe[0])}) / ${f(DI.langue.pointe[1])}, 1.), bas = min(5. * uLa[i].x, 1.), d = ys - hk[i] - ${f(DI.langue.pointe[2])} * bas * (1. - sqrt(1. - s * s)); haute = vec4(o.rgb * mix(1., mix(.55, 1., smoothstep(0., 48., d)), bas), rose * smoothstep(-4., 0., d)); }
+              else { rose *= ${DI.langue.bord ? `smoothstep(1., 6., ys - hk[i])` : `step(hk[i], ys)`}; basse += g * vec4(o.rgb * rose, rose); poids += g; } }` : ``}${DI.langue || DI.part ? `
+            dire += g * z; } }` : ``}
+        lh = lh0; lb = lb0; h = h0; b = b0;
+`;
+  const PARLER = `
+      vec4 dire = vec4(0.); float suit = ${DI.eventail ? `1. - smoothstep(.06, .42, uM.w)` : `1.`}, releve = 0.; // suit : le pelage du héros suit la ligne de la bouche, tant qu'elle est presque fermée
+      if (uM.w > .001 && abs(q.x - uB[0]) < ${f(DI.large)} && q.y > ${f(DI.haut)} && q.y < ${f(DI.bas)}) {
+        float w = (q.x - uB[0]) / uB[1]; releve = uL.y * ${DI.lisse ? `smoothstep(.04, .4, uM.w) * smoothstep(.4, 1., uB[1] / B0[1]) * ` : ``}min(w * w, 1.5) * exp(-pow((q.y - ${f(DI.coins[0])}) / ${f(DI.coins[1])}, 2.)); q.y += releve;
+        float uc = clamp(w, -1., 1.), y0 = bouche(uB, uc), hk[${NI}], bk[${NI}], h = 0., b = 0., dehors = max(abs(w) - 1., 0.) * uB[1], mince = ${DI.eventail ? `(.3 + .7 * sqrt(max(1. - uc * uc, 0.))) * smoothstep(0., .05, 1. - abs(w))` : DI.net ? "(1. - smoothstep(0., 40., dehors)) * (.3 + .7 * sqrt(max(1. - uc * uc, 0.)))" : ".3 + .7 * sqrt(max(1. - uc * uc, 0.))"}, axe = exp(-pow((q.x - ${f(DI.axe[0])}) / ${f(DI.axe[1])}, 2.))${DI.lisse ? ` * smoothstep(0., 160., ${f(DI.large)} - abs(q.x - uB[0]))` : ``}, pres = 1. - smoothstep(0., 150., dehors), part = ${!DI.part ? `0.` : `mix(smoothstep(${f(DI.part[0])}, ${f(DI.part[1])} + 1.7 * uM.z, q.y), 1., 1. - smoothstep(0., 60., dehors))`};
+        for (int i = 0; i < ${NI}; i++) { ${NI > 3 ? "if (uQ[4 * i + 3].w < .002) continue; " : ""}hk[i] = courbe(uc, uQ[4 * i], uQ[4 * i + 1]); bk[i] = courbe(uc, uQ[4 * i], uQ[4 * i + 2]); h += uQ[4 * i + 3].w * hk[i]; b += uQ[4 * i + 3].w * bk[i]; }
+        ${DI.eleve ? `h += uMo; b += uMo; ` : ``}h = y0 + (h - y0 * uM.w) * uL.x; b = max(y0 + (b - y0 * uM.w) * uL.x, h);${DI.autour ? ` part = dehors > 0. ? smoothstep(-1., 1., (q.y - b) / (min(${f(DI.autour)} * dehors, 130.) + 1.)) : step(b, q.y);` : ""}
+        float lh = h - q.y, lb = q.y - b, eh = uM.x * mince, eb = uM.y * mince, men = uM.z * uL.x${DI.menton[2] ? ` * ${f(DI.menton[2])}` : ``}, t = clamp((q.y - h) / max(b - h, .5), 0., 1.), trou = ${DI.lisse ? `smoothstep(-2.2, .8, min(-lh, -lb)) * smoothstep(0., 4., b - h)` : `smoothstep(0., ${DI.eventail ? `mix(5., 1.2, smoothstep(5., 18., b - h))` : `5.`}, min(-lh, -lb))`}, somme = 0.;
+${DI.eventail ? `        part = lb <= 0. ? 0. : smoothstep(0., 1., lb / length(vec2(lb, ${f(DI.eventail)} * dehors + .001))); // à côté des coins, la joue suit en éventail
+` : ``}${DI.eventail && DI.sons ? COINS : `        // loin des lèvres, les coins ne tirent plus le pelage à la verticale
+        float doux = smoothstep(0., 34., max(lh, lb)) * smoothstep(.86, .93, abs(uc)), ub = sign(uc) * .9, H = h, B = b, HK[${NI}] = hk, BK[${NI}] = bk;
+        if (doux > 0.) { float hb = 0., bb = 0., yb = bouche(uB, ub); for (int i = 0; i < ${NI}; i++) { ${NI > 3 ? "if (uQ[4 * i + 3].w < .002) continue; " : ""}float a = courbe(ub, uQ[4 * i], uQ[4 * i + 1]), z = courbe(ub, uQ[4 * i], uQ[4 * i + 2]); hb += uQ[4 * i + 3].w * a; bb += uQ[4 * i + 3].w * z; HK[i] = a; BK[i] = z; }
+          hb = yb + (hb - yb * uM.w) * uL.x; bb = max(yb + (bb - yb * uM.w) * uL.x, hb); for (int i = 0; i < ${NI}; i++) { HK[i] = hk[i] + (HK[i] - hb - hk[i] + h) * doux; BK[i] = bk[i] + (BK[i] - bb - bk[i] + b) * doux; } }
+        for (int i = 0; i < ${NI}; i++) { vec4 m = uQ[4 * i], e = uQ[4 * i + 3]; if (e.w < .002) continue;
+          float dx = m.x + uc * m.y - uB[0] - uc * uB[1], dv = max(max(lh - eh, lb - eb), 0.), X = q.x + dx * (1. - smoothstep(0., max(90., 2.4 * abs(dx)), dehors)) * exp(-dv * dv / 14400.), Y, a = e.x * mince, z = e.y * mince;
+${DI.net ? `          float bx = (courbe(clamp((X - m.x) / m.y, -1., 1.), m, uQ[4 * i + 2]) - bk[i]) * smoothstep(1., 1.3, m.y / uB[1]);
+` : ""}          if (lh > 0.) Y = lh < eh ? HK[i] - lh * a / eh : q.y + ${DI.autour ? "mix((e.z - men) * axe * part, HK[i] - a - h + eh, pres * chute((lh - eh) / 150.))" : "pres * (HK[i] - a - h + eh) * chute((lh - eh) / 150.)"};
+          else if (lb > 0.) Y = lb < eb ? BK[i] + lb * z / eb : q.y + mix((e.z - men) * axe * part, BK[i]${DI.net ? " + bx" : ""} + z - b - eb, pres * chute((lb - eb) / 420.));
+          else Y = mix(hk[i], bk[i], t);
+          float g = e.w * mix(1., smoothstep(0., 26., bk[i] - hk[i]) + .002, trou);${DI.langueL ? ` if (abs(uY[i].x - ${f(D.levres.langue.p[0] / D.planche.bouches[2])}) + abs(uY[i].y - ${f(D.levres.langue.p[1] / D.planche.bouches[3])}) < .001) g *= mix(1., ${f(DI.langueL)}, trou);` : ``} somme += g; // dans la gueule, une bouche presque fermée ne pose pas ses lèvres
           vec2 k = (vec2(X, Y) - uX[i].xy) / uX[i].zw; if (min(k.x, k.y) > 0. && max(k.x, k.y) < 1.) dire += g * textureLod(tM, uY[i].xy + k * uY[i].zw, uL.z); }
-        dire *= max(smoothstep(0., .34, uM.w), trou) / max(somme, .0001); suit = 1. - smoothstep(.06, .42, uM.w);
-        float r = q.y, de = men * axe * part * (1. - smoothstep(1290., 1550. + men, q.y));
-        if (lh > 0.) r += (y0 - h) * suit * pres * chute(lh / 120.) * smoothstep(2., 64., loin); else if (lb > 0.) r -= mix(de, b - y0, suit * pres * chute(lb / 230.)); else r = y0 + (t < .5 ? -1. : 1.);
+`}        dire *= max(smoothstep(0., .34, uM.w), trou) / max(somme, .0001);${DENTS ? `
+        { float sousH = smoothstep(-2.2, .8, -lh) * smoothstep(0., .012, 1. - abs(w)), surB = smoothstep(-1.8, .8, -lb); dire.rgb *= mix(1., mix(.36, 1., smoothstep(8., 104., uRa.y)), sousH * surB); vec2 z = q - vec2(0., releve${DI.eleve ? ` + uMo` : ``}); const vec4 H4 = vec4(${DENTS.haut.p.map(f)}), B4 = vec4(${DENTS.bas.p.map(f)});
+          vec4 t = rangee((z - vec2(${f(DENTS.bas.r[0])}, uRa.x + ${f(DENTS.bas.r[1])})) / ${v2(DENTS.bas.r.slice(2))}, B4) * sousH * surB; t.rgb *= mix(vec3(.2, .15, .2), vec3(1.), smoothstep(16., 100., uRa.y)); dire = dire * (1. - t.a) + t;
+          vec2 w2 = (z - ${v2(DENTS.haut.r.slice(0, 2))}) / ${v2(DENTS.haut.r.slice(2))}; if (uRa.z > .01) { float o = 0.; for (int i = 1; i < 8; i++) o += rangee(w2 - vec2(0., .022 * float(i)), H4).a * float(8 - i) / 28.; dire.rgb *= 1. - .34 * uRa.z * (1. - surB) * o${DI.sons ? ` * (1. - smoothstep(.75, 1., abs(w)))` : ``}; }
+          t = rangee(w2, H4) * sousH * mix(surB, ${DI.sons ? `smoothstep(-1.8, .8, 20. * sqrt(max(1. - w * w, 0.)) - lb)` : `1.`}, uRa.z); t.rgb *= (1. - .36 * exp(min(lh, 0.) / 7.)) * mix(mix(vec3(.26, .2, .27), vec3(1.), smoothstep(8., 56., uRa.y)), vec3(1.), ${DI.sons ? `` : `.8 * `}uRa.z); dire = dire * (1. - t.a) + t; }` : ""}${DI.langue && DI.eventail && DI.sons ? `
+        if (max(lh, lb) < 3.) { float e = dire.a * (1. - smoothstep(-.5, 2.5, max(lh, lb))); dire.rgb = mix(dire.rgb, haute.rgb, e * haute.a); vec3 r = basse.rgb / max(basse.a, .001); dire.rgb = mix(dire.rgb, mix(r, max(r, haute.rgb), haute.a), e * basse.a / max(poids, .001)); }
+       ` : ``}${D.dents ? `
+        if (max(lh, lb) < 3.) { vec2 d = (q - ${v2([D.dents.r[0], D.dents.r[1]])} - vec2(0., ligne(0., 1) + uDe.x - ${f(D.dents.bas ?? 32)})) / ${v2([D.dents.r[2], D.dents.r[3]])}; if (min(d.x, d.y) > 0. && max(d.x, d.y) < 1.) { vec4 o = textureLod(tM, (${v2([D.dents.p[0], D.dents.p[1]])} + d * ${v2([D.dents.p[2], D.dents.p[3]])}) / ${v2([D.planche.bouches[2], D.planche.bouches[3]])}, uL.z); float e = dire.a * (1. - smoothstep(-.5, 2.5, max(lh, lb))) * smoothstep(4., 22., b - h); dire.rgb = dire.rgb * (1. - o.a * e) + o.rgb * e * uDe.y * (.66 + .34 * smoothstep(0., 12., q.y - h)); } }
+       ` : ``} suit = 1. - smoothstep(.06, .42, uM.w);
+        float r = q.y, de = men * axe * part * (1. - smoothstep(${f(DI.menton[0])}, ${f(DI.menton[1])} + men, q.y));
+        if (lh > 0.) r += (y0 - h) * suit * pres * chute(lh / 120.) * smoothstep(2., 64., loin)${DI.autour ? " - de * (1. - suit * pres * chute(lh / 120.))" : ""}; else if (lb > 0.) r -= mix(de, b - y0, suit * pres * chute(lb / 230.)); else r = y0 + (t < .5 ? -1. : 1.);
         r -= releve; n.y += r - q.y + releve; k.y += r - q.y + releve; q.y = r; }`;
 
   // Un oeil : le contour relevé sur la planche s'ouvre plus grand (surprise), puis les paupières le resserrent vers leur pli.
   // n : la place dans le pelage neutre ; k : la place dans le pelage aux yeux clos.
-  const OEIL = (q, i, sens) => `
-    vec2 e${q} = q - C${q}; float s${q} = 1e3, H${q} = 0.;
-    if (abs(e${q}.x) < 300. && e${q}.y > -440. && e${q}.y < 420.) { float d = max(length(e${q}), 1.), rh = rayon(e${q}, N${q}), rt = mix(rh, rayon(e${q}, S${q}), uV.z);
+  const biais = !!D.oeilG.mat, TO = D.tours, NC = D.contours?.hG.length ?? 0, NR = D.reglageG.length, SO = D.souples ?? [], SC = D.sourcils, si = (c, t, s = "") => c ? t : s;
+  // Le contour : une série d'harmoniques, ou une table de rayons quand les coins de l'oeil sont vifs (tours).
+  const OEIL = (q, i, sens) => { const z = D["oeil" + q].zone ?? [210, 250, 205, 20], r = biais ? `R${q} * ` : "", ra = (v, n) => TO ? `tour(${v}, ${f(TO[q].ph)}, 0, 128).${"NS".indexOf(n) ? q === "G" ? "y" : "w" : q === "G" ? "x" : "z"}` : `rayon(${v}, ${n}${q})`; return `
+    ${biais ? `vec2 r${q} = q - C${q}, e${q} = M${q} * r${q};` : `vec2 e${q} = q - C${q};`} float s${q} = 1e3, H${q} = 0.${SC?.file ? `, I${q} = 1e3` : ``}${D.filet ? `, O${q} = 1e3` : ``};
+    if (abs(e${q}.x) < 300. && e${q}.y > -440. && e${q}.y < 420.) { float d = max(length(e${q}), 1.), rh = ${ra(`e${q}`, "N")}, rt = mix(rh, ${ra(`e${q}`, "S")}, uV.z${D.jointes ? ` * (1. - uP[${i + 1}])` : ""});
       vec2 w = e${q} * (1. + (rh - rt) * (d < rt ? d / rt : 1. - smoothstep(0., 90., d - rt)) / d);
       float u = w.x / 140., c = clamp(u, -1.15, 1.15), a = 1. - smoothstep(1.05, 1.8, abs(u)), hf = uP[${i}], bf = uP[${i + 1}];
       float ho = dot(AH${q}, vec3(1., c, c * c)), bo = dot(AB${q}, vec3(1., c, c * c)), pl = PL${q}[0] + c * (PL${q}[1] + c * (PL${q}[2] + c * (PL${q}[3] + c * PL${q}[4])));
       float ch = ho + (pl - ho) * a, cb = bo - (bo - pl) * a, y = w.y, Y = y, Z = y;
-      H${q} = ho + hf * (pl + uV.w - ho) * a; float B = bo - bf * (bo - pl - uV.w) * a, bas = mix(200., 82., smoothstep(-.3, .55, ${sens} c));
+      ${D["oeil" + q].clin ? `float pv = uV.w + uN.z * (${D["oeil" + q].clin.map(f).reduceRight((s, v) => s ? `${v} + c * (${s})` : v, "")}); H${q} = ho + hf * (pl + pv - ho) * a; float B = bo - bf * (bo - pl - pv) * a` : `H${q} = ho + hf * (pl + uV.w - ho) * a; float B = bo - bf * (bo - pl - uV.w) * a`}, bas = ${TO ? `max(mix(200., 82., smoothstep(-.3, .55, ${sens} c)), 1.4 * (bo - B))` : `mix(200., 82., smoothstep(-.3, .55, ${sens} c))`};
       if (y < H${q}) { float o = chute((H${q} - y) / 260.); Y += (ho - H${q}) * o; Z += (ch - H${q}) * o; }
       else if (y > B) { float o = chute((y - B) / bas); Y += (bo - B) * o; Z += (cb - B) * o; }
       else { float t = (y - H${q}) / max(B - H${q}, .001); Y = mix(ho, bo, t); Z = mix(ch, cb, t); }
-      vec2 z = vec2(w.x, Y); s${q} = max(length(z) - rayon(z, N${q}), max(H${q} - y, y - B));
-      n += z - e${q}; k += vec2(w.x, Z) - e${q}; H${q} = y - H${q};
-      float fermeture = (hf * (pl - ho) + bf * (bo - pl)) / (bo - ho);
-      m = max(m, smoothstep(.16, .62, fermeture) * (1. - smoothstep(.80, 1., length((e${q} + vec2(0., 20.)) / vec2(210., e${q}.y < -20. ? 250. : 205.))))); }`;
+      vec2 z = vec2(w.x, Y); ${SC?.file ? `I${q} = length(z) - ${ra("z", "N")}; s${q} = max(I${q}, max(H${q} - y, y - B));` : `s${q} = max(length(z) - ${ra("z", "N")}, max(H${q} - y, y - B));`}
+      n += ${r}${biais ? `(z - e${q})` : `z - e${q}`}; k += ${r}${biais ? `(vec2(w.x, Z) - e${q})` : `vec2(w.x, Z) - e${q}`}; ${D.filet ? `O${q} = B - H${q}; ` : ``}H${q} = y - H${q};
+      ${D.jointes ? `pl = clamp(pl, ho, bo); // au coin de l'oeil, les paupières se touchent déjà
+      ` : ""}float fermeture = (hf * (pl - ho) + bf * (bo - pl)) / (bo - ho);
+      m = max(m, smoothstep(.16, .62, fermeture) * (1. - smoothstep(.80, 1., length((${D.clos?.suit ? "w" : `e${q}`} + vec2(0., ${f(z[3])})) / vec2(${f(z[0])}, ${D.clos?.suit ? "w" : `e${q}`}.y < ${f(-z[3])} ? ${f(z[1])}${D.clos?.suit ? ` + ${f(D.clos.suit)} * max(uC.${q === "G" ? "x" : "y"}, 0.)` : ""} : ${f(z[2])}))))${D.cils ? ` * (1. - smoothstep(${f(D.cils[0])}, ${f(D.cils[1])}, -(${sens} w.x)) * smoothstep(.02, .24, 1. - min(hf, bf)) * exp(-(Z - pl) * (Z - pl) / ${f(D.cils[2] * D.cils[2])}))` : ``}); }`; };
 
+  const TI = D.tiges, RO = D.rond, bk = D.sourire ? "B2" : "B0"; // sans image du sourire, les yeux clos sont posés sur la bouche du repos
+  const VE = a => `vec4(${(a ?? [.965, .952, .945, .085]).map(f).join(",")})`;
+  const GLOBE = biais ? `vec3 globe(vec2 e, vec2 z, float s, float sousH, vec2 o, ${TO ? "const float cote, const float ph" : "const in vec3 w[10]"}, sampler2D ti, const in float E[${NR}], vec4 blanc) {
+      o += vec2(E[0], E[1]); vec2 p = clamp(z / 140., -1.05, 1.05), v0 = o - vec2(E[16], E[17]); float x = p.x, y = p.y, px = uI.z;
+      vec3 c = ${TO ? `textureLod(tW, vec2((cote + .5 + .5 * clamp(e.x / ${f(TO.fen?.[0] ?? 230)}, -.985, .985)) * .5, .5 + .5 * clamp(e.y / ${f(TO.fen?.[1] ?? 165)}, -.985, .985)), 0.).rgb` : `(w[0] + x * w[1] + y * w[2] + x * x * w[3] + x * y * w[4] + y * y * w[5] + x * x * x * w[6] + x * x * y * w[7] + x * y * y * w[8] + y * y * y * w[9])`};
+      float l = length(v0), cs = sqrt(1. - min(l * l / E[2], .75)); vec2 a = l > .01 ? v0 / l : vec2(1., 0.), d = e - o; float al = dot(d, a); d += a * al * (1. / cs - 1.);
+      float ri = E[3] * uI.x, rr = length(d) / ri; vec2 dc = d - vec2(E[4], E[5]) * uI.x * (1. - min(rr, 1.)); float rd = length(dc) / ri;
+      float rp = rd < uI.y ? rd / uI.y * .66 : .66 + (rd - uI.y) / (1. - uI.y) * .34;
+      vec3 i = textureLod(ti, dc / max(length(dc), .001) * rp / 2.08 + .5, log2(max(${f(D.planche.irisG[2] / 2.08 * .96)} * px / ri, 1.))).rgb;
+      float bord = smoothstep(.955, .985, rr); i = mix(i, i * .28 + vec3(.018, .022, .05), bord * E[14]);
+      c *= 1. - E[15] * exp(-max(rr - 1., 0.) * ri / 7.);
+      c = mix(c, i, clamp(.5 - (rr - 1.) * ri / max(px, 1.6), 0., 1.));
+      // l'ombre que le bord du pelage jette sur le globe
+      ${TO ? `${TO.G.bord[0].length > 3 ? `vec4 pa = tour(z, ph, 1 + int(cote), 32); c *= 1. - pa.rgb * exp(min(s, 0.) / max(pa.a, 1.));` : `c *= 1. - tour(z, ph, 1 + int(cote), 32).rgb * exp(min(s, 0.) / ${TO.tau ? `mix(${f(TO.tau[0])}, ${f(TO.tau[1])}, cote)` : "6."});`}` : `c *= 1. - E[11] * exp(s / E[18]) * smoothstep(-.6, 1., dot(z / max(length(z), .001), vec2(E[12], E[13])));`}
+      c *= mix(1., .62 + .38 * smoothstep(0., 60., sousH), min(1., 1.6 * ${TO?.seul ? `(cote < .5 ? uP[0] : uP[2])` : `max(uP[0], uP[2])`}));
+${D.reflets ? `      vec2 h = (e - o * .72 - vec2(E[6], E[7]) * mix(uI.x, 1., .15)) / (mix(uI.x, 1., .15) * ${f(D.reflets.t / 2)});
+      if (max(abs(h.x), abs(h.y)) < 1.) c = mix(c, blanc.rgb, textureLod(tE, vec2((cote + .5 + .5 * h.x) * .5, .5 + .5 * h.y), log2(max(px * ${f(D.planche.reflets[3] / D.reflets.t)}, 1.))).r * clamp(.5 - (rr - 1.) * ri / max(px, 1.6), 0., 1.));` : `      vec2 rh = vec2(E[8], E[9]) * mix(uI.x, 1., .15), h = tourne(e - o * .72 - vec2(E[6], E[7]) * mix(uI.x, 1., .15), E[10]) / rh; float hh = length(h), hr = min(rh.x, rh.y);
+      c = mix(c, blanc.rgb - vec3(blanc.a) * smoothstep(-.2, 1., dot(h, vec2(-.5, .75))), clamp(.5 - (hh - 1.) * hr / max(px, 2.6), 0., 1.));`}
+      return c;
+    }` : `vec3 globe(vec2 e, float s, float sousH, vec2 o, const in vec3 w[10], sampler2D ti, const in float E[${NR}]) {
+      o += vec2(E[0], E[1]); vec2 p = clamp(e / 140., -1.05, 1.05); float x = p.x, y = p.y, px = uI.z;
+      vec3 c = (w[0] + x * w[1] + y * w[2] + x * x * w[3] + x * y * w[4] + y * y * w[5] + x * x * x * w[6] + x * x * y * w[7] + x * y * y * w[8] + y * y * y * w[9]);
+      float l = length(o), cs = sqrt(1. - min(l * l / E[2], .75)); vec2 a = l > .01 ? o / l : vec2(1., 0.), d = e - o; float al = dot(d, a); d += a * al * (1. / cs - 1.);
+      float ri = E[3] * uI.x, rr = length(d) / ri; vec2 dc = d - vec2(E[4], E[5]) * uI.x * (1. - min(rr, 1.)); float rd = length(dc) / ri;
+      float rp = rd < uI.y ? rd / uI.y * .66 : .66 + (rd - uI.y) / (1. - uI.y) * .34;
+      vec3 i = textureLod(ti, dc / max(length(dc), .001) * rp / 2.08 + .5, log2(max(${f(D.planche.irisG[2] / 2.08 * .96)} * px / ri, 1.))).rgb;
+      float bord = smoothstep(.955, .985, rr); i = mix(i, i * .28 + vec3(.018, .022, .05), bord * .8);
+      c *= 1. - .10 * exp(-max(rr - 1., 0.) * ri / 5.);
+      c = mix(c, i, clamp(.5 - (rr - 1.) * ri / max(px, 1.6), 0., 1.));
+      // l'ombre que le bord du pelage jette sur le globe
+      c *= 1. - E[11] * exp(s / 3.5) * smoothstep(-.6, 1., dot(e / max(length(e), .001), vec2(E[12], E[13])));
+      c *= mix(1., .62 + .38 * smoothstep(0., 60., sousH), min(1., 1.6 * max(uP[0], uP[2])));
+      vec2 rh = vec2(E[8], E[9]) * mix(uI.x, 1., .15), h = tourne(e - o * .72 - vec2(E[6], E[7]) * mix(uI.x, 1., .15), E[10]) / rh; float hh = length(h), hr = min(rh.x, rh.y);
+      c = mix(c, vec3(.965, .952, .945) - vec3(.085) * smoothstep(-.2, 1., dot(h, vec2(-.5, .75))), clamp(.5 - (hh - 1.) * hr / max(px, 2.6), 0., 1.));
+      return c;
+    }`;
   const FRAGMENT = `#version 300 es
     precision highp float; precision highp int;
     in vec2 v; out vec4 sortie;
@@ -175,127 +446,153 @@ export const Nilo = (() => {
     uniform vec4 uG;    // place des iris
     uniform vec4 uI;    // iris, pupille, taille d'un point, fond sombre
     uniform float uB[8]; // la bouche du moment
-    uniform vec4 uS;    // posture : bassin, torse penché, étirement ; ombre au sol
-    const vec2 CG = ${v2(D.centres.G)}, CD = ${v2(D.centres.D)};
-    const float NG[15] = ${tab(D.contours.hG)}, SG[15] = ${tab(D.contours.sG)}, ND[15] = ${tab(D.contours.hD)}, SD[15] = ${tab(D.contours.sD)};
-    const float EG[14] = ${tab(D.reglageG)}, ED[14] = ${tab(D.reglageD)};
+${PO.buste ? `    uniform vec2 uE;    // l'ombre au sol, quand le corps se déplace : son glissement, sa largeur
+` : ""}    uniform vec4 uS;    // posture : bassin, torse penché, étirement ; ombre au sol
+${si(DB, `    uniform vec2 uDb;    // la part du geste où le bras est derrière le corps, à gauche, à droite
+`)}${si(D.pointe, `    uniform float uMe;   // le bout qui passe devant la main
+`)}${si(SO.length, `    uniform vec2 uO[${SO.length || 1}]; // les parties souples : leur angle, leur glissement
+`)}${si(SC?.clos, `    uniform vec3 uN;    // les bourrelets que les yeux clos baissent, à gauche, à droite ; le clin d'oeil
+`)}${si(SC, `    uniform ${SC?.penche ? "vec4" : "vec2"} uC;    // les sourcils : hauteur à gauche, à droite
+`)}    const vec2 CG = ${v2(D.centres.G)}, CD = ${v2(D.centres.D)};
+${si(!TO, `    const float NG[${NC}] = ${tab(D.contours?.hG ?? [0])}, SG[${NC}] = ${tab(D.contours?.sG ?? [0])}, ND[${NC}] = ${tab(D.contours?.hD ?? [0])}, SD[${NC}] = ${tab(D.contours?.sD ?? [0])};
+`)}    const float EG[${NR}] = ${tab(D.reglageG)}, ED[${NR}] = ${tab(D.reglageD)};
     const float PLG[5] = ${tab(D.oeilG.pli)}, PLD[5] = ${tab(D.oeilD.pli)}, B0[8] = ${tab(D.boucheh)}, B2[8] = ${tab(D.bouche2)}, LA[9] = ${tab(D.lampe)};
     const vec3 AHG = ${v3(D.oeilG.haut)}, ABG = ${v3(D.oeilG.bas)}, AHD = ${v3(D.oeilD.haut)}, ABD = ${v3(D.oeilD.bas)};
-    const vec3 WG[10] = vec3[10](${D.blancs.G.map(v3).join(",")}), WD[10] = vec3[10](${D.blancs.D.map(v3).join(",")});
+${si(!TO, `    const vec3 WG[10] = vec3[10](${D.blancs?.G.map(v3).join(",")}), WD[10] = vec3[10](${D.blancs?.D.map(v3).join(",")});`)}${si(biais, `
+    const mat2 MG = ${m2(D.oeilG.mat ?? [])}, RG = ${m2(D.oeilG.inv ?? [])}, MD = ${m2(D.oeilD.mat ?? [])}, RD = ${m2(D.oeilD.inv ?? [])};`)}
 
-    ${POSTURE}
+    ${POSTURE}${si(TO, `
+    uniform sampler2D tC, tW${D.reflets ? ", tE" : ""}${SC?.clin ? ", tN; uniform float uCl" : ""}; // la table des yeux : les contours, puis l'ombre que la paupière pose sur le globe ; le blanc des yeux
+    vec4 tour(vec2 d, float ph, int l, int n) { float a = fract(atan(d.y, d.x) / 6.2831853 - ph) * float(n), i = floor(a); int k = int(i) % n; return mix(texelFetch(tC, ivec2(k, l), 0), texelFetch(tC, ivec2((k + 1) % n, l), 0), a - i); }`)}
     float chute(float d) { return d > 1. ? 0. : d < .7 ? 1. - 1.176 * d : 1.96 * (1. - d) * (1. - d); }
     // ---- le volume, mesuré sur les vues de face et de profil
-    float demi(float y) { float t = min(y - 1040., 0.) / 720.; return 595. * sqrt(max(1. - t * t, .02)) + max(y - 1040., 0.) * .0876; }
-    float fond(float y) { float t = clamp((y - 345.) / 420., 0., 1.); return 680. * t * (2. - t) * (1. - smoothstep(1170., 1430., y)); }
-    float museau(vec2 p) { vec2 d = (p - vec2(852., 1010.)) / vec2(215., 125.); return 70. * exp(-dot(d, d)); }
+    ${VO.demi[4] ? `float demi(float y) { float t = y - ${f(VO.demi[1])}; t /= t < 0. ? ${f(VO.demi[2])} : ${f(VO.demi[4])}; return ${f(VO.demi[0])} * sqrt(max(1. - t * t, .02)); }` : `float demi(float y) { float t = min(y - ${f(VO.demi[1])}, 0.) / ${f(VO.demi[2])}; return ${f(VO.demi[0])} * sqrt(max(1. - t * t, .02)) + max(y - ${f(VO.demi[1])}, 0.) * ${f(VO.demi[3])}; }`}
+    float fond(float y) { float t = clamp((y - ${f(VO.fond[1])}) / ${f(VO.fond[2])}, 0., 1.); return ${f(VO.fond[0])} * t * (2. - t) * (1. - smoothstep(${f(VO.fond[3])}, ${f(VO.fond[4])}, y)); }
+    float museau(vec2 p) { vec2 d = (p - ${v2([VO.museau[0], VO.museau[1]])}) / ${v2([VO.museau[2], VO.museau[3]])}; return ${f(VO.museau[4])} * exp(-dot(d, d)); }
     // la clarté de la lampe selon la place sur le volume
-    float lampe(float s, float y) { float w = (y - 820.) / 400.; return s * (LA[1] + s * (LA[2] + s * (LA[3] + s * LA[4]))) + w * (LA[5] + w * LA[6] + s * (LA[7] + s * LA[8])); }
-    float rayon(vec2 d, const in float c[15]) { vec2 e = d / max(length(d), .001), z = e; float r = c[0]; for (int i = 1; i < 8; i++) { r += c[2 * i - 1] * z.x + c[2 * i] * z.y; z = vec2(z.x * e.x - z.y * e.y, z.x * e.y + z.y * e.x); } return r; }
+    float lampe(float s, float y) { float w = (y - ${f(VO.lampe[0])}) / ${f(VO.lampe[1])}; return s * (LA[1] + s * (LA[2] + s * (LA[3] + s * LA[4]))) + w * (LA[5] + w * LA[6] + s * (LA[7] + s * LA[8])); }
+    ${si(!TO, `float rayon(vec2 d, const in float c[${NC}]) { vec2 e = d / max(length(d), .001), z = e; float r = c[0]; for (int i = 1; i < ${(NC + 1) / 2}; i++) { r += c[2 * i - 1] * z.x + c[2 * i] * z.y; z = vec2(z.x * e.x - z.y * e.y, z.x * e.y + z.y * e.x); } return r; }`)}
     float carre(vec2 d) { d *= d; return sqrt(sqrt(dot(d, d))); }
-    ${BOUCHE}
+    ${BOUCHE}${CONTOUR}
     float bouche(const in float c[8], float u) { return c[2] + u * (c[3] + u * (c[4] + u * (c[5] + u * (c[6] + u * c[7])))); }
 
     // ---- le globe : blanc, iris de la planche, bord de l'iris, ombre du pelage, reflet
-    vec3 globe(vec2 e, float s, float sousH, vec2 o, const in vec3 w[10], sampler2D ti, const in float E[14]) {
-      o += vec2(E[0], E[1]); vec2 p = clamp(e / 140., -1.05, 1.05); float x = p.x, y = p.y, px = uI.z;
-      vec3 c = (w[0] + x * w[1] + y * w[2] + x * x * w[3] + x * y * w[4] + y * y * w[5] + x * x * x * w[6] + x * x * y * w[7] + x * y * y * w[8] + y * y * y * w[9]);
-      float l = length(o), cs = sqrt(1. - min(l * l / E[2], .75)); vec2 a = l > .01 ? o / l : vec2(1., 0.), d = e - o; float al = dot(d, a); d += a * al * (1. / cs - 1.);
-      float ri = E[3] * uI.x, rr = length(d) / ri; vec2 dc = d - vec2(E[4], E[5]) * uI.x * (1. - min(rr, 1.)); float rd = length(dc) / ri;
-      float rp = rd < uI.y ? rd / uI.y * .66 : .66 + (rd - uI.y) / (1. - uI.y) * .34;
-      vec3 i = textureLod(ti, dc / max(length(dc), .001) * rp / 2.08 + .5, log2(max(96. * px / ri, 1.))).rgb;
-      float bord = smoothstep(.955, .985, rr); i = mix(i, i * .28 + vec3(.018, .022, .05), bord * .8);
-      c *= 1. - .10 * exp(-max(rr - 1., 0.) * ri / 5.);
-      c = mix(c, i, clamp(.5 - (rr - 1.) * ri / max(px, 1.6), 0., 1.));
-      // l'ombre que le bord du pelage jette sur le globe
-      c *= 1. - E[11] * exp(s / 3.5) * smoothstep(-.6, 1., dot(e / max(length(e), .001), vec2(E[12], E[13])));
-      c *= mix(1., .62 + .38 * smoothstep(0., 60., sousH), min(1., 1.6 * max(uP[0], uP[2])));
-      vec2 rh = vec2(E[8], E[9]) * mix(uI.x, 1., .15), h = tourne(e - o * .72 - vec2(E[6], E[7]) * mix(uI.x, 1., .15), E[10]) / rh; float hh = length(h), hr = min(rh.x, rh.y);
-      c = mix(c, vec3(.965, .952, .945) - vec3(.085) * smoothstep(-.2, 1., dot(h, vec2(-.5, .75))), clamp(.5 - (hh - 1.) * hr / max(px, 2.6), 0., 1.));
-      return c;
-    }
-
+    ${GLOBE}
     void main() {
       vec2 p = v, q;
       // 1. le souffle écarte les épaules ; la tête penche autour du cou et le corps reste en place
-      p = posture(p); q = p;
-      for (int i = 0; i < 3; i++) { float w = 1. - smoothstep(1090., 1500., q.y); q = vec2(852., 1330.) + tourne(p - vec2(852., 1330.) - w * uD.xy, -uT.z * w); }
-      // 2. les tiges plient depuis leur base
-      { float cote = q.x < 852. ? -1. : 1., t = cote < 0. ? uD.z : uD.w; vec2 a = vec2((q.x - 852.) * cote, q.y), b = a;
-        for (int i = 0; i < 3; i++) b = vec2(222., 396.) + tourne(a - vec2(222., 396.), -t * smoothstep(-6., 300., dot(b - vec2(132., 350.), vec2(.3396, -.9405))));
-        q = vec2(852. + cote * b.x, b.y); }
+      p = posture(p); q = p;${QU ? ` if (p.y > ${f(D.queue.fondu[1])}) { sortie = vec4(0.); return; }` : ""}
+      for (int i = 0; i < 3; i++) { float w = 1. - smoothstep(${f(VO.cou[1])}, ${f(VO.cou[2])}, q.y); q = ${v2([AXE, VO.cou[0]])} + tourne(p - ${v2([AXE, VO.cou[0]])} - w * uD.xy, -uT.z * w); }
+      ${TI ? `// 2. les tiges plient depuis leur base
+      { float cote = q.x < ${f(AXE)} ? -1. : 1., t = cote < 0. ? uD.z : uD.w; vec2 a = vec2((q.x - ${f(AXE)}) * cote, q.y), b = a;
+        for (int i = 0; i < 3; i++) b = ${v2(TI.base)} + tourne(a - ${v2(TI.base)}, -t * smoothstep(${f(TI.long[0])}, ${f(TI.long[1])}, dot(b - ${v2(TI.cote)}, ${v2(TI.sens)})));
+        q = vec2(${f(AXE)} + cote * b.x, b.y); }` : SO.map((s, i) => `// 2. ${s.nom} : elle plie depuis sa base, et glisse quand la tête tourne
+      { vec2 a = q, b = a; for (int i = 0; i < 3; i++) { float k = smoothstep(0., ${f(s.long)}, dot(b - ${v2(s.cote)}, ${v2(s.sens)})) * (1. - smoothstep(${f(s.fin?.[0] ?? .78)}, ${f(s.fin?.[1] ?? 1.12)}, length((b - ${v2(s.centre)}) / ${v2(s.rayon)}))); b = ${v2(s.base)} + tourne(a - ${v2(s.base)} - vec2(uO[${i}].y * k, 0.), -uO[${i}].x * k); }
+        q = b; }`).join("\n      ")}
       // 3. la tête tourne : on cherche quel point du volume passe sous ce pixel
       vec2 t = q;
-      for (int i = 0; i < 4; i++) { float s = clamp((q.x - 852.) / demi(q.y), -1., 1.); q.y = t.y - uT.y * (fond(q.y) * (1. - s * s) + museau(q)); }
-      float W = demi(q.y), st = (t.x - 852.) / W, s = st, eclat = 1.;
-      if (abs(st) < 1.) { float K = fond(q.y) * uT.x / W, g = st - K; s = 2. * g / (1. + sqrt(max(1. - 4. * K * g, 0.))); q.x = 852. + W * s; eclat = exp(clamp(lampe(st, t.y) - lampe(s, q.y), -.5, .5)); }
+      for (int i = 0; i < 4; i++) { float s = clamp((q.x - ${f(AXE)}) / demi(q.y), -1., 1.); q.y = t.y - uT.y * (fond(q.y) * (1. - s * s) + museau(q)); }
+      float W = demi(q.y), st = (t.x - ${f(AXE)}) / W, s = st, eclat = 1.;
+      if (abs(st) < 1.) { float K = fond(q.y) * uT.x / W, g = st - K; s = 2. * g / (1. + sqrt(max(1. - 4. * K * g, 0.))); q.x = ${f(AXE)} + W * s; eclat = exp(clamp(lampe(st, t.y) - lampe(s, q.y), -.5, .5)); }
       q.x -= uT.x * museau(q);
       // 4. le visage
-      vec2 n = q, k = q; float m = 0.;
+      vec2 n = q, k = q${SC?.clin ? ", kc = q" : ""}; float m = 0.;
       ${OEIL("G", 0, "")}
       ${OEIL("D", 2, "-")}
-      float loin = min(length(eG), length(eD)) - 141.;
-${PARLER}
-      { float u = (q.x - uB[0]) / uB[1], c = clamp(u, -1.04, 1.04), y = bouche(uB, c), a = abs(u) - 1.;
+      ${si(SC, `// les sourcils montent et descendent, sans toucher au bord des yeux
+${SC?.penche ? `      { vec2 g = q - ${v2(SC.G.c)}, d = q - ${v2(SC.D.c)}, x = g / vec2(${f(SC.G.r[0])}, g.y < 0. ? ${f(SC.G.r[1])} : ${f(SC.G.r[2])}), y = d / vec2(${f(SC.D.r[0])}, d.y < 0. ? ${f(SC.D.r[1])} : ${f(SC.D.r[2])}); vec2 w = max(1. - vec2(dot(x, x), dot(y, y)), 0.);${SC.file ? ` vec2 h = w * w, z = uC.xy + ${v2(SC.suit)} - uN.xy, e = vec2(sG, sD) - ${f(SC.file.de)}, o = ${v2(SC.file.base)} + ${f(SC.file.clos)} * vec2(uP[0], uP[2]), i = uC.zw * vec2(g.x, d.x); k.y += dot(h * clamp(e / max(o + ${f(SC.file.pas)} * z, 30.), 0., 1.), z + i); h *= clamp((vec2(IG, ID) - ${f(SC.file.de)}) / max(${v2(SC.file.base)} + ${f(SC.file.pas)} * uC.xy, 30.), 0., 1.);` : ""} w *= w * smoothstep(${f(SC.oeil?.[0] ?? 8)}, ${f(SC.oeil?.[1] ?? 100)}, vec2(sG, sD)); float a = ${SC.file ? "dot(h, uC.xy + i)" : "w.x * (uC.x + uC.z * g.x) + w.y * (uC.y + uC.w * d.x)"};${SC.clin ? ` float b = w.y * (${f(SC.clin[0])} + ${f(SC.clin[1])} * d.x); kc = k + vec2(0., (1. - uCl) * b); a -= uCl * b;` : ""} n.y += a${SC.clos ? ` - dot(w, uN.xy)` : ""}; ${SC.file ? "" : `k.y += a${SC.suit ? ` + dot(w, ${v2(SC.suit)} - uN.xy)` : ""}; `}}` : `      { float a = uC.x * (1. - smoothstep(.55, 1., length((q - ${v2(SC?.G.c ?? [0, 0])}) / ${v2(SC?.G.r ?? [1, 1])}))) * smoothstep(0., 46., sG) + uC.y * (1. - smoothstep(.55, 1., length((q - ${v2(SC?.D.c ?? [0, 0])}) / ${v2(SC?.D.r ?? [1, 1])}))) * smoothstep(0., 46., sD); n.y += a; k.y += a; }`}
+      `)}float loin = ${D.pli[4] ? `min(length(eG) + 110. * smoothstep(.5, 1., min(uP[0], uP[1])), length(eD) + 110. * smoothstep(.5, 1., min(uP[2], uP[3])))` : `min(length(eG), length(eD))`} - 141.;
+${PARLER}${DI.calme ? `
+      vec2 n0 = n;` : ``}
+      { float u = (q.x - uB[0]) / uB[1], c = ${D.pli[6] ? `mix(sign(u) * (1.04 - ${f(D.pli[6])} * log(1. + exp((1.04 - abs(u)) / ${f(D.pli[6])}))), clamp(u, -1.04, 1.04), ${DI.pince ? `max(smoothstep(0., .3, uM.w), uPi)` : `smoothstep(0., .3, uM.w)`})` : `clamp(u, -1.04, 1.04)`}, y = bouche(uB, c), a = abs(u) - 1.;
         // le pli suit la bouche du moment ; quand elle se resserre pour parler, la fourrure des joues suit de plus loin
-        float parle = smoothstep(0., .3, uM.w), e = q.y - y, F = exp(-e * e / (e < 0. ? 6084. : 12100.)) * smoothstep(2., 64., loin), P = mix(1.1 * uB[1], max(1.1 * uB[1], 3.6 * abs(B0[1] - uB[1])), parle);
-        float V = mix(F, exp(-e * e / (e < 0. ? 15000. : 40000.)) * smoothstep(2., 64., loin), parle), A = 1. - smoothstep(0., P, a * uB[1]), z = mix(u, clamp(u, -1., 1.), parle), x = uB[0] + z * uB[1];
-        A *= suit; n += A * vec2(V * (B0[0] + z * B0[1] - x), F * (bouche(B0, c) - y)); k += A * vec2(V * (B2[0] + z * B2[1] - x), F * (bouche(B2, c) - y));
-        m = max(m, uV.x * suit * (1. - smoothstep(.62, 1., length((q - vec2(847., 1040.)) / vec2(290., 150.)))) * smoothstep(6., 46., loin)); }
-      vec4 b = texture(tB, n / vec2(${f(L)}, ${f(H)}), -.35) * step(abs(n.x - 855.), 852.) * step(2., n.y); // rien ne déborde du bord de l'image
+        float parle = ${DI.pince ? `max(smoothstep(0., .3, uM.w), uPi)` : `smoothstep(0., .3, uM.w)`}, e = q.y - y, ${D.pli[4] ? `de = bouche(B0, c) - y, ` : ``}F = exp(-e * e / (${D.pli[4] ? `${f(D.pli[4])} * de * de + (` : ``}e < 0. ? ${f(D.pli[0] * (DI.calme?.[2] ?? 1))} : ${f(D.pli[1] * (DI.calme?.[2] ?? 1))}${D.pli[4] ? `)` : ``}))${DI.facon?.borne ? ` * (1. - smoothstep(110., 300., abs(e)))` : ``} * smoothstep(2., ${D.jointes ? `mix(64., 190., uV.y)` : `64.`}, loin), ${DI.nez ? `serre = max(parle, smoothstep(.02, .12, 1. - uB[1] / B0[1])), ` : ``}P = mix(1.1 * uB[1], max(1.1 * uB[1], ${f(DI.pince ?? 3.6)} * abs(B0[1] - uB[1])), ${DI.nez ? `serre` : `parle`});
+        ${DI.nez ? `vec2 nz = (q - ${v2(DI.nez.slice(0, 2))}) / ${v2(DI.nez.slice(2))}; ` : ``}float V = mix(${D.pli[4] ? `(e < 0. ? F : exp(-e * e / ${f(D.pli[3])}) * smoothstep(2., 64., loin))` : `F`}, exp(-e * e / (e < 0. ? ${f(D.pli[2])} : ${f(D.pli[3])})) * smoothstep(2., ${DI.pince ? `mix(64., 180., uPi)` : `64.`}, loin), parle)${DI.nez ? ` * (1. - .96 * serre * exp(-dot(nz, nz)))` : ``}, A = 1. - smoothstep(${D.pli[5] ? `${f(D.pli[5])} * (1. - parle), P + ${f(D.pli[5])} * (1. - parle)` : `0., P`}, a * uB[1]), z = mix(u, clamp(u, -1., 1.), ${DI.nez ? `serre` : `parle`}), x = uB[0] + z * uB[1];
+        A *= suit; n += A * vec2(V * (B0[0] + z * B0[1] - x), F * (bouche(B0, c) - y)); k += A * vec2(V * (${bk}[0] + z * ${bk}[1] - x), F * (bouche(${bk}, c) - y));
+        ${si(D.sourire, `m = max(m, uV.x * suit${DI.pince ? ` * (1. - uPi)` : ``} * (1. - smoothstep(.62, 1., length((q - ${v2(D.sourire?.slice(0, 2) ?? [])}) / ${v2(D.sourire?.slice(2) ?? [])}))) * smoothstep(6., 46., loin));`)} }
+      vec4 b = texture(tB, n / vec2(${f(L)}, ${f(H)}), -.35) * step(abs(n.x - ${f(VO.bord[0])}), ${f(VO.bord[1])}) * step(2., n.y);${CLAIR ? " b *= smoothstep(.004, .024, b.a);" : ""} // rien ne déborde du bord de l'image
       vec3 c = b.rgb;
       if (m > .002) c = mix(c, texture(tF, (k - ${v2([D.R2[0], D.R2[1]])}) / ${v2([D.R2[2] - D.R2[0], D.R2[3] - D.R2[1]])}, -.35).rgb * b.a, m);
-      if (uV.y > .002) { // la bouche ronde naît d'un pli court et s'ouvre en descendant
-        float g = mix(.07, 1., uV.y), cy = mix(1104., 1126., smoothstep(0., .9, uV.y)); vec2 z = q - vec2(846., cy);
-        float h0 = 50. * sqrt(max(1. - z.x * z.x / 3844., 0.)), h = h0 * g, ay = abs(z.y), ty = ay < h ? ay / g : ay > 160. ? ay : h0 + (ay - h) * (160. - h0) / (160. - h);
-        vec2 r = vec2(846. + z.x, mix(1126., cy, clamp((length(z) - 40.) / 130., 0., 1.)) + (z.y < 0. ? -ty : ty));
-        c = mix(c, texture(tR, (r - ${v2([D.R4[0], D.R4[1]])}) / ${v2([D.R4[2] - D.R4[0], D.R4[3] - D.R4[1]])}, -.35).rgb * b.a, smoothstep(.03, .24, uV.y) * (1. - smoothstep(.70, 1., carre((q - vec2(848., 1104.)) / vec2(208., 146.))))); }
-      if (suit < 1.) { // la ligne de la bouche au repos s'efface derrière la bouche ouverte
-        vec2 z = (n - vec2(${NU.r[0]}., ${NU.r[1]}.)) / vec2(${NU.r[2]}., ${NU.r[3]}.); if (min(z.x, z.y) > 0. && max(z.x, z.y) < 1.) { vec4 f = textureLod(tM, (vec2(${NU.p[0]}., ${NU.p[1]}.) + z * vec2(${NU.p[2]}., ${NU.p[3]}.)) / vec2(${D.planche.bouches[2]}., ${D.planche.bouches[3]}.), uL.z); c = mix(c, c * (1. - f.a) + f.rgb * b.a, 1. - suit); }
+${DI.fossette ? `      { vec2 g = ${DI.fente ? `mix(n, k, m)` : `n`}, d = (g - ${v2(DI.fossette.slice(0, 2))}) / ${v2(DI.fossette.slice(2, 4))}; float e = 1. - dot(d, d); if (e > 0. && suit > 0.) { vec4 r = textureLod(tM, (vec2(${NU.p[0]}., ${NU.p[1]}.) + (g - vec2(${NU.r[0]}., ${NU.r[1]}.)) / vec2(${NU.r[2]}., ${NU.r[3]}.) * vec2(${NU.p[2]}., ${NU.p[3]}.)) / vec2(${D.planche.bouches[2]}., ${D.planche.bouches[3]}.), uL.z);
+        c = mix(c, c * (1. - r.a) + r.rgb * b.a, suit * smoothstep(0., .6, e) * ${DI.pince ? `max(smoothstep(${f(DI.fossette[4])}, ${f(DI.fossette[5])}, bouche(uB, 1.) - bouche(B0, 1.)), uPi * smoothstep(-6., 20., g.x - B0[0] - B0[1]))` : `smoothstep(${f(DI.fossette[4])}, ${f(DI.fossette[5])}, bouche(uB, 1.) - bouche(B0, 1.))`}); } }
+` : ""}${DI.calme ? `      if (suit > .01 && m < 1.${DI.calme[3] ? ` && uPi > .001` : ``}) { float u = (q.x - uB[0]) / uB[1], d = length(vec2(max(abs(u) - 1., 0.) * uB[1], q.y - bouche(uB, clamp(u, -1., 1.)))), w = suit * (1. - m)${DI.calme[3] ? ` * uPi` : ``} * smoothstep(${f(DI.calme[0])}, ${f(DI.calme[1])}, d) * smoothstep(1., 10., length(n - n0)); if (w > 0.) {
+        vec4 a = texture(tB, n0 / vec2(${f(L)}, ${f(H)}), -.35); vec2 z = (n0 - vec2(${NU.r[0]}., ${NU.r[1]}.)) / vec2(${NU.r[2]}., ${NU.r[3]}.); if (min(z.x, z.y) > 0. && max(z.x, z.y) < 1.) { vec4 r = textureLod(tM, (vec2(${NU.p[0]}., ${NU.p[1]}.) + z * vec2(${NU.p[2]}., ${NU.p[3]}.)) / vec2(${D.planche.bouches[2]}., ${D.planche.bouches[3]}.), uL.z); a.rgb = a.rgb * (1. - r.a) + r.rgb * a.a; } c = mix(c, a.rgb, w); } }
+` : ``}${SC?.clin ? `      if (uCl > .02) { vec2 z = (kc - ${v2([D.R5[0], D.R5[1]])}) / ${v2([D.R5[2] - D.R5[0], D.R5[3] - D.R5[1]])}; if (min(z.x, z.y) > 0. && max(z.x, z.y) < 1.) { vec4 e = textureLod(tN, z, log2(max(uI.z * ${f(D.planche.clin[2] / (D.R5[2] - D.R5[0]))}, 1.))) * smoothstep(.15, .8, uCl); c = c * (1. - e.a) + e.rgb * b.a; } }\n` : ""}${DI.surprise === undefined ? `      if (uV.y > .002) { // la bouche ronde naît d'un pli court et s'ouvre en descendant
+        float g = mix(.07, ${RO.ouvre ? f(RO.ouvre) : "1."}, uV.y), cy = mix(${f(RO.de)}, ${f(RO.place ?? RO.y)}, smoothstep(0., .9, uV.y)); vec2 z = q - vec2(${f(RO.x)}, cy);
+        float h0 = ${RO.lisse ? `${f(RO.h)} * (1. - smoothstep(${f(RO.lisse[0])}, ${f(RO.lisse[1])}, abs(z.x)))` : `${f(RO.h)} * sqrt(max(1. - z.x * z.x / ${f(RO.l * RO.l)}, 0.))`}, h = h0 * g, ay = abs(z.y), ty = ay < h ? ay / g : ay > ${f(RO.haut)} ? ay : h0 + (ay - h) * (${f(RO.haut)} - h0) / (${f(RO.haut)} - h);
+        vec2 r = vec2(${f(RO.x)} + z.x, mix(${f(RO.y)}, cy${RO.place ? ` - ${f(RO.place - RO.y)}` : ""}, clamp((length(z) - ${f(RO.loin[0])}) / ${f(RO.loin[1])}, 0., 1.)) + (z.y < 0. ? -ty : ty));
+        c = mix(c, texture(tR, (r - ${v2([D.R4[0], D.R4[1]])}) / ${v2([D.R4[2] - D.R4[0], D.R4[3] - D.R4[1]])}, -.35).rgb * b.a, smoothstep(.03, .24, uV.y) * (1. - smoothstep(.70, 1., carre((q - ${v2(RO.zone.slice(0, 2))}) / ${v2(RO.zone.slice(2))})))); }
+` : ``}      if (suit < 1.${DI.eventail && !DI.nez ? ` || dire.a > .001` : ``}) { // la ligne de la bouche au repos s'efface derrière la bouche ouverte
+        vec2 z = (${DI.fente ? `mix(n, k, m)` : `n`} - vec2(${NU.r[0]}., ${NU.r[1]}.)) / vec2(${NU.r[2]}., ${NU.r[3]}.); if (min(z.x, z.y) > 0. && max(z.x, z.y) < 1.) { vec4 f = textureLod(tM, (vec2(${NU.p[0]}., ${NU.p[1]}.) + z * vec2(${NU.p[2]}., ${NU.p[3]}.)) / vec2(${D.planche.bouches[2]}., ${D.planche.bouches[3]}.), uL.z); c = mix(c, c * (1. - f.a) + f.rgb * b.a, ${DI.calme ? `min(2.5 * (1. - suit), 1.)` : `1. - suit`}); }
         c = c * (1. - dire.a) + dire.rgb * b.a; }
-      c *= eclat;
-      c = mix(c, (c * 1.08 + vec3(.018, .020, .030) * b.a) * mix(.5, 1., smoothstep(.25, 1., b.a)), uI.w); // sur fond sombre, la pointe des poils s'éteint : pas de halo
-      float seuil = 4. + 2. * uI.z, fG = fwidth(sG), fD = fwidth(sD);
+${DI.surprise === undefined ? `` : `      if (uV.y > .002) { // la bouche ronde naît d'un pli court et s'ouvre en descendant
+        float g = mix(.07, ${RO.ouvre ? f(RO.ouvre) : "1."}, uV.y), cy = mix(${f(RO.de)}, ${f(RO.place ?? RO.y)}, smoothstep(0., .9, uV.y)); vec2 z = q - vec2(${f(RO.x)}, cy);
+        float h0 = ${RO.lisse ? `${f(RO.h)} * (1. - smoothstep(${f(RO.lisse[0])}, ${f(RO.lisse[1])}, abs(z.x)))` : `${f(RO.h)} * sqrt(max(1. - z.x * z.x / ${f(RO.l * RO.l)}, 0.))`}, h = h0 * g, ay = abs(z.y), ty = ay < h ? ay / g : ay > ${f(RO.haut)} ? ay : h0 + (ay - h) * (${f(RO.haut)} - h0) / (${f(RO.haut)} - h);
+        vec2 r = vec2(${f(RO.x)} + z.x, mix(${f(RO.y)}, cy${RO.place ? ` - ${f(RO.place - RO.y)}` : ""}, clamp((length(z) - ${f(RO.loin[0])}) / ${f(RO.loin[1])}, 0., 1.)) + (z.y < 0. ? -ty : ty));
+        c = mix(c, texture(tR, (r - ${v2([D.R4[0], D.R4[1]])}) / ${v2([D.R4[2] - D.R4[0], D.R4[3] - D.R4[1]])}, -.35).rgb * b.a, smoothstep(.45, .7, uV.y) * (1. - smoothstep(.70, 1., carre((q - ${v2(RO.zone.slice(0, 2))}) / ${v2(RO.zone.slice(2))})))); }
+`}      c *= eclat;
+      ${CLAIR ? "" : NUIT ? `if (uI.w > 0. && b.a > .003) { float e = smoothstep(${f(NUIT.pointe[0])}, ${f(NUIT.pointe[1])}, b.a)${DB ? `, db = (v.x < ${f(AXE)} ? uDb.x : uDb.y) * smoothstep(${f(DB[0])}, ${f(DB[1])}, v.y) * (1. - smoothstep(${f(DB[2])}, ${f(DB[3])}, v.y))` : ""};${DB ? " e = mix(e, b.a, db);" : ""} c *= e / b.a * mix(${f(NUIT.bord[3])}, 1., ${DB ? "max(db, " : ""}smoothstep(${f(NUIT.bord[1])}, ${f(NUIT.bord[2])}, textureLod(tB, n / vec2(${f(L)}, ${f(H)}), ${f(NUIT.bord[0])}).a)${DB ? ")" : ""}); b.a = e; }` : "c = mix(c, (c * 1.08 + vec3(.018, .020, .030) * b.a) * mix(.5, 1., smoothstep(.25, 1., b.a)), uI.w); // sur fond sombre, la pointe des poils s'éteint : pas de halo"}
+      ${si(TO, `sG *= max(length(rG), .01) / max(length(eG), .01); sD *= max(length(rD), .01) / max(length(eD), .01);
+      `)}float seuil = 4. + 2. * uI.z, fG = ${TO ? `max(fwidth(sG), ${f(TO.doux)})` : `fwidth(sG)`}, fD = ${TO ? `max(fwidth(sD), ${f(TO.doux)})` : `fwidth(sD)`};
       float ouvG = sG > seuil ? 0. : clamp(.5 - sG / clamp(fG, .001, seuil), 0., 1.) * (1. - smoothstep(.97, 1., min(uP[0], uP[1]))), ouvD = sD > seuil ? 0. : clamp(.5 - sD / clamp(fD, .001, seuil), 0., 1.) * (1. - smoothstep(.97, 1., min(uP[2], uP[3])));
-      if (ouvG > 0.) c = mix(c, globe(eG, sG, HG, uG.xy, WG, tG, EG), ouvG);
-      if (ouvD > 0.) c = mix(c, globe(eD, sD, HD, uG.zw, WD, tD, ED), ouvD);
+      ${D.filet ? `const vec3 FIL = ${v3(D.filet.slice(4))}; float filG = (1. - smoothstep(${f(D.filet[0])}, ${f(D.filet[1])}, OG)) * smoothstep(${f(D.filet[2])}, ${f(D.filet[3])}, uP[0]), filD = (1. - smoothstep(${f(D.filet[0])}, ${f(D.filet[1])}, OD)) * smoothstep(${f(D.filet[2])}, ${f(D.filet[3])}, uP[2]);
+      ` : ``}${biais ? `if (ouvG > 0.) c = mix(c, globe(rG, eG, sG${TO ? "" : ` * ${f(D.oeilG.ech)}`}, HG, uG.xy, ${TO ? `0., ${f(TO.G.ph)}` : "WG"}, tG, EG, ${VE(D.eclats?.G)})${D.filet ? ` * (1. - filG) + FIL * filG` : ``}, ouvG);
+      if (ouvD > 0.) c = mix(c, globe(rD, eD, sD${TO ? "" : ` * ${f(D.oeilD.ech)}`}, HD, uG.zw, ${TO ? `1., ${f(TO.D.ph)}` : "WD"}, tD, ED, ${VE(D.eclats?.D)})${D.filet ? ` * (1. - filD) + FIL * filD` : ``}, ouvD);` : `if (ouvG > 0.) c = mix(c, globe(eG, sG, HG, uG.xy, WG, tG, EG), ouvG);
+      if (ouvD > 0.) c = mix(c, globe(eD, sD, HD, uG.zw, WD, tD, ED), ouvD);`}
       // l'ombre de contact, sous les pieds
-      vec2 so = (v - vec2(852. + uS.x * .1, 2806.)) / vec2(520., 46.); float om = uS.w * exp(-dot(so, so) * 1.6) * smoothstep(2700., 2800., v.y);
-      sortie = vec4(min(c, vec3(b.a)), b.a + (1. - b.a) * om);
+      vec2 so = (v - vec2(${f(PO.ombre[0])} + uS.x * .1${FL ? " + uW.x" : ""}, ${f(PO.ombre[1])})) / ${v2([PO.ombre[2], PO.ombre[3]])}${FL ? " / (1. - uW.y * .004)" : ""}; ${PO.buste ? `if (uE != vec2(0.)) { so.x -= uE.x / ${f(PO.ombre[2])}; so /= 1. + uE.y; } ` : ""}float om = uS.w * ${FL ? "(1. + uW.y * .008) * " : ""}${PO.ombre[6] ? `max(exp(-dot(so, so) * 1.6) - ${f(PO.ombre[6])}, 0.) / ${f(1 - PO.ombre[6])}` : "exp(-dot(so, so) * 1.6)"} * smoothstep(${f(PO.ombre[4])}, ${f(PO.ombre[5])}, v.y);
+      sortie = vec4(min(c, vec3(b.a)), b.a + (1. - b.a) * om);${QU ? ` sortie *= 1. - smoothstep(${f(D.queue.fondu[0])}, ${f(D.queue.fondu[1])}, p.y);` : ""}${D.pointe ? ` if (uMe > 0.) sortie = vec4(min(c, vec3(b.a)), b.a) * uMe * (1. - smoothstep(${D.pointe.fondu.map(f).join(", ")}, length((n - ${v2(D.pointe.zone.slice(0, 2))}) / ${v2(D.pointe.zone.slice(2))})));` : ""}
     }`;
 
   // ---- Le moteur : un seul contexte WebGL2, partagé --------------------------------------------
-  let moteur, image, secours, chantier;
+  const CO = D.course, IR = D.iris; let moteur, image, secours;
+  let chantier, route, venue = 0; // `route` : l'image qui arrive ; `venue` change à chaque fermeture
   function lancer() {
     const toile = document.createElement("canvas"); toile.width = toile.height = 1;
-    // une carte graphique imitée par le processeur rendrait la page lente : l'image fixe la remplace. Certains navigateurs ne la signalent pas, son nom si
+    // une carte graphique imitée par le processeur rendrait la page lente : l'image fixe la remplace
     const g = toile.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: true }); if (!g) return null;
     const nom = g.getParameter(g.RENDERER), vrai = /^WebKit/.test(nom) && g.getExtension("WEBGL_debug_renderer_info");
     if (/swiftshader|llvmpipe|softpipe|software|basic render/i.test(vrai ? g.getParameter(vrai.UNMASKED_RENDERER_WEBGL) : nom)) { g.getExtension("WEBGL_lose_context")?.loseContext(); return null; }
-    const lier = fragment => { const P = g.createProgram();
-      for (const [t, s] of [[g.VERTEX_SHADER, SOMMET], [g.FRAGMENT_SHADER, fragment]]) { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); g.attachShader(P, o); }
+    const textures = [], creer = g.createTexture; g.createTexture = () => { const t = creer.call(g); textures.push(t); return t; };
+    const lier = (fragment, sommet = SOMMET) => { const P = g.createProgram();
+      for (const [t, s] of [[g.VERTEX_SHADER, sommet], [g.FRAGMENT_SHADER, fragment]]) { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); g.attachShader(P, o); }
       g.bindAttribLocation(P, 0, "a"); g.linkProgram(P); return P; };
-    return { toile, g, P: lier(FRAGMENT), Q: lier(FRAGMENT_BRAS) };
+    return { toile, g, textures, feuilles: [], P: lier(FRAGMENT), Q: MA ? null : lier(FRAGMENT_BRAS), lT: MA && LUEUR && lier(FRAGMENT_MAILLE, SOMMET_MAILLE), lO: MA && LUEUR && lier(FRAGMENT_JUPE, SOMMET_MAILLE), lC: MA && LUEUR && lier(`#version 300 es\nprecision highp float; uniform sampler2D tS; uniform float uX; ${CTD ? "uniform vec4 uR; " : ""}out vec4 sortie; void main() { sortie = texture(tS, (gl_FragCoord.xy / 4. + vec2(uX, 0.)) / vec2(textureSize(tS, 0)));${CTD ? ` if (uR.z > 0.) { const float G[3] = float[3](.375, .25, .0625); vec2 z = vec2(textureSize(tS, 0)), q = gl_FragCoord.xy / 4.; vec4 o = vec4(0.); for (int i = -2; i < 3; i++) for (int j = -2; j < 3; j++) o += G[abs(i)] * G[abs(j)] * texture(tS, (clamp(q + uR.z * vec2(i, j), vec2(.5), uR.xy - .5) + vec2(uX, 0.)) / z); sortie.rgb = mix(sortie.rgb, o.rgb, uR.w) * mix(vec3(1.), ${v3(CTD.teinte)}, ${f(CTD.force)} * (1. - o.a)); }` : ""} }`, "#version 300 es\nlayout(location = 0) in vec2 a; void main() { gl_Position = vec4(a * 2. - 1., 0., 1.); }"), lR: MA && LUEUR && D.dessus && lier("#version 300 es\nprecision highp float; uniform sampler2D tK; out vec4 sortie; void main() { sortie = texelFetch(tK, ivec2(gl_FragCoord.xy), 0); }", "#version 300 es\nlayout(location = 0) in vec2 a; void main() { gl_Position = vec4(a * 2. - 1., 0., 1.); }"), mT: MA && !LUEUR && lier(FRAGMENT_MAILLE, SOMMET_MAILLE), mO: MA && !LUEUR && lier(FRAGMENT_JUPE, SOMMET_MAILLE), mC: MA && !LUEUR && lier((D.maille.flou ? "#version 300 es\nprecision highp float; uniform sampler2D tS; uniform float uR; out vec4 sortie; void main() { vec2 T = 4. * vec2(textureSize(tS, 0)), p = gl_FragCoord.xy; vec4 s = texture(tS, p / T); float n = 1.; for (int i = 0; i < 16; i++) { float a = float(i) * 2.39996, r = sqrt((float(i) + .5) / 16.), k = exp(-1.6 * r * r); s += k * texture(tS, (p + uR * r * vec2(cos(a), sin(a))) / T); n += k; } sortie = s / n; " + (CT?.net ? `n = texture(tS, p / T).a; for (int i = 0; i < 6; i++) { float a = float(i) * 1.0472; n += texture(tS, (p + uR * ${f(CT.net / D.maille.flou)} * vec2(cos(a), sin(a))) / T).a; } sortie.rgb *= mix(${v3(CT.teinte)}, vec3(1.), n / 7.); ` : "") + "}" : "#version 300 es\nprecision highp float; uniform sampler2D tS; out vec4 sortie; void main() { sortie = texture(tS, gl_FragCoord.xy / (4. * vec2(textureSize(tS, 0)))); }"), "#version 300 es\nlayout(location = 0) in vec2 a; void main() { gl_Position = vec4(a * 2. - 1., 0., 1.); }"), mLI: MA && !LUEUR && D.membre.adoucit && lier("#version 300 es\nprecision highp float; uniform sampler2D tS; uniform vec3 uR; out vec4 sortie; const float G[3] = float[3](.375, .25, .0625); void main() { vec2 z = vec2(textureSize(tS, 0)); vec3 o = vec3(0.); for (int i = -2; i < 3; i++) for (int j = -2; j < 3; j++) o += G[abs(i)] * G[abs(j)] * texture(tS, clamp(gl_FragCoord.xy + uR.z * vec2(i, j), vec2(.5), uR.xy - .5) / z).rgb; sortie = vec4(o, 1.); }", "#version 300 es\nlayout(location = 0) in vec2 a; void main() { gl_Position = vec4(a * 2. - 1., 0., 1.); }"), qW: QU && lier(`#version 300 es
+    precision highp float; in vec3 vt; out vec2 lu; uniform sampler2D tB; uniform float uSombre; out vec4 sortie;
+    void main() { vec4 c = texture(tB, vt.xy / vec2(${f(L)}, ${f(H)}), -.35); if (c.a < .003) discard;
+      ${NUIT ? `if (uSombre > 0.) { float e = smoothstep(${f(NUIT.pointe[0])}, ${f(NUIT.pointe[1])}, c.a); c = vec4(c.rgb * e / c.a * mix(${f(NUIT.bord[3])}, 1., smoothstep(${f(NUIT.bord[1])}, ${f(NUIT.bord[2])}, textureLod(tB, vt.xy / vec2(${f(L)}, ${f(H)}), ${f(NUIT.bord[0])}).a)), e); }` : "if (uSombre > 0.) c.rgb = (c.rgb * 1.08 + vec3(.018, .020, .030) * c.a) * mix(.5, 1., smoothstep(.25, 1., c.a));"}
+      float w = 1. - smoothstep(${f(D.queue.fondu[0])}, ${f(D.queue.fondu[1])}, vt.y); sortie = vec4(min(c.rgb, vec3(c.a)), c.a) * (1. - w) / max(1. - w * c.a, .001); }`.replace(" out vec2 lu;", ""), `#version 300 es
+    precision highp float; layout(location = 0) in vec3 a; out vec3 vt; uniform vec4 uVue, uT, uS; uniform vec3 uAx[${QU.N}];
+    const vec2 AX[${QU.N}] = vec2[${QU.N}](${QU.A.map(v2).join(",")});
+    ${POSTURE}
+    void main() { float s = clamp(a.z / 40., 0., ${f(QU.N - 1.001)}); int i = int(s); vec3 d = mix(uAx[i], uAx[i + 1], s - float(i)); vec2 C = mix(AX[i], AX[i + 1], s - float(i)), p = C + d.xy + tourne(a.xy - C, d.z), v = p; for (int k = 0; k < 4; k++) v += p - posture(v);
+      vt = a; gl_Position = vec4((v.x - uVue.x) / uVue.z * 2. - 1., 1. - (v.y - uVue.y) / uVue.w * 2., 0., 1.); }`) };
   }
+  const programmes = ({ toile, g, textures, feuilles, ...tous }) => Object.values(tous).filter(Boolean);
   const passer = () => new Promise(ok => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); ok(); }; c.port2.postMessage(0); });
-  // l'ouverture par morceaux : la page répond entre deux. Rend vrai quand Nilo peut être dessiné, faux quand c'est l'image fixe
+  const rendre = m => { for (const t of m.textures) m.g.deleteTexture(t); for (const c of [m.toile, ...m.feuilles]) c.width = c.height = 1; m.g.getExtension("WEBGL_lose_context")?.loseContext(); };
+  // l'ouverture par morceaux : la page répond entre deux, et `fermer` l'arrête en chemin. Rend vrai quand la mascotte peut être dessinée, faux quand c'est l'image fixe ; rejette si le navigateur reprend la carte graphique en chemin
   async function preparer() {
     if (moteur || !image) return !!moteur;
-    chantier ??= lancer(); if (!chantier) { moteur = null; return false; }
-    const { g, P, Q } = chantier, fini = g.getExtension("KHR_parallel_shader_compile");
-    while (fini && !g.isContextLost() && !(g.getProgramParameter(P, fini.COMPLETION_STATUS_KHR) && g.getProgramParameter(Q, fini.COMPLETION_STATUS_KHR))) await new Promise(ok => setTimeout(ok, 16));
-    try { const o = ouvrir(); let r; while (!(r = o.next()).done) await passer(); moteur = r.value ?? null; } catch (e) { moteur = null; throw e; } // une carte qui refuse le programme : l'image fixe
-    return !!moteur;
+    const ce = chantier = lancer(), ici = venue; if (!ce) { lacher(); moteur = null; return false; }
+    const { g } = ce, fini = g.getExtension("KHR_parallel_shader_compile");
+    try {
+      while (fini && ici === venue && !g.isContextLost() && !programmes(ce).every(p => g.getProgramParameter(p, fini.COMPLETION_STATUS_KHR))) await new Promise(ok => setTimeout(ok, 16));
+      const o = ouvrir(); let r; while (ici === venue && !(r = o.next()).done) await passer();
+      if (ici === venue && g.isContextLost()) throw Error("carte graphique reprise");
+      if (ici === venue) moteur = r.value ?? null;
+    } catch (e) { if (ici === venue) moteur = null; throw e; } finally { if (ici === venue) lacher(); if (ici !== venue || !moteur) rendre(ce); }
+    return ici === venue && !!moteur;
   }
   function* ouvrir() {
     if (!image) return null;
     const c0 = chantier ?? lancer(); chantier = null; if (!c0) return null;
     const { toile, g, P, Q } = c0;
-    for (const p of [P, Q]) if (!g.getProgramParameter(p, g.LINK_STATUS)) { if (g.isContextLost()) return null; throw Error([g.getProgramInfoLog(p), ...g.getAttachedShaders(p).map(o => g.getShaderInfoLog(o))].join("\n")); }
+    for (const p of programmes(c0)) if (!g.getProgramParameter(p, g.LINK_STATUS)) { if (g.isContextLost()) return null; throw Error([g.getProgramInfoLog(p), ...g.getAttachedShaders(p).map(o => g.getShaderInfoLog(o))].join("\n")); }
     g.useProgram(P);
     g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), g.STATIC_DRAW);
     g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
-    const fin = g.getExtension("EXT_texture_filter_anisotropic"), c = document.createElement("canvas"), x = c.getContext("2d");
+    const fin = g.getExtension("EXT_texture_filter_anisotropic"), c = document.createElement("canvas"), x = c.getContext("2d"); c0.feuilles.push(c);
     g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     for (const [i, n] of [[0, "base"], [1, "fermes"], [2, "ronde"], [3, "irisG"], [4, "irisD"], [5, "bras"], [7, "bouches"]]) {
       yield; const [X, Y, l, h] = D.planche[n]; c.width = l; c.height = h; x.drawImage(image, X, Y, l, h, 0, 0, l, h);
@@ -304,41 +601,122 @@ ${PARLER}
       if (fin) g.texParameterf(g.TEXTURE_2D, fin.TEXTURE_MAX_ANISOTROPY_EXT, 4);
       if (i !== 5) g.uniform1i(g.getUniformLocation(P, ["tB", "tF", "tR", "tG", "tD", , , "tM"][i]), i);
     }
-    { yield; // l'ombre de chaque bras vient de l'image ; sa distance au bord se calcule ici
-      const [X, Y, l, h] = D.planche.ombres, [bx, by] = D.planche.bras, c = document.createElement("canvas"), x = c.getContext("2d", { willReadFrequently: true }), w = c.width = l; c.height = h; x.drawImage(image, X, Y, l, h, 0, 0, l, h); const o = x.getImageData(0, 0, l, h); x.clearRect(0, 0, l, h); x.imageSmoothingQuality = "high";
+    yield;
+    { // l'ombre de chaque bras vient de l'image ; sa distance au bord se calcule ici
+      const [X, Y, l, h] = D.planche.ombres, [bx, by] = D.planche.bras, c = document.createElement("canvas"), x = c.getContext("2d"), w = c.width = l; c.height = h; c0.feuilles.push(c); x.drawImage(image, X, Y, l, h, 0, 0, l, h); const o = x.getImageData(0, 0, l, h); x.clearRect(0, 0, l, h); x.imageSmoothingQuality = "high";
       for (const { p, s, o: d, b, z } of Object.values(D.pieces)) x.drawImage(image, bx + p[0], by + p[1], p[2], p[3], b[0] + (-d[0] / s - z[0]) / 8, b[1] + (-d[1] / s - z[1]) / 8, p[2] / s / 8, p[3] / s / 8);
-      const a = x.getImageData(0, 0, l, h).data; for (const { b } of Object.values(D.pieces)) { const f = distances(a, b[2], b[3], w, b[0], b[1]); for (let y = 0; y < b[3]; y++) for (let u = 0; u < b[2]; u++) { const i = ((y + b[1]) * w + u + b[0]) * 4; o.data[i + 1] = o.data[i]; o.data[i] = borne(128 + f(u, y) / 1.6, 0, 255); o.data[i + 3] = 255; } yield; }
+      const a = x.getImageData(0, 0, l, h).data; if (LM) MA.eclairer(a, w); for (const { b } of Object.values(D.pieces)) { const f = CHAMPS || MA ? () => 0 : distances(a, b[2], b[3], w, b[0], b[1]); for (let y = 0; y < b[3]; y++) for (let u = 0; u < b[2]; u++) { const i = ((y + b[1]) * w + u + b[0]) * 4; if (TEINTE) { o.data[i + 3] = o.data[i + 2]; o.data[i + 2] = o.data[i + 1]; } else o.data[i + 3] = 255; o.data[i + 1] = o.data[i]; o.data[i] = borne(128 + f(u, y) / 1.6, 0, 255); } }
       g.activeTexture(g.TEXTURE6); g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, o); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
-      g.useProgram(Q); g.uniform1i(g.getUniformLocation(Q, "tA"), 5); g.uniform1i(g.getUniformLocation(Q, "tO"), 6); }
+      if (Q) { g.useProgram(Q); g.uniform1i(g.getUniformLocation(Q, "tA"), 5); g.uniform1i(g.getUniformLocation(Q, "tO"), 6); if (NUIT) g.uniform1i(g.getUniformLocation(Q, "tB"), 0); }
+      if (CHAMPS && (Q || RAC)) { const [X, Y] = CHAMPS; x.globalCompositeOperation = "copy"; x.drawImage(image, X, Y, l, h, 0, 0, l, h); x.globalCompositeOperation = "source-over"; g.activeTexture(g.TEXTURE10); g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, c); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); if (Q) g.uniform1i(g.getUniformLocation(Q, "tH"), 10); } c.width = c.height = 1; }
+    if (TO) { // la table des yeux et leur blanc
+      const [X, Y, l, h] = D.planche.blancs, T = new Float32Array(128 * 3 * 4); c.width = l; c.height = h; x.drawImage(image, X, Y, l, h, 0, 0, l, h); g.useProgram(P);
+      for (let i = 0; i < 128; i++) T.set([TO.G.r[i], TO.G.s[i], TO.D.r[i], TO.D.s[i]], i * 4); ["G", "D"].forEach((q, k) => TO[q].bord.forEach((v, i) => T.set(v, (128 * (k + 1) + i) * 4)));
+      [[c, "tW", g.LINEAR], [T, "tC", g.NEAREST]].forEach(([o, n, m], i) => { g.activeTexture(g.TEXTURE8 + i); g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !i); if (i) g.texImage2D(g.TEXTURE_2D, 0, g.RGBA32F, 128, 3, 0, g.RGBA, g.FLOAT, o); else g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, o);
+        for (const [k, v] of [[g.TEXTURE_MIN_FILTER, m], [g.TEXTURE_MAG_FILTER, m], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); g.uniform1i(g.getUniformLocation(P, n), 8 + i); }); }
+    if (SC?.clin) { const [X, Y, l, h] = D.planche.clin; c.width = l; c.height = h; x.drawImage(image, X, Y, l, h, 0, 0, l, h); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); g.useProgram(P); g.activeTexture(g.TEXTURE13); g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, c); g.generateMipmap(g.TEXTURE_2D);
+      for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); g.uniform1i(g.getUniformLocation(P, "tN"), 13); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); }
+    if (D.reflets) { const [X, Y, l, h] = D.planche.reflets; c.width = l; c.height = h; x.drawImage(image, X, Y, l, h, 0, 0, l, h); g.useProgram(P); g.activeTexture(g.TEXTURE11); g.bindTexture(g.TEXTURE_2D, g.createTexture()); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, c); g.generateMipmap(g.TEXTURE_2D);
+      for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); g.uniform1i(g.getUniformLocation(P, "tE"), 11); }
     c.width = c.height = 1;
-    const U = {}; for (const n of ["uVue", "uT", "uD", "uP", "uV", "uG", "uI", "uB", "uM", "uQ", "uX", "uY", "uL", "uS"]) U[n] = g.getUniformLocation(P, n);
-    const B = {}; for (const n of ["uVue", "uJ", "uK", "uA", "uB", "uO", "uZ", "uT", "uS", "uR", "uF", "uP", "relache", "ancre"]) B[n] = g.getUniformLocation(Q, n);
+    const part = (p, c, n) => p["poids" + c]?.[Object.keys(PIECES[c]).indexOf(n)] ?? 0, retourne = p => Object.entries(D.dessus ?? {}).some(([n, c]) => c === "G" && ["G", "D"].some(k => part(p, k, n) > .01)); // le bras gauche passe devant pour ces poses-là
+    const dessus = p => { if (p.dessus !== undefined) return p.dessus; let k = 0; for (const [n, c] of Object.entries(D.dessus ?? {})) if (c === "G") k = Math.max(k, doux(.03, .3, Math.max(part(p, "G", n), part(p, "D", n)))); return k; };
+    yield;
+    const HA = !MA ? null : LUEUR ? (() => { // les deux bras : leur forme du moment, l'ombre de chacun, puis les images qui les couvrent
+      const T = c0.lT, O = c0.lO, C = c0.lC; if (!T || !O || !C) return null;
+      const lieux = P => { const W = {}; for (const n of ["uVue", "uT", "uS", "uH", "uW", "uA", "uF", "uP", "uN", "uCT"]) W[n] = g.getUniformLocation(P, n); return W; }, WT = lieux(T), WO = lieux(O), met = (t, d, u) => { const b = g.createBuffer(); g.bindBuffer(t, b); g.bufferData(t, d, u); return b; };
+      const v = g.createVertexArray(); g.bindVertexArray(v); met(g.ELEMENT_ARRAY_BUFFER, Uint16Array.from([...MA.F, ...MA.FO, ...MA.F1]), g.STATIC_DRAW); const bouge = met(g.ARRAY_BUFFER, MA.V, g.DYNAMIC_DRAW), pese = met(g.ARRAY_BUFFER, MA.K, g.DYNAMIC_DRAW), lumiere = met(g.ARRAY_BUFFER, MA.GA, g.DYNAMIC_DRAW), ecarts = MA.S && met(g.ARRAY_BUFFER, MA.S, g.DYNAMIC_DRAW), fixe = met(g.ARRAY_BUFFER, MA.fixe, g.STATIC_DRAW); g.vertexAttribPointer(4, 1, g.FLOAT, false, 0, MA.images * MA.N * 16); for (let i = 0; i < (ecarts ? 8 : 7); i++) g.enableVertexAttribArray(i); g.bindVertexArray(null);
+      const tS = g.createTexture(), cadre = g.createFramebuffer(); let X = 0, Y = 0, bras; g.useProgram(T); g.uniform1i(g.getUniformLocation(T, "tA"), 5); g.useProgram(O); g.uniform1i(g.getUniformLocation(O, "tO"), 6); g.useProgram(C); g.uniform1i(g.getUniformLocation(C, "tS"), 12); const uX = g.getUniformLocation(C, "uX"), uR = CTD && g.getUniformLocation(C, "uR"), R = c0.lR, tK = R ? [0, 1].map(() => { const t = g.createTexture(); g.activeTexture(g.TEXTURE13); g.bindTexture(g.TEXTURE_2D, t); g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.NEAREST); return t; }) : null; if (R) { g.useProgram(R); g.uniform1i(g.getUniformLocation(R, "tK"), 13); }
+      const A = new Float32Array(9), trace = (W, p, { I, n, c }, vue, [, , fl, fh], lieu, bas = 0) => { // les mesures d'un bras
+        g.bindBuffer(g.ARRAY_BUFFER, bouge); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, n * MA.N * 8); g.bindBuffer(g.ARRAY_BUFFER, pese); g.vertexAttribPointer(5, 4, g.FLOAT, false, 0, (n + bas) * MA.N * 16); g.bindBuffer(g.ARRAY_BUFFER, lumiere); g.vertexAttribPointer(6, 3, g.FLOAT, false, 0, n * MA.N * 12); if (ecarts) { g.bindBuffer(g.ARRAY_BUFFER, ecarts); g.vertexAttribPointer(7, 1, g.FLOAT, false, 0, n * MA.N * 4); } g.bindBuffer(g.ARRAY_BUFFER, fixe); for (let i = 0; i < 3; i++) { const [, m, r] = I[i] ?? I[0]; A.set(lieu(m), i * 3); g.vertexAttribPointer(1 + i, 4, g.FLOAT, false, 0, r * MA.N * 16); }
+        g.uniform4f(W.uVue, ...vue); g.uniform4f(W.uT, Math.sin(p.lacet), Math.sin(p.tangage), p.roulis, p.souffle); g.uniform4f(W.uS, p.bassin, p.torse, p.etend, p.sol); g.uniform4fv(W.uH, p.corps ?? DROIT); if (FL) g.uniform4fv(W.uW, p.flotte); g.uniform3fv(W.uA, A); g.uniform3f(W.uF, c, fl, fh); g.uniform3f(W.uP, I[0][0], I[1]?.[0] ?? 0, I[2]?.[0] ?? 0); };
+      return {
+        ombre(p, l, h, vue) { // les deux ombres, côte à côte sur une petite image à part : là où la jupe d'un bras se plie, la plus sombre reste ; d'un bras à l'autre, elles se multiplient
+          bras = [[p.brasG, p.plusG, "G", -1, p.poidsG], [p.brasD, p.plusD, "D", 1, p.poidsD]].map(([q, plus, cote, c, poids], n) => ({ I: MA.tisser(q, plus, cote, poids, D.cache?.[cote] ? part(p, D.cache[cote].par, D.cache[cote].pose) : 0, p, mener ? mener(p, c) : undefined), n, c })); g.bindBuffer(g.ARRAY_BUFFER, bouge); g.bufferSubData(g.ARRAY_BUFFER, 0, MA.V); g.bindBuffer(g.ARRAY_BUFFER, pese); g.bufferSubData(g.ARRAY_BUFFER, 0, MA.K); g.bindBuffer(g.ARRAY_BUFFER, lumiere); g.bufferSubData(g.ARRAY_BUFFER, 0, MA.GA); if (ecarts) { g.bindBuffer(g.ARRAY_BUFFER, ecarts); g.bufferSubData(g.ARRAY_BUFFER, 0, MA.S); }
+          g.activeTexture(g.TEXTURE12); g.bindTexture(g.TEXTURE_2D, tS); g.bindFramebuffer(g.FRAMEBUFFER, cadre);
+          if (l > 4 * X || h > 4 * Y) { X = Math.max(X, Math.ceil(l / 4)); Y = Math.max(Y, Math.ceil(h / 4)); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, 2 * X + 4, Y, 0, g.RGBA, g.UNSIGNED_BYTE, null); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tS, 0); }
+          g.disable(g.SCISSOR_TEST); g.clearColor(1, 1, 1, 1); g.clear(g.COLOR_BUFFER_BIT); g.enable(g.BLEND); g.blendEquation(g.MIN); g.useProgram(O); g.bindVertexArray(v);
+          for (const b of bras) { g.viewport(b.n * (X + 4), 0, l / 4, h / 4); trace(WO, p, b, vue, D.planche.ombres, m => [m.b[0] - m.z[0] / 8, m.b[1] - m.z[1] / 8, .125], 2); g.drawElements(g.TRIANGLES, MA.FO.length, g.UNSIGNED_SHORT, MA.F.length * 2);
+            if (b.I.contact > .004) { g.bindBuffer(g.ARRAY_BUFFER, pese); g.vertexAttribPointer(5, 4, g.FLOAT, false, 0, (b.n + 4) * MA.N * 16); g.uniform4f(WO.uVue, vue[0], vue[1] - CTD.decale, vue[2], vue[3]); g.uniform1f(WO.uCT, 1); g.drawElements(g.TRIANGLES, MA.FO.length, g.UNSIGNED_SHORT, MA.F.length * 2); g.uniform1f(WO.uCT, 0); } }
+          g.blendEquation(g.FUNC_ADD); g.bindVertexArray(null); g.bindBuffer(g.ARRAY_BUFFER, null); g.bindFramebuffer(g.FRAMEBUFFER, null);
+        },
+        couleur(p, l, h, vue, sombre) { // un bras après l'autre, son ombre d'abord : celle du second tombe aussi sur la main du premier, comme sur la planche
+          const k = dessus(p), garder = i => { g.activeTexture(g.TEXTURE13); g.bindTexture(g.TEXTURE_2D, tK[i]); g.copyTexImage2D(g.TEXTURE_2D, 0, g.RGBA, 0, 0, l, h, 0); }, remettre = i => { g.bindVertexArray(null); g.useProgram(R); g.bindTexture(g.TEXTURE_2D, tK[i]); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); };
+          if (k > 0 && k < 1) { garder(0); this.peindre(bras, p, l, h, vue, sombre); garder(1); g.disable(g.BLEND); remettre(0); this.peindre([bras[1], bras[0]], p, l, h, vue, sombre); g.enable(g.BLEND); g.blendColor(0, 0, 0, 1 - k); g.blendFunc(g.CONSTANT_ALPHA, g.ONE_MINUS_CONSTANT_ALPHA); remettre(1); } // quand un bras passe devant l'autre, les deux ordres se fondent : le bout des doigts ne change pas d'un coup
+          else this.peindre(k ? [bras[1], bras[0]] : bras, p, l, h, vue, sombre);
+        },
+        peindre(ordre, p, l, h, vue, sombre) {
+          g.enable(g.BLEND); for (const b of ordre) {
+            g.bindVertexArray(null); g.blendFuncSeparate(g.ZERO, g.SRC_COLOR, g.ZERO, g.ONE); g.useProgram(C); g.uniform1f(uX, b.n * (X + 4)); if (uR) g.uniform4f(uR, l / 4, h / 4, b.I.contact > .004 ? CTD.doux * l / 4 / vue[2] : 0, doux(.004, .3, b.I.contact)); g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+            g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.useProgram(T); g.bindVertexArray(v); trace(WT, p, b, vue, D.planche.bras, m => [m.p[0] + m.o[0] + .5, m.p[1] + m.o[1] + .5, m.s]); g.uniform3f(WT.uN, Math.max(2.3, Math.log2(b.I[0][1].s * vue[2] / l) + 1.5), D.membre.nette ?? 1, sombre ? 1 : 0); g.drawElements(g.TRIANGLES, MA.F.length, g.UNSIGNED_SHORT, b.I.reduce((a, [w, , r]) => a + w * (MA.croise[r] ?? 0), 0) > 0 ? 2 * (MA.F.length + MA.FO.length) : 0); }
+          g.bindVertexArray(null); g.bindBuffer(g.ARRAY_BUFFER, null);
+        } };
+    })() : (() => { // les deux bras : leur forme du moment, leur ombre sur le corps, puis les images qui les couvrent
+      const T = c0.mT, O = c0.mO, C = c0.mC; if (!T || !O || !C) return null; const uPT = PT && g.getUniformLocation(O, "uPT");
+      const lieux = P => { const W = {}; for (const n of ["uVue", "uT", "uS", "uH", "uW", "uA", "uF", "uP", "uN", ...(RAC ? ["uEp", "uHa", "uR", ...(D.membre.devant ? ["uDv"] : []), ...(D.maille.clarte ? ["uL"] : [])] : [])]) W[n] = g.getUniformLocation(P, n); return W; }, WT = lieux(T), WO = lieux(O), met = (t, d, u) => { const b = g.createBuffer(); g.bindBuffer(t, b); g.bufferData(t, d, u); return b; };
+      const v = g.createVertexArray(); g.bindVertexArray(v); met(g.ELEMENT_ARRAY_BUFFER, Uint16Array.from([...MA.F, ...MA.FO]), g.STATIC_DRAW); const bouge = met(g.ARRAY_BUFFER, MA.V, g.DYNAMIC_DRAW), pese = met(g.ARRAY_BUFFER, MA.K, g.DYNAMIC_DRAW), fixe = met(g.ARRAY_BUFFER, MA.fixe, g.STATIC_DRAW); g.vertexAttribPointer(4, 1, g.FLOAT, false, 0, MA.images * MA.N * 16); if (D.sombre?.fondu || RAC) { g.vertexAttribPointer(6, 1, g.FLOAT, false, 0, (MA.images * 16 + 4) * MA.N); g.enableVertexAttribArray(6); } const uPl = g.getUniformLocation(T, "uPl"); const clair = LM && met(g.ARRAY_BUFFER, MA.LU.C, g.STATIC_DRAW), lueur = LM && met(g.ARRAY_BUFFER, MA.LU.L, g.DYNAMIC_DRAW), uJour = LM && g.getUniformLocation(T, "uJour"); if (LM) for (let i = 7; i < 11; i++) { g.bindBuffer(g.ARRAY_BUFFER, i < 10 ? clair : lueur); g.vertexAttribPointer(i, i < 10 ? 3 : 4, g.FLOAT, false, 0, 0); g.enableVertexAttribArray(i); } for (let i = 0; i < 6; i++) g.enableVertexAttribArray(i); if (DR) { g.bindBuffer(g.ARRAY_BUFFER, pese); g.vertexAttribPointer(11, 1, g.FLOAT, false, 0, (PT ? 24 : 16) * MA.N * 4); g.enableVertexAttribArray(11); } g.bindVertexArray(null); const uDos = DR && g.getUniformLocation(T, "uDos");
+      const tS = g.createTexture(), cadre = g.createFramebuffer(); let X = 0, Y = 0, bras; const LI = c0.mLI, tD = LI && g.createTexture(), cadreD = LI && g.createFramebuffer(), uR = LI && g.getUniformLocation(LI, "uR"); if (LI) { g.useProgram(LI); g.uniform1i(g.getUniformLocation(LI, "tS"), 12); } g.useProgram(T); g.uniform1i(g.getUniformLocation(T, "tA"), 5); if (NUIT || RAC) g.uniform1i(g.getUniformLocation(T, "tB"), 0); if (RAC) g.uniform1i(g.getUniformLocation(T, "tH"), 10); g.useProgram(O); g.uniform1i(g.getUniformLocation(O, "tO"), 6); g.useProgram(C); g.uniform1i(g.getUniformLocation(C, "tS"), 12); const UR = D.maille.flou && g.getUniformLocation(C, "uR");
+      const haut = (p, c) => D.posture.bloc && p.corps ? p.corps[c < 0 ? 1 : 2] : 0, A = new Float32Array(9), trace = (W, p, { I, n, c }, vue, [, , fl, fh], lieu, bas = 0) => { // les mesures d'un bras
+        g.bindBuffer(g.ARRAY_BUFFER, bouge); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, n * MA.N * 8); g.bindBuffer(g.ARRAY_BUFFER, pese); g.vertexAttribPointer(5, 4, g.FLOAT, false, 0, (n + bas) * MA.N * 16); g.bindBuffer(g.ARRAY_BUFFER, fixe); for (let i = 0; i < 3; i++) { const [, m, r] = I[i] ?? I[0]; A.set(lieu(m), i * 3); g.vertexAttribPointer(1 + i, 4, g.FLOAT, false, 0, r * MA.N * 16); }
+        const ha = haut(p, c); g.uniform4f(W.uVue, vue[0], vue[1] + ha, vue[2], vue[3]); g.uniform4f(W.uT, Math.sin(p.lacet), Math.sin(p.tangage), p.roulis, p.souffle); g.uniform4f(W.uS, p.bassin, p.torse, p.etend, p.sol); g.uniform4fv(W.uH, p.corps ? ha ? [p.corps[0], 0, 0, p.corps[3]] : p.corps : DROIT); if (FL) g.uniform4fv(W.uW, p.flotte); g.uniform3fv(W.uA, A); g.uniform3f(W.uF, c, fl, fh); g.uniform3f(W.uP, I[0][0], I[1]?.[0] ?? 0, I[2]?.[0] ?? 0);
+        if (D.maille.clarte) g.uniform4f(W.uL, ...(eclaire(c < 0 ? "G" : "D") ? [1, 1, 1, 1] : [...[0, 1, 2].map(i => MA.clarte[(I[i] ?? I[0])[2]]), I.clarte])); if (D.membre.devant) g.uniform1f(W.uDv, I.dv); if (RAC) { g.uniform4f(W.uEp, ...I.J[0].slice(0, 2), c * p.roulis, I.a * RAD); g.uniform2fv(W.uHa, [0, 1, 2].flatMap(i => { const { b, z } = (I[i] ?? I[0])[1]; return [b[0] - z[0] / 8, b[1] - z[1] / 8]; }).concat(D.planche.ombres.slice(2))); g.uniform3f(W.uR, ...[0, 1, 2].map(i => 1 - doux(RAC[6], RAC[7], Math.abs((I[i] ?? I[0])[3] - I.a) * RAD))); } };
+      return {
+        ombre(p, l, h, vue) { // les deux ombres, sur une petite image à part : là où la jupe se plie, la plus sombre reste
+          bras = [[p.brasG, p.plusG, "G", -1, p.poidsG], [p.brasD, p.plusD, "D", 1, p.poidsD]].map(([q, plus, cote, c, poids], n) => ({ I: MA.tisser(q, plus, cote, poids, D.cache?.[cote] ? part(p, D.cache[cote].par, D.cache[cote].pose) : 0, p, mener ? mener(p, c) : undefined), n, c })); g.bindBuffer(g.ARRAY_BUFFER, bouge); g.bufferSubData(g.ARRAY_BUFFER, 0, MA.V); g.bindBuffer(g.ARRAY_BUFFER, pese); g.bufferSubData(g.ARRAY_BUFFER, 0, MA.K); if (LM) { g.bindBuffer(g.ARRAY_BUFFER, lueur); g.bufferSubData(g.ARRAY_BUFFER, 0, MA.LU.L); }
+          g.activeTexture(g.TEXTURE12); g.bindTexture(g.TEXTURE_2D, tS); g.bindFramebuffer(g.FRAMEBUFFER, cadre);
+          if (l > 4 * X || h > 4 * Y) { X = Math.max(X, Math.ceil(l / 4)); Y = Math.max(Y, Math.ceil(h / 4)); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, X, Y, 0, g.RGBA, g.UNSIGNED_BYTE, null); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tS, 0); if (LI) { g.bindTexture(g.TEXTURE_2D, tD); g.bindFramebuffer(g.FRAMEBUFFER, cadreD); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, X, Y, 0, g.RGBA, g.UNSIGNED_BYTE, null); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tD, 0); g.bindTexture(g.TEXTURE_2D, tS); g.bindFramebuffer(g.FRAMEBUFFER, cadre); } }
+          g.viewport(0, 0, l / 4, h / 4); g.disable(g.SCISSOR_TEST); g.clearColor(1, 1, 1, 1); g.clear(g.COLOR_BUFFER_BIT); g.enable(g.BLEND); g.blendEquation(g.MIN); g.useProgram(O); g.bindVertexArray(v);
+          for (const b of bras) { trace(WO, p, b, vue, D.planche.ombres, m => [m.b[0] - m.z[0] / 8, m.b[1] - m.z[1] / 8, .125], 2); g.drawElements(g.TRIANGLES, MA.FO.length, g.UNSIGNED_SHORT, MA.F.length * 2);
+            if (b.I.portee > .004) { g.bindBuffer(g.ARRAY_BUFFER, pese); g.vertexAttribPointer(5, 4, g.FLOAT, false, 0, (b.n + 4) * MA.N * 16); g.uniform4f(WO.uVue, vue[0], vue[1] + haut(p, b.c) - PT.decale, vue[2], vue[3]); g.uniform4f(uPT, ...PT.teinte, b.I.portee); g.drawElements(g.TRIANGLES, MA.FO.length, g.UNSIGNED_SHORT, MA.F.length * 2); g.uniform4f(uPT, 1, 1, 1, 0); }
+            if (b.I.contact > .004) { g.bindBuffer(g.ARRAY_BUFFER, pese); g.vertexAttribPointer(5, 4, g.FLOAT, false, 0, (b.n + 4) * MA.N * 16); g.uniform4f(WO.uVue, vue[0], vue[1] + haut(p, b.c) - CT.decale, vue[2], vue[3]); g.uniform4f(uPT, ...CT.teinte, -b.I.contact); g.drawElements(g.TRIANGLES, MA.FO.length, g.UNSIGNED_SHORT, MA.F.length * 2); g.uniform4f(uPT, 1, 1, 1, 0); } }
+          g.blendEquation(g.FUNC_ADD); g.bindVertexArray(null); g.bindBuffer(g.ARRAY_BUFFER, null); if (LI) { g.disable(g.BLEND); g.bindFramebuffer(g.FRAMEBUFFER, cadreD); g.useProgram(LI); g.uniform3f(uR, l / 4, h / 4, D.membre.adoucit * l / 4 / vue[2]); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); g.enable(g.BLEND); g.bindTexture(g.TEXTURE_2D, tD); } g.bindFramebuffer(g.FRAMEBUFFER, null);
+        },
+        couleur(p, l, h, vue, sombre) {
+          g.enable(g.BLEND); g.blendFuncSeparate(g.ZERO, g.SRC_COLOR, g.ZERO, g.ONE); g.useProgram(C); if (D.maille.flou) g.uniform1f(UR, D.maille.flou * l / vue[2]); g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+          g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.useProgram(T); g.bindVertexArray(v);
+          for (const dos of DR && bras.some(b => b.I.dos > 0) ? [0, 1] : [0]) { if (dos) g.blendFunc(g.ONE_MINUS_DST_ALPHA, g.ONE); for (const b of retourne(p) ? [bras[1], bras[0]] : bras) { if (dos && !(b.I.dos > 0)) continue; if (DR) { g.useProgram(T); g.uniform1f(uDos, b.I.dos > 0 ? 1 + dos : 0); g.bindBuffer(g.ARRAY_BUFFER, pese); g.vertexAttribPointer(11, 1, g.FLOAT, false, 0, ((PT ? 24 : 16) + b.n) * MA.N * 4); } trace(WT, p, b, vue, D.planche.bras, m => [m.p[0] + m.o[0] + .5, m.p[1] + m.o[1] + .5, m.s]); if (uPl) g.uniform1f(uPl, b.I.pli); if (LM) { g.bindBuffer(g.ARRAY_BUFFER, clair); for (let i = 0; i < 3; i++) { const q = b.I[i] ?? b.I[0]; g.vertexAttribPointer(7 + i, 3, g.FLOAT, false, 0, (q.jour ?? q[2]) * MA.N * 12); } g.bindBuffer(g.ARRAY_BUFFER, lueur); g.vertexAttribPointer(10, 4, g.FLOAT, false, 0, b.n * MA.N * 16); g.uniform1f(uJour, b.I.jour ? 1 : 0); } g.uniform3f(WT.uN, Math.max(D.membre.poils?.[0] ?? 2.3, Math.log2(b.I[0][1].s * vue[2] / l) + 1.5), D.membre.poils?.[1] ?? D.membre.net ?? 1, sombre ? 1 : 0); g.drawElements(g.TRIANGLES, MA.F.length, g.UNSIGNED_SHORT, 0); } }
+          g.bindVertexArray(null);
+        } };
+    })(); if (MA && !HA) return null;
+    const QE = QU && (() => { // la queue : sa grille ne change pas, seul son axe est envoyé à chaque image
+      const W = c0.qW; if (!W) return null;
+      const u = {}; for (const n of ["uVue", "uT", "uS", "uH", "uW", "uAx", "uSombre"]) u[n] = g.getUniformLocation(W, n); g.useProgram(W); g.uniform1i(g.getUniformLocation(W, "tB"), 0);
+      const v = g.createVertexArray(); g.bindVertexArray(v); const e = g.createBuffer(), b = g.createBuffer(); g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, e); g.bufferData(g.ELEMENT_ARRAY_BUFFER, QU.F, g.STATIC_DRAW); g.bindBuffer(g.ARRAY_BUFFER, b); g.bufferData(g.ARRAY_BUFFER, QU.V, g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 3, g.FLOAT, false, 0, 0); g.bindVertexArray(null); g.bindBuffer(g.ARRAY_BUFFER, null);
+      return (p, vue, sombre) => { g.useProgram(W); g.uniform4f(u.uVue, ...vue); g.uniform4f(u.uT, Math.sin(p.lacet), Math.sin(p.tangage), p.roulis, p.souffle); g.uniform4f(u.uS, p.bassin, p.torse, p.etend, p.sol); g.uniform4fv(u.uH, p.corps ?? DROIT); if (FL) g.uniform4fv(u.uW, p.flotte); g.uniform3fv(u.uAx, QU.plier(p.traine)); g.uniform1f(u.uSombre, sombre ? 1 : 0);
+        g.enable(g.BLEND); g.blendFunc(g.ONE_MINUS_DST_ALPHA, g.ONE); g.bindVertexArray(v); g.drawElements(g.TRIANGLES, QU.F.length, g.UNSIGNED_SHORT, 0); g.bindVertexArray(null); };
+    })(); if (QU && !QE) return null;
+    const U = {}; for (const n of ["uVue", "uT", "uD", "uP", "uV", "uG", "uI", "uB", "uM", "uQ", "uX", "uY", "uL", ...(DI.langue ? ["uLa"] : []), ...(DI.pince ? ["uPi"] : []), ...(D.dents ? ["uDe"] : []), ...(DI.eleve ? ["uMo"] : []), ...(DENTS ? ["uRa"] : []), ...(D.pointe ? ["uMe"] : []), ...(DB ? ["uDb"] : []), "uS", "uO", "uC", "uW", "uH", "uE", ...(SC?.clos ? ["uN"] : []), ...(SC?.clin ? ["uCl"] : [])]) U[n] = g.getUniformLocation(P, n);
+    const B = {}; if (Q) for (const n of ["uVue", "uJ", "uK", "uA", "uB", "uO", "uZ", "uT", "uS", "uR", "uF", "uP", "relache", "ancre", "uW"]) B[n] = g.getUniformLocation(Q, n);
     toile.addEventListener("webglcontextlost", e => { e.preventDefault(); if (moteur?.toile === toile) moteur = undefined; }, { once: true });
     return {
-      toile, g,
+      toile, g, textures: c0.textures, feuilles: [],
       rendre(p, l, h, vue, sombre) {
         const X = Math.max(l, toile.width), Y = Math.max(h, toile.height); if (X > toile.width || Y > toile.height) { toile.width = X; toile.height = Y; }
+        const cadre = [vue.x, vue.y, vue.l, vue.l * h / l]; if (HA) HA.ombre(p, l, h, cadre);
         g.viewport(0, 0, l, h); g.useProgram(P); g.disable(g.BLEND); g.disable(g.SCISSOR_TEST);
-        const S = p.sourire, R = p.rond, cl = p.coin, m = D.boucheh.map((b, i) => mel(mel(b, D.bouche2[i], S), D.bouche3[i], cl)); const r = doux(0, .26, R); m[1] = mel(m[1], 72, r); m[2] += 24 * r;
+        const S = p.sourire, R = DI?.eleve ? 0 : DI?.surprise !== undefined ? p.rond * Math.max(0, 1 - p.levres[6]) : p.rond, cl = p.coin, m = D.boucheh.map((b, i) => mel(mel(b, D.bouche2[i], S), D.bouche3[i], cl)); const r = doux(0, .26, R); m[1] = mel(m[1], RO.mince, r); m[2] += RO.descend * r;
         // la parole : les bouches du moment, leurs mesures et leur place dans la feuille
-        const o = levres(p, m);
-        g.uniform4fv(U.uM, o.M); g.uniform4fv(U.uQ, o.I); g.uniform4fv(U.uX, o.R); g.uniform4fv(U.uY, o.P); g.uniform3f(U.uL, p.ouvre, p.coins, Math.max(Math.log2(.7 * vue.l / l) - .3, 0));
+        const o = levres(p, m); if (DI?.eleve) { const k = doux(0, .6, p.rond); o.m[0] += DI.eleve[0] * k; o.m[2] += DI.eleve[1] * k; g.uniform1f(U.uMo, DI.eleve[1] * k * o.M[3]); }
+        g.uniform4fv(U.uM, o.M); g.uniform4fv(U.uQ, o.I); g.uniform4fv(U.uX, o.R); g.uniform4fv(U.uY, o.P); if (DI.langue) g.uniform3fv(U.uLa, o.F); if (DI.pince) g.uniform1f(U.uPi, o.pince); if (D.dents) g.uniform2f(U.uDe, ...o.DE); if (DENTS) { o.N[3] = Math.max(Math.log2(vue.l / l) - .3, 0); g.uniform4fv(U.uRa, o.N); } g.uniform3f(U.uL, p.ouvre, DI.sons && !DI.facon?.coins ? p.coins * doux(.05, .45, o.M[3]) : p.coins, Math.max(Math.log2(.7 * vue.l / l) - .3, 0));
         g.uniform4f(U.uVue, vue.x, vue.y, vue.l, vue.l * h / l);
         g.uniform4f(U.uT, Math.sin(p.lacet), Math.sin(p.tangage), p.roulis, p.souffle);
         g.uniform4f(U.uD, p.bougeX, p.bougeY, p.tigeG, p.tigeD);
         g.uniform1fv(U.uP, [1 - p.ouvG, Math.max(1 - p.ouvG, p.basG), 1 - p.ouvD, Math.max(1 - p.ouvD, p.basD)]);
         g.uniform4f(U.uV, S, R, p.grand, p.pli);
         const rx = p.regardX, ry = p.regardY, k = p.conv;
-        g.uniform4f(U.uG, D.reglageG[0] * (k - 1) + rx * (rx > 0 ? 32 : 46), ry * 30, D.reglageD[0] * (k - 1) + rx * (rx > 0 ? 46 : 32), ry * 30);
-        g.uniform4f(U.uI, p.iris, p.pupille, vue.l / l, sombre ? 1 : 0);
-        g.uniform1fv(U.uB, o.m);
-        const po = [p.bassin, p.torse, p.etend, p.sol], te = [Math.sin(p.lacet), Math.sin(p.tangage), p.roulis, p.souffle]; g.uniform4fv(U.uS, po);
-        g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
+        g.uniform4f(U.uG, D.reglageG[0] * (k - 1) + rx * (rx > 0 ? CO.G[0] : CO.G[1]), ry * CO.G[2] - (IR?.monte ?? 0) * p.grand, D.reglageD[0] * (k - 1) + rx * (rx > 0 ? CO.D[1] : CO.D[0]), ry * CO.D[2] - (IR?.monte ?? 0) * p.grand);
+        g.uniform4f(U.uI, IR ? 1 - (1 - p.iris) * IR.k : p.iris, IR ? p.pupille * IR.r0 / .66 : p.pupille, vue.l / l, sombre ? 1 : 0);
+        if (SO.length) g.uniform2fv(U.uO, SO.flatMap(s => { const t = Math.sin(p.lacet); return [s.suit ? s.suit * p.boucle : -s.force[0] * p.tigeG + s.force[1] * p.tigeD, t * (t > 0 ? s.glisse?.[1] ?? 0 : s.glisse?.[0] ?? 0)]; }));
+        if (SC) { const h = (s, tige, ouv) => s.monte * p.grand - s.tige * tige - (SC.clos ? 0 : s.baisse.length ? (1 - ouv) * Math.max(s.baisse[0] * p.sourire, s.baisse[1] * p.coin) : s.baisse * (1 - ouv) * Math.max(p.sourire, p.coin)); const y = [h(SC.G, p.tigeG, p.ouvG), h(SC.D, p.tigeD, p.ouvD)]; if (SC.clos) { const b = (s, ouv) => (1 - ouv) * Math.max(s.baisse[0] * p.sourire, s.baisse[1] * p.coin); g.uniform3f(U.uN, b(SC.G, p.ouvG), b(SC.D, p.ouvD), p.coin); } if (SC.clin) g.uniform1f(U.uCl, doux(0, 1, borne(p.coin * (1 - p.ouvD), 0, 1))); const pe = ouv => SC.pente ? (1 - ouv) * Math.max(SC.pente[0] * p.sourire, SC.pente[1] * p.coin) : 0; if (SC.penche) g.uniform4f(U.uC, ...y, -SC.penche * p.fronce - pe(p.ouvG), SC.penche * p.fronce + pe(p.ouvD)); else g.uniform2f(U.uC, ...y); }
+        g.uniform1fv(U.uB, o.m); if (DB) g.uniform2f(U.uDb, ...["G", "D"].map(c => doux(...D.membre.derriere.vient, p["poids" + c]?.[Object.keys(PIECES[c]).indexOf(D.membre.derriere.pose)] ?? 0)));
+        const po = [p.bassin, p.torse, p.etend, p.sol], te = [Math.sin(p.lacet), Math.sin(p.tangage), p.roulis, p.souffle]; g.uniform4fv(U.uS, po); g.uniform4fv(U.uH, p.corps ?? DROIT); g.uniform2fv(U.uE, p.porte ?? [0, 0]); if (FL) g.uniform4fv(U.uW, p.flotte);
+        g.drawArrays(g.TRIANGLE_STRIP, 0, 4); if (QE) QE(p, cadre, sombre);
         // les bras : d'abord leur ombre sur le corps, puis eux-mêmes
-        g.useProgram(Q); g.enable(g.BLEND); g.enable(g.SCISSOR_TEST); g.uniform4f(B.uVue, vue.x, vue.y, vue.l, vue.l * h / l); g.uniform4fv(B.uT, te); g.uniform4fv(B.uS, po);
+        if (HA) { HA.couleur(p, l, h, cadre, sombre); if (D.pointe) { const z = D.pointe, k = doux(...z.vient, p["poids" + z.cote]?.[Object.keys(PIECES[z.cote]).indexOf(z.pose)] ?? 0), r = l / vue.l, m = 160; if (k > 0) { const X0 = Math.max(0, Math.floor((z.zone[0] - z.zone[2] - m - vue.x) * r)), X1 = Math.min(l, Math.ceil((z.zone[0] + z.zone[2] + m - vue.x) * r)), Y0 = Math.max(0, Math.floor((z.zone[1] - z.zone[3] - m - vue.y) * r)), Y1 = Math.min(h, Math.ceil((z.zone[1] + z.zone[3] + m - vue.y) * r)); if (X1 > X0 && Y1 > Y0) { g.useProgram(P); g.uniform1f(U.uMe, k); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); g.enable(g.SCISSOR_TEST); g.scissor(X0, h - Y1, X1 - X0, Y1 - Y0); g.drawArrays(g.TRIANGLE_STRIP, 0, 4); g.disable(g.SCISSOR_TEST); g.uniform1f(U.uMe, 0); } } } return toile; }
+        g.useProgram(Q); g.enable(g.BLEND); g.enable(g.SCISSOR_TEST); g.uniform4f(B.uVue, vue.x, vue.y, vue.l, vue.l * h / l); g.uniform4fv(B.uT, te); g.uniform4fv(B.uS, po); if (FL) g.uniform4fv(B.uW, p.flotte);
         for (const [q, plus, n, c] of [[p.brasG, p.plusG, "G", -1], [p.brasD, p.plusD, "D", 1]]) {
-          const b = membre(q, plus, n), k = l / vue.l, m = 40 + Math.abs(p.bassin) + 1500 * Math.abs(p.torse), x0 = c > 0 ? b.boite[0] : 1704 - b.boite[2], x1 = c > 0 ? b.boite[2] : 1704 - b.boite[0];
+          const b = membre(q, plus, n), k = l / vue.l, m = 40 + Math.abs(p.bassin) + 1500 * Math.abs(p.torse), x0 = c > 0 ? b.boite[0] : 2 * AXE - b.boite[2], x1 = c > 0 ? b.boite[2] : 2 * AXE - b.boite[0];
           const X0 = Math.max(0, Math.floor((x0 - m - vue.x) * k)), X1 = Math.min(l, Math.ceil((x1 + m - vue.x) * k)), Y0 = Math.max(0, Math.floor((b.boite[1] - m - vue.y) * k)), Y1 = Math.min(h, Math.ceil((b.boite[3] + m - vue.y) * k)); if (X1 <= X0 || Y1 <= Y0) continue; g.scissor(X0, h - Y1, X1 - X0, Y1 - Y0);
           g.uniform2fv(B.uJ, b.J); g.uniform4fv(B.uK, b.K); g.uniform4fv(B.uA, b.A); g.uniform4fv(B.uB, b.B); g.uniform4fv(B.uO, b.O); g.uniform4fv(B.uZ, b.Z); g.uniform3fv(B.relache, b.M); g.uniform3fv(B.ancre, b.N); g.uniform3fv(B.uF, b.F); g.uniform3fv(B.uP, b.pli);
           g.blendFuncSeparate(g.ZERO, g.SRC_COLOR, g.ZERO, g.ONE); g.uniform4f(B.uR, c, 1, 0, vue.l / l); g.drawArrays(g.TRIANGLE_STRIP, 0, 4);
@@ -348,21 +726,31 @@ ${PARLER}
       },
     };
   }
-  // d'une traite, quand le navigateur a repris la carte graphique entre deux gestes
-  const pret = () => { if (moteur === undefined || moteur?.g.isContextLost()) { moteur = undefined; const o = ouvrir(); let r; do r = o.next(); while (!r.done); moteur = r.value ?? null; } return moteur; };
+  // fermée, ou la carte graphique reprise par le navigateur : `charger` puis `preparer` la rouvrent
+  const pret = () => (moteur && !moteur.g.isContextLost() ? moteur : null);
 
-  const NEUTRE = { lacet: 0, tangage: 0, roulis: 0, souffle: 0, bougeX: 0, bougeY: 0, tigeG: 0, tigeD: 0, regardX: 0, regardY: 0, conv: 1, ouvG: 1, ouvD: 1, basG: 0, basD: 0, sourire: 0, coin: 0, rond: 0, levres: new Float32Array(9), ouvre: 1, tire: 0, coins: 0, moue: 0, grand: 0, pli: 0, iris: 1, pupille: .66, bassin: 0, torse: 0, etend: 0, sol: .2, brasG: POSES.ventre.q, brasD: POSES.ventre.q };
-  const EXPRESSIONS = { neutre: {}, contente: { ouvG: 0, ouvD: 0, sourire: 1 }, clin: { ouvD: 0, coin: 1 }, surprise: { rond: 1, grand: 1, iris: .64, pupille: .67, conv: 1.25 } };
+  const DROIT = [0, 0, 0, 0]; // aucune posture
+  const NEUTRE = { lacet: 0, tangage: 0, roulis: 0, souffle: 0, bougeX: 0, bougeY: 0, tigeG: 0, tigeD: 0, ...D.vie.boucle && { boucle: 0 }, regardX: 0, regardY: 0, conv: 1, ouvG: 1, ouvD: 1, basG: 0, basD: 0, sourire: 0, coin: 0, rond: 0, levres: new Float32Array(NF), ouvre: 1, tire: 0, coins: 0, moue: 0, ...SC?.penche && { fronce: 0 }, grand: 0, pli: 0, iris: 1, pupille: .66, bassin: 0, torse: 0, etend: 0, sol: PO.sol ?? .2, ...FL && { flotte: [0, 0, 0, 0] }, ...QU && { queue: 0, enroule: 0, onde: 1, traine: new Float32Array(7) }, brasG: POSES[D.repos].q, brasD: POSES[D.repos].q };
+  const EXPRESSIONS = { neutre: {}, contente: { ouvG: 0, ouvD: 0, sourire: 1 }, clin: { ouvD: 0, coin: 1 }, surprise: { rond: 1, grand: 1, iris: .64, pupille: .67, conv: 1.25 }, ...D.expressions };
 
-  // dessine Nilo dans un contexte 2D ; vue : le coin et la largeur du cadre, en unités du dessin
+  // dessine la mascotte dans un contexte 2D ; vue : le coin et la largeur du cadre, en unités du dessin
   function dessiner(ctx, p, l, h, { vue = { x: 0, y: 0, l: L }, sombre = false } = {}) {
-    const m = pret(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, l, h);
-    if (!m) { if (secours?.complete) { const k = l / vue.l; ctx.imageSmoothingQuality = "high"; ctx.drawImage(secours, -vue.x * k, -vue.y * k, L * k, H * k); } return false; }
+    const m = pret(); if (!m && !secours?.complete) return false; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, l, h);
+    if (!m) { if (secours?.complete) { const k = l / vue.l; ctx.imageSmoothingQuality = "high"; const [X, Y, l1, h1] = D.secours ?? [0, 0, L, H]; ctx.drawImage(secours, (X - vue.x) * k, (Y - vue.y) * k, l1 * k, h1 * k); } return false; }
     const e = l < 420 ? 2 : 1, t = m.rendre(p, l * e, h * e, vue, sombre); ctx.imageSmoothingEnabled = e > 1; ctx.imageSmoothingQuality = "high"; ctx.drawImage(t, 0, t.height - h * e, l * e, h * e, 0, 0, l, h); return true;
   }
-  // rend la mémoire de la carte graphique ; `preparer` rouvre
-  function fermer() { const g = (moteur ?? chantier)?.g; moteur = undefined; chantier = null; g?.getExtension("WEBGL_lose_context")?.loseContext(); }
-  function charger(src) { const i = new Image(); i.src = src; return i.decode().then(() => { image = i; moteur = undefined; }); }
+  // l'image ouverte ne sert qu'à remplir la carte graphique : 40 Mo rendus aussitôt
+  function lacher() { image?.close(); image = undefined; }
+  // rend la mémoire de la carte graphique et l'image ; `charger` puis `preparer` rouvrent. Les textures une par une : un contexte seulement perdu les garde jusqu'au passage du ramasse-miettes
+  function fermer() { venue++; route?.abort(); route = undefined; lacher(); if (moteur) rendre(moteur); moteur = undefined; }
+  async function charger(src) {
+    const ici = venue, { signal } = route = new AbortController(); let i;
+    if (navigator.vendor?.startsWith("Apple")) { i = new Image(); i.src = src; i.close = () => { i.src = ""; };
+      await Promise.race([i.decode(), new Promise((_, non) => signal.addEventListener("abort", () => { i.close(); non(signal.reason); }))]); } // Safari réduit un ImageBitmap autrement qu'une image, et rend celle-ci tout seul
+    else { const r = await fetch(src, { signal }); if (!r.ok) throw Error(`${src.slice(0, 80)} : ${r.status}`); i = await createImageBitmap(await r.blob()); } // Chrome garderait 40 Mo par <img>
+    if (ici !== venue) return i.close(); // refermé en chemin
+    route = undefined; lacher(); if (moteur) rendre(moteur); image = i; moteur = undefined;
+  }
   // ---- La vie : des ressorts qui partent toujours de la position du moment ---------------
   class Ressort {
     constructor(v, reponse, amorti) { this.v = this.but = v; this.d = 0; this.w = TAU / reponse; this.a = amorti; }
@@ -374,35 +762,23 @@ ${PARLER}
     pose(v) { this.v = this.but = v; this.d = 0; }
   }
   // réponse en secondes, amorti (1 : aucun rebond) ; la tête ne rebondit jamais, seules les tiges et la pupille ont de l'élan
-  const REPONSES = { lacet: [.66, 1], tangage: [.62, 1], roulis: [.78, 1], bougeX: [.7, 1], bougeY: [.6, 1], regardX: [.13, 1], regardY: [.13, 1], ouvG: [.18, 1], ouvD: [.18, 1], basG: [.26, 1], basD: [.26, 1], sourire: [.26, 1], coin: [.26, 1], rond: [.19, 1], coins: [.3, 1], moue: [.3, 1], ouvre: [.12, 1], bassin: [.95, 1], torse: [.85, 1], etend: [.5, 1], grand: [.24, .8], iris: [.30, .74], pupille: [.5, .8], conv: [.24, 1], tigeG: [.62, .34], tigeD: [.68, .34] };
-  const BRAS = [.60, .66, .74, .80, .54]; // haut du bras, coude, main, doigts, main ouverte : l'épaule part, la main arrive après elle
+  const REPONSES = { lacet: [.66, 1], tangage: [.62, 1], roulis: [.78, 1], bougeX: [.7, 1], bougeY: [.6, 1], regardX: [.13, 1], regardY: [.13, 1], ouvG: [.18, 1], ouvD: [.18, 1], basG: [.26, 1], basD: [.26, 1], sourire: [.26, 1], coin: [.26, 1], rond: [.19, 1], coins: [.3, 1], moue: [.3, 1], ...SC?.penche && { fronce: [.34, 1] }, ouvre: [.12, 1], ...D.parler?.sons && { tire: [.12, 1] }, bassin: [.95, 1], torse: [.85, 1], etend: [.5, 1], grand: [.24, .8], iris: [.30, .74], pupille: [.5, .8], conv: [.24, 1], tigeG: [.62, .34], tigeD: [.68, .34], ...QU && { queue: [1.15, .8], enroule: [1.1, .8], onde: [1.3, 1] }, ...D.vie.REPONSES };
+  const AT = D.vie.attente; // la pose des bras quand il attend ou écoute ; celle du repos est celle de son arrivée
+  const LENT = (a, b, loin) => D.vie.elan?.lents ? mel(1, Math.max(D.vie.elan.lents[a] ?? 1, D.vie.elan.lents[b] ?? 1), doux(70, 170, loin)) : 1;
+  const SA = D.vie.elan?.main ?? "G", EL = D.vie.elan; // l'élan des bras ; temps : celui d'un petit geste et celui d'un grand, en parts de BRAS
+  const RB = D.vie.ressorts, AV = EL ?? RB; // les ressorts des bras, seconde façon
+  const PRISE = EL?.prise; // l'allure de Mimo : ce qu'une scène ajoute à une pose part avec elle, et un petit geste ne l'est que si le bras garde sa pose ; prise : à combien de degrés de sa pose la main se met à saluer
+  const relaie = (m, voulu) => { const E = RB?.etapes; if (!E || !m.u) return voulu; const u = n => m.u.find(x => x[0] === n)?.[1].v ?? 0; return voulu !== E.pose ? (m.q[1].v > E.sas[2] && (!E.replis || !E.replis.includes(voulu) && u(E.pose) + u(E.par) > .02) ? E.par : voulu) : 1 - u(E.pose) - u(E.par) - (E.replis?.reduce((s, n) => s + u(n), 0) ?? 0) > E.sas[0] || m.q[0].v < E.sas[1] ? E.par : voulu; };
+  const sortir = (m, voulu, P, dt) => { const E = RB.etapes, S = E.sort, reste = m.u.reduce((s, [n, u]) => s + (n === E.pose || n === E.par ? u.v : 0), 0), r = m.sort ??= new Ressort(0, RB.pose, 1); if (voulu === E.pose && reste < .02) r.pose(0); r.but = +(voulu !== E.pose && m.pose !== E.pose && !E.replis?.includes(voulu)); r.avance(dt); const h = r.v * doux(0, .3, reste); P[1] += (Math.min(P[1], S[0]) - P[1]) * h; P[0] += (POSES[E.par].q[0] - P[0]) * doux(S[1], S[2], m.q[1].v) * h; };
+  const BRAS = D.vie.BRAS ?? [.60, .66, .74, .80, .54]; // haut du bras, coude, main, doigts, main ouverte : l'épaule part, la main arrive après elle
 
   // ---- Les gestes : de petites scènes de une à trois secondes, jamais deux fois la même. [instant, ce qui change]
-  // c : le côté tiré au sort (-1 ou 1), f : la force (de .8 à 1.15) ; G et D : la pose de chaque bras, « ventre » sinon ; va : la main salue
-  const GESTES = {
-    rire: (c, f) => [[0, { e: "contente", tangage: .10 * f, roulis: .03 * c, joie: .8, torse: .012 * c }], [.26, { e: "contente", tangage: .02, roulis: .05 * c, tigeG: .1, tigeD: .1, joie: .9, torse: .012 * c }], [.5, { e: "contente", tangage: .09 * f, roulis: .05 * c, joie: .8, torse: .012 * c }], [.76, { e: "contente", tangage: .02, roulis: .06 * c, tigeG: .08, tigeD: .08, joie: .7 }], [1.3, { sourire: .9, roulis: .04 * c }], [1.8]],
-    clin: (c, f) => [[0, { e: "clin", c, lacet: -.07 * c * f, roulis: -.06 * c * f, basO: .3, tigeG: c > 0 ? 0 : .14, tigeD: c > 0 ? .14 : 0 }], [.62, { sourire: .5, roulis: -.04 * c }], [1.3]],
-    curieux: (c, f) => [[0, { roulis: .10 * c * f, lacet: .05 * c, tangage: -.03, grand: .35, iris: 1.04, pupille: .72, tigeG: c > 0 ? -.2 : .12, tigeD: c > 0 ? .12 : -.2, D: "menton" }], [1.5, { roulis: .03 * c, sourire: .55, basG: .16, basD: .16 }], [2.4]],
-    timide: (c, f) => [[0, { lacet: .2 * c * f, tangage: .11 * f, roulis: .06 * c, rx: .75 * c, ry: .7, sourire: .5, ouvG: .72, ouvD: .72, tigeG: .16, tigeD: .16 }], [.95, { lacet: .14 * c, tangage: .10 * f, roulis: .05 * c, rx: -.6 * c, ry: -.25, sourire: .7, ouvG: .82, ouvD: .82 }], [1.6, { e: "contente", tangage: .05 }], [2.4]],
-    surpris: (c, f) => [[0, { e: "surprise", tangage: -.07 * f, tigeG: -.2, tigeD: -.2, G: "paumes", D: "paumes", etend: .008 }], [.85, { e: "surprise", tangage: -.03, roulis: .04 * c, G: "paumes", D: "paumes" }], [1.05, { sourire: .8, basG: .2, basD: .2, tigeG: .06, tigeD: .06 }], [1.9]],
-    coucou: (c, f) => [[0, { G: "coucou", va: 1, roulis: -.05 * f, lacet: -.04, sourire: .7, tigeG: .14, tigeD: -.1 }], [1.9, { sourire: .6, roulis: -.02 }], [2.7]],
-    calin: (c, f) => [[0, { roulis: .085 * c * f, tangage: .07, lacet: -.04 * c, ouvG: .35, ouvD: .35, sourire: .8 }], [.3, { roulis: .095 * c * f, tangage: .08, lacet: -.05 * c, e: "contente", tigeG: .12, tigeD: .12 }], [1.9, { roulis: .04 * c, sourire: .5 }], [2.5]],
-    malin: (c, f) => [[0, { lacet: .13 * c * f, rx: -.75 * c, ry: -.1, ouvG: .66, ouvD: .66, basG: .22, basD: .22, coin: 1, tangage: .03 }], [1, { lacet: .08 * c, ouvG: .74, ouvD: .74, basG: .24, basD: .24, coin: .9 }], [1.35, { e: "clin", c: 1, coin: 1 }], [1.7, { sourire: .4 }], [2.2]],
-    songeur: (c, f) => [[0, { lacet: .15 * c, tangage: -.10 * f, rx: .7 * c, ry: -.9, coin: .5, roulis: .03 * c, tigeG: .05, tigeD: .05, D: "menton" }], [1.1, { lacet: .1 * c, tangage: -.09 * f, rx: -.5 * c, ry: -.85, coin: .4, D: "menton" }], [1.75, { e: "surprise", rond: .0, iris: 1, pupille: .72, conv: 1, grand: .6, tigeG: -.2, tigeD: -.2, sourire: .5 }], [2.3, { sourire: .7 }], [2.8]],
-  };
-  // au repos : de quoi vivre sans attirer l'attention
-  const PETITS = {
-    tige: (c, f) => [[0, c > 0 ? { tigeD: .22 * f } : { tigeG: .22 * f }], [.13, c > 0 ? { tigeD: -.05 } : { tigeG: -.05 }], [.3]],
-    sourit: (c, f) => [[0, { sourire: .55 * f, basG: .15, basD: .15, roulis: .025 * c }], [1.6 * f]],
-    penche: (c, f) => [[0, { roulis: .055 * c * f, lacet: -.04 * c }], [2.2 * f]],
-    bras: (c, f) => [[0, c > 0 ? { D: "long" } : { G: "long" }], [4.2 * f, {}], [5]],
-    lent: () => [[0, { ouvG: 0, ouvD: 0, sourire: .25 }], [.34, { sourire: .3 }], [1.1]],
-  };
-  const JEU = { neutre: {}, contente: { tangage: .04, roulis: .03, tigeG: .09, tigeD: .09 }, clin: { lacet: -.05, roulis: -.05, tigeG: -.03, tigeD: .12, basG: .16 }, surprise: { tangage: -.045, tigeG: -.15, tigeD: -.15 } };
-  const TETE = ["lacet", "tangage", "roulis", "tigeG", "tigeD", "torse"], VISAGE = ["ouvG", "ouvD", "basG", "basD", "sourire", "coin", "rond", "grand", "iris", "pupille", "conv", "coins", "moue"];
+  // c : le côté tiré au sort (-1 ou 1), f : la force (de .8 à 1.15) ; G et D : la pose de chaque bras, celle du repos sinon ; va : la main salue
+  const { GESTES, PETITS, JEU, TOUCHES = {}, salut: SALUT = [11.6, 1], souffle: SOUFFLE = 1.35 } = D.vie;
+  const TETE = ["lacet", "tangage", "roulis", "tigeG", "tigeD", "torse"], VISAGE = ["ouvG", "ouvD", "basG", "basD", "sourire", "coin", "rond", "grand", "iris", "pupille", "conv", "coins", "moue", ...(SC?.penche ? ["fronce"] : [])];
 
   // ---- L'oreille : du son qu'il prononce à la forme de sa bouche, image par image ------------
-  // d : l'énergie de 100 à 8000 Hz, de 0 à 255, telle que la donne getOutputByteFrequencyData() d'ElevenLabs pendant un appel.
+  // d : l'énergie de 100 à 8000 Hz, de 0 à 255, telle que la voix la donne pendant un appel.
   // La voix ouvre la bouche, les aigus l'étirent (i, é), leur absence la resserre (o, ou), un souffle la referme presque (s, ch).
   function oreille() {
     const AMPLI = Float32Array.from({ length: 256 }, (_, v) => v ? 10 ** ((v / 255 * 70 - 100) / 20) : 0); let avant = null, fort = -46;
@@ -419,43 +795,97 @@ ${PARLER}
     };
   }
 
-  // ---- Les lèvres : une bouche de la planche par son, et chaque son tire un peu ses voisins ------
-  // les parts qui manquent reviennent à la bouche au repos ; force, étendue avant et après le son, en secondes
-  const SON = {}; for (const [sons, parts, force, avant, apres] of [["a", "moyenne.5 grande.4", 1, .075, .075], ["E", "moyenne.74", 1, .07, .07], ["in un", "moyenne.7 grande.12", 1, .07, .07], ["e", "large.42 moyenne.22", 1, .07, .07], ["i", "large.44", 1, .07, .07], ["O", "ronde.46 moyenne.34", 1, .085, .075], ["o on", "ronde.6 ou.3", 1.1, .1, .08],
-    ["an", "ronde.3 grande.3 moyenne.26", 1.1, .08, .08], ["9", "ronde.36 moyenne.34", 1, .08, .07], ["2", "ou.5 ronde.32", 1, .09, .07], ["u y", "ou.96", 1.2, .11, .08], ["@", "ou.26 moyenne.26", .5, .06, .06], ["w H", "ou.96", 1.3, .06, .04], ["S Z", "ou.6 large.12", 1, .06, .05],
-    ["m b p", "pressee1"], ["f v", "rentree1"], ["s z", "large.2", 1.1, .04, .04], ["t d n", "large.2", .95, .035, .035], ["l", "langue.5", .8, .035, .035], ["j", "large.36", .6, .04, .04], ["k g R", "moyenne.28", .75, .035, .035], [".", "", 1.2, .07, .06]])
-    for (const n of sons.split(" ")) { const w = new Float32Array(9); for (const m of parts.split(" ").filter(Boolean)) { const [, a, b] = m.match(/^([a-z]+)([\d.]+)$/); w[FORMES.indexOf(a)] = +b; } SON[n] = { w, force, avant, apres, jointe: !force, voyelle: /^([aEeiOo92uy@]|[aiou]n)$/.test(n) }; }
-  // sons : [son, début, fin, volume] ; remplit les neuf parts et rend l'ouverture, plus grande sur les syllabes fortes
+  // ---- Les lèvres : chaque son a sa bouche, tenue au milieu du son, et les consonnes se posent entre deux voyelles ------
+  // les parts qui manquent reviennent à la bouche au repos ; rond : 1 si les lèvres avancent ; aire : de combien elle s'ouvre ; passe : ce qu'une consonne garde des voyelles d'à côté
+  const TIENT = 1 - (D.vie.garde ?? 0), SON = {}; for (const [sons, genre, parts, rond = 0, passe = 0, aire = 1] of [["a", "v", "moyenne.42 grande.54"], ["E", "v", "moyenne.8"], ["in un", "v", "moyenne.8 grande.06"], ["e", "v", "large.5 moyenne.22"], ["i", "v", "large.56"], ["O", "v", "ronde.72 moyenne.2", .55, 0, .85], ["o", "v", "ronde.8 ou.2", .9, 0, .74], ["on", "v", "ronde.92 ou.08", .85, 0, .76],
+    ["an", "v", "ronde.3 grande.36 moyenne.26", .25, 0, .92], ["9", "v", "ronde.62 moyenne.28", .55, 0, .78], ["2", "v", "ou1", .9, 0, 1.2], ["u y", "v", "ou1", 1], ["@", "v", "ou.44 moyenne.2", .45], ["w H", "c", "ou1", 1], ["S Z", "c", "ou.9", .85],
+    ["m b p", "l", "pressee1"], ["f v", "l", "rentree1"], ["s z", "c", "large.22", 0, .1], ["t d n", "c", "large.16", 0, .28], ["l", "c", "langue.4", 0, .28], ["j", "c", "large.42", 0, .15], ["k g R", "c", "moyenne.1", 0, .6], [".", "p", ""]])
+    for (const n of sons.split(" ")) { const w = new Float32Array(9); for (const m of parts.split(" ").filter(Boolean)) { const [, a, b] = m.match(/^([a-z]+)([\d.]+)$/); w[FORMES.indexOf(a)] = +b; } SON[n] = { w, genre, rond, passe, aire }; }
+  const OU = SON.u.w;
+  // sons : [son, début, fin, volume, volume à la fin] ; remplit les neuf parts et rend l'ouverture, plus grande sur les syllabes fortes
   function prononcer(sons, t, w) {
-    let s = .012, o = 0, v = .0001, joint = 0, dent = 0; w.fill(0);
-    const fin = sons.length - 1, u = t - .028;
-    for (let k = 0; k <= fin; k++) { const [n, a, b, volume] = sons[k], bord = n === "." && (!k || k === fin); // avant le premier son et après le dernier, le silence dure
-      if (a > t + .6 && k !== fin) break; if (b < t - .6 && !bord) continue; const { w: x, force, avant, apres, voyelle, jointe } = SON[n];
-      if (jointe) { // p b m f v : les lèvres se joignent quand le son commence et s'ouvrent quand il finit, 45 ms au moins, sans manger la voyelle d'à côté
-        const m = Math.max(0, .045 - b + a) / 2, r = c => c ? Math.min(.04, .5 * (c[2] - c[1])) : .04, c = doux(a - m - r(sons[k - 1]), a - m, u) * (1 - doux(b + m, b + m + r(sons[k + 1]), u)); if (c > joint) { joint = c; dent = x[1]; } continue; }
-      const d = force * (n === "." && !bord ? Math.min(1, (b - a) / .2) : 1) * Math.exp(-(t < a && !(bord && !k) ? (a - t) / avant : t > b && !(bord && k) ? (t - b) / apres : 0)); s += d; for (let i = 0; i < 9; i++) w[i] += d * x[i]; if (voyelle) { o += d * volume; v += d; }
-    }
-    for (let i = 0; i < 9; i++) w[i] *= (1 - joint) / s; w[0] += joint * (1 - dent); w[1] += joint * dent;
-    return mel(1, o / v, Math.min(1, 40 * v));
+    t -= .03; const fin = sons.length - 1; let k = 0; while (k < fin && sons[k][2] <= t) k++;
+    // la voyelle d'à côté, sans passer un silence
+    const voyelle = (i, s) => { for (let n = 0; n < 4 && sons[i += s]; n++) { const g = SON[sons[i][0]].genre; if (g === "v") return sons[i]; if (g === "p") return null; } return null; };
+    const cle = i => { // la bouche d'un son : ses parts, son ouverture, le temps où il la tient
+      const [n, a, b, v, vf] = sons[i], s = SON[n], d = b - a, q = Float32Array.from(s.w); if (s.genre === "v") { const c = d > .13 ? .045 : .32 * d; 
+        if (d < .075) { const x = .3 * (1 - doux(.03, .075, d)), p = voyelle(i, -1), z = voyelle(i, 1); if (p || z) for (let j = 0; j < 9; j++) q[j] = mel(q[j], ((p ?? z) && .5 * (SON[(p ?? z)[0]].w[j] + SON[(z ?? p)[0]].w[j])), x); } // trop courte, elle n'a pas le temps d'arriver au bout de sa forme
+        const g = s.aire * mel(.84, 1, doux(.04, .12, d)); const m = s.w[5] > .5 ? .7 : 0; return { q, o: Math.max(m, v * g), of: Math.max(m, (vf ?? v) * g), /* moins ouverte, la bouche ronde devient carrée */ a: a + c, b: b - c }; }
+      const p = voyelle(i, -1), z = voyelle(i, 1), o = p || z ? .5 * ((p ?? z)[4] ?? (p ?? z)[3]) + .5 * (z ?? p)[3] : 1;
+      if (s.genre === "l") { const m = Math.max(0, .05 - d) / 2; return { q, o, of: o, a: a - m, b: b + m - .003, ferme: 1 }; }
+      if (s.genre === "p") { const c = Math.min(.09, .4 * d); if (d < .14 && p && z) for (let j = 0; j < 9; j++) q[j] = .35 * (1 - doux(.05, .14, d)) * (SON[p[0]].w[j] + SON[z[0]].w[j]); return { q, o, of: o, a: a + (i ? c : -9), b: b - (i === fin ? -9 : c) }; }
+      const P = p && SON[p[0]], Z = z && SON[z[0]], moins = (s.rond ? .12 : .45) * (1 - doux(.035, .09, d)), r = Math.max(s.rond, Z ? .8 * Z.rond + .15 * (P ?? Z).rond : P ? .55 * P.rond : 0), c = .3 * d; // les lèvres avancent déjà pour la voyelle qui vient
+      for (let j = 0; j < 9; j++) { const A = .5 * (((P ?? Z)?.w[j] ?? 0) + ((Z ?? P)?.w[j] ?? 0)); q[j] = mel(mel((s.rond ? 0 : s.w[j]) + s.passe * A, mel(.92, 1, s.rond) * OU[j], r), A, moins); } return { q, o, of: o, a: a + c, b: b - c };
+    };
+    // entre deux sons, les lèvres vont de l'un à l'autre en 60 ms au moins ; p b m f v gardent leur temps
+    const c = cle(k), A = t < c.a && k ? cle(k - 1) : c, B = t > c.b && k < fin ? cle(k + 1) : c; let x = 0;
+    if (A !== B) { const m = Math.max(0, .06 - B.a + A.b), i = A.ferme && !B.ferme ? 0 : B.ferme && !A.ferme ? 1 : .5; x = doux(A.b - i * m, B.a + (1 - i) * m, t); }
+    for (let j = 0; j < 9; j++) w[j] = mel(A.q[j], B.q[j], x); w[0] *= TIENT; w[1] *= TIENT; return A === B ? mel(c.o, c.of, borne((t - c.a) / Math.max(.02, c.b - c.a), 0, 1)) : mel(A.of, B.o, x);
   }
+  // ---- Les lèvres, seconde façon (D.parler.sons) : chaque son a sa bouche, tenue au milieu du son, et les consonnes se posent entre deux voyelles. C'est la méthode de la bouche de Nilo, mise en champs pour Kumo puis Mimo, avec les bouches de la fiche ------
+  // [sons, genre, parts, rond, passe, aire, moins] ; genre : v voyelle, c consonne, l lèvres jointes, p pause ; les parts qui manquent reviennent à la bouche au repos ; rond : 1 si les lèvres avancent ; passe : ce qu'une consonne garde des voyelles d'à côté ; aire : de combien elle s'ouvre ; moins : la plus petite ouverture d'une voyelle, parler.ronde pour une bouche ronde
+  // parler.facon : la façon de Mimo et d'Ouma ; sans elle, celle de Kumo. large : la part du son que tient chaque bord d'une consonne ; suite : ce que les lèvres jointes gardent de la voyelle ronde d'avant ; arrondi : une voyelle ronde trop courte garde sa forme ; bref : à côté d'une voyelle brève, p b m se ferment moins longtemps ; leve : pour un « l », la mâchoire reste ouverte et la langue remplit la bouche ; courbe : la ligne de la bouche garde sa courbe quand elle s'ouvre
+  const DIRE = DI.sons && (() => {
+    const FC = DI.facon, S = {}, haut = FORMES.map(n => { const q = D.levres[n]; return q?.h ? q.b[0] - q.h[0] : 0; }); for (const [sons, genre, parts, rond = 0, passe = 0, aire = 1, moins] of DI.sons) for (const n of sons.split(" ")) { const w = new Float32Array(NF); for (const m of parts.split(" ").filter(Boolean)) { const [, a, b] = m.match(/^([a-z]+)([\d.]+)$/); w[FORMES.indexOf(a)] = +b; } S[n] = { w, genre, rond, passe, aire, moins: moins ?? (w[5] + (FC ? w[6] : 0) > .5 ? DI.ronde ?? .7 : 0) }; }
+    const OU = S.w.w;
+    // sons : [son, début, fin, force de la voix, force à la fin] ; remplit les parts et rend l'ouverture, plus grande sur les syllabes fortes, et la largeur en moins ou en plus : les lèvres jointes se resserrent déjà pour la voyelle ronde qui vient (parler.serre)
+    return (sons, t, w) => {
+      t -= .03; const fin = sons.length - 1; let k = 0; while (k < fin && sons[k][2] <= t) k++;
+      // la voyelle d'à côté, sans passer un silence
+      const voyelle = (i, s) => { for (let n = 0; n < 4 && sons[i += s]; n++) { const g = S[sons[i][0]].genre; if (g === "v") return sons[i]; if (g === "p") return null; } return null; };
+      const cle = i => { // la bouche d'un son : ses parts, son ouverture, le temps où il la tient
+        const [n, a, b, v, vf] = sons[i], s = S[n], d = b - a, q = Float32Array.from(s.w); if (s.genre === "v") { const c = d > .13 ? .045 : .32 * d;
+          if (d < .075) { const x = .3 * (1 - (FC?.arrondi ?? 0) * s.rond) * (1 - doux(.03, .075, d)), p = voyelle(i, -1), z = voyelle(i, 1); if (p || z) for (let j = 0; j < NF; j++) q[j] = mel(q[j], .5 * (S[(p ?? z)[0]].w[j] + S[(z ?? p)[0]].w[j]), x); } // trop courte, elle n'a pas le temps d'arriver au bout de sa forme
+          const g = s.aire * mel(.84, 1, doux(.04, .12, d)), m = s.moins; return { q, o: Math.max(m, v * g), of: Math.max(m, (vf ?? v) * g), a: a + c, b: b - c }; } // moins ouverte, la bouche ronde s'aplatit
+        const p = voyelle(i, -1), z = voyelle(i, 1), o = p || z ? .5 * ((p ?? z)[4] ?? (p ?? z)[3]) + .5 * (z ?? p)[3] : 1;
+        if (s.genre === "l") { const m = Math.max(0, .05 - d) / 2, O = FC || s.aire === 1 ? o : s.aire, bref = n => FC?.bref && n && S[n[0]].genre === "v" ? 1 - doux(.05, .085, n[2] - n[1]) : 0, x = bref(sons[i - 1]), y = bref(sons[i + 1]), j = Math.max(0, d - .055) / Math.max(1, x + y); // à côté d'une voyelle brève, les lèvres se ferment plus tard et s'ouvrent plus tôt, sans tenir moins de 50 ms
+          const zr = z ? S[z[0]].rond : 0, pr = p ? S[p[0]].rond : 0, su = FC && sons[i + 1] ? S[sons[i + 1][0]].rond : 0; return { q, o: O, of: O, a: a - m + Math.min(.02, j * x), b: b + m - .003 - Math.min(.02, j * y), ferme: 1, serre: (DI.serre ?? 0) * (FC?.suite ? Math.max(zr, FC.suite * pr, su) : Math.max(z ? zr : .55 * pr, su)) }; }
+        if (s.genre === "p") { const c = Math.min(.09, .4 * d); if (d < .14 && p && z) for (let j = 0; j < NF; j++) q[j] = .35 * (1 - doux(.05, .14, d)) * (S[p[0]].w[j] + S[z[0]].w[j]); return { q, o, of: o, a: a + (i ? c : -9), b: b - (i === fin ? -9 : c) }; }
+        const P = p && S[p[0]], Z = z && S[z[0]], vite = (s.rond ? .12 : .45) * (1 - doux(.035, .09, d)), r = Math.max(s.rond, Z ? .8 * Z.rond + .15 * (P ?? Z).rond : P ? .55 * P.rond : 0), c = (s.rond ? .3 : FC?.large ?? .3) * d; // les lèvres avancent déjà pour la voyelle qui vient
+        const A = (FC?.leve ? Float32Array : Array).from(q, (_, j) => .5 * (((P ?? Z)?.w[j] ?? 0) + ((Z ?? P)?.w[j] ?? 0))), leve = FC?.leve && s.w[7] > 0 ? A.reduce((x, y, j) => x + y * haut[j], 0) / haut[7] : null, O = FC ? o * s.aire : o; // leve : pour un « l », la mâchoire reste ouverte comme à côté et la langue remplit la bouche ; trop bref, elle ne monte pas
+        for (let j = 0; j < NF; j++) q[j] = mel(mel((s.rond ? 0 : s.w[j]) + (leve === null ? s.passe * A[j] : j === 7 ? s.passe * leve : 0), s.rond ? s.w[j] : .92 * OU[j], r), A[j], vite); if (leve !== null) { const x = doux(.03, .055, d); for (let j = 0; j < NF; j++) q[j] = mel(.85 * A[j], q[j], x); } return { q, o: O, of: O, a: a + c, b: b - c };
+      };
+      // les passages d'un son à l'autre durent 60 ms ; vers et depuis p b m f v, moins si la voyelle est brève, pour qu'elle ait le temps de s'ouvrir. Quand deux passages se chevauchent, le second part de là où en est le premier : la bouche visée ne saute jamais
+      let i = Math.max(0, k - 3), A = cle(i), o = 0, z = 0; const tenue = c => mel(c.o, c.of, borne((t - c.a) / Math.max(.02, c.b - c.a), 0, 1));
+      for (w.set(A.q), o = tenue(A), z = A.serre ?? 0; i < Math.min(fin, k + 3); i++) { const B = cle(i + 1), l = A.ferme && !B.ferme ? i + 1 : B.ferme && !A.ferme ? i : -1, L = l < 0 ? .06 : borne(.5 * (sons[l][2] - sons[l][1]), .025, .06), m = Math.max(0, L - B.a + A.b), u = l < 0 ? .5 : l > i ? 0 : 1, x = doux(A.b - u * m, B.a + (1 - u) * m, t);
+        for (let j = 0; j < NF; j++) w[j] = mel(w[j], B.q[j], x); o = mel(o, tenue(B), x); z = mel(z, B.serre ?? 0, x); A = B; }
+      w[0] *= TIENT; w[1] *= TIENT; return [o, -z];
+    };
+  })();
   // pendant un appel, les sons ne sont pas datés : l'oreille choisit parmi les mêmes bouches
   function deviner({ ouvre: o, etire: e, present }, w) {
     const r = borne(-1.4 * e, 0, 1), l = 1 - r, g = borne((o - .5) / .5, 0, 1), i = Math.max(e, 0); w.fill(0); w[0] = present * (1 - borne(o / .07, 0, 1));
     w[2] = l * i * borne(o / .35, 0, 1) * (1 - g) * .6; w[3] = l * borne(o / .5, 0, 1) * (1 - g) * .85 * (1 - .7 * i); w[4] = l * g * .75; w[5] = r * borne((o - .3) / .45, 0, 1) * .9; w[6] = r * borne(o / .3, 0, 1) * (1 - borne((o - .3) / .4, 0, 1));
+    if (NF > 9) { const p = w[3] * (1 - borne((o - .12) / .3, 0, 1)); w[3] -= p; w[9] = Math.min(1, 1.6 * p); } // à peine ouverte
+  }
+
+  // ---- Les postures : une cible pour tout le corps, que chaque part rejoint à son tour ---------------
+  const PARTS = { hanche: 0, large: 0, tasse: .05, buste: .07, epaules: .09, tangage: .15, roulis: .15, tiges: .2, ...FL && { monte: 0, derive: .02, monteJ: .17, deriveJ: .2 }, ...QU && { queue: .1, enroule: .16 } }; // le retard de chaque part, en secondes
+  function charpente() {
+    const S = Object.fromEntries(Object.keys(PARTS).map(k => [k, [new Ressort(0, 1, 1), new Ressort(0, 1, 1)]])), ordres = [[-9, null]]; let su = "", actif = false;
+    return { get actif() { return actif; }, get v() { return Object.fromEntries(Object.entries(S).map(([k, [, r]]) => [k, r.v])); }, avance(t, dt, demande) { // demande : [nom, côté, force], ou rien
+      const cle = demande ? [].concat(demande).join() : ""; if (cle !== su) { su = cle; const [n, c = 1, f = 1] = [].concat(demande ?? []); ordres.push([t, n ? { ...D.vie.POSTURES[n], c, f } : null]); actif = true; }
+      if (!actif) return null; while (ordres.length > 1 && ordres[1][0] < t - .3) ordres.shift(); let bouge = 0;
+      for (const k in S) { const [a, b] = S[k], o = ordres.findLast(o => o[0] <= t - PARTS[k])?.[1], but = o ? (o[k] ?? (FL && k.endsWith("J") ? o[k.slice(0, -1)] : 0) ?? 0) * o.f * (k.startsWith("derive") || k === "queue" || k === "hanche" || k === "buste" || k === "roulis" ? o.c : 1) : 0, monte = (k === "tasse" || k.startsWith("monte")) && but < b.v - 1; // la tête descend au pas du geste, elle ne remonte jamais plus vite que son retour
+        if (a.but !== but || a.lent === undefined) { a.but = but; a.lent = 1; const d = o?.temps?.[0] ?? S.retour ?? .85; a.w = b.w = TAU / (monte ? Math.max(d, .95) : d); } a.avance(dt); b.but = a.v; b.avance(dt); const u = k === "tasse" || k === "epaules" || k === "hanche" || /^(monte|derive)/.test(k) ? 1 : .004; bouge = Math.max(bouge, Math.abs(but - b.v) / u, Math.abs(b.d) / u, but ? 9 : 0); }
+      if (!su && ordres.length === 1 && bouge < .02) { for (const k in S) for (const r of S[k]) r.pose(0); actif = false; return null; }
+      const v = k => S[k][1].v; return { hanche: v("hanche"), buste: v("buste"), tangage: v("tangage"), roulis: v("roulis"), tiges: v("tiges"), corps: [v("tasse"), v("epaules"), v("epaules"), v("large")], sol: [.2 * v("hanche") + 260 * v("buste"), .0005 * v("tasse")], dt: S.tasse[1].d, db: S.buste[1].d, ...FL && { vole: [v("derive"), v("monte"), v("deriveJ"), v("monteJ")] }, ...QU && { queue: v("queue"), enroule: v("enroule") } }; } };
   }
 
   // l'esprit : à chaque pas de temps, il rend l'état du visage. Aucune dépendance à la page.
   function esprit({ hasard: h = Math.random, eveil = true } = {}) {
     const R = {}; for (const [k, [rep, am]] of Object.entries(REPONSES)) R[k] = new Ressort(NEUTRE[k], rep, am);
     // les bras et les lèvres
-    const membres = Object.fromEntries(["G", "D"].map(c => [c, { q: BRAS.map((r, i) => new Ressort(POSES.ventre.q[i], r, 1)), plus: [.3, .26, .3, .34].map(r => new Ressort(0, r, .72)), pose: "ventre", des: 0 }])), bouche = Array.from({ length: 9 }, () => new Ressort(0, .06, 1)), parts = new Float32Array(9), salue = new Ressort(0, .34, 1), battue = new Ressort(0, .26, 1);
-    let appui = 0, bouger = 4 + h() * 4, phase = 0, oui = { t: -9, f: 0 }, etape = null, heure = null;
-    let t = 0, nom = "neutre", geste = null, derniers = [], vu = -9, but = { x: 0, y: 0 }, prochain = 2.6, cligne = 2.1, petit = 5 + h() * 5, clin = null, suite = 0;
+    const membres = Object.fromEntries(["G", "D"].map(c => [c, { q: BRAS.map((r, i) => new Ressort(POSES[D.repos].q[i], r, 1)), plus: [.3, .26, .3, .34].map(r => new Ressort(0, r, .72)), pose: D.repos, des: 0, ...RB && { u: Object.keys(PIECES[c]).map(n => [n, new Ressort(+(n === D.repos), RB.pose, 1), new Ressort(+(n === D.repos), RB.images, 1)]), a: [0, 1, 2, 3].map(() => new Ressort(0, RB.pose, 1)) }, ...EL?.petit && { cle: D.repos + ",", k: 1, pas: 1 }, ...EL && { mene: BRAS.map((r, i) => new Ressort(POSES[D.repos].q[i], r, 1)), poids: Object.keys(PIECES[c]).map(n => [0, 1].map(() => new Ressort(+(n === D.repos), BRAS[1], 1))) } }])), bouche = Array.from({ length: NF }, () => new Ressort(0, .06, 1)), parts = new Float32Array(NF), salue = new Ressort(0, .34, 1), claque = new Ressort(0, .3, 1), secousse = new Ressort(0, .34, 1), FRA = D.vie.FRAPPES && { n: null, ph: 0, v: new Ressort(0, .3, 1) }, battue = new Ressort(0, EL?.battue ?? .26, 1), EC = D.dessus && EL?.ecarte, ecarte = EC && new Ressort(0, EC.temps, 1); let devant = 0, passe = 0, hesite = 0;
+    const BC = D.vie.boucle, meche = BC && [0, 1].map(() => new Ressort(0, BC[0], 1)), pousse = BC && [0, 1].map(() => new Ressort(0, BC[5] ?? .4, 1)); // la mèche file derrière la tête ; ce qu'un geste ou un doigt lui ajoute
+    const qu = QU && { X: Array.from({ length: 6 }, () => new Ressort(0, D.queue.suit.temps, 1)), Y: Array.from({ length: 6 }, () => new Ressort(0, D.queue.suit.temps, 1)), avant: null, phase: 0 };
+    const charp = charpente(); const SE = D.vie.secoue; let ri = 0, cp = null, coups = 0, premier = AV?.premier ?? "D", attend = false, appui = 0, bouger = 4 + h() * 4, phase = 0, oui = { t: -9, f: 0 }, etape = null, heure = null;
+    let t = 0, nom = "neutre", geste = null, derniers = [], passes = [], vu = -9, but = { x: 0, y: 0 }, prochain = 2.6, cligne = 2.1, petit = 5 + h() * 5, clin = null, suite = 0, clos = -9; const PAU = D.vie.paupieres ?? 0;
     // la parole : ce que dit l'oreille, depuis quand il se tait, la pose de la phrase, l'accent en cours
     const ouie = oreille(), V = new Ressort(0, .45, 1), hoche = new Ressort(0, .3, 1); let voix = null, tu = 9, niveau = 0, accent = { t: -9, f: 0 }, pose = { lacet: 0, tangage: 0, roulis: 0 }, repose = 0, vide = -9, ailleurs = { fin: 0, x: 0, y: 0 };
     if (eveil) { R.ouvG.pose(0); R.ouvD.pose(0); R.tangage.pose(.09); }
     const ferme = a => a < 0 ? 0 : a < .075 ? doux(0, .075, a) : a < .105 ? 1 : a < .26 ? 1 - doux(.105, .26, a) : 0; // un clignement : 75 ms pour fermer, 155 pour rouvrir
-    const clignoter = () => { if (!clin) { clin = { a: 0 }; vide = t; if (V.v > .5) cligne = Math.max(cligne, t + 1.6); } };
+    const clignoter = touche => { if (!clin && (touche || !(D.vie.mot && geste?.sons && geste.a > -.3 && geste.a < D.vie.mot))) { clin = { a: 0 }; vide = t; if (V.v > .5 || D.vie.clin || D.vie.espace) cligne = Math.max(cligne, t + 1.6); } };
     const varier = (e, r) => e.map(([a, x]) => [a * r, x && Object.fromEntries(Object.entries(x).map(([k, v]) => [k, TETE.includes(k) ? v * (.86 + h() * .28) : v]))]);
     const jouer = (g, c = h() < .5 ? -1 : 1, f = .82 + h() * .33) => { geste = { a: 0, e: varier(g(c, f), .9 + h() * .22) }; etape = null; };
     return {
@@ -463,11 +893,12 @@ ${PARLER}
       // une réaction : celle demandée, sinon une autre que les quatre dernières
       reagir(n) { if (!GESTES[n]) { const c = Object.keys(GESTES).filter(k => !derniers.includes(k)); n = c[h() * c.length | 0]; } derniers = [n, ...derniers].slice(0, 4); jouer(GESTES[n]); petit = t + 6 + h() * 6; return n; },
       // une scène : ses gestes, datés sur la phrase qu'il dit ; elle commence « avant » secondes avant le premier son
-      jouer({ jeu, sons = null, avant = .15, instant = null, fin = null }) { geste = { a: -avant, e: varier(jeu, 1), sons, instant, fin, scene: true }; etape = null; heure = null; petit = t + 6 + h() * 6; const c = jeu.findLast(([, x]) => x?.cligne); cligne = Math.max(cligne, t + avant + (c ? c[0] + 1.6 : .9)); },
+      jouer({ jeu, corps = null, sons = null, avant = .15, instant = null, fin = null }) { geste = { a: -avant, e: varier(jeu, 1), corps, sons, instant, fin, scene: true }; etape = null; heure = null; petit = t + 6 + h() * 6; const c = jeu.findLast(([, x]) => x?.cligne); cligne = Math.max(cligne, t + avant + (c ? c[0] + 1.6 : .9)); },
       cesser() { geste = null; },
       // on le touche : la tige recule, l'oeil se ferme, sinon il réagit
       toucher(ou, c) {
-        if (geste?.scene) { if (ou === "tige") R[c < 0 ? "tigeG" : "tigeD"].d += 7 * (h() < .5 ? -1 : 1); else if (ou === "oeil") clignoter(); else oui = { t, f: .6 }; return ou; } // pendant une scène, il répond sans la couper
+        if (geste?.scene) { if (ou === "tige") if (BC) pousse.forEach(r => { r.d -= (BC[6] ?? 5) * c; }); else R[c < 0 ? "tigeG" : "tigeD"].d += 7 * (h() < .5 ? -1 : 1); else if (ou === "oeil") clignoter(true); else if (ou === "queue" && R.queue) { R.queue.d += 11 * (h() < .5 ? -1 : 1); R.enroule.d += 16; } else oui = { t, f: .6 }; return ou; } // pendant une scène, il répond sans la couper
+        if (TOUCHES[ou]) { if (ou === "tige") if (BC) pousse.forEach(r => { r.d -= (BC[6] ?? 5) * c; }); else R[c < 0 ? "tigeG" : "tigeD"].d += 5 * (h() < .5 ? -1 : 1); jouer(TOUCHES[ou], c); return ou; }
         if (ou === "tige") { const k = c < 0 ? "tigeG" : "tigeD"; R[k].d += 7 * (h() < .5 ? -1 : 1); R[c < 0 ? "tigeD" : "tigeG"].d += 1.6; jouer((s, f) => [[0, { lacet: .1 * c * f, tangage: -.05, rx: .55 * c, ry: -.8, grand: .3, sourire: .25 }], [.7, h() < .5 ? { e: "contente", tangage: .05 } : { sourire: .8, roulis: .06 * c, basG: .2, basD: .2 }], [1.6]]); return ou; }
         if (ou === "oeil") { jouer((s, f) => [[0, { [c < 0 ? "ouvG" : "ouvD"]: 0, [c < 0 ? "ouvD" : "ouvG"]: .7, lacet: -.12 * c * f, roulis: -.06 * c, tangage: .03, coin: .5, tigeG: .12, tigeD: .12 }], [.75, { grand: .3, lacet: -.06 * c, roulis: -.05 * c }], [1.25, h() < .5 ? { sourire: .8 } : { e: "contente" }], [2]]); return ou; }
         return this.reagir();
@@ -475,29 +906,34 @@ ${PARLER}
       regarder(x, y) { vu = t; but = { x: 1.15 * Math.tanh(x), y: 1.1 * Math.tanh(y) }; },
       oublier() { vu = Math.min(vu, t - 2.2); },
       // le son qu'il prononce, à chaque image ; null quand il n'y a pas de son
-      ecouter(d, dt, a = null) { voix = d ? ouie(d, dt) : null; heure = a; }, get parle() { return tu < .5; }, get brut() { return voix?.ouvre ?? 0; },
+      ecouter(d, dt, a = null) { voix = d ? ouie(d, dt) : null; heure = a; }, get parle() { return tu < .5; }, get yeux() { return !cp && !clin && Math.min(R.ouvG.v, R.ouvD.v) > .9; }, get brut() { return voix?.ouvre ?? 0; },
       avance(dt) {
-        t += dt; const eveille = t > .42 || !eveil; let G = {};
+        t += dt; const eveille = t > .42 || !eveil; let G = {}, GB = null;
         // il parle : une pose par phrase, un hochement sur les syllabes fortes, un clignement quand la phrase s'arrête
         const son = voix?.son ?? 0, pause = tu; tu = (voix?.present ?? 0) > .25 ? 0 : tu + dt;
         if (!tu && (pause > .16 || t > repose)) { const c = h() < .75 ? (pose.lacet < 0 ? 1 : -1) : (h() < .5 ? -1 : 1), d = h() < .6 ? c : -c; pose = { lacet: c * (.03 + .075 * h()), roulis: d * (.012 + .036 * h()), tangage: -.025 + .05 * h() }; repose = t + 1.3 + 1.5 * h(); if (pause > .16 && pause < 3 && !geste?.scene && h() < .34) ailleurs = { fin: t + .35 + .4 * h(), x: .55 * c, y: -.15 - .4 * h() }; }
-        if (tu > .2 && pause <= .2 && t - vide > 1.2 && !geste && h() < .75) clignoter();
+        if (tu > .2 && pause <= .2 && t - vide > 1.2 && !geste && h() < .75 && t - clos >= PAU) clignoter();
         niveau += (son - niveau) * Math.min(1, dt / .3); if (!tu && son - niveau > .2 && t - accent.t > .45) accent = { t, f: .55 + .7 * h() };
-        V.but = tu < .5 ? 1 : 0; V.avance(dt); hoche.but = t - oui.t < .17 ? .085 * oui.f : t - accent.t < .13 ? .05 * accent.f : 0; hoche.avance(dt); battue.but = t - accent.t < .12 ? accent.f : 0; battue.avance(dt); const dit = V.v;
+        V.but = tu < .5 ? 1 : 0; V.avance(dt); hoche.but = t - oui.t < .17 ? .085 * oui.f : t - accent.t < .13 ? .05 * accent.f : 0; hoche.avance(dt); battue.but = t - accent.t < (EL ? (PRISE ? .42 : .4) * EL.battue : .12) ? accent.f : 0; battue.avance(dt); const dit = V.v;
         if (geste) { const n = geste.a + dt; geste.a = !geste.scene || heure === null ? n : Math.abs(heure - n) > .08 ? heure : n + .15 * (heure - n); // l'horloge de la voix avance par paliers : on la suit sans à-coup
-          const { a, e, instant, fin } = geste; if (a >= e[e.length - 1][0]) { geste = null; fin?.(); } else { instant?.(a); for (const [d, x] of e) if (a >= d && x) G = x; if (G !== etape) { etape = G; if (G.cligne) clignoter(); if (G.oui) oui = { t, f: G.oui }; if (G.va && salue.v < .05) phase = t; } } }
-        else if (t > petit && nom === "neutre" && V.v < .01) { const c = Object.values(PETITS); jouer(c[h() * c.length | 0]); petit = t + 5 + h() * 9; }
+          const { a, e, instant, fin } = geste; if (a >= e[e.length - 1][0]) { geste = null; fin?.(); } else { instant?.(a); for (const [d, x] of e) { if (a >= d && x) G = x; if (AV && a + AV.avance >= d && x) GB = x; } if (G !== etape) { etape = G; if (G.cligne && t - clos >= PAU / 2) clignoter(); if (G.oui) oui = { t, f: G.oui }; if (G.va && salue.v < .05 && !EL?.petit) phase = t; } } }
+        else if (t > petit && nom === "neutre" && V.v < .01) { const c = Object.values(PETITS).filter(x => !D.vie.varie || !passes.includes(x)), x = c[h() * c.length | 0]; if (D.vie.varie) passes = [x, ...passes].slice(0, D.vie.varie); jouer(x); petit = t + 5 + h() * 9; }
         const e = G.e ?? (geste ? "neutre" : nom), J = G.e || !geste ? JEU[e] : {}, X = { ...NEUTRE, basG: 0, basD: 0, ...EXPRESSIONS[e] };
         if (e === "clin" && G.c < 0) { X.ouvG = 0; X.ouvD = 1; X.coin = 0; X.sourire = .55; } // le clin d'oeil de l'autre côté
         for (const k of VISAGE) if (k in G) X[k] = G[k]; else if (k in J) X[k] = J[k];
         if (dit > .001) { X.sourire = mel(X.sourire, .2 + .4 * X.sourire, dit); X.coin *= 1 - .5 * dit; X.rond *= 1 - dit; X.conv = mel(X.conv, .7, dit); X.basG = Math.max(X.basG, .07 * dit); X.basD = Math.max(X.basD, .07 * dit); if (accent.f > .95 && t - accent.t < .3) X.grand = Math.max(X.grand, .22 * dit); }
         X.sourire *= 1 - X.moue;
         // la bouche : les sons datés de la phrase, 55 ms en avance sur la voix ; sinon l'oreille ; sinon la joie, sinon rien
-        const dates = geste?.sons, ferme1 = !voix && !dates, parle = dates && geste.a > -.12 && geste.a < dates[dates.length - 1][1] + .1; X.ouvre = 1; if (dates) X.ouvre = prononcer(dates, geste.a + .055, parts); else if (voix) deviner(voix, parts); else parts.fill(0);
+        const dates = geste?.sons, ferme1 = !voix && !dates, parle = dates && geste.a > -.12 && geste.a < dates[dates.length - 1][1] + .1; X.ouvre = 1; if (dates && DIRE) [X.ouvre, X.tire] = DIRE(dates, geste.a + .055, parts); else if (dates) X.ouvre = prononcer(dates, geste.a + .055, parts); else if (voix) deviner(voix, parts); else parts.fill(0);
+        if (dates) { const j = (DI.joues ?? .07) * dit * X.ouvre * (parts[4] + .5 * parts[3] + .3 * parts[2]); X.basG += j; X.basD += j; } // les joues montent avec les grandes bouches
         if (G.moue) { parts[3] *= 1 - .3 * G.moue; parts[4] *= 1 - .5 * G.moue; parts[0] += .8 * G.moue * (1 - Math.min(1, parts.reduce((a, b) => a + b, 0))); } // sérieux : la bouche s'ouvre moins et ne sourit plus
         if (G.joie) { const l = 1 - Math.min(1, parts.reduce((a, b) => a + b, 0)); const z = dates ? dates[dates.length - 1][1] : 0; parts[8] += G.joie * l * (dates ? Math.max(1 - doux(-.32, -.06, geste.a), doux(z + .02, z + .3, geste.a)) : 1); } // le rire s'efface avant le premier mot et revient après le dernier
+        if (G.ou) parts[6] += G.ou * (1 - Math.min(1, parts.reduce((a, b) => a + b, 0)));
+        if (DIRE) X.ouvre = mel(X.ouvre, 1, Math.min(parts[8], 1));
+        if (DIRE && DI.eleve && X.rond > 0) { const r = doux(0, .6, X.rond); for (let i = 0; i < NF; i++) parts[i] *= 1 - r; parts[6] += r; X.ouvre = mel(X.ouvre, .5 + .4 * X.rond, r); }
+        if (DIRE && DI.surprise !== undefined) { const r = doux(0, .5, X.rond); if (r > 0) { for (let i = 0; i < 9; i++) parts[i] *= 1 - r; parts[6] += r; X.ouvre = mel(X.ouvre, .5 + .5 * X.rond, r); } X.tire = mel(X.tire ?? 0, DI.surprise, r); }
         // l'attention : le pointeur d'abord ; sinon le regard se promène et revient souvent vers nous
-        if (t - vu > 3 && t > prochain) { const loin = Math.hypot(but.x, but.y) > .15, a = loin && h() < .7 ? { x: 0, y: 0 } : { x: (h() < .5 ? -1 : 1) * (.35 + h() * .6), y: (h() - .55) * .8 }; if (Math.hypot(a.x - but.x, a.y - but.y) > .6 && h() < .4) clignoter(); but = a; prochain = t + (loin ? 2.2 + h() * 3 : .9 + h() * 1.6); }
+        if (t - vu > 3 && t > prochain) { const loin = Math.hypot(but.x, but.y) > .15, a = loin && h() < .7 ? { x: 0, y: 0 } : { x: (h() < .5 ? -1 : 1) * (.35 + h() * .6), y: (h() - .55) * .8 }; if (Math.hypot(a.x - but.x, a.y - but.y) > .6 && h() < .4 && t - clos >= PAU && geste?.e !== "clin" && etape?.e !== "clin") clignoter(); but = a; prochain = t + (loin ? 2.2 + h() * 3 : .9 + h() * 1.6); }
         const m = e === "surprise" ? .55 : geste ? .6 : 1, la = t < ailleurs.fin ? dit : 0, gx = "rx" in G ? G.rx : mel(but.x * m, ailleurs.x * la, .85 * dit), gy = "ry" in G ? G.ry : mel(but.y * m, ailleurs.y * la, .85 * dit), po = dit * (geste ? .4 : 1), tx = "rx" in G ? 0 : gx, ty = "ry" in G ? 0 : gy;
         R.lacet.but = borne(.26 * tx + (G.lacet ?? J.lacet ?? 0) + po * pose.lacet, -.31, .31); R.tangage.but = borne(.15 * ty + (G.tangage ?? J.tangage ?? 0) + po * pose.tangage, -.19, .19); R.roulis.but = borne(.035 * tx + (G.roulis ?? J.roulis ?? 0) + po * pose.roulis, -.11, .11);
         R.bougeX.but = 26 * R.lacet.but + 40 * R.roulis.but; R.bougeY.but = 60 * R.tangage.but;
@@ -506,32 +942,66 @@ ${PARLER}
         // quand il parle, la tête bouge et les yeux restent sur nous
         const rx2 = "rx" in G ? rx : rx - 2.9 * dit * (R.lacet.v - .26 * tx), ry2 = "ry" in G ? ry : ry - 3.7 * dit * (R.tangage.v + hoche.v - .15 * ty);
         R.regardX.but = borne(rx2, -1.1, 1.1); R.regardY.but = borne(ry2, -1.1, 1.1);
-        for (const k of VISAGE) R[k].but = X[k]; R.ouvre.but = X.ouvre; bouche.forEach((r, i) => { r.but = parts[i]; r.w = TAU / ((G.joie || G.moue) && !dit && !parle ? .3 : dates ? .06 : ferme1 ? .22 : .1); r.avance(dt); });
+        for (const k of VISAGE) R[k].but = X[k]; R.ouvre.but = X.ouvre; R.ouvre.w = TAU / (dates ? .06 : .12); if (DIRE) { R.tire.but = X.tire; R.tire.w = R.ouvre.w; } bouche.forEach((r, i) => { r.but = parts[i]; r.w = TAU / (D.vie.rit && !parle && (dates || dit < .05) ? i === 0 || i === 8 && r.but > r.v ? D.vie.rit : dates ? .16 : ferme1 ? .22 : .1 : (G.joie || G.moue || G.ou) && !dit && !parle ? .3 : dates ? .06 : ferme1 ? .22 : .1); r.avance(dt); });
         // les bras : la pose demandée, l'accent sur les mains ouvertes, la main qui traîne derrière l'avant-bras
-        salue.but = G.va ? 1 : 0; salue.avance(dt); const s = Math.sin(t * 1.35), flot = (t - phase) * 11.6; let porte = 0;
-        for (const c of ["G", "D"]) { const m = membres[c], { q, plus } = m, [voulu, ...ajout] = [].concat(G[c] ?? "ventre"); if (voulu !== m.voulu) { m.voulu = voulu; m.des = t + (c === "D" && membres.G.des > t - dt ? .045 : .001); } if (t >= m.des) m.pose = voulu; const P = POSES[m.pose].q, v = c === "G" ? salue.v : 0; q.forEach((r, i) => { r.but = P[i]; r.avance(dt); }); const va = q[0].d + q[1].d, o = borne(q[4].v, 0, 1);
-          plus[0].but = (ajout[0] ?? 0) + .5 * s + 1.5 * o * battue.v; plus[1].but = (ajout[1] ?? 0) - .7 * s + (1 + 8 * o) * battue.v; plus[2].but = (ajout[2] ?? 0) - 15 * Math.tanh(va / 330) + 4 * o * battue.v; plus[3].but = (ajout[3] ?? 0) - 9 * Math.tanh((va + q[2].d) / 330); plus.forEach(r => r.avance(dt));
-          porte += (c === "G" ? -1 : 1) * borne((90 - q[0].v) / 90, 0, 1.4); membres[c].va = [0, 12 * v * Math.sin(flot), 9 * v * Math.sin(flot - .9), 5 * v * Math.sin(flot - 1.5)]; }
+        const agite = G.va && (!EL?.petit || (PRISE ? membres.G.q.every((r, i) => i > 1 || Math.abs(r.v - r.but) < PRISE) : membres[SA].pose === (G[SA]?.[0]?.[1] ? G[SA][0] : G[SA]) && membres[SA].q.every((r, i) => i > 1 || Math.abs(r.v - membres[SA].mene[i].but) < 16))); if (EL?.petit && agite && !salue.but && salue.v < .1) phase = t; salue.but = agite ? 1 : 0; if (EL) salue.w = TAU / EL.salut[(PRISE ? agite : G.va) ? 4 : 5]; salue.avance(dt); const s = Math.sin(t * SOUFFLE), [vite, ...onde] = EL?.salut ?? [SALUT[0], 12, 9, 5], flot = (t - phase) * vite; let porte = 0;
+        if (AT && (t > AT.apres || geste?.scene)) attend = true;
+        const AP = D.applaudir, pret = AP && G.bat && ["G", "D"].every(c => membres[c].poids[Object.keys(PIECES[c]).indexOf(AP.pose[c] ?? AP.pose)][1].v > .86); if (AP) { claque.but = pret ? 1 : 0; claque.avance(dt); if (pret || claque.v > .01) coups += TAU * (pret || AP.vite === undefined ? G.bat ?? AP.vite : AP.vite) * dt; else coups = 0; } const serre = AP ? claque.v * (AP.reste + (1 - AP.reste) * ((1 - Math.cos(coups)) / 2) ** 1.5) : 0;
+        const ensemble = AV && ["G", "D"].every(c => [].concat((GB ?? G)[c] ?? (attend ? AT.pose : D.repos))[0] !== membres[c].voulu); if (ensemble) premier = premier === "G" ? "D" : "G";
+        if (FRA) { const n = D.vie.FRAPPES[G.bat] ? G.bat : null, sur = (K, c) => !K[c] || membres[c].u.find(([k]) => k === K.pose)[2].v > .86; if (n && n !== FRA.n && FRA.v.v < .02) { FRA.n = n; FRA.ph = 0; } const K = FRA.K = D.vie.FRAPPES[FRA.n]; if (K) { FRA.v.but = n === FRA.n && sur(K, "G") && sur(K, "D") ? 1 : 0; FRA.v.avance(dt); if (FRA.v.v > .001) FRA.ph += K.vite * dt; else FRA.ph = 0; } }
+        for (const c of ["G", "D"]) { const m = membres[c], { q, plus } = m, [voulu, ...ajout] = [].concat((GB ?? G)[c] ?? (attend ? AT.pose : D.repos)); if (voulu !== m.voulu) { m.voulu = voulu; const dessus = ensemble && (D.dessus?.[voulu] ?? D.dessus?.[m.avant]); m.avant = voulu; m.des = t + (AV ? dessus ? (c === dessus) === !!D.dessus[voulu] ? AV.croise : .001 : ensemble && c !== premier ? AV.ecart : .001 : c === "D" && membres.G.des > t - dt ? .045 : .001); } if (t >= m.des) { m.pose = relaie(m, RB && !PIECES[c][voulu] ? AT?.pose ?? D.repos : voulu); for (const de of [].concat(D.detour ?? [])) if ((de.cote ?? c) === c) { const u = n => m.poids[Object.keys(PIECES[c]).indexOf(n)]?.[1].v ?? 0, vers = m.pose, loin = !de.proches.includes(vers); if (loin ? u(de.pose) > de.sort : vers === de.pose && de.proches.reduce((a, n) => a + u(n), 0) < de.entre) m.pose = de.par; } } let vise = m.pose; if (EL?.detour) for (const [n, [par, de, a]] of Object.entries(EL.detour)) { const x = q[0].v + q[1].v; if (m.pose === n ? x < de : x > a && !(EL.proches?.includes(n) && EL.proches.includes(m.pose))) vise = par; } const P = m.u ? [0, 1, 2, 3, 4].map(i => (m.a[i]?.v ?? 0) + m.u.reduce((s, [n, u]) => s + u.v * POSES[n].q[i], 0)) : POSES[vise].q, cible = EL?.vise ? vise : m.pose; if (m.u) { if (RB.lents && m.pose !== m.vers) { const bas = n => POSES[n].q[0] > 30, haut = Math.max(...m.u.map(([n, u]) => RB.lents[n] && (n === m.pose || u.v > .5) ? RB.lents[n] : 1)), pendu = m.u.reduce((s, [n, u]) => s + (bas(n) ? u.v : 0), 0); m.vers = m.pose; const l = mel(1, haut, bas(m.pose) ? 1 : doux(.2, .8, pendu)); m.u.forEach(([, u, w]) => { u.w = TAU / (RB.pose * l); w.w = TAU / (RB.images * l); }); } m.u.forEach(([n, u, w]) => { u.but = +(n === m.pose); u.avance(dt); w.but = u.v; w.avance(dt); }); m.a.forEach((r, i) => { r.but = ajout[i] ?? 0; r.avance(dt); }); ajout.length = 0; if (RB.etapes?.sort) sortir(m, voulu, P, dt); } const v = c === SA ? salue.v * SALUT[1] : 0; 
+          if (PRISE) { // la cible file devant, le bras la suit ; la part de chaque image fait le même chemin, tout droit d'une pose à l'autre
+            if (t >= m.des || !m.ajout) m.ajout = [...ajout]; // ce que la scène ajoute à une pose part avec elle, pas avant : sinon le bras démarre au pas vif d'un ajustement
+            const cle = m.pose + "," + m.ajout, cles = Object.keys(PIECES[c]), but = P.map((v, i) => v + (m.ajout[i] ?? 0)), voulue = PIECES[c][m.pose] ? null : repartir(P, cles), mene = (l, r, but) => { l.but = but; l.avance(dt); r.but = l.v; r.avance(dt); };
+            if (cle !== m.cle) { const loin = Math.hypot(but[0] - q[0].v, but[1] - q[1].v), vite = Math.hypot(q[0].d, q[1].d); m.k = Math.max(.575 * mel(...EL.temps, doux(0, 150, loin)) * (m.prise === m.pose ? mel(EL.petit, 1, doux(4, 40, loin)) : 1), m.k * doux(40, 200, vite)); m.cle = cle; m.prise = m.pose; if (vite < 6 || m.k > m.pas && vite < 60) m.pas = m.k; } // un geste coupé en plein élan ne se met pas à aller plus vite
+            m.pas = mel(m.k, m.pas, Math.exp(-dt / .09)); BRAS.forEach((r, i) => { q[i].w = m.mene[i].w = TAU / (r * m.pas); }); for (const z of m.poids.flat()) z.w = TAU / (BRAS[1] * m.pas); // son allure change sans à-coup
+            q.forEach((r, i) => mene(m.mene[i], r, but[i])); cles.forEach((n, i) => mene(...m.poids[i], voulue ? voulue[i] : +(n === m.pose))); ajout.length = 0;
+          } else if (EL) { // la cible file devant, le bras la suit
+            if (EL.petit) { const cle = cible + "," + ajout; // le pas : celui d'un petit ou d'un grand geste
+              if (cle !== m.cle) { const loin = Math.hypot(P[0] + (ajout[0] ?? 0) - q[0].v, P[1] + (ajout[1] ?? 0) - q[1].v), k = .575 * mel(...EL.temps, doux(0, 150, loin)) * mel(1, EL.long ?? 1, doux(130, 260, loin)) * mel(EL.petit, 1, doux(4, 40, loin)) * LENT(m.cle?.split(",")[0], m.pose, loin), file = [0, 1].some(i => Math.abs(q[i].d) + Math.abs(m.mene[i].d) > 6); m.k = Math.max(k, m.k * (m.cle.split(",")[0] === cible ? +file : doux(40, 200, Math.hypot(q[0].d, q[1].d)))); m.cle = cle; if (!file) m.pas = m.k; }
+              m.pas = mel(m.k, m.pas, Math.exp(-dt / .09)); q.forEach((r, i) => { r.w = m.mene[i].w = TAU / (BRAS[i] * m.pas); }); for (const x of m.poids.flat()) x.w = TAU / (BRAS[1] * m.pas);
+            } else if (m.vers !== m.pose) { const loin = Math.hypot(P[0] - q[0].v, P[1] - q[1].v); let k = .575 * mel(...EL.temps, doux(0, 150, loin)) * LENT(m.vers, m.pose, loin); m.vers = m.pose; k = m.k = Math.max(k, (m.k ?? 0) * doux(40, 200, Math.hypot(q[0].d, q[1].d))); q.forEach((r, i) => { r.w = m.mene[i].w = TAU / (BRAS[i] * k); }); for (const x of m.poids.flat()) x.w = TAU / (BRAS[1] * k); }
+            const mene = (l, r, but) => { l.but = but; l.avance(dt); r.but = l.v; r.avance(dt); }; q.forEach((r, i) => mene(m.mene[i], r, P[i] + (ajout[i] ?? 0))); const cles = Object.keys(PIECES[c]), voulue = PIECES[c][cible] ? null : repartir(P, cles); cles.forEach((n, i) => mene(...m.poids[i], voulue ? voulue[i] : +(n === cible))); ajout.length = 0;
+          } else q.forEach((r, i) => { r.but = P[i]; r.avance(dt); });
+           const va = q[0].d + q[1].d, o = borne(q[4].v, 0, 1), tire = RB?.etapes?.sort && va < 0 ? 1 - RB.etapes.sort[3] * doux(16, 46, q[1].v) : 1, reste = EL ? Math.hypot(m.mene[0].but - q[0].v, m.mene[1].but - q[1].v) : RB ? Math.hypot(...[0, 1].map(i => POSES[m.pose].q[i] + m.a[i].but - q[i].v)) : 0; if (accent.t === t) m.tape = reste < 5; const coup = m.tape ? battue.v * (1 - doux(3, 24, reste)) : 0;
+          plus[0].but = (ajout[0] ?? 0) + .5 * s + 1.5 * o * coup + (EL?.suit ? (c === "G" ? 1 : -1) * borne(Math.sin(q[0].v * RAD), 0, 1) * (EL.suit[0] * (R.roulis.d + R.torse.d) + EL.suit[1] * R.lacet.d + EL.suit[2] * R.bassin.d) : 0); plus[1].but = (ajout[1] ?? 0) - .7 * s + (1 + 8 * o) * coup - (AV ? AV.traine[0] * Math.tanh(q[0].d / 330) : 0); plus[2].but = (ajout[2] ?? 0) - (AV?.traine[1] ?? 15) * tire * Math.tanh(va / 330) + 4 * o * coup; plus[3].but = (ajout[3] ?? 0) - (AV?.traine[2] ?? 9) * tire * Math.tanh((va + q[2].d) / 330); plus.forEach(r => r.avance(dt));
+          porte += (c === "G" ? -1 : 1) * borne((90 - q[0].v - (D.membre.taille ? Object.keys(PIECES[c]).reduce((x, n, i) => x + m.poids[i][1].v * (POSES[n].ecart ?? 0), 0) : 0)) / 90, 0, 1.4); membres[c].va = [0, onde[0] * v * Math.sin(flot), onde[1] * v * Math.sin(flot - .9), onde[2] * v * Math.sin(flot - 1.5)]; if (FRA?.K?.[c] && FRA.v.v > .001) { const K = FRA.K, m = membres[c]; m.serre = 0; K[c].forEach((x, i) => { let u = FRA.ph - (c === "D" ? K.decale ?? 0 : 0) - (K.suite ?? 0) * Math.min(i, 2); if (K.leve) { u = u < 0 ? 0 : u % 1 / K.leve; u = u < 1 ? Math.sin(Math.PI * u ** 1.3) : 0; } else u = Math.sin(TAU * u); u *= x * FRA.v.v; if (i < 3) m.va[i + 1] += u; else m.serre = u; }); } else if (FRA) membres[c].serre = 0; if (AP?.glisse) { const u = claque.v, z = u * Math.sin(coups), [j, l] = [AP.joint[c], AP.glisse[c]]; for (let i = 0; i < 4; i++) membres[c].va[i] += j[i] * u + l[i] * z; membres[c].serre = j[4] * u + l[4] * z; } else if (AP) { AP.plus.forEach((x, i) => membres[c].va[i] += x * serre * AP[c]); membres[c].serre = AP.long * serre * AP[c]; } }
+        // la main de derrière passe devant (dessus) : les coudes s'écartent d'abord, l'ordre change pendant que les mains ne se touchent pas, puis elles se rejoignent. Sinon, les doigts se verraient l'un à travers l'autre
+        // elan.ecarte { jeu, libre, max, temps, attend } : la place voulue entre les deux mains, celle où l'ordre peut changer, l'écart d'un bras au plus, le temps qu'il met à venir, et l'attente au plus, en unités et en secondes
+        if (EC) { const veut = +["G", "D"].some(c => D.dessus[membres[c].voulu] === "G"), bout = c => { const m = membres[c]; let v = 0, x = POSES[m.pose].J[0][0] - AXE; for (let i = 0; i < 4; i++) { v += m.q[i].v; let l = 0; Object.keys(PIECES[c]).forEach((n, j) => { l += m.poids[j][1].v * POSES[n].l[i]; }); x += l * Math.cos(v * Math.PI / 180); } return x; };
+          if (veut === devant) ecarte.but = hesite = 0; else { hesite += dt; const jeu = bout("G") + bout("D"); ecarte.but = borne((EC.jeu - jeu) / 2, 0, EC.max); if (jeu + 2 * ecarte.v > EC.libre || hesite > EC.attend) devant = veut; }
+          ecarte.avance(dt); passe = borne(passe + (devant ? 1 : -1) * dt / .05, 0, 1); for (const c of ["G", "D"]) { const a = ecarte.v / 7; membres[c].va[0] -= a; membres[c].va[1] += a; } }
         // le poids passe d'un pied à l'autre, et à l'opposé du bras qui se lève
         if (t > bouger) { appui = (appui > 0 ? -1 : 1) * (4 + 9 * h()); bouger = t + 5 + h() * 6; } R.bassin.but = (G.bassin ?? appui * (geste ? .5 : 1)) - 9 * porte; R.torse.but = (G.torse ?? 0) - .0007 * R.bassin.v - .006 * porte + .06 * dit * pose.lacet; R.etend.but = G.etend ?? 0;
         if (!eveille) R.ouvG.but = R.ouvD.but = 0;
+        { const o = geste?.corps?.findLast(([d]) => geste.a >= d); cp = charp.avance(t, dt, o?.[1] ? o.slice(1) : null); }
         // les tiges traînent derrière la tête
-        const vl = R.lacet.d + .9 * R.roulis.d, vt = R.tangage.d + hoche.d; R.tigeD.but = (G.tigeD ?? J.tigeD ?? 0) - .15 * vl - .13 * vt - .12 * R.lacet.v; R.tigeG.but = (G.tigeG ?? J.tigeG ?? 0) + .15 * vl - .13 * vt + .12 * R.lacet.v;
+        const TR = D.vie.traine ?? 1, vl = TR * (R.lacet.d + .9 * R.roulis.d), vt = TR * (R.tangage.d + hoche.d); R.tigeD.but = (G.tigeD ?? J.tigeD ?? 0) - .15 * vl - .13 * vt - .12 * R.lacet.v; R.tigeG.but = (G.tigeG ?? J.tigeG ?? 0) + .15 * vl - .13 * vt + .12 * R.lacet.v; if (cp && !BC && (TR === 1 || !D.vie.calmes)) { R.tigeD.but += cp.tiges - TR * .0005 * cp.dt - TR * 1.2 * cp.db; R.tigeG.but += -cp.tiges * 1 - TR * .0005 * cp.dt + TR * 1.2 * cp.db; }
+        if (QU) { R.queue.but = (G.queue ?? J.queue ?? 0) + (cp?.queue ?? 0); R.enroule.but = (G.enroule ?? J.enroule ?? 0) + (cp?.enroule ?? 0); R.onde.but = G.onde ?? J.onde ?? 1; }
         for (const k in R) R[k].avance(dt);
         // les clignements
-        if (t > cligne && eveille) { if (X.ouvG + X.ouvD > (dit > .5 ? 1.2 : .6)) clignoter(); cligne = t + (e === "surprise" ? 4.5 : 2.6) + h() * 4; suite = h() < .18 ? 1 : 0; }
+        if (PAU) { if (clin || e === "clin" || X.ouvG + X.ouvD < 1) clos = t; if (t > cligne && (t - clos < PAU || e === "clin" || geste?.e.some(([d, x]) => x && d > geste.a && d - geste.a < PAU && (x.cligne || x.e === "clin" || x.e === "contente" || x.ouvG === 0)))) cligne = t + PAU + 3 * h(); }
+        if (D.vie.clin && (e === "clin" || G.net)) cligne = Math.max(cligne, t + D.vie.clin); if (t > cligne && eveille && !G.net) { if (X.ouvG + X.ouvD > (dit > .5 ? 1.2 : .6)) clignoter(); cligne = t + (e === "surprise" ? 4.5 : 2.6) + h() * 4; suite = h() < .18 ? 1 : 0; }
         let c = 0; if (clin) { clin.a += dt; c = ferme(clin.a); if (clin.a > .26) { clin = null; if (suite) { suite = 0; cligne = t + .09; } } }
-        const p = { ...NEUTRE }; for (const k in R) p[k] = R[k].v; p.tangage += hoche.v; p.bougeY += 60 * hoche.v;
+        if (SE) { secousse.but = G.secoue ?? 0; secousse.avance(dt); ri = secousse.v > .002 || secousse.but ? ri + TAU * SE.vite * (1 + .1 * Math.sin(2.3 * t)) * dt : 0; }
+        const p = { ...NEUTRE }; for (const k in R) p[k] = R[k].v; if (FL) { const d = t => FL.ondes.reduce(([x, y], [a, b, w, f]) => [x + a * Math.sin(w * t + f), y + b * Math.sin(w * t + f)], [0, 0]), k = doux(0, 3, t); p.flotte = [...d(t), ...d(t - FL.retard)].map(v => v * k); } p.tangage += hoche.v; p.bougeY += 60 * hoche.v; if (cp) { const a = p.tangage; p.tangage = a + cp.tangage * borne(1 - a * Math.sign(cp.tangage) / .2, 0, 1); const e = p.tangage - a; p.roulis += cp.roulis; p.bougeX += 40 * cp.roulis; p.bougeY += 60 * e; p.regardY = borne(p.regardY - ("ry" in G && G.ry ? 0 : 1.6) * e, -1.1, 1.1); p.bassin += cp.hanche; p.torse += cp.buste; p.corps = cp.corps; p.porte = cp.sol; if (cp.vole) { const y = cp.vole[1]; p.flotte = p.flotte.map((v, i) => v + cp.vole[i]); p.porte[1] += .0026 * y; p.sol /= 1 + .0045 * y; } }
+        if (SE && secousse.v > .002) { const k = p.corps ?? DROIT, a = secousse.v * (Math.sin(ri) + .28 * Math.sin(2 * ri)), b = secousse.v * (Math.sin(ri - .7) + .28 * Math.sin(2 * ri - 1.4)); p.corps = [k[0] + SE.corps[0] * a, k[1] + SE.corps[1] * b, k[2] + SE.corps[1] * b, k[3] + SE.corps[2] * a]; p.ouvre *= 1 - SE.bouche * secousse.v * (.5 - .5 * Math.sin(ri + .5)); }
         for (const k of ["ouvG", "ouvD"]) p[k] = borne(p[k], 0, 1) * (1 - c); for (const k of ["basG", "basD", "sourire", "coin", "rond", "grand", "moue"]) p[k] = borne(p[k], 0, 1);
-        p.levres = Float32Array.from(bouche, r => borne(r.v, 0, 1)); p.ouvre = borne(p.ouvre, .4, 1.2); for (const c of ["G", "D"]) { p["bras" + c] = membres[c].q.map(r => r.v); p["plus" + c] = membres[c].plus.map((r, i) => r.v + membres[c].va[i]); }
+        p.levres = Float32Array.from(bouche, r => borne(r.v, 0, 1)); p.ouvre = borne(p.ouvre, .4, 1.2); if (DIRE && !DI.facon?.coins) p.coins = (p.coins + (DI.releve ?? 0) * p.sourire * dit) * borne(1 - p.levres[5] - p.levres[6], .1, 1); for (const c of ["G", "D"]) { p["bras" + c] = membres[c].q.map(r => r.v); p["plus" + c] = membres[c].plus.map((r, i) => r.v + membres[c].va[i]); if (membres[c].serre) p["plus" + c].push(membres[c].serre); if (EL) p["poids" + c] = membres[c].poids.map(([, r]) => r.v); const GA = D.membre.tourne?.garde; if (GA && EL) { const P = p["poids" + c].map(x => Math.max(0, x)), z = P.reduce((a, x) => a + x, 0) || 1, G = membres[c].garde ??= P.map(() => [0, 0, 0]); Object.keys(PIECES[c]).forEach((k, i) => { if (!GA[k]) return; const w = P[i] / z, g = G[i]; if (w > .75) g[2] = 1; else if (w < .02) g[2] = g[0] = 0; if (g[2] && membres[c].pose !== k) g[0] = 1; else if (w > .97) g[0] = 0; g[1] += (g[0] - g[1]) * (1 - Math.exp(-dt / .05)); }); p["garde" + c] = G.map(g => g[1]); } if (RB) p["poids" + c] = p["bras" + c].poids = membres[c].u.map(([, , w]) => w.v); }
+        if (EC) { p.dessus = passe; p.ecarte = Math.max(0, ecarte.v); }
         p.pli = 58 * (1 - Math.max(p.sourire, p.coin));
+        if (BC) { const la = BC[1] * (p.roulis + p.torse) + BC[2] * p.lacet + BC[3] * p.tangage; meche[0].but = la; meche[0].avance(dt); meche[1].but = meche[0].v; meche[1].avance(dt); pousse[0].but = G.boucle ?? J.boucle ?? 0; pousse[0].avance(dt); pousse[1].but = pousse[0].v; pousse[1].avance(dt); p.boucle = BC[4] * Math.tanh((meche[1].v - la + pousse[1].v) / BC[4]) + .012 * Math.sin(t * 1.35 - 1.2); }
+        // la queue : ce que le geste lui demande, l'onde qui descend vers la pointe, et le mouvement du corps, qui l'atteint noeud après noeud
+        if (QU) { const q = D.queue, z = q.suit, x = p.flotte[0] - .5 * p.flotte[2] + p.bassin + z.torse * p.torse + z.roulis * p.roulis, y = p.flotte[1] - .5 * p.flotte[3], a = qu.avant ?? [x, y], vx = dt > 0 ? (x - a[0]) / dt : 0, vy = dt > 0 ? (y - a[1]) / dt : 0, serre = v => z.max * Math.tanh(v / z.max); qu.avant = [x, y]; qu.phase += dt * q.onde.vite * (.6 + .4 * p.onde); const e = doux(0, 3, t);
+          for (let i = 0; i < 6; i++) { qu.X[i].but = i ? qu.X[i - 1].v : z.x * vx; qu.X[i].avance(dt); qu.Y[i].but = i ? qu.Y[i - 1].v : z.y * vy; qu.Y[i].avance(dt); }
+          p.traine = Float32Array.from({ length: 7 }, (_, i) => i ? q.pli[i] * (p.queue + serre(qu.X[i - 1].v)) + q.roule[i] * (p.enroule + serre(qu.Y[i - 1].v)) + e * p.onde * q.onde.force[i] * (Math.sin(qu.phase - q.onde.pas * i) + .35 * Math.sin(.618 * qu.phase - .7 * q.onde.pas * i + 1.3)) : 0); }
         // le souffle
-        p.souffle = .0055 * s; p.bougeY -= 3.5 * s; p.tangage -= .006 * s; p.tigeG = .38 * Math.tanh(p.tigeG / .38) + .014 * Math.sin(t * 1.35 - .9); p.tigeD = .38 * Math.tanh(p.tigeD / .38) + .014 * Math.sin(t * 1.35 - 1.1);
-        this.calme = !clin && !geste && dit < .001 && ["G", "D"].every(c => membres[c].q.every(r => Math.abs(r.d) < 1)) && Object.values(R).every(r => Math.abs(r.d) < .02 && Math.abs(r.v - r.but) < .004 * (Math.abs(r.but) > 2 ? 100 : 1));
+        p.souffle = .0055 * s; p.bougeY -= 3.5 * s; p.tangage -= .006 * s; p.tigeG = .38 * Math.tanh(p.tigeG / .38) + .014 * Math.sin(t * SOUFFLE - .9); p.tigeD = .38 * Math.tanh(p.tigeD / .38) + .014 * Math.sin(t * SOUFFLE - 1.1);
+        this.calme = !cp && !(SE && secousse.v > .002) && !clin && !geste && dit < .001 && ["G", "D"].every(c => membres[c].q.every(r => Math.abs(r.d) < 1) && !membres[c].mene?.some(r => Math.abs(r.d) > 1)) && Object.values(R).every(r => Math.abs(r.d) < .02 && Math.abs(r.v - r.but) < .004 * (Math.abs(r.but) > 2 ? 100 : 1));
         return p;
       },
     };
   }
 
-  return { charger, preparer, fermer, dessiner, NEUTRE, EXPRESSIONS, L, H, set secours(i) { secours = i; }, esprit, POSES };
-})();
+  return { charger, preparer, fermer, ouvert: () => !!pret(), dessiner, NEUTRE, EXPRESSIONS, L, H, SECOURS: D.secours, set secours(i) { secours = i; }, TOUCHE: D.touche, esprit, POSES, membre, ...MA && { maille: MA } };
+};

@@ -70,6 +70,8 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
   const essais = useRef(0);
   const vides = useRef(0);
   const fini = useRef(false);
+  /** Les étapes finies, à la dernière lecture : la mascotte donne le départ de la suivante. */
+  const faites = useRef(0);
   // L'écran monté : rien ne continue après lui (Précédent, ou l'écran gardé caché par Next).
   const vivant = useRef(true);
   const tic = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -98,6 +100,12 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
         return;
       }
       if (e?.construction?.echec) return;
+      // Une lecture ratée ne dit rien des étapes : les compter à zéro lui ferait saluer deux fois les mêmes.
+      if (e?.construction) {
+        const n = e.construction.etapes.filter((x) => x.etat === "fait").length;
+        if (n > faites.current) reagir("etape");
+        faites.current = n;
+      }
       if (++essais.current >= ESSAIS) return setAttente(true);
       tic.current = setTimeout(() => void lire(), PAS_MS);
     },

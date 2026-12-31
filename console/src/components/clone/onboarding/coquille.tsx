@@ -5,6 +5,7 @@ import { poppins } from "@/app/admin/police";
 import { LogoMegga } from "@/components/admin/logo-megga";
 import { Nilo } from "@/components/nilo/nilo";
 import type { NomScene } from "@/components/nilo/scenes";
+import type { Mascotte } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 
 // La coquille commune de l'onboarding K (pré-production validée par Julien le 20.12.2026) : le dégradé sur tout l'écran, le
@@ -52,7 +53,7 @@ export function Fa({ nom, className }: { nom: NomFa; className?: string }) {
  * vide : la page ne montre que son dégradé et Nilo. La connexion, une preuve d'identité et une suppression n'ont ni étapes ni
  * Nilo : sans `liste`, `onglet` donne le nom de l'onglet ; sans `scene`, le dégradé reste seul.
  */
-export function Coquille({ liste = [], ici = 0, onglet, passees, scene, panneau, children }: {
+export function Coquille({ liste = [], ici = 0, onglet, passees, scene, mascotte, panneau, children }: {
   liste?: readonly string[];
   onglet?: string;
   /** Les étapes passées sans réponse (leur place dans la liste). */
@@ -61,6 +62,8 @@ export function Coquille({ liste = [], ici = 0, onglet, passees, scene, panneau,
   ici?: number;
   /** Ce que Nilo joue à cet écran. */
   scene?: NomScene;
+  /** Le visage choisi pour le clone, qui prend la place de Nilo dès le choix ; undefined : pas encore lu. */
+  mascotte?: Mascotte | null;
   panneau: Panneau;
   children?: React.ReactNode;
 }) {
@@ -88,7 +91,7 @@ export function Coquille({ liste = [], ici = 0, onglet, passees, scene, panneau,
     <div className={`onboarding${scene ? " ob-avec-nilo" : ""} ${poppins.variable}`}>
       <div className={`ob-panneau ob-${panneau}`}>
         <LogoMegga className="ob-logo" />
-        {scene && <Nilo scene={scene} />}
+        {scene && <Nilo scene={scene} mascotte={mascotte} />}
       </div>
       {liste.length > 0 && <Etapes liste={liste} ici={ici} passees={passees} />}
       {children}

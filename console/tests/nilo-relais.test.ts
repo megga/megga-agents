@@ -1,0 +1,320 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MASCOTTES, type Mascotte } from "@/lib/clone-premiers-pas";
+
+// Le relais des mascottes (vivant.ts) devant un moteur imité : le dernier choix gagne toujours, la toile garde une image, et rien
+// ne reste ouvert, y compris quand le réseau ou la carte graphique manque. Le vrai moteur est essayé dans nilo.test.ts.
+
+type Carte = { nom: Mascotte; perdue: boolean };
+/** Ce qui manque, combien de temps prend chaque arrivée (ms), les cartes graphiques ouvertes, et la dernière image peinte. */
+const monde = vi.hoisted(() => ({
+  cartes: new Set<unknown>(),
+  atlas: new Map<string, number>(),
+  sansCode: new Set<string>(),
+  sansAtlas: new Set<string>(),
+  sansSecours: false,
+  sansWebgl: false,
+  reprises: 0,
+  ouvertures: 0,
+  vu: "",
+  presence: 0,
+}));
+const moteurs = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof imiter>>);
+const attendre = (n: number) => new Promise<void>((ok) => setTimeout(ok, n));
+
+function imiter(nom: Mascotte) {
+  let carte: Carte | null = null;
+  let image = false;
+  let secours = false;
+  let venue = 0;
+  let couper: (() => void) | undefined;
+  const rendre = (c: Carte) => monde.cartes.delete(c);
+  const ouvert = () => !!carte && !carte.perdue;
+  return {
+    async charger() {
+      const ici = venue;
+      await Promise.race([attendre(monde.atlas.get(nom) ?? 200), new Promise((_, non) => (couper = () => non(new Error("arrêtée"))))]);
+      if (monde.sansAtlas.has(nom)) throw new Error("atlas");
+      if (ici !== venue) return;
+      if (carte) rendre(carte);
+      carte = null;
+      image = true;
+    },
+    async preparer() {
+      if (carte || !image) return !!carte;
+      const ici = venue;
+      image = false;
+      if (monde.sansWebgl) return false;
+      monde.ouvertures++;
+      const c: Carte = { nom, perdue: false };
+      monde.cartes.add(c);
+      for (let i = 0; i < 5 && ici === venue; i++) await attendre(20);
+      if (monde.reprises > 0 && monde.reprises--) c.perdue = true;
+      if (ici !== venue || c.perdue) rendre(c);
+      if (ici !== venue) return false;
+      if (c.perdue) throw new Error("reprise");
+      carte = c;
+      return true;
+    },
+    fermer() {
+      venue++;
+      couper?.();
+      image = false;
+      if (carte) rendre(carte);
+      carte = null;
+    },
+    ouvert,
+    dessiner(ctx: { globalAlpha: number }) {
+      if (!ouvert() && !secours) return false;
+      monde.vu = nom + (ouvert() ? "" : " fixe");
+      monde.presence = ctx.globalAlpha;
+      return ouvert();
+    },
+    esprit: () => ({ jouer() {}, toucher() {}, avance: () => ({ ouvG: 1, ouvD: 1, lacet: 0, tangage: 0, roulis: 0, brasG: [], brasD: [] }) }),
+    set secours(_: unknown) {
+      secours = true;
+    },
+    /** Le navigateur reprend la carte graphique. */
+    perdre() {
+      if (!carte) return;
+      carte.perdue = true;
+      rendre(carte);
+    },
+  };
+}
+
+vi.mock("@/components/nilo/mascottes", () => {
+  const FICHES = Object.fromEntries(
+    ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma", "Zephi"].map((nom) => [
+      nom,
+      {
+        nom, taille: 1, axe: 0, pied: 0, hauteur: 1000, yeux: 700, touche: () => null, depart: {}, arrivee: { jeu: [[0, {}]], duree: 2 }, repos: {}, atlas: nom, secours: nom,
+        moteur: async () => {
+          await new Promise((ok) => setTimeout(ok, 5));
+          if (monde.sansCode.has(nom)) throw new Error("code");
+          return moteurs[nom];
+        },
+      },
+    ]),
+  );
+  return { FICHES, NILO: FICHES.Nilo };
+});
+
+type Vivant = typeof import("@/components/nilo/vivant");
+let v: Vivant;
+let moins = false;
+const passer = (n: number) => vi.advanceTimersByTimeAsync(n);
+
+function toile() {
+  const peintes: number[] = [];
+  const ctx = { globalAlpha: 1, drawImage: () => peintes.push(1) };
+  const panneau = { clientWidth: 1400, clientHeight: 860, getBoundingClientRect: () => ({ top: 0, left: 0 }), parentElement: { contains: () => false } };
+  const noeud = { dataset: {}, style: {}, width: 300, height: 150, parentElement: panneau, addEventListener() {}, removeEventListener() {}, getContext: () => ctx };
+  return { noeud: noeud as unknown as HTMLCanvasElement, panneau, peintes };
+}
+/** L'écran du choix, Nilo posé. */
+async function ouvrir() {
+  const t = toile();
+  const oter = v.poser(t.noeud);
+  v.choisir(null);
+  v.entrer("clone");
+  await passer(2500);
+  return { ...t, oter };
+}
+async function choisir(nom: Mascotte, puis: number) {
+  v.choisir(nom);
+  await passer(puis);
+}
+
+let tailles: (() => void)[] = [];
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
+  vi.stubGlobal("requestAnimationFrame", (f: (n: number) => void) => setTimeout(() => f(performance.now()), 16.7));
+  vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+  vi.stubGlobal("window", { matchMedia: (q: string) => ({ matches: q.includes("reduced") && moins, addEventListener() {}, removeEventListener() {} }), devicePixelRatio: 2 });
+  tailles = [];
+  vi.stubGlobal("ResizeObserver", class { constructor(f: () => void) { tailles.push(f); } observe() {} disconnect() {} });
+  vi.stubGlobal("HTMLElement", class {});
+  vi.stubGlobal("document", { activeElement: null, addEventListener() {}, removeEventListener() {}, createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }) }) });
+  vi.stubGlobal("Image", class { src = ""; async decode() { await attendre(50); if (monde.sansSecours) throw new Error("secours"); } });
+  await neuf();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+async function neuf() {
+  moins = false;
+  monde.cartes.clear();
+  monde.atlas.clear();
+  monde.sansCode.clear();
+  monde.sansAtlas.clear();
+  Object.assign(monde, { sansSecours: false, sansWebgl: false, reprises: 0, ouvertures: 0, vu: "", presence: 0 });
+  for (const m of MASCOTTES) moteurs[m] = imiter(m);
+  vi.resetModules();
+  v = await import("@/components/nilo/vivant");
+}
+
+describe("le relais des mascottes", () => {
+  it("la choisie prend la place, deux restent ouvertes au choix, une seule ensuite, aucune une fois l'écran quitté", async () => {
+    const { oter } = await ouvrir();
+    expect(monde.vu).toBe("Nilo");
+    await choisir("Kumo", 3000);
+    await choisir("Brio", 3000);
+    expect([monde.vu, monde.presence, monde.cartes.size]).toEqual(["Brio", 1, 2]);
+    v.entrer("limites");
+    await passer(3000);
+    expect([monde.vu, monde.cartes.size]).toEqual(["Brio", 1]);
+    oter();
+    await passer(6000);
+    expect(monde.cartes.size).toBe(0);
+  });
+
+  it("deux images qui n'arrivent pas ne retiennent pas la suivante", async () => {
+    await ouvrir();
+    monde.atlas.set("Kumo", 60_000).set("Brio", 60_000);
+    await choisir("Kumo", 200);
+    await choisir("Brio", 200);
+    await choisir("Lumo", 1500);
+    expect(monde.vu).toBe("Lumo");
+  });
+
+  it("carte graphique reprise : le choix fait pendant qu'elle se rouvre arrive", async () => {
+    await ouvrir();
+    await choisir("Brio", 3000);
+    await choisir("Kumo", 3000);
+    moteurs.Kumo.perdre();
+    await passer(40);
+    expect(monde.vu).toBe("Kumo");
+    await choisir("Brio", 150);
+    await choisir("Kumo", 3000);
+    expect([monde.vu, monde.presence]).toEqual(["Kumo", 1]);
+  });
+
+  it("carte graphique reprise pendant l'ouverture : une fois, elle recommence ; à chaque fois, l'image fixe, et un essai à l'écran suivant", async () => {
+    await ouvrir();
+    monde.reprises = 1;
+    await choisir("Kumo", 3000);
+    expect(monde.vu).toBe("Kumo");
+    monde.ouvertures = 0;
+    monde.reprises = 1000;
+    await choisir("Brio", 20_000);
+    expect([monde.vu, monde.ouvertures]).toEqual(["Brio fixe", 2]);
+    monde.reprises = 0;
+    v.entrer("limites");
+    await passer(3000);
+    expect(monde.vu).toBe("Brio");
+  });
+
+  it("sans carte graphique, l'image fixe pour de bon", async () => {
+    monde.sansWebgl = true;
+    await ouvrir();
+    await choisir("Kumo", 3000);
+    expect(monde.vu).toBe("Kumo fixe");
+    monde.sansWebgl = false;
+    v.entrer("limites");
+    await passer(3000);
+    expect([monde.vu, monde.ouvertures]).toEqual(["Kumo fixe", 0]);
+  });
+
+  it("une panne du réseau ne dure que le temps de la panne", async () => {
+    await ouvrir();
+    monde.sansAtlas.add("Kumo");
+    monde.sansCode.add("Brio");
+    await choisir("Kumo", 3000);
+    expect(monde.vu).toBe("Kumo fixe");
+    monde.sansSecours = true;
+    v.entrer("avatar");
+    await passer(3000);
+    expect(monde.vu).toBe("Kumo fixe");
+    monde.sansAtlas.clear();
+    v.entrer("limites");
+    await passer(3000);
+    expect(monde.vu).toBe("Kumo");
+    v.entrer("clone");
+    await choisir("Brio", 3000);
+    expect(monde.vu).toBe("Nilo");
+    monde.sansCode.clear();
+    v.entrer("limites");
+    await passer(3000);
+    expect(monde.vu).toBe("Brio");
+  });
+
+  it("sans carte ni image fixe, la dernière image reste quand la fenêtre change de taille", async () => {
+    const { panneau, noeud, peintes } = await ouvrir();
+    await choisir("Kumo", 3000);
+    monde.sansWebgl = monde.sansSecours = true;
+    moteurs.Kumo.perdre();
+    await passer(3000);
+    const avant = noeud.height;
+    panneau.clientHeight = 700;
+    tailles.forEach((f) => f());
+    expect(noeud.height).not.toBe(avant);
+    expect(peintes.length).toBe(1);
+  });
+
+  // Des suites au hasard, les mêmes à chaque fois. RELAIS=5000 en joue plus.
+  it.each<[string, { pertes?: true; pannes?: true; calme?: true }]>([
+    ["des choix, des écrans, des départs", {}],
+    ["et des cartes graphiques reprises", { pertes: true }],
+    ["et des pannes", { pertes: true, pannes: true }],
+    ["avec moins de mouvement", { pertes: true, calme: true }],
+  ])("%s : le dernier choix gagne, rien ne reste ouvert", async (_, o) => {
+    const rates: string[] = [];
+    for (let n = 1; n <= Number(process.env.RELAIS ?? 60); n++) {
+      await neuf();
+      let graine = n * 7919;
+      const hasard = () => (graine = (graine * 16807) % 2147483647) / 2147483647;
+      moins = !!o.calme;
+      for (const m of MASCOTTES) monde.atlas.set(m, 50 + hasard() * 500);
+      let oter = v.poser(toile().noeud);
+      let choix: Mascotte | null = null;
+      let ecran: "clone" | "limites" = "clone";
+      const suite: string[] = [];
+      v.choisir(choix);
+      v.entrer(ecran);
+      await passer(hasard() * 2500);
+      for (let i = 0; i < 8; i++) {
+        const x = hasard();
+        if (o.pertes && x < 0.2) {
+          for (const c of [...monde.cartes] as Carte[]) if (hasard() < 0.6) moteurs[c.nom].perdre();
+          if (hasard() < 0.4) monde.reprises = 1;
+          suite.push("pertes");
+        } else if (o.pannes && x < 0.35) {
+          const m = MASCOTTES[Math.floor(hasard() * 8)];
+          (m !== "Nilo" && hasard() < 0.5 ? monde.sansCode : monde.sansAtlas).add(m);
+          suite.push(`panne ${m}`);
+        } else if (x < 0.45) {
+          ecran = ecran === "clone" ? "limites" : "clone";
+          v.entrer(ecran);
+          suite.push(ecran);
+        } else if (x < 0.52) {
+          oter();
+          await passer(hasard() < 0.5 ? 0 : hasard() * 6000);
+          oter = v.poser(toile().noeud);
+          v.choisir(choix);
+          v.entrer(ecran);
+          suite.push("remontée");
+        } else {
+          choix = MASCOTTES[Math.floor(hasard() * 8)];
+          v.choisir(choix);
+          suite.push(choix);
+        }
+        const d = hasard() * (hasard() < 0.6 ? 150 : 900);
+        await passer(d);
+        suite.push(`${Math.round(d)} ms`);
+      }
+      // Le réseau revient ; l'écran d'après la redemande.
+      monde.sansCode.clear();
+      monde.sansAtlas.clear();
+      monde.reprises = 0;
+      await passer(4000);
+      v.entrer(ecran === "clone" ? "limites" : "clone");
+      await passer(8000);
+      const fin = [monde.vu, monde.presence, monde.cartes.size <= (ecran === "clone" ? 1 : 2)];
+      oter();
+      await passer(12_000);
+      if (`${fin}` !== `${[choix ?? "Nilo", 1, true]}` || monde.cartes.size) rates.push(`${n} : ${fin}, reste ${monde.cartes.size} ; ${suite.join(", ")}`);
+    }
+    expect(rates.slice(0, 3)).toEqual([]);
+  });
+});
