@@ -9,6 +9,7 @@ import { useAgents, VisageAgent } from "./agents";
 import { usePastilleConv } from "./pastille-conv";
 import { visageMascotte } from "./mascotte";
 import { SavoirFaire } from "./savoir-faire";
+import { rebrousser, useToucherACote } from "./toucher-a-cote";
 import { LigneVoix } from "./voix-agent";
 
 // La fiche d'un agent (toile « Logiciel du clone », Main, .fiche ; décisions de Julien du 03.12.2026) : elle naît de la
@@ -93,6 +94,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
   const [envoi, setEnvoi] = useState(false);
   const [confirmer, setConfirmer] = useState(false);
   const fin = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const enSortie = useRef(false);
   const photo = useRef<HTMLInputElement>(null);
   const fiche = useRef<HTMLElement>(null);
   useEffect(() => () => clearTimeout(fin.current), []);
@@ -114,10 +116,13 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
 
   // La fiche se referme en sens inverse : elle remonte, se resserre, puis redevient la pastille.
   const fermerDoux = () => {
-    if (sort) return;
-    setSort(true);
-    fin.current = setTimeout(fermer, 430);
+    if (enSortie.current) return;
+    enSortie.current = true;
+    const retour = rebrousser(fiche.current);
+    if (retour === null) setSort(true);
+    fin.current = setTimeout(fermer, retour ?? 430);
   };
+  useToucherACote(fiche, enSortie, fermerDoux);
   const basculer = (p: Panneau) => {
     setSouci(null);
     setPanneau((x) => (x === p ? "" : p));

@@ -110,9 +110,10 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   expect(apres.ecart).toBeGreaterThanOrEqual(0);
   expect(apres.ecart).toBeLessThan(apres.bandeReservee);
 
-  // La fiche ne se referme pas quand on change d'écran, et le Journal n'a pas de pastille : la fiche doit alors écrire
-  // son nom elle-même, sinon la bande qu'elle réserve en haut reste vide et la carte n'est plus nommée.
-  await page.getByRole("link", { name: "Journal", exact: true }).first().click();
+  // Au clavier, un lien de la barre change d'écran sans refermer la fiche (un clic la referme, clone-fiche-a-cote.spec.ts), et
+  // le Journal n'a pas de pastille : la fiche doit alors écrire son nom elle-même, sinon la bande qu'elle réserve en haut reste
+  // vide et la carte n'est plus nommée.
+  await page.getByRole("link", { name: "Journal", exact: true }).first().press("Enter");
   await expect(page).toHaveURL(`${APP}/clone/journal`);
   // L'adresse change avant l'écran : on attend son titre, sinon on mesure encore la conversation.
   await expect(page.getByRole("heading", { level: 1, name: "Journal" })).toBeVisible();
