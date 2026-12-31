@@ -18,13 +18,7 @@ const MENE = { G: "hanches", D: "hanches" } as const satisfies Pose;
 // zéro. Il salue et fait signe d'approcher du bras droit de l'écran, il présente et réfléchit du gauche.
 const JEU: Propres = {
   scenes: {
-    // Les deux scènes communes qui lèvent un bras demandent l'autre : revues par « Précédent », il les joue du sien.
-    compte: (cote) => ({
-      jeu: [[0, { ...NOUS, G: BRAS.G, D: "coucou", va: 1, roulis: 0.04, lacet: 0.025, sourire: 0.8, enroule: 0.2 }], [1.6, { ...vers(cote), ...BRAS, sourire: 0.65 }]],
-      duree: 1.95,
-      repos: { ...attentif(cote), sourire: 0.6 },
-      image: 1.2,
-    }),
+    // La scène commune qui lève un bras demande l'autre : revue par « Précédent », il la joue du sien.
     outils: (cote) => ({
       jeu: [[0, { ...vers(cote), G: BRAS.G, D: ["paumes", 4], sourire: 0.45 }], [1.3, { ...NOUS, G: BRAS.G, D: ["paumes", 4], sourire: 0.55, cligne: 1, enroule: 0.2 }]],
       duree: 2.3,

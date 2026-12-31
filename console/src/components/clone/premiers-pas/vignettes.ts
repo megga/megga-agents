@@ -146,7 +146,7 @@ export function animer(grille: HTMLElement): Vie {
   /** Le temps de la grille, en secondes ; il s'arrête avec elle. */
   let t = 0;
   let vague: { debut: number; reste: Vignette[] } | null = null;
-  /** Celles que la vague attend encore, dès avant son départ. */
+  /** Celles que la vague attend encore, dès avant son départ ; ensuite, c'est son `reste`. */
   let attendues: Vignette[] = [];
   /** Avant cet instant, aucun geste ; avant `muette`, ni clin ni respiration. */
   let calme = 0;
@@ -188,8 +188,7 @@ export function animer(grille: HTMLElement): Vie {
     let parti = false;
     for (const [i, v] of [...reste].entries()) {
       if (i === 3) parti = partons(reste);
-      if (touchee) reste.length = 0;
-      // La personne a déjà choisi, ou la vague est passée sans lui.
+      // La personne a déjà choisi ou écrit, ou la vague est passée sans lui.
       if (!reste.includes(v)) continue;
       if (!(await preparer(v, v.s.pic)) || !reste.includes(v)) lacher(v);
       if (ici.signal.aborted) return;
@@ -197,7 +196,7 @@ export function animer(grille: HTMLElement): Vie {
     if (!parti) partons(reste);
   }
   function partons(reste: Vignette[]): true {
-    vague = reste.length && !touchee ? { debut: t + 0.05, reste } : null;
+    vague = reste.length ? { debut: t + 0.05, reste } : null;
     passee ||= !!vague;
     if (!vague) vider(GARDEES);
     calme = Math.max(calme, t + (vague ? VAGUE.departs[VAGUE.departs.length - 1] + 1.1 : 0) + entre(SILENCE.premier));
@@ -273,7 +272,10 @@ export function animer(grille: HTMLElement): Vie {
     prete = v;
     void preparer(v, v.s.geste.n).then((oui) => {
       if (prete !== v) return lacher(v);
-      if (!oui) prete = null;
+      if (oui) return;
+      // Le décodeur refuse : un essai par silence, pas un par image.
+      prete = null;
+      calme = t + entre(SILENCE.entre);
     });
   }
   function renoncer() {
@@ -375,10 +377,8 @@ export function animer(grille: HTMLElement): Vie {
   /** Les gestes en cours reviennent ; ceux de la vague qui n'étaient pas partis ne partent plus. */
   function calmer(silence: readonly [number, number]) {
     touchee = true;
-    if (vague) {
-      for (const v of vague.reste) lacher(v);
-      vague.reste.length = 0;
-    }
+    for (const v of attendues) lacher(v);
+    attendues.length = 0;
     renoncer();
     for (const v of vignettes) if (v.joue) revenir(v.joue, v.s, v.nom === choisie ? VITE : undefined);
     calme = t + entre(silence);

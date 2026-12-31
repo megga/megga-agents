@@ -72,6 +72,8 @@ const vues = new Set<NomScene>();
 let suite: Gestes | null = null;
 /** Combien de fois elle a répondu sur cet écran, pour varier ses gestes. */
 let rang = 0;
+/** L'écran est arrivé pendant qu'on en attendait une autre : si elle ne vient pas, celle qui est là le joue. */
+let due = false;
 /** La pose de repos laissée par le dernier geste, sinon celle de l'écran. */
 let reste: Pose | null = null;
 let cache = false;
@@ -81,6 +83,8 @@ let lu = -SILENCE;
 let image = 0;
 let regard = 0;
 let dernier = 0;
+/** La dernière image de l'écran, dessinée ou non. */
+let battu = 0;
 /** Depuis combien de temps il joue ce qu'il joue, en secondes. */
 let age = 0;
 /** L'allure du temps, de 0 (arrêté) à 1. */
@@ -192,19 +196,22 @@ function avancer(dt: number) {
 
 function battre(n: number) {
   image = requestAnimationFrame(battre);
-  const ecart = n - (dernier || n);
-  // Vivante et calme : trente images par seconde suffisent.
-  if (calme && ecart < 30 && dernier) return;
-  dernier = n;
+  // Le retard se mesure d'une image de l'écran à la suivante : celles qu'elle saute exprès, calme, n'en sont pas un.
+  const retard = n - (battu || n);
+  battu = n;
   // Une image compte selon son retard, 4 au plus : un retour sur l'onglet, un seul grand écart, ne change rien.
-  lent = chemin.size ? 0 : ecart > 42 ? lent + Math.min(4, Math.ceil(ecart / 100)) : Math.max(0, lent - 0.25);
+  lent = chemin.size ? 0 : retard > 42 ? lent + Math.min(4, Math.ceil(retard / 100)) : Math.max(0, lent - 0.25);
   if (lent > 12) {
     lent = 0;
-    lourd = finesse < 0.5 || ecart > 400;
+    lourd = finesse < 0.5 || retard > 400;
     finesse = lourd ? 1 : finesse * 0.7;
     mesurer();
     if (lourd) return reposer();
   }
+  const ecart = n - (dernier || n);
+  // Vivante et calme : trente images par seconde suffisent.
+  if (calme && ecart < 30 && dernier) return;
+  dernier = n;
   const dt = Math.min(0.05, ecart / 1000);
   const avant = etat;
   relayer(dt);
@@ -220,7 +227,7 @@ function arreter() {
 function tourner() {
   calme = false;
   if (image || !toile || !esprit || la?.fixe || moins()) return;
-  dernier = 0;
+  dernier = battu = 0;
   if (allure === 0) allure = 0.01;
   image = requestAnimationFrame(battre);
 }
@@ -269,6 +276,7 @@ function figer() {
 
 /** L'arrivée sur l'écran : sa scène la première fois, sa pose ensuite, ou si c'est elle qu'on a choisie. */
 function arriver() {
+  due = false;
   const s = enScene();
   if (!s || !scene) return;
   const vue = vues.has(scene);
@@ -291,6 +299,7 @@ function changer(p: Prete) {
   pretes.delete(p.fiche.nom);
   pretes.set(p.fiche.nom, p);
   suite = reste = null;
+  due = false;
   age = elan = 0;
   champ = releve ? (viser() ?? null) : null;
   esprit = p.moteur.esprit({ eveil: false });
@@ -303,6 +312,8 @@ function changer(p: Prete) {
   else if (releve && scene === "clone") reposer();
   else arriver();
   peindre();
+  // La première venue trouve parfois un champ déjà sous la main : elle le regarde, ou s'en détourne.
+  if (!releve) auFocus();
   if (presence === 1) ranger();
 }
 /** La mémoire de la carte graphique : au choix du clone, les dernières venues restent ouvertes ; ailleurs, elle seule. */
@@ -336,6 +347,7 @@ function appeler() {
   }
   // Une panne l'avait laissée en image fixe : elle y reste pendant qu'on réessaie.
   if (p.revoir) void amener(f);
+  if (p === la && due) arriver();
   if (p !== la && (!la || la.fixe || moins())) changer(p);
   else if (p !== la || presence < 1) tourner();
   else ranger();
@@ -376,7 +388,8 @@ export function entrer(nom: NomScene) {
   cache = false;
   champ = null;
   // Le choix pas encore lu : celle qui est déjà là joue l'écran.
-  if (etat && la && (voulue() ?? la.fiche) === la.fiche) arriver();
+  due = !!etat && !!la;
+  if (due && (voulue() ?? la?.fiche) === la?.fiche) arriver();
   redemander();
   queueMicrotask(appeler);
 }
@@ -387,6 +400,7 @@ export function choisir(m: Mascotte | null | undefined) {
   choix = m;
   redemander();
   if (scene === "clone" && etat && la) {
+    due = false;
     if (choisie()) saluer();
     else reposer();
   }
@@ -560,7 +574,12 @@ export function poser(noeud: HTMLCanvasElement): () => void {
   redemander();
   queueMicrotask(appeler);
   const mouvement = window.matchMedia(MOINS);
-  const changer = () => etat && reposer();
+  const changer = () => {
+    if (!etat) return;
+    reposer();
+    // Un relais en cours ne se joue plus : celle qu'on attend prend la place d'un coup.
+    appeler();
+  };
   const taille = new ResizeObserver(() => {
     mesurer();
     peindre();

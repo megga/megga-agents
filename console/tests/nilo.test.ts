@@ -8,6 +8,8 @@ import { cadrer, type Cote, detourne, gesteDe, type NomGeste, type NomScene, sce
 // il ne lui manque qu'une ligne dans BRAS_DE.
 
 const SCENES: NomScene[] = ["compte", "accords", "code", "securite", "secret", "metier", "outils", "clone", "avatar", "limites", "portrait", "construction", "essai"];
+/** Avant le choix du clone, seul Nilo est là : l'inscription et la sécurité. */
+const AVANT: NomScene[] = ["compte", "accords", "code", "securite", "secret"];
 /** Après le choix du clone : elle y joue à sa façon. */
 const SUITE: NomScene[] = ["avatar", "limites", "portrait", "construction", "essai"];
 const GESTES: NomGeste[] = ["oui", "lit", "trouve", "desole", "etape"];
@@ -39,11 +41,12 @@ const poses = (jeu: Jeu) => jeu.flatMap(([, p]) => (p ? [p] : []));
 const nom = (b?: Bras) => (typeof b === "string" || !b ? b : b[0]);
 
 describe.each(Object.values(FICHES))("les scènes de $nom", (fiche) => {
+  const siennes = fiche.nom === "Nilo" ? SCENES : SCENES.filter((n) => !AVANT.includes(n));
   const scene = (n: NomScene, cote: Cote) => sceneDe(n, cote, fiche.jeu);
   const gestes = (n: NomGeste, cote: Cote) => [0, 1].flatMap((rang) => gesteDe(n, cote, fiche.jeu, rang) ?? []);
 
   it.each(COTES)("tiennent en cinq secondes, le retour au calme compris (%s)", (cote) => {
-    for (const n of SCENES) {
+    for (const n of siennes) {
       const s = scene(n, cote);
       // vivant.ts : 1,15 s pour se poser, 0,7 s de ralenti ; 0,3 s de plus si un clignement tombe à la fin.
       expect(s.duree + 2.15, n).toBeLessThanOrEqual(5);
@@ -61,7 +64,7 @@ describe.each(Object.values(FICHES))("les scènes de $nom", (fiche) => {
     const { deux, G, D } = BRAS_DE[fiche.nom];
     const toutes: Pose[] = [
       detourne(cote), fiche.depart, fiche.repos, ...poses(fiche.arrivee.jeu),
-      ...SCENES.flatMap((n) => [scene(n, cote).repos, ...poses(scene(n, cote).jeu)]),
+      ...siennes.flatMap((n) => [scene(n, cote).repos, ...poses(scene(n, cote).jeu)]),
       ...GESTES.flatMap((n) => gestes(n, cote)).flatMap((g) => [...poses(g.jeu), ...(g.repos ? [g.repos] : [])]),
     ];
     for (const p of toutes) {
@@ -76,7 +79,7 @@ describe.each(Object.values(FICHES))("les scènes de $nom", (fiche) => {
 
   it.each(COTES)("finissent posées : les yeux ouverts, sauf quand elle se détourne (%s)", async (cote) => {
     const moteur = await fiche.moteur();
-    for (const n of SCENES)
+    for (const n of siennes)
       for (const hasard of [0.1, 0.5, 0.9]) {
         const e = ouvrir(moteur, hasard);
         const s = scene(n, cote);
@@ -98,7 +101,7 @@ describe.each(Object.values(FICHES))("les scènes de $nom", (fiche) => {
   it("l'image d'un écran, sans mouvement, a les yeux ouverts", async () => {
     const moteur = await fiche.moteur();
     for (const cote of COTES)
-      for (const n of SCENES.filter((x) => x !== "secret")) {
+      for (const n of siennes.filter((x) => x !== "secret")) {
         const s = scene(n, cote);
         const e = ouvrir(moteur);
         e.jouer({ jeu: tenir(s.image ? s.jeu : [[0, s.repos]]), avant: 0 });

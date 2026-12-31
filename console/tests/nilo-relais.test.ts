@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { detourne, sceneDe, tenir } from "@/components/nilo/scenes";
 import { MASCOTTES, type Mascotte } from "@/lib/clone-premiers-pas";
 
 // Le relais des mascottes (vivant.ts) devant un moteur imité : le dernier choix gagne toujours, la toile garde une image, et rien
 // ne reste ouvert, y compris quand le réseau ou la carte graphique manque. Le vrai moteur est essayé dans nilo.test.ts.
 
 type Carte = { nom: Mascotte; perdue: boolean };
-/** Ce qui manque, combien de temps prend chaque arrivée (ms), les cartes graphiques ouvertes, et la dernière image peinte. */
+/** Ce qui manque, combien de temps prend chaque arrivée (ms), les cartes graphiques ouvertes, ce qui est joué, et la dernière image peinte. */
 const monde = vi.hoisted(() => ({
   cartes: new Set<unknown>(),
   atlas: new Map<string, number>(),
@@ -15,6 +16,8 @@ const monde = vi.hoisted(() => ({
   sansWebgl: false,
   reprises: 0,
   ouvertures: 0,
+  joues: [] as string[],
+  dessins: 0,
   vu: "",
   presence: 0,
 }));
@@ -67,9 +70,10 @@ function imiter(nom: Mascotte) {
       if (!ouvert() && !secours) return false;
       monde.vu = nom + (ouvert() ? "" : " fixe");
       monde.presence = ctx.globalAlpha;
+      monde.dessins++;
       return ouvert();
     },
-    esprit: () => ({ jouer() {}, toucher() {}, avance: () => ({ ouvG: 1, ouvD: 1, lacet: 0, tangage: 0, roulis: 0, brasG: [], brasD: [] }) }),
+    esprit: () => ({ jouer: ({ jeu }: { jeu: unknown }) => void monde.joues.push(JSON.stringify(jeu)), toucher() {}, avance: () => ({ ouvG: 1, ouvD: 1, lacet: 0, tangage: 0, roulis: 0, brasG: [], brasD: [] }) }),
     set secours(_: unknown) {
       secours = true;
     },
@@ -102,6 +106,10 @@ vi.mock("@/components/nilo/mascottes", () => {
 type Vivant = typeof import("@/components/nilo/vivant");
 let v: Vivant;
 let moins = false;
+/** L'écran imité : ses images par seconde, et la part qu'il en perd. */
+let ecran = { hz: 60, perd: 0 };
+/** Ce que la page écoute : le champ qui prend la main, et la préférence de mouvement. */
+let ecoute: Record<string, () => void> = {};
 const passer = (n: number) => vi.advanceTimersByTimeAsync(n);
 
 function toile() {
@@ -128,13 +136,20 @@ async function choisir(nom: Mascotte, puis: number) {
 let tailles: (() => void)[] = [];
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
-  vi.stubGlobal("requestAnimationFrame", (f: (n: number) => void) => setTimeout(() => f(performance.now()), 16.7));
+  let graine = 7;
+  const hasard = () => (graine = (graine * 16807) % 2147483647) / 2147483647;
+  vi.stubGlobal("requestAnimationFrame", (f: (n: number) => void) => {
+    const une = 1000 / ecran.hz;
+    let n = (Math.floor(performance.now() / une + 1e-6) + 1) * une;
+    while (hasard() < ecran.perd) n += une;
+    return setTimeout(() => f(n), Math.ceil(n - performance.now()));
+  });
   vi.stubGlobal("cancelAnimationFrame", clearTimeout);
-  vi.stubGlobal("window", { matchMedia: (q: string) => ({ matches: q.includes("reduced") && moins, addEventListener() {}, removeEventListener() {} }), devicePixelRatio: 2 });
+  vi.stubGlobal("window", { matchMedia: (q: string) => ({ matches: q.includes("reduced") && moins, addEventListener: (_: string, f: () => void) => void (ecoute.mouvement = f), removeEventListener() {} }), devicePixelRatio: 2 });
   tailles = [];
   vi.stubGlobal("ResizeObserver", class { constructor(f: () => void) { tailles.push(f); } observe() {} disconnect() {} });
   vi.stubGlobal("HTMLElement", class {});
-  vi.stubGlobal("document", { activeElement: null, addEventListener() {}, removeEventListener() {}, createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }) }) });
+  vi.stubGlobal("document", { activeElement: null, addEventListener: (n: string, f: () => void) => void (ecoute[n] = f), removeEventListener() {}, createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {} }) }) });
   vi.stubGlobal("Image", class { src = ""; async decode() { await attendre(50); if (monde.sansSecours) throw new Error("secours"); } });
   await neuf();
 });
@@ -144,11 +159,14 @@ afterEach(() => {
 });
 async function neuf() {
   moins = false;
+  ecran = { hz: 60, perd: 0 };
+  ecoute = {};
+  monde.joues.length = 0;
   monde.cartes.clear();
   monde.atlas.clear();
   monde.sansCode.clear();
   monde.sansAtlas.clear();
-  Object.assign(monde, { sansSecours: false, sansWebgl: false, reprises: 0, ouvertures: 0, vu: "", presence: 0 });
+  Object.assign(monde, { sansSecours: false, sansWebgl: false, reprises: 0, ouvertures: 0, dessins: 0, vu: "", presence: 0 });
   for (const m of MASCOTTES) moteurs[m] = imiter(m);
   vi.resetModules();
   v = await import("@/components/nilo/vivant");
@@ -252,6 +270,69 @@ describe("le relais des mascottes", () => {
     expect(peintes.length).toBe(1);
   });
 
+  it("un mot de passe déjà sous la main quand elle arrive : elle se détourne", async () => {
+    class Champ {
+      dataset = {};
+      matches = (q: string) => q.includes("password") || q.startsWith("input");
+      getBoundingClientRect = () => ({ top: 400, height: 44 });
+    }
+    vi.stubGlobal("HTMLElement", Champ);
+    const { noeud, panneau } = toile();
+    panneau.parentElement.contains = () => true;
+    monde.atlas.set("Nilo", 1500);
+    v.poser(noeud);
+    v.entrer("securite");
+    await passer(500);
+    Object.assign(document, { activeElement: new Champ() });
+    ecoute.focusin();
+    await passer(3000);
+    expect([monde.vu, monde.joues.at(-1)]).toEqual(["Nilo", JSON.stringify(tenir([[0, detourne("droite")]]))]);
+  });
+
+  it("« Continuer » aussitôt après un choix qui n'arrive pas : celle qui est là joue l'écran", async () => {
+    await ouvrir();
+    monde.sansCode.add("Kumo");
+    v.choisir("Kumo");
+    v.entrer("limites");
+    monde.joues.length = 0;
+    await passer(1000);
+    expect([monde.vu, monde.joues]).toEqual(["Nilo", [JSON.stringify(tenir(sceneDe("limites", "droite").jeu))]]);
+  });
+
+  it("moins de mouvement demandé pendant le relais : la choisie est là tout de suite", async () => {
+    await ouvrir();
+    v.choisir("Kumo");
+    while (monde.presence === 1) await passer(1);
+    expect(monde.vu).toBe("Nilo");
+    moins = true;
+    ecoute.mouvement();
+    expect([monde.vu, monde.presence]).toEqual(["Kumo", 1]);
+  });
+
+  it.each([[120, 0], [90, 0], [70, 0], [60, 0], [48, 0], [45, 0], [40, 0], [30, 0], [60, 0.15], [60, 0.3]])("à %d images par seconde, dont %d perdues, la choisie reste nette et vivante", async (hz, perd) => {
+    ecran = { hz, perd };
+    const { noeud } = await ouvrir();
+    const large = noeud.width;
+    await choisir("Kumo", 60_000);
+    monde.dessins = 0;
+    await passer(1000);
+    expect(noeud.width).toBe(large);
+    expect(monde.dessins).toBeGreaterThan(18);
+  });
+
+  it("un appareil trop lent dessine moins fin, puis s'arrête sur une image", async () => {
+    const { noeud } = await ouvrir();
+    const large = noeud.width;
+    await choisir("Kumo", 3000);
+    ecran = { hz: 18, perd: 0 };
+    await passer(900);
+    expect(noeud.width).toBeLessThan(large);
+    await passer(5000);
+    monde.dessins = 0;
+    await passer(3000);
+    expect([monde.vu, monde.dessins, noeud.width]).toEqual(["Kumo", 0, large]);
+  });
+
   // Des suites au hasard, les mêmes à chaque fois. RELAIS=5000 en joue plus.
   it.each<[string, { pertes?: true; pannes?: true; calme?: true }]>([
     ["des choix, des écrans, des départs", {}],
@@ -268,10 +349,10 @@ describe("le relais des mascottes", () => {
       for (const m of MASCOTTES) monde.atlas.set(m, 50 + hasard() * 500);
       let oter = v.poser(toile().noeud);
       let choix: Mascotte | null = null;
-      let ecran: "clone" | "limites" = "clone";
+      let page: "clone" | "limites" = "clone";
       const suite: string[] = [];
       v.choisir(choix);
-      v.entrer(ecran);
+      v.entrer(page);
       await passer(hasard() * 2500);
       for (let i = 0; i < 8; i++) {
         const x = hasard();
@@ -284,15 +365,15 @@ describe("le relais des mascottes", () => {
           (m !== "Nilo" && hasard() < 0.5 ? monde.sansCode : monde.sansAtlas).add(m);
           suite.push(`panne ${m}`);
         } else if (x < 0.45) {
-          ecran = ecran === "clone" ? "limites" : "clone";
-          v.entrer(ecran);
-          suite.push(ecran);
+          page = page === "clone" ? "limites" : "clone";
+          v.entrer(page);
+          suite.push(page);
         } else if (x < 0.52) {
           oter();
           await passer(hasard() < 0.5 ? 0 : hasard() * 6000);
           oter = v.poser(toile().noeud);
           v.choisir(choix);
-          v.entrer(ecran);
+          v.entrer(page);
           suite.push("remontée");
         } else {
           choix = MASCOTTES[Math.floor(hasard() * 8)];
@@ -308,9 +389,9 @@ describe("le relais des mascottes", () => {
       monde.sansAtlas.clear();
       monde.reprises = 0;
       await passer(4000);
-      v.entrer(ecran === "clone" ? "limites" : "clone");
+      v.entrer(page === "clone" ? "limites" : "clone");
       await passer(8000);
-      const fin = [monde.vu, monde.presence, monde.cartes.size <= (ecran === "clone" ? 1 : 2)];
+      const fin = [monde.vu, monde.presence, monde.cartes.size <= (page === "clone" ? 1 : 2)];
       oter();
       await passer(12_000);
       if (`${fin}` !== `${[choix ?? "Nilo", 1, true]}` || monde.cartes.size) rates.push(`${n} : ${fin}, reste ${monde.cartes.size} ; ${suite.join(", ")}`);

@@ -82,8 +82,6 @@ export type Esprit = {
   jouer(o: { jeu: Jeu; corps?: Corps; avant?: number }): void;
   /** On le touche : l'antenne recule, l'œil se ferme, la queue s'enroule (Zephi), sinon il hoche la tête ; `cote` : -1 à gauche de l'écran, 1 à droite. */
   toucher(ou?: "tige" | "oeil" | "queue", cote?: -1 | 1): void;
-  /** Plus rien ne bouge que le souffle : trente images par seconde suffisent. */
-  readonly calme?: boolean;
   avance(dt: number): Etat;
 };
 

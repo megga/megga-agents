@@ -3,8 +3,8 @@ import type { Corps, Jeu, Pose } from "./moteur.js";
 // Les scènes communes, écrites pour Nilo ; une autre mascotte joue les siennes à la place (`Propres`, mascottes/).
 // Ce que Nilo joue dans l'onboarding (Julien, 29.12.2026) : à l'arrivée sur un écran, une courte scène ou une simple pose, puis
 // des gestes qui répondent à la personne. L'arrivée tient en 5 secondes, retour au calme compris ; ensuite il ne bouge plus
-// (WCAG 2.2.2). Devant le prix, les conditions et le choix du clone (il est l'un des huit), il n'approuve rien ; devant les
-// propositions du Portrait, il laisse lire.
+// (WCAG 2.2.2), sauf au choix du clone, où celle qu'on a choisie reste vivante (vivant.ts). Devant le prix, les conditions et
+// le choix du clone (il est l'un des huit), il n'approuve rien ; devant les propositions du Portrait, il laisse lire.
 
 export type NomScene = "compte" | "accords" | "code" | "securite" | "secret" | "metier" | "outils" | "clone" | "avatar" | "limites" | "portrait" | "construction" | "essai";
 /** « etape » : une étape de la construction commence. */

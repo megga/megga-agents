@@ -18,17 +18,7 @@ const modele = (x: number): Pose => ({ G: ["couvre", 3.5 * x, 8 * x, -5 * x], D:
 // Tendre et lent : ses mains restent près de lui, ses oreilles répondent. Ses tiges sont ses oreilles, dressées au-dessous de zéro.
 const JEU: Propres = {
   scenes: {
-    // Les deux scènes communes qui lèvent un bras, revues par « Précédent » : les siens sont trop longs pour elles.
-    compte: (cote) => {
-      const salue: Pose = { ...NOUS, D: "long", va: 1, roulis: -0.055, lacet: -0.03, sourire: 0.85 };
-      return {
-        jeu: [[0, { ...salue, G: "long" }], [0.4, { ...salue, ...COUDE }], [0.75, { ...salue, G: "coucou" }], [1.85, { ...vers(cote), ...COUDE, sourire: 0.65 }]],
-        duree: 2.2,
-        repos: { ...attentif(cote), sourire: 0.6 },
-        image: 1.2,
-        pas: cote === "droite" ? ECART : 0,
-      };
-    },
+    // La scène commune qui lève un bras, revue par « Précédent » : les siens sont trop longs pour elle.
     outils: (cote) => ({
       jeu: [[0, { ...vers(cote), G: "conque", D: "conque", sourire: 0.5 }], [1.3, { ...NOUS, G: "conque", D: "conque", sourire: 0.6, cligne: 1 }]],
       duree: 2.3,
