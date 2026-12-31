@@ -264,8 +264,9 @@ class Plafond:
             return self._jetons < self.jetons_api and (self._mesuree is None or quand - self._mesuree > MESURE_JETONS_S)
 
     def mesurer(self, jetons: int, lus: float) -> None:
-        """Les jetons du jour de l'API, tels que la base les donnait à l'heure `lus` ; ils ne valent que pour ce jour-là. Le compte
-        ne redescend pas : une personne effacée emporte ses tours, pas leur dépense."""
+        """Les jetons du jour de l'API, tels que la base les donnait à l'heure `lus` ; ils ne valent que pour ce jour-là. Tant que
+        le conteneur vit, le compte ne redescend pas : une personne effacée emporte ses tours, pas leur dépense. À son réveil, il
+        se relit dans les tours gardés."""
         with self._verrou:
             self._aujourdhui(lus)
             if _jour(lus) == self._jour:

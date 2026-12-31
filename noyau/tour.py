@@ -69,6 +69,7 @@ TRACE_RELUE = 500
 # que les consignes du panneau la nomment (noyau/panneau_consignes.py) : espace insécable avant les deux-points.
 BIEN_CHOISI = "Bien choisi\u00a0: "
 ATTENTE_FIL = 5.0  # secondes laissées aux réponses en route vers le fil, avant de le relire (_vu)
+ATTENTE_JETONS = 5.0  # secondes laissées à la lecture des jetons du jour, avant de se fier au dernier compte (_mesurer_jetons)
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
 
 
@@ -702,12 +703,13 @@ class Conversations(Envois, Autour):
 
     async def _mesurer_jetons(self) -> None:
         """Les jetons du jour de l'API, relus s'il le faut (Plafond.a_mesurer). Une lecture à la fois : les requêtes qui arrivent
-        pendant elle l'attendent. Si la base la refuse, le dernier compte connu vaut, et la requête suivante réessaie."""
+        pendant elle l'attendent, ATTENTE_JETONS au plus. Sans elle, le dernier compte connu vaut ; refusée par la base, la
+        requête suivante la relance."""
         if not self.plafond.a_mesurer():
             return
         if self._mesure is None or self._mesure.done():
             self._mesure = self._lancer(self.essayer("jetons du jour non lus", self._lire_jetons))
-        await asyncio.shield(self._mesure)
+        await asyncio.wait([self._mesure], timeout=ATTENTE_JETONS)  # n'annule jamais la lecture, que d'autres attendent
 
     def _lire_jetons(self) -> None:
         lus = time.time()  # l'heure d'avant la lecture : son jour est celui de la mesure

@@ -322,10 +322,10 @@ def agent_compte(url):
                       principal=ModeleGourmand(id="claude-sonnet-5-5", provider="Anthropic"))
 
 
-def depenser(url):
-    """Le budget dépassé avant le réveil du conteneur, par deux tours d'une personne d'un logiciel."""
+def depenser(url, tours=2):
+    """Avant le réveil du conteneur, les tours d'une personne d'un logiciel : deux dépassent le budget."""
     agent = agent_compte(url)
-    for _ in range(2):
+    for _ in range(tours):
         asyncio.run(agent.arun("x", user_id="api:dossier:avant", session_id="api:dossier:avant"))
 
 
@@ -459,6 +459,32 @@ def test_une_mesure_refusee_se_partage(sqlite):
     assert [r.status_code for r in (*reponses, suivante)] == [200] * 4 and len(lecture.mesures) == 2
 
 
+def test_une_lecture_sans_reponse_ne_retient_pas_l_api(sqlite, monkeypatch):
+    """Passé ATTENTE_JETONS, le tour se fait sur le dernier compte connu ; la lecture continue, seule, et compte à sa fin."""
+    monkeypatch.setattr(module_tour, "ATTENTE_JETONS", 0.2, raising=False)
+    depenser(sqlite)
+    rendue = threading.Event()
+    lecture = Lecture(sqlite, lambda: rendue.wait(5))
+    t, agent, _, app = agent_api(sqlite, conf={**SANS_WHATSAPP, **BUDGET}, lecture=lecture)
+    _, entete = nouvelle_cle(sqlite)
+    with t:
+        assert [envoyer(t, entete, f"p{i}").status_code for i in range(2)] == [200, 200]
+        assert len(agent.appels) == 2 and len(lecture.mesures) == 1
+        rendue.set()
+        t.portal.call(asyncio.wait, [app.state.conversations._mesure])
+        assert envoyer(t, entete, "p2").status_code == 429 and len(lecture.mesures) == 1
+
+
+def test_les_jetons_se_mesurent_une_fois_le_tour_venu(sqlite, monkeypatch):
+    """Deux messages d'une personne arrivés ensemble : le second tient compte de ce que le premier a dépensé."""
+    monkeypatch.setattr(garde, "MESURE_JETONS_S", 0.0)
+    depenser(sqlite, tours=1)
+    _, _, _, app = agent_api(sqlite, conf={**SANS_WHATSAPP, **BUDGET}, agent=agent_compte(sqlite))
+    _, entete = nouvelle_cle(sqlite)
+    reponses, _ = asyncio.run(asyncio.wait_for(en_attente(app, entete, ("p1",), 2), 30))
+    assert sorted(r.status_code for r in reponses) == [200, 429]
+
+
 def test_une_requete_annulee_laisse_la_mesure_aux_autres():
     lue = threading.Event()
     c = module_tour.Conversations(configuration.lire(SANS_WHATSAPP), FauxAgent(), FauxExpediteur(),
@@ -513,7 +539,7 @@ def test_une_mesure_vaut_pour_le_jour_ou_elle_commence(monkeypatch):
     assert c.plafond.libre("api:dossier:p1", "public", demain + 1, cle=UNE_CLE) is None
 
 
-def test_une_personne_effacee_ne_rend_pas_de_budget(sqlite, monkeypatch):
+def test_le_compte_ne_redescend_pas_pendant_un_effacement(sqlite, monkeypatch):
     monkeypatch.setattr(garde, "MESURE_JETONS_S", 0.0)
     monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", ())
     t, _, _, app = agent_api(sqlite, conf={**SANS_WHATSAPP, "api": {"jetons_jour": 12_009}}, agent=agent_compte(sqlite))
