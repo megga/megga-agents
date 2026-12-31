@@ -1,42 +1,58 @@
 "use client";
 
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useAgents, VisageAgent } from "@/components/clone/agents";
 import { enteteCompte } from "@/components/clone/compte-onglet";
-import { VisageClone } from "@/components/clone/mascotte";
+import { IconeClone } from "@/components/clone/icones";
+import { VisageClone, VisageMascotte } from "@/components/clone/mascotte";
 import { type MenuLigne, type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
-import { type AgentVu, PREMIER } from "@/lib/clone-agents";
+import { BOUTON2 } from "@/components/clone/styles";
+import { PREMIER } from "@/lib/clone-agents";
 import { eclater } from "@/lib/clone-cible";
 import { dateDe, parJour } from "@/lib/clone-fil";
+import {
+  type AgentJournal,
+  type ApplicationVue,
+  apresRelecture,
+  apresSuite,
+  applicationVue,
+  causeDeTache,
+  confidentialiteEnMots,
+  etapeEnMots,
+  etatEnMots,
+  type Fil,
+  filDe,
+  type LigneTache,
+  ligneDeLAction,
+  ouvrirDeTache,
+  type PageJournal,
+  pageJournalDe,
+  titreEnMots,
+} from "@/lib/clone-journal";
 import { type LigneMenu, lignesDeFait, textesMenuJournal } from "@/lib/clone-menu";
 import { heureLocaleEnMots, tacheDe } from "@/lib/clone-routines";
 import { type TacheEnCours, tacheEnCoursDe } from "@/lib/clone-taches";
-import { causeEnMots, estMail, etatLigne, lienSur, type LigneJournal, phrase, serviceDe, textePartie, texteParti } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
-import { ApercuFixe, LogoOutil } from "../a-valider/ecran";
-import { BTN2 } from "../a-valider/styles";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, lireJson, poster } from "../gestes";
 import { CIBLE_MS, JournalCible } from "./cible";
 
-// Le journal du clone (lots C4.1 et C4.2, docs/clone-agent/05), selon la planche Journal de la toile, vue « Fait » : les
-// actions rangées par journée (l'intitulé du jour, `.groupe-jour`), chacune sur une ligne avec le logo de son outil, sa
-// phrase et son heure (`.fait-ligne`) ; ouverte, ce qui l'a provoquée, ce qui partait et le lien vers l'objet chez Google.
-// Un mail encore dans sa fenêtre s'annule d'ici. Le texte d'un mail n'est montré que s'il est vraiment parti. La console dit
-// aussi le résultat de chaque action, sous sa phrase, à la manière de l'état d'une routine de la planche (`.rt-etat`,
-// caché quand la ligne est ouverte : `.fait.ouvert .rt-etat`). « Voir » d'une routine (Prévu) ouvre les lignes de sa dernière
-// tâche et referme les autres (la toile n'a qu'une ligne ouverte), amène la première au milieu de la vue et lui donne le focus
-// (la toile ouvre la ligne sans défiler). La tâche d'une ligne est relue à la forme du clone (`tacheDe`) avant tout usage.
-// La tâche qui tourne chez le clone est la première ligne d'aujourd'hui, comme la toile : la tête de son agent, ce qu'elle
-// fait, « En cours » avec ses ondes ; ouverte, « Arrêter », sans confirmation (rien n'est supprimé ni payé). Arrêtée, elle
-// dit « Arrêtée » jusqu'au prochain chargement. Elle est relue toutes les 15 s, chaque minute sans tâche, onglet visible ; finie, le journal se relit
-// pour montrer ce qu'elle a fait. Les étapes et la confidentialité de la planche n'ont pas de
-// source (la trace ne garde aucun texte) : la ligne ouverte n'a que son bouton. Au clic droit, à l'appui long au téléphone,
-// le menu de la ligne (la toile, menuFait ; décision de Julien du 13.12.2026, issue 457) : Arrêter la tâche qui tourne,
-// Annuler un mail encore dans sa fenêtre. Une ligne qui n'offre ni l'un ni l'autre garde le menu du système.
-
-/** Le résultat d'une ligne dit en rouge, comme l'état d'une routine en panne (`.rt-etat.err`). */
-const ROUGES = new Set(["echec"]);
+// Le Journal du clone, vue « Fait » (lot J3), selon les planches Journal de la toile : une ligne par tâche, rangée par
+// journée. Fermée : le logo de son application (la tête de l'agent dans son coin quand ce n'est pas le clone ; sa tête seule
+// sans application), son titre, un mot d'état quand ce n'est pas une réussite, son heure. Ouverte : ses étapes datées, la
+// cause d'un « Échec » ou d'un « À vérifier » en dernière étape, la ligne de confidentialité, « Ouvrir » pour un « À
+// vérifier » dont la console sait ouvrir l'application. Un mail encore dans sa fenêtre s'annule depuis sa ligne. Les lignes
+// viennent de GET /journal/taches (le contrat du lot J2), relues champ par champ (lib/clone-journal.ts) ; la page suivante
+// se lit quand le bas de la liste arrive à l'écran.
+//
+// La tâche qui tourne chez le clone garde sa ligne, la première d'aujourd'hui : la tête de son agent, ce qu'elle fait, « En
+// cours » avec ses ondes ; ouverte, ses étapes puis « Arrêter », sans confirmation (rien n'est supprimé ni payé). Arrêtée, elle dit
+// « Arrêtée » jusqu'au prochain chargement. Elle est relue toutes les 15 s, chaque minute sans tâche, onglet visible ; finie,
+// le Journal se relit pour montrer ce qu'elle a fait. Une tâche qui attend (une validation, une réponse, une connexion) est
+// une ligne comme les autres, à son heure. « Voir » d'une routine (Prévu) ouvre la ligne de sa dernière tâche et referme les
+// autres, l'amène au milieu de la vue et lui donne le focus ; une action choisie dans la recherche ouvre la ligne de sa
+// tâche, qui ressort. Au clic droit, à l'appui long au téléphone, le menu de la ligne (décision de Julien du 13.12.2026,
+// issue 457) : Arrêter la tâche qui tourne, Annuler un mail encore dans sa fenêtre.
 
 /** La tâche en cours relue toutes les 15 s quand une ligne tourne, une fois sur quatre (chaque minute) sinon, onglet visible. */
 const RELIRE_MS = 15_000;
@@ -50,15 +66,74 @@ async function lireEnCours(): Promise<TacheEnCours | null | undefined> {
   return v === undefined ? undefined : tacheEnCoursDe(v);
 }
 
-/** Ce que « Fait » range par journée : une ligne du journal, ou la tâche en cours, datée de maintenant. */
-type Element = { genre: "ligne"; l: LigneJournal; le: string } | { genre: "cours"; le: string };
+/** Une page de « Fait » : la première, ou celle d'avant `avant` ; null sur une panne. */
+async function lirePage(avant?: number): Promise<PageJournal | null> {
+  const v = await lireJson<unknown>(`/api/clone/journal/taches${avant ? `?avant=${avant}` : ""}`);
+  return v ? pageJournalDe(v) : null;
+}
 
-export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }: { lignes: LigneJournal[]; comptes?: readonly string[]; enCours?: TacheEnCours | null }) {
-  const [lignes, setLignes] = useState<LigneJournal[]>(initiales);
+/** Ce que « Fait » range par journée : une ligne, ou la tâche en cours, datée de maintenant. */
+type Element = { genre: "ligne"; l: LigneTache; le: string } | { genre: "cours"; le: string };
+
+/** Le ton du mot d'état (la toile, .j-etat) : rouge, encre en 500, gris. */
+const TONS = { rouge: "text-c-rouge", encre: "font-medium text-c-texte", gris: "text-c-texte-3" } as const;
+/** La ligne (la toile, .fait-ligne) : 60 px au moins, 12 px autour, 14 px entre ses parties. */
+const LIGNE =
+  "flex min-h-[60px] min-w-0 flex-1 cursor-pointer items-center gap-3.5 rounded-[14px] border-0 bg-transparent p-3 text-left text-[15px] leading-[22px] text-c-texte outline-none focus-visible:shadow-[inset_0_0_0_1px_var(--c-accent)]";
+/** Ce qui suit le titre (la toile, .j-fin) : le mot d'état puis l'heure ; au téléphone, le mot au-dessus de l'heure. */
+const FIN = "flex flex-none items-center gap-3 text-[13px] leading-[18px] whitespace-nowrap @max-[700px]:flex-col @max-[700px]:items-end @max-[700px]:gap-0 @max-[700px]:text-right";
+/** Le logo découpé dans son coin pour la tête de l'agent (la toile, .j-vis.coin .j-logo) : 2 px de fond autour de ses 20 px. */
+const DECOUPE = "radial-gradient(circle at calc(100% - 5px) calc(100% - 5px), transparent 11.5px, black 12px)";
+/** Les actions d'une ligne ouverte (la toile, .j-act) : à droite. */
+const ACTIONS = "mt-2 flex flex-wrap-reverse justify-end gap-2";
+
+/** L'heure d'une ligne ou d'une étape, dans le fuseau du titulaire. */
+function heureDe(le: string, fuseau: string): string {
+  const d = dateDe(le);
+  return d ? heureLocaleEnMots(d.getTime(), fuseau) : "";
+}
+
+/** Une étape à l'écran : son heure et sa phrase. */
+type Pas = { cle: string; heure: string; t: string };
+
+/** Les étapes d'une tâche qui ont une phrase, dans leur ordre. */
+function pasDe(l: LigneTache, fuseau: string, noms: Readonly<Record<string, string>>, prenomDe: (agent: number) => string | null): Pas[] {
+  return l.etapes.flatMap((e, i) => {
+    const t = etapeEnMots(e, { noms, prenom: prenomDe });
+    return t ? [{ cle: String(i), heure: heureDe(e.le, fuseau), t }] : [];
+  });
+}
+
+/**
+ * Les étapes datées d'une tâche ouverte (la toile, .etapes) : six étapes et demie au plus, le reste défile dedans ; au
+ * clavier, la liste qui défile prend le focus.
+ */
+function Etapes({ pas }: { pas: readonly Pas[] }) {
+  if (!pas.length) return null;
+  return (
+    <ul
+      tabIndex={pas.length > 6 ? 0 : undefined}
+      className="m-0 flex max-h-[178px] list-none flex-col gap-2 overflow-y-auto overscroll-contain p-0 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] focus-visible:rounded-[4px] focus-visible:outline-offset-4"
+    >
+      {pas.map((e) => (
+        <li key={e.cle} className="flex gap-2.5" data-testid={e.cle === "cause" ? "cause-journal" : undefined}>
+          <span className="min-w-14 flex-none whitespace-nowrap text-c-texte-3 tabular-nums" suppressHydrationWarning>
+            {e.heure}
+          </span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{e.t}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function EcranJournal({ page, noms = {}, enCours = null }: { page: PageJournal; /** Le nom de chaque serveur d'outils, par son identifiant. */ noms?: Readonly<Record<string, string>>; enCours?: TacheEnCours | null }) {
+  const [fil, setFil] = useState<Fil>(() => filDe(page));
   const [cours, setCours] = useState<TacheEnCours | null>(enCours);
   // La tâche que le titulaire vient d'arrêter : sa ligne dit « Arrêtée », sans bouton.
   const [arretee, setArretee] = useState<string | null>(null);
   const [arret, setArret] = useState(false);
+  const [ouvertes, setOuvertes] = useState<ReadonlySet<string>>(() => new Set());
   const { agents } = useAgents();
   const [annuler, setAnnuler] = useState<number | null>(null);
   const { ouvrir, appui, menu } = useMenuContexte();
@@ -68,14 +143,45 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
   const [fuseau = "UTC"] = useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|");
   const { cible, publier } = useContext(JournalCible);
   const racine = useRef<HTMLDivElement>(null);
-  // Les tâches de ces lignes, pour « Prévu » : « Voir » n'y paraît que si une ligne de la tâche est ici.
-  useEffect(() => publier(new Set(lignes.flatMap((l) => tacheDe(l.tache) ?? []))), [lignes, publier]);
+  // Les lignes à l'écran, de la plus récente à la plus ancienne : celles des pages lues, et les tâches qui attendent. Une
+  // tâche qui tourne a déjà sa ligne « En cours ».
+  const lignes = useMemo(() => {
+    const vues = new Set<string>();
+    return [...fil.enCours.filter((l) => l.cours === "attend"), ...fil.tete, ...fil.fond]
+      .filter((l) => !vues.has(l.id) && !!vues.add(l.id))
+      .sort((a, b) => Date.parse(b.le) - Date.parse(a.le));
+  }, [fil]);
+  // Les tâches de ces lignes, pour « Prévu » : « Voir » n'y paraît que si la ligne de la tâche est ici.
+  useEffect(() => publier(new Set(lignes.flatMap((l) => tacheDe(l.id) ?? []))), [lignes, publier]);
   const relire = useCallback(async () => {
-    const l = await lireJson<LigneJournal[]>("/api/clone/journal");
-    if (l) setLignes(l);
+    const p = await lirePage();
+    if (p) setFil((f) => apresRelecture(f, p));
   }, []);
-  // Une demande (« Voir » d'une routine, ou une ligne choisie dans la recherche) est servie une fois. Une ligne de la recherche
-  // absente (arrivée depuis le chargement) fait relire le journal une fois, puis la demande est servie ou oubliée.
+  // La page suivante, quand le bas de la liste arrive à l'écran : ses lignes s'ajoutent sous celles qu'on lit, rien ne bouge
+  // au-dessus. Une panne laisse la liste comme elle est ; la lecture reprend au prochain passage du bas de la liste.
+  const bas = useRef<HTMLDivElement>(null);
+  const suite = fil.suite;
+  useEffect(() => {
+    const el = bas.current;
+    if (!el || suite === null) return;
+    let fini = false;
+    let enVol = false;
+    const o = new IntersectionObserver((vus) => {
+      if (enVol || !vus.some((x) => x.isIntersecting)) return;
+      enVol = true;
+      void lirePage(suite).then((p) => {
+        enVol = false;
+        if (p && !fini) setFil((f) => (f.suite === suite ? apresSuite(f, p) : f));
+      });
+    });
+    o.observe(el);
+    return () => {
+      fini = true;
+      o.disconnect();
+    };
+  }, [suite]);
+  // Une demande (« Voir » d'une routine, ou une action choisie dans la recherche) est servie une fois. Une action de la
+  // recherche absente (arrivée depuis le chargement) fait relire le Journal une fois, puis la demande est servie ou oubliée.
   const servie = useRef(0);
   const relue = useRef(0);
   useEffect(() => {
@@ -84,10 +190,8 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
       servie.current = cible.n;
       return;
     }
-    // Comparées une à une : l'identifiant n'entre jamais dans un sélecteur.
-    const toutes = [...(racine.current?.querySelectorAll("details") ?? [])];
-    const visees = toutes.filter((d) => ("tache" in cible ? d.parentElement?.dataset.tache === cible.tache : d.parentElement?.dataset.testid === `journal-${cible.ligne}`));
-    if (!visees.length) {
+    const visee = "tache" in cible ? (lignes.find((l) => l.id === cible.tache)?.id ?? null) : ligneDeLAction(lignes, cible.ligne);
+    if (!visee) {
       if ("ligne" in cible && relue.current !== cible.n) {
         relue.current = cible.n;
         void relire();
@@ -95,19 +199,22 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
       return;
     }
     servie.current = cible.n;
-    for (const d of toutes) d.open = visees.includes(d);
-    const premier = visees[0].querySelector<HTMLElement>("summary");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- une demande venue d'un autre écran, servie une fois la liste lue
+    setOuvertes(new Set([visee]));
+    // Comparées une à une : l'identifiant n'entre jamais dans un sélecteur.
+    const li = [...(racine.current?.querySelectorAll<HTMLElement>("li[data-ligne]") ?? [])].find((x) => x.dataset.ligne === visee);
+    const premier = li?.querySelector<HTMLElement>("button[aria-expanded]");
     if (!premier) return;
     premier.focus({ preventScroll: true });
-    // Une ligne choisie dans la recherche ressort (sa ligne seule, comme la planche) ; celles d'une routine (« Voir ») viennent seulement au milieu.
+    // Une action choisie dans la recherche ressort (sa ligne seule, comme la planche) ; celle d'une routine (« Voir ») vient seulement au milieu.
     if ("ligne" in cible) {
       eclater(() => premier, 160);
       return;
     }
     premier.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [cible, lignes, relire]);
-  // Un mail dans sa fenêtre : le journal se relit quand il part, pour dire Validé (ou Échec).
-  const prochain = Math.min(...lignes.flatMap((l) => (l.sortie?.etat === "en_attente" && l.sortie.part ? [Date.parse(l.sortie.part)] : [])));
+  // Un mail dans sa fenêtre : le Journal se relit quand il part, pour dire ce qu'il est devenu.
+  const prochain = Math.min(...lignes.flatMap((l) => l.envois.map((x) => Date.parse(x.part))));
   useEffect(() => {
     if (!Number.isFinite(prochain)) return;
     const t = setTimeout(() => void relire(), Math.max(0, prochain - Date.now()) + 3000);
@@ -116,7 +223,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
   // La tâche en cours relue, onglet visible, toutes les 15 s quand une ligne tourne, toutes les minutes sinon, et au retour sur
   // l'onglet : une tâche lancée après le chargement (une routine à son heure, « Lancer maintenant », un autre onglet) paraît,
   // une autre prend la place de la précédente, une tâche finie part (arrêtée par le titulaire, sa ligne reste « Arrêtée ») et
-  // le journal se relit pour montrer ce qu'elle a fait. `vue` : la dernière tâche que le clone a dite, pour ne réagir qu'à un
+  // le Journal se relit pour montrer ce qu'elle a fait. `vue` : la dernière tâche que le clone a dite, pour ne réagir qu'à un
   // changement ; `ligneVue` : la ligne montrée, écrite aussi par l'arrêt au moment même.
   const vue = useRef<string | null>(enCours?.tache ?? null);
   const ligneVue = useRef({ cours, arretee });
@@ -169,8 +276,8 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
       ligneVue.current = { ...ligneVue.current, arretee: t.tache };
       return setArretee(t.tache);
     }
-    // Rien à arrêter : elle venait de finir. Sa ligne part (si c'est encore elle), le journal montre ce qu'elle a fait ; la
-    // relecture suivante ne relit pas le journal une seconde fois pour elle.
+    // Rien à arrêter : elle venait de finir. Sa ligne part (si c'est encore elle), le Journal montre ce qu'elle a fait ; la
+    // relecture suivante ne relit pas le Journal une seconde fois pour elle.
     if (vue.current === t.tache) vue.current = null;
     setCours((c) => (c?.tache === t.tache ? null : c));
     await relire();
@@ -180,10 +287,20 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     const ouvrirIci = (e: Ouverture | React.MouseEvent) => ouvrir(e, titre, lignes());
     return { onContextMenu: ouvrirIci, onPointerDown: (e) => appui(e, ouvrirIci) };
   };
-  const demanderAnnulation = (id: number) => {
+  const demanderAnnulation = (action: number) => {
     setNote(null);
-    setAnnuler(id);
+    setAnnuler(action);
   };
+  const basculer = (id: string) =>
+    setOuvertes((o) => {
+      const n = new Set(o);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  /** Le prénom d'un agent : celui de la liste des agents, sinon celui que la page du Journal donne ; null pour un agent supprimé. */
+  const prenomDe = (id: number): string | null => agents?.find((a) => a.id === id)?.prenom ?? fil.agents[id]?.prenom ?? null;
+  // La tâche qui tourne, telle que la page du Journal la donne : ses étapes déjà faites, quand c'est bien elle.
+  const vivante = cours ? fil.enCours.find((l) => l.cours === "marche" && l.id === cours.tache) : undefined;
   const zoneNote = note && (
     <p role="status" className="m-0 text-[14px] text-c-texte-2">
       {note}
@@ -191,7 +308,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
   );
   // Le Journal du premier jour (la toile, .vide-j) : la tête du clone et « Rien pour l'instant », au milieu de ce qui reste
   // de la colonne.
-  if (!lignes.length && !cours)
+  if (!lignes.length && !cours && suite === null)
     return (
       <>
         {zoneNote}
@@ -205,92 +322,48 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
     <div ref={racine} className="contents">
       {zoneNote}
       {parJour<Element>([...(cours ? [{ genre: "cours" as const, le: new Date().toISOString() }] : []), ...lignes.map((l) => ({ genre: "ligne" as const, l, le: l.le }))], fuseau).map((g) => (
-        <section key={g.jour ?? ""} className="flex flex-col gap-0.5">
+        <section key={g.jour ?? ""}>
           {g.jour && (
-            <h2 className="m-0 mb-1.5 ml-3 text-[13px] font-medium text-c-texte-3" suppressHydrationWarning>
+            <h2 className="m-0 mb-1.5 ml-3 text-[13px] leading-[18px] font-medium text-c-texte-3" suppressHydrationWarning>
               {g.jour}
             </h2>
           )}
-          {g.lignes.map((x) => {
-            if (x.genre === "cours")
-              return (
+          <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+            {g.lignes.map((x) =>
+              x.genre === "cours" ? (
                 cours && (
-                  <LigneEnCours
-                    key={cours.tache}
-                    tache={cours}
-                    arretee={arretee === cours.tache}
-                    occupe={arret}
-                    arreter={() => void arreter(cours)}
-                    menuDe={menuDe}
-                    agent={cours.agent === PREMIER ? null : (agents?.find((a) => a.id === cours.agent) ?? null)}
-                  />
+                  <li key={`cours-${cours.tache}`}>
+                    <LigneEnCours
+                      tache={cours}
+                      vu={fil.agents[cours.agent]}
+                      pas={vivante ? pasDe(vivante, fuseau, noms, prenomDe) : []}
+                      arretee={arretee === cours.tache}
+                      occupe={arret}
+                      arreter={() => void arreter(cours)}
+                      ouvrir={() => void relire()}
+                      menuDe={menuDe}
+                    />
+                  </li>
                 )
-              );
-            const l = x.l;
-            const cause = causeEnMots(l.cause, l.apercu);
-            const lien = l.sortie?.etat === "parti" ? lienSur(l.sortie.lien) : null;
-            const d = dateDe(l.le);
-            const etat = l.sortie && l.sortie.etat !== "parti" ? l.sortie.etat : l.resultat;
-            // Un mail encore dans sa fenêtre : Annuler ; les autres lignes gardent le menu du système.
-            const lm = l.sortie?.etat === "en_attente" ? menuDe(phrase(l.apercu), () => lignesDeFait({ annuler: () => demanderAnnulation(l.id) }, textesMenuJournal(TC))) : undefined;
-            return (
-              <div key={l.id} className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte" data-testid={`journal-${l.id}`} data-tache={tacheDe(l.tache) ?? undefined}>
-                <details>
-                  <summary
-                    onContextMenu={lm?.onContextMenu}
-                    onPointerDown={lm?.onPointerDown}
-                    className={`flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte [&::-webkit-details-marker]:hidden ${lm ? SANS_MENU_SYSTEME_TEL : ""}`}
-                  >
-                    <LogoOutil service={serviceDe(l, comptes)} petit />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="[overflow-wrap:anywhere]">{phrase(l.apercu)}</span>
-                      <span className={`text-[13px] leading-[18px] in-[details[open]]:hidden ${ROUGES.has(etat) ? "text-c-rouge" : "text-c-texte-3"}`}>{etatLigne(l)}</span>
-                    </span>
-                    {d && (
-                      <span className="flex-none text-[13px] text-c-texte-3 tabular-nums" suppressHydrationWarning>
-                        {heureLocaleEnMots(d.getTime(), fuseau)}
-                      </span>
-                    )}
-                  </summary>
-                  <div className="flex flex-col gap-2 pr-4 pb-4 pl-[62px] text-[14px] leading-5 text-c-texte-2 @max-[700px]:pl-4">
-                    {cause && <span>{cause}</span>}
-                    <div className="flex flex-col gap-1.5 text-c-texte">
-                      <ApercuFixe apercu={l.apercu} />
-                    </div>
-                    {estMail(l.apercu) && l.apercu.corps && textePartie(l) && (
-                      // Parti chez Gmail, le texte avec sa signature, tel qu'il est parti.
-                      <p className="m-0 text-[14.5px] leading-relaxed whitespace-pre-wrap text-c-texte">{texteParti(l.apercu)}</p>
-                    )}
-                    {lien && (
-                      <a
-                        href={lien}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`${TC.ouvrir} : ${phrase(l.apercu)}`}
-                        className="self-start font-medium text-c-texte underline underline-offset-2"
-                      >
-                        {TC.ouvrir}
-                      </a>
-                    )}
-                  </div>
-                </details>
-                {l.sortie?.etat === "en_attente" && (
-                  // La toile, .annuler : sous la ligne, aligné sur la phrase. Il reste visible ligne fermée : la fenêtre d'un
-                  // envoi ne dure que quelques secondes.
-                  <button
-                    type="button"
-                    aria-label={`${TC.annulerEnvoi} : ${phrase(l.apercu)}`}
-                    className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! @max-[700px]:ml-4`}
-                    onClick={() => demanderAnnulation(l.id)}
-                  >
-                    {TC.annulerEnvoi}
-                  </button>
-                )}
-              </div>
-            );
-          })}
+              ) : (
+                <LigneFaite
+                  key={x.l.id}
+                  l={x.l}
+                  ouverte={ouvertes.has(x.l.id)}
+                  basculer={() => basculer(x.l.id)}
+                  fuseau={fuseau}
+                  noms={noms}
+                  vu={fil.agents[x.l.agent]}
+                  prenomDe={prenomDe}
+                  menuDe={menuDe}
+                  annuler={demanderAnnulation}
+                />
+              ),
+            )}
+          </ul>
         </section>
       ))}
+      {suite !== null && <div ref={bas} aria-hidden="true" className="-mt-7 h-px" />}
       <Confirmer
         question={TC.annulerEnvoiConfirmer}
         action={TC.annulerEnvoi}
@@ -309,54 +382,210 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
 }
 
 /**
- * La tâche en cours (la toile, Journal : la ligne `enCours`, `.heure.cours`, `.ondes`, `.annuler`) : la tête de son agent
- * dans la tuile blanche d'un logo, ce qu'elle fait, « En cours » et ses ondes ; ouverte, « Arrêter ». Arrêtée, « Arrêtée ».
- * `agent` : null pour le clone (sa tête), ou l'agent lu dans la liste (une tuile vide tant qu'elle n'est pas arrivée, ou
- * pour un agent supprimé pendant que sa tâche tourne : une autre tête serait fausse).
+ * La tête d'un agent (la toile, .j-tete-ag et .j-coin) : le clone, un agent de la liste, sinon la mascotte que la page du
+ * Journal donne ; un rond neutre (.j-neutre) pour un agent supprimé, ou tant que sa tête n'est pas connue : une autre tête
+ * serait fausse.
+ */
+function Tete({ id, vu, className }: { id: number; vu: AgentJournal | undefined; className: string }) {
+  const { agents } = useAgents();
+  if (id === PREMIER) return <VisageClone className={className} />;
+  const a = agents?.find((x) => x.id === id);
+  if (a) return <VisageAgent agent={a} className={className} />;
+  if (vu?.mascotte) return <VisageMascotte nom={vu.mascotte} className={className} />;
+  return <span className={`block rounded-full bg-c-eleve ${className}`} />;
+}
+
+/**
+ * Ce qui ouvre une ligne (la toile, .j-vis) : dans 36 px, le logo de l'application en 30 px, découpé dans son coin pour la
+ * tête de l'agent en 20 px quand ce n'est pas le clone ; sans application, la tête de l'agent seule. Un logo qui manque
+ * laisse l'initiale de l'application.
+ */
+function Vignette({ application, agent, vu }: { application: ApplicationVue | null; agent: number; vu: AgentJournal | undefined }) {
+  const [casse, setCasse] = useState(false);
+  if (!application)
+    return (
+      <span aria-hidden="true" className="grid size-9 flex-none place-items-center">
+        <Tete id={agent} vu={vu} className="size-[30px]" />
+      </span>
+    );
+  const coin = agent !== PREMIER;
+  const decoupe = coin ? { maskImage: DECOUPE, WebkitMaskImage: DECOUPE } : undefined;
+  return (
+    <span aria-hidden="true" className="relative grid size-9 flex-none place-items-center">
+      {application.logo && !casse ? (
+        // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
+        <img src={application.logo} alt="" width={30} height={30} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="size-[30px] object-contain" style={decoupe} onError={() => setCasse(true)} />
+      ) : (
+        <span className="grid size-[30px] place-items-center rounded-[8px] bg-c-champ text-[15px] font-medium text-c-texte" style={decoupe}>{application.nom.slice(0, 1).toUpperCase()}</span>
+      )}
+      {coin && (
+        <span className="absolute -right-0.5 -bottom-0.5 size-5">
+          <Tete id={agent} vu={vu} className="size-5" />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Une ligne de « Fait » : une tâche finie, ou qui attend. */
+function LigneFaite({
+  l,
+  ouverte,
+  basculer,
+  fuseau,
+  noms,
+  vu,
+  prenomDe,
+  menuDe,
+  annuler,
+}: {
+  l: LigneTache;
+  ouverte: boolean;
+  basculer: () => void;
+  fuseau: string;
+  noms: Readonly<Record<string, string>>;
+  vu: AgentJournal | undefined;
+  prenomDe: (agent: number) => string | null;
+  /** Le menu du clic droit et de l'appui long : Annuler un mail encore dans sa fenêtre, comme son bouton. */
+  menuDe: (titre: string, lignes: () => LigneMenu[]) => MenuLigne;
+  annuler: (action: number) => void;
+}) {
+  const detail = useId();
+  const titre = titreEnMots(l.titre);
+  const application = l.applications.map((s) => applicationVue(s, noms)).find((a) => a !== null) ?? null;
+  // Une tâche qui attend une validation le dit par le mot d'À valider ; les autres attentes n'ont pas encore leur mot.
+  const etat = l.cours ? (l.attend === "validation" ? { mot: TC.aValider, ton: "encre" as const } : null) : etatEnMots(l.etat);
+  // Un mail encore dans sa fenêtre : Annuler ; les autres lignes gardent le menu du système.
+  const lm = l.envois.length ? menuDe(titre, () => lignesDeFait({ annuler: () => annuler(l.envois[0].episode) }, textesMenuJournal(TC))) : undefined;
+  // Lus par un lecteur d'écran après le titre, l'état et l'heure : l'application, puis l'agent quand son visage seul le dit
+  // (rien pour un agent supprimé, qui n'a plus de prénom).
+  const agent = !application || l.agent !== PREMIER ? prenomDe(l.agent) : null;
+  const dits = [application?.nom, agent].filter(Boolean);
+  // La cause d'un « Échec » ou d'un « À vérifier » : la dernière étape, à l'heure de la ligne.
+  const cause = ouverte ? causeDeTache(l, noms) : null;
+  const pas = ouverte ? [...pasDe(l, fuseau, noms, prenomDe), ...(cause ? [{ cle: "cause", heure: heureDe(l.le, fuseau), t: cause }] : [])] : [];
+  const confidentialite = ouverte ? confidentialiteEnMots(l) : null;
+  const lien = ouverte ? ouvrirDeTache(l) : null;
+  return (
+    <li className={`rounded-[14px] text-c-texte ${ouverte ? "bg-c-carte" : ""}`} data-testid={`journal-${l.id}`} data-ligne={l.id} data-tache={tacheDe(l.id) ?? undefined}>
+      <div className="flex items-center rounded-[14px] transition-[background-color] duration-150 hover:bg-c-carte @max-[700px]:flex-wrap">
+        <button
+          type="button"
+          aria-expanded={ouverte}
+          aria-controls={ouverte && (pas.length > 0 || confidentialite || lien) ? detail : undefined}
+          onClick={basculer}
+          onContextMenu={lm?.onContextMenu}
+          onPointerDown={lm?.onPointerDown}
+          className={`${LIGNE} ${l.envois.length ? "@max-[700px]:basis-full" : ""} ${lm ? SANS_MENU_SYSTEME_TEL : ""}`}
+        >
+          <Vignette application={application} agent={l.agent} vu={vu} />
+          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{titre}</span>
+          <span className="sr-only">, </span>
+          <span className={FIN}>
+            {etat && (
+              <>
+                <span className={TONS[etat.ton]}>{etat.mot}</span>
+                <span className="sr-only">, </span>
+              </>
+            )}
+            <span className="text-c-texte-3 tabular-nums" suppressHydrationWarning>
+              {heureDe(l.le, fuseau)}
+            </span>
+          </span>
+          {dits.length > 0 && <span className="sr-only">, {dits.join(", ")}</span>}
+        </button>
+        {l.envois.map((x) => (
+          // La toile, .j-envoi : sur la ligne, fermée ou ouverte (la fenêtre d'un envoi ne dure que quelques secondes) ; au
+          // téléphone, sous le titre.
+          <button
+            key={x.episode}
+            type="button"
+            aria-label={`${TC.annulerEnvoi} : ${titre}`}
+            className={`${BOUTON2} mr-3 @max-[700px]:-mt-1.5 @max-[700px]:mr-0 @max-[700px]:mb-3 @max-[700px]:ml-[62px]`}
+            onClick={() => annuler(x.episode)}
+          >
+            {TC.annulerEnvoi}
+          </button>
+        ))}
+      </div>
+      {ouverte && (pas.length > 0 || confidentialite || lien) && (
+        <div id={detail} className="flex flex-col gap-2 pr-4 pb-4 pl-[62px] text-[14px] leading-5 text-c-texte-2">
+          <Etapes pas={pas} />
+          {confidentialite && (
+            <p className="m-0 flex gap-2.5 text-c-texte-3" data-testid="confidentialite-journal">
+              <span className="flex h-5 min-w-14 flex-none items-center">
+                <IconeClone nom="compte" className="size-4" />
+              </span>
+              <span className="min-w-0">{confidentialite}</span>
+            </p>
+          )}
+          {lien && (
+            <div className={ACTIONS}>
+              <a href={lien} target="_blank" rel="noopener noreferrer" aria-label={`${TC.ouvrir} : ${titre}`} className={BOUTON2}>
+                {TC.ouvrir}
+              </a>
+            </div>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * La tâche en cours (la toile, Journal : `.j-fin .ondes`, `.j-act`) : la tête de son agent, ce qu'elle fait, « En cours » et
+ * ses ondes ; ouverte, ses étapes déjà faites puis « Arrêter », à droite. Arrêtée, « Arrêtée ». `vu` : l'agent tel que la page
+ * du Journal le donne, pour sa tête tant que la liste des agents n'est pas arrivée.
  */
 function LigneEnCours({
   tache,
-  agent,
+  vu,
+  pas,
   arretee,
   occupe,
   arreter,
+  ouvrir,
   menuDe,
 }: {
   tache: TacheEnCours;
-  agent: AgentVu | null;
+  vu: AgentJournal | undefined;
+  /** Ses étapes déjà faites ; aucune tant que la page du Journal ne les donne pas. */
+  pas: readonly Pas[];
   arretee: boolean;
   occupe: boolean;
   arreter: () => void;
+  /** La ligne s'ouvre : le Journal se relit, pour ses étapes du moment. */
+  ouvrir: () => void;
   /** Le menu du clic droit et de l'appui long : Arrêter, comme son bouton. */
   menuDe: (titre: string, lignes: () => LigneMenu[]) => MenuLigne;
 }) {
   // Pendant que l'arrêt est en route, le menu n'offre rien (le bouton est éteint) : celui du système reste.
   const menu = menuDe(tache.quoi, () => (occupe ? [] : lignesDeFait({ arreter }, textesMenuJournal(TC))));
-  const tuile = (
-    <span aria-hidden="true" className="grid size-9 flex-none place-items-center overflow-hidden rounded-[9px] bg-white">
-      {tache.agent === PREMIER ? <VisageClone className="size-[22px]" /> : agent && <VisageAgent agent={agent} className="size-[22px]" />}
-    </span>
-  );
+  const vignette = <Vignette application={null} agent={tache.agent} vu={vu} />;
   // Arrêtée, il n'y a rien à déplier (ni étapes ni bouton) : la ligne seule, comme une ligne fermée.
   if (arretee)
     return (
-      <div className="flex items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] text-c-texte" data-testid="journal-en-cours">
-        {tuile}
+      <div className="flex min-h-[60px] items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] text-c-texte" data-testid="journal-en-cours">
+        {vignette}
         <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{tache.quoi}</span>
-        <span className="flex-none text-[13px] text-c-texte-3 tabular-nums">{TC.journalArretee}</span>
+        <span className="flex-none text-[13px] leading-[18px] text-c-texte-3">{TC.journalArretee}</span>
       </div>
     );
   return (
     <div className="rounded-[14px] text-c-texte has-[details[open]]:bg-c-carte has-[details[open]]:[--jr-sous:var(--c-carte)]" data-testid="journal-en-cours">
-      <details>
+      <details
+        onToggle={(e) => {
+          if (e.currentTarget.open) ouvrir();
+        }}
+      >
         <summary
           onContextMenu={menu.onContextMenu}
           onPointerDown={menu.onPointerDown}
-          className={`flex cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] hover:bg-c-carte hover:[--jr-sous:var(--c-carte)] [&::-webkit-details-marker]:hidden ${SANS_MENU_SYSTEME_TEL}`}
+          className={`flex min-h-[60px] cursor-pointer list-none items-center gap-3.5 rounded-[14px] p-3 text-[15px] leading-[22px] outline-none transition-[background-color] duration-150 hover:bg-c-carte hover:[--jr-sous:var(--c-carte)] focus-visible:shadow-[inset_0_0_0_1px_var(--c-accent)] [&::-webkit-details-marker]:hidden ${SANS_MENU_SYSTEME_TEL}`}
         >
-          {tuile}
+          {vignette}
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{tache.quoi}</span>
-          <span className="inline-flex flex-none items-center gap-2 text-[13px] text-c-texte-2 tabular-nums">
+          <span className="inline-flex flex-none items-center gap-2 text-[13px] leading-[18px] text-c-texte-2">
             <span className="jr-ondes" aria-hidden="true">
               <i style={{ height: 6 }} />
               <i style={{ height: 12 }} />
@@ -365,15 +594,20 @@ function LigneEnCours({
             {TC.prevu.enCours}
           </span>
         </summary>
-        <button
-          type="button"
-          aria-label={`${TC.arreter} : ${tache.quoi}`}
-          aria-disabled={occupe}
-          className={`${BTN2} mb-4 ml-[62px] px-3.5! text-[13px]! aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte @max-[700px]:ml-4`}
-          onClick={arreter}
-        >
-          {TC.arreter}
-        </button>
+        <div className="flex flex-col gap-2 pr-4 pb-4 pl-[62px] text-[14px] leading-5 text-c-texte-2">
+          <Etapes pas={pas} />
+          <div className={ACTIONS}>
+            <button
+              type="button"
+              aria-label={`${TC.arreter} : ${tache.quoi}`}
+              aria-disabled={occupe}
+              className={`${BOUTON2} aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte`}
+              onClick={arreter}
+            >
+              {TC.arreter}
+            </button>
+          </div>
+        </div>
       </details>
     </div>
   );

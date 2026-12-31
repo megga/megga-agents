@@ -550,6 +550,56 @@ export const TC = {
   journalVide: "Rien pour l’instant",
   // La tâche en cours dans « Fait » (la toile) : « En cours » sur sa ligne, « Arrêter » quand elle est ouverte, « Arrêtée » après.
   journalArretee: "Arrêtée",
+  // La toile, Journal : la ligne de confidentialité d'une tâche ouverte (`conf`, et MASQ pour une tâche vue par un partenaire).
+  // Sans élément masqué, la première moitié du texte de la toile, seule.
+  journalResteeChezMegga: "Restée chez MEGGA",
+  journalVuePartenaire: (masques: number) =>
+    masques > 0 ? `Vue par un partenaire IA externe, ${masques} ${masques > 1 ? "éléments masqués" : "élément masqué"}` : "Vue par un partenaire IA externe",
+  // ---------------------------------------------------------------------------------------------------------------------
+  // Proposé, à valider par Julien (lot J3 du Journal, 31.12.2026). Aucun texte de ce bloc n'est de lui : le Journal par tâche
+  // reçoit des clés (titres, étapes, causes) dont il n'a pas encore écrit les phrases.
+  // ---------------------------------------------------------------------------------------------------------------------
+  journalPropose: {
+    // Le titre d'un passage de tri, selon son moment ; puis celui d'une tâche dont le titre ne se lit plus.
+    tri: {
+      nuit: "Trier les mails de la nuit",
+      matin: "Trier les mails du matin",
+      apres_midi: "Trier les mails de l’après-midi",
+      soir: "Trier les mails du soir",
+    } as Record<string, string>,
+    sansTitre: "Une tâche",
+    // Les étapes d'une tâche ouverte qui ont abouti : au passé, le nom d'abord. `n` : combien d'actions la ligne regroupe.
+    etapes: {
+      envoyer_mail: (a: string, n: number) => (n > 1 ? `${n} mails envoyés` : a ? `Mail envoyé à ${a}` : "Mail envoyé"),
+      archiver_mail: (de: string, n: number) => (n > 1 ? `${n} mails archivés` : de ? `Mail de ${de} archivé` : "Mail archivé"),
+      etiqueter_mail: (de: string, n: number) => (n > 1 ? `${n} mails étiquetés` : de ? `Mail de ${de} étiqueté` : "Mail étiqueté"),
+      creer_evenement: (titre: string, n: number) => (n > 1 ? `${n} événements créés` : titre ? `Événement «\u00A0${titre}\u00A0» créé` : "Événement créé"),
+      modifier_evenement: (titre: string, n: number) => (n > 1 ? `${n} événements modifiés` : titre ? `Événement «\u00A0${titre}\u00A0» modifié` : "Événement modifié"),
+      repondre_invitation: (titre: string, n: number) => (n > 1 ? `${n} réponses envoyées` : titre ? `Réponse envoyée pour «\u00A0${titre}\u00A0»` : "Réponse envoyée"),
+      lire_mail: (n: number) => (n > 1 ? `${n} mails lus` : "1 mail lu"),
+      confier: (agent: string) => (agent ? `Tâche confiée à ${agent}` : "Tâche confiée"),
+      // Une action dans une application dont le geste n'a pas encore son texte.
+      application: (application: string, n: number) => (n > 1 ? `${n} actions dans ${application}` : `Action dans ${application}`),
+    },
+    // Une étape qui n'a pas abouti : l'action comme À valider la dit, puis son issue, par les mots des résultats.
+    etapeIssue: (action: string, issue: string) => `${action}, ${issue}`,
+    etapeIssuePlusieurs: (action: string, issue: string, n: number) => `${action}, ${issue}, ${n} fois`,
+    // La cause d'un « Échec » ou d'un « À vérifier », en dernière étape. `application` : celle de l'étape en cause, si elle est connue.
+    causes: {
+      sans_reponse: (application: string) => `${application || "L’application"} n’a pas répondu`,
+      sans_reponse_a_verifier: (application: string) => (application ? `L’action est peut-être faite, à vérifier dans ${application}` : "L’action est peut-être faite, à vérifier"),
+      erreur_application: (application: string) => `${application || "L’application"} a refusé`,
+      reponse_retiree: (application: string) => (application ? `La réponse de ${application} a été écartée` : "La réponse de l’application a été écartée"),
+      hors_forme: (application: string) => (application ? `La réponse de ${application} n’était pas lisible` : "La réponse de l’application n’était pas lisible"),
+      coupe_megga: "MEGGA avait arrêté le clone",
+      limite_jour: "La limite du jour était atteinte",
+      passerelle: "Une panne de notre côté",
+      modele_erreur: "Une panne de notre côté",
+      modele_refus: "Le clone n’a pas pu traiter cette demande",
+      routine_panne: "La routine n’a pas pu se lancer",
+      interrompue: "La tâche a été interrompue",
+    },
+  },
   // La toile, Journal : les deux vues (`.vues`), et « Prévu », les routines du titulaire.
   journalVue: "Vue",
   fait: "Fait",
