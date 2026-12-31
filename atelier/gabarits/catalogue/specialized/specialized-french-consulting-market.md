@@ -1,7 +1,7 @@
 ---
 titre: French Consulting Market Navigator
 description: Navigate the French ESN/SI freelance ecosystem, margin models, platform mechanics (Malt, collective.work), portage salarial, rate positioning, and payment cycle realities
-metier: general
+metiers: [artisans_services, vente]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

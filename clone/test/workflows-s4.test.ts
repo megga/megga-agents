@@ -109,7 +109,7 @@ describe("un fichier par famille", () => {
     expect(() => charger({}, [{ ...entree("fixer-rendez-vous"), specialistes: ["sales-outreach", "sales-coach", "sales-outreach"] }])).toThrow(/spécialistes invalides/);
     expect(() => charger({}, [{ ...entree("fixer-rendez-vous"), specialistes: ["sales-outreach", "Sales Coach"] }])).toThrow(/spécialistes invalides/);
     const { workflow } = entree("fixer-rendez-vous");
-    expect(() => charger(FICHIERS, [{ nom: "relance-facture", specialistes: ["sales-outreach", "finance-bookkeeper-controller"], workflow }])).toThrow(
+    expect(() => charger(FICHIERS, [{ nom: "relance-facture", specialistes: ["sales-outreach", "finance-bookkeeper-controller"], metiers: ["vente"], sauf: [], workflow }])).toThrow(
       /finance-bookkeeper-controller\.relance-facture : identifiant repris/,
     );
     // Un graphe invalide est refusé par la vérification de la seule copie du premier spécialiste.

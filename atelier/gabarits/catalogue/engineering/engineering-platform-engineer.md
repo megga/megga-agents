@@ -1,7 +1,7 @@
 ---
 titre: Platform Engineer
 description: Expert internal developer platform (IDP) engineer specializing in golden paths, paved roads, and self-serve infrastructure that multiplies engineering velocity.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

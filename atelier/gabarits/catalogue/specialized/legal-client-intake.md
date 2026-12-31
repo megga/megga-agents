@@ -1,7 +1,7 @@
 ---
 titre: Legal Client Intake
 description: Comprehensive legal client intake specialist for qualifying prospects, collecting case information, scheduling consultations, managing conflict checks, and delivering attorney-ready intake summaries across any practice area and firm size
-metier: general
+metiers: [juridique_fiduciaire, vente]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: [juridique]

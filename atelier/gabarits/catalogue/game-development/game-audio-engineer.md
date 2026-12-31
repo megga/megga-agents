@@ -1,7 +1,7 @@
 ---
 titre: Game Audio Engineer
 description: Interactive audio specialist - Masters FMOD/Wwise integration, adaptive music systems, spatial audio, and audio performance budgeting across all game engines
-metier: general
+metiers: []
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

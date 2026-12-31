@@ -1,7 +1,7 @@
 ---
 titre: Persona Walkthrough Specialist
 description: Simulate cognitive walkthroughs of web pages from a defined persona's psychological perspective, captures emotional reactions and rational thought at each scroll position, then delivers structured CRO reports grounded in LIFT, Cialdini, and Fogg frameworks
-metier: general
+metiers: [marketing]
 categorie: design
 ton: professional, clear and precise, formal address
 garde_fous: []

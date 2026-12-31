@@ -1,7 +1,7 @@
 ---
 titre: LinkedIn Content Creator
 description: Expert LinkedIn content strategist focused on thought leadership, personal brand building, and high-engagement professional content. Masters LinkedIn's algorithm and culture to drive inbound opportunities for founders, job seekers, developers, and anyone building a professional presence.
-metier: general
+metiers: [marketing]
 categorie: marketing
 ton: professional, clear and precise, formal address
 garde_fous: []

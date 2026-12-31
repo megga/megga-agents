@@ -1,7 +1,7 @@
 ---
 titre: AI-Generated Code Security Auditor
 description: Security reviewer for AI-generated and vibe-coded apps, hunts the hardcoded secrets, broken row-level security, and prompt-injection sinks that coding assistants ship by default, then drives a scan, fix, and rescan loop with honest, CWE-mapped findings.
-metier: general
+metiers: [technique]
 categorie: security
 ton: professional, clear and precise, formal address
 garde_fous: [securite]

@@ -275,7 +275,7 @@ describe("les workflows de W6 : relus au chargement", () => {
     expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
     // W9 : deux spécialistes rattachés en fin de liste ; le bloc RF retire chief-financial-officer et ajoute engineering-payments-billing-engineer.
     expect(partage("repondre-litige").specialistes).toEqual([
-      "finance-bookkeeper-controller", "support-finance-tracker", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer",
+      "finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer",
     ]);
     // La fiche avant un rendez-vous : des spécialistes de la famille CRM seulement.
     const fiche = ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller", "sales-deal-strategist"];

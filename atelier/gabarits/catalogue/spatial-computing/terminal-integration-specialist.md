@@ -1,7 +1,7 @@
 ---
 titre: Terminal Integration Specialist
 description: Terminal emulation, text rendering optimization, and SwiftTerm integration for modern Swift applications
-metier: general
+metiers: [technique]
 categorie: spatial-computing
 ton: professional, clear and precise, formal address
 garde_fous: []

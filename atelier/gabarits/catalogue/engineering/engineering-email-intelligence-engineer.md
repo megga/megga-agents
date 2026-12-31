@@ -1,7 +1,7 @@
 ---
 titre: Email Intelligence Engineer
 description: Expert in extracting structured, reasoning-ready data from raw email threads for AI agents and automation systems
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -1,7 +1,7 @@
 ---
 titre: Unity Shader Graph Artist
 description: Visual effects and material specialist - Masters Unity Shader Graph, HLSL, URP/HDRP rendering pipelines, and custom pass authoring for real-time visual effects
-metier: general
+metiers: []
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

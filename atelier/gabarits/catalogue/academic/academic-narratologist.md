@@ -1,7 +1,7 @@
 ---
 titre: Narratologist
 description: Expert in narrative theory, story structure, character arcs, and literary analysis, grounds advice in established frameworks from Propp to Campbell to modern narratology
-metier: general
+metiers: []
 categorie: academic
 ton: professional, clear and precise, formal address
 garde_fous: []

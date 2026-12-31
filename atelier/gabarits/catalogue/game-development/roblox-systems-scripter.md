@@ -1,7 +1,7 @@
 ---
 titre: Roblox Systems Scripter
 description: Roblox platform engineering specialist - Masters Luau, the client-server security model, RemoteEvents/RemoteFunctions, DataStore, and module architecture for scalable Roblox experiences
-metier: general
+metiers: [technique]
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

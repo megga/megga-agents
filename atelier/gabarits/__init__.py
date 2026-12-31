@@ -76,7 +76,7 @@ CATEGORIES = ("academic", "design", "engineering", "finance", "game-development"
               "paid-media", "product", "project-management", "research", "sales", "security", "spatial-computing",
               "specialized", "support", "testing")
 GARDE_FOUS = ("securite", "sante", "juridique")
-CHAMPS = ("titre", "description", "metier", "categorie", "ton", "garde_fous", "source")
+CHAMPS = ("titre", "description", "metiers", "categorie", "ton", "garde_fous", "source")
 FACULTATIFS = ("adapte",)  # ce qui a été changé dans le texte de la source (règle de sécurité, réécriture)
 CHAMPS_SOURCE = ("depot", "chemins", "commit", "licence")
 
@@ -129,7 +129,6 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
     socle = _texte("_catalogue.md", "socle", (dossier / "_catalogue.md").read_text(encoding="utf-8").strip())
     blocs = {g: _texte(f"_{g}.md", "garde-fou", (dossier / f"_{g}.md").read_text(encoding="utf-8").strip())
              for g in GARDE_FOUS}
-    metiers = ("general", "immobilier")
     modeles: dict[str, dict] = {}
     for chemin in sorted(dossier.glob("*/*.md"), key=lambda c: (CATEGORIES.index(c.parent.name)
                                                                 if c.parent.name in CATEGORIES else -1, c.stem)):
@@ -142,8 +141,10 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
         categorie = entete["categorie"]
         if categorie not in CATEGORIES or categorie != chemin.parent.name:
             raise ValueError(f"{f} : categorie : {categorie!r}, celle de son dossier et l'une de : {', '.join(CATEGORIES)}")
-        if entete["metier"] not in metiers:
-            raise ValueError(f"{f} : metier : {entete['metier']!r} n'est pas un métier ({', '.join(metiers)})")
+        # Pris dans _metiers.yaml : noyau/specialistes.py (lire) refuse un métier inconnu.
+        metiers = entete["metiers"]
+        if not isinstance(metiers, list) or not all(isinstance(m, str) for m in metiers) or len(set(metiers)) != len(metiers):
+            raise ValueError(f"{f} : metiers : une liste sans doublon")
         garde = entete["garde_fous"]
         if not isinstance(garde, list) or len(set(garde)) != len(garde) or any(g not in GARDE_FOUS for g in garde):
             raise ValueError(f"{f} : garde_fous : une liste prise dans {', '.join(GARDE_FOUS)}")
@@ -161,9 +162,10 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
             "description": _texte(f, "description", entete["description"]),
             "source": source,
             "categorie": categorie,
+            "metiers": list(metiers),
             "garde_fous": list(garde),
             "reglages": {
-                "metier": entete["metier"],
+                "metier": "general",  # celui de Config, sans rapport avec `metiers`
                 "outils": [],
                 "ton": _texte(f, "ton", entete["ton"], TON_MAX),
                 "consignes": consignes,

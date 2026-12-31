@@ -2,6 +2,8 @@
   {
     "nom": "synthese-enquete",
     "specialistes": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist", "legal-client-intake"],
+    "metiers": ["vente", "rh", "projet", "technique"],
+    "sauf": [],
     "workflow": {
       "description": "La synthèse d'une enquête : lire les dernières réponses complètes du formulaire donné (son identifiant, tel que le titulaire l'a écrit) dans l'outil de formulaires branché, les regrouper par thème, celles qui demandent une suite en tête, envoyer la synthèse au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },

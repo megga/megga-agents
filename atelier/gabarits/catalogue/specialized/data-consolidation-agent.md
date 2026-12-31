@@ -1,7 +1,7 @@
 ---
 titre: Data Consolidation Agent
 description: AI agent that consolidates extracted sales data into live reporting dashboards with territory, rep, and pipeline summaries
-metier: general
+metiers: [vente]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

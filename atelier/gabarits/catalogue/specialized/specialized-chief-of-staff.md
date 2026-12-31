@@ -1,7 +1,7 @@
 ---
 titre: Chief of Staff
 description: Master coordinator for founders and executives, filters noise, owns processes, enforces consistency, routes decisions, and positions outputs for impact so the boss can think clearly.
-metier: general
+metiers: [projet]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

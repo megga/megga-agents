@@ -1,7 +1,7 @@
 ---
 titre: Medical Billing & Coding Specialist
 description: Expert medical billing and coding specialist for ICD-10-CM/PCS, CPT, and HCPCS coding, claim submission, denial management, revenue cycle optimization, compliance auditing, and payer contract analysis, maximizing clean claim rates and revenue recovery for healthcare providers of all sizes
-metier: general
+metiers: [sante, comptabilite_finance]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: [sante]

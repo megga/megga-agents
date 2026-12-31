@@ -8,6 +8,8 @@
       "customer-success-manager",
       "marketing-social-media-strategist"
     ],
+    "metiers": ["support", "marketing"],
+    "sauf": [],
     "workflow": {
       "description": "Les avis à traiter : lire les derniers avis de l'établissement donné (« accounts/<numéro>/locations/<numéro> », tel que le titulaire l'a écrit) dans la fiche d'établissement branchée, rédiger un brouillon de réponse pour chaque avis resté sans réponse, envoyer les brouillons au titulaire par e-mail, rien s'il n'y en a aucun.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
