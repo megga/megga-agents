@@ -161,13 +161,16 @@ export class Titulaire extends DurableObject<Env> {
   private migrer(): void {
     let v = Number(this.m.reglage("schema") ?? 0);
     // Pas encore née, mais construite sous une version passée (une naissance qui a échoué puis sera rejouée) : ses tables
-    // sont déjà là, sans les colonnes des versions suivantes. La première colonne qui manque dit sa version.
+    // sont déjà là, sans les colonnes des versions suivantes. La première colonne qui manque dit sa version ; AUTOINCREMENT, qui
+    // n'en est pas une, se lit dans le texte de la table.
     if (!v)
-      for (const [version, table, colonne] of PREUVES)
-        if (!this.m.sql(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`, colonne).length) {
+      for (const [version, table, colonne] of PREUVES) {
+        const ou = colonne === "AUTOINCREMENT" ? `sqlite_master WHERE name = '${table}' AND instr(sql, ?)` : `pragma_table_info('${table}') WHERE name = ?`;
+        if (!this.m.sql(`SELECT 1 FROM ${ou}`, colonne).length) {
           v = version;
           break;
         }
+      }
     if (!v || v >= VERSION_SCHEMA) return;
     this.ctx.storage.transactionSync(() => {
       for (let n = v + 1; n <= VERSION_SCHEMA; n++)
