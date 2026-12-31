@@ -41,7 +41,7 @@ Indépendamment des déploiements, un plantage ou un manque de mémoire du noyau
 - L'effacement d'une personne (`noyau/effacement.py`) efface aussi ses lignes de `megga_entrants`.
 - L'ordre choisi est « envoyer, puis effacer » : en cas de mort entre les deux, la personne reçoit deux fois la même réponse. Une réponse en double vaut mieux qu'un message sans réponse.
 
-Sous l'option B, la ligne ne compte qu'une fois recopiée (environ 1 à 2 s, le RPO de README 2.2). La fenêtre passe donc de la durée d'un tour à celle d'une recopie. Sur Neon, elle disparaît.
+Sous l'option B, la ligne ne compte qu'une fois recopiée (environ 1 à 2 s, le RPO de README 2.2). La fenêtre passe donc de la durée d'un tour à celle d'une recopie. Sur Neon, elle disparaît. Les clients et l'atelier sont sur l'option B depuis le 30.11.2026 (lu en production le 02.12.2026) : c'est donc la recopie qui borne la fenêtre chez eux.
 
 Pour le coût en latence, l'écriture se fait dans la transaction de `megga_vus`, qui existe déjà : sur Neon, une instruction de plus dans le même aller-retour ; sous l'option B, une écriture SQLite locale. Je l'estime à quelques millisecondes ; c'est à mesurer.
 
