@@ -1061,6 +1061,9 @@
 .logiciel-clone .ag-fiche > * { animation: ag-contenu 0.42s 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .logiciel-clone .ag-fiche.sort { animation: ag-fiche-ferme 0.42s both; }
 .logiciel-clone .ag-fiche.sort > * { animation: ag-contenu-sort 0.14s both; }
+/* Le nom et le visage restent là du début à la fin, à la place de la pastille (la toile) ; la fiche défilée les reprend en se refermant. */
+.logiciel-clone .ag-fiche > .ag-qui { animation: none; }
+.logiciel-clone .ag-fiche.sort > .ag-qui { z-index: 1; top: var(--defile, 0); background: var(--c-carte); }
 @keyframes ag-fiche-ouvre {
   0% { clip-path: inset(0 calc(50% - var(--bw, 160px) / 2) calc(100% - var(--bh, 48px)) calc(50% - var(--bw, 160px) / 2) round calc(var(--bh, 48px) / 2)); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
   34% { clip-path: inset(0 0 calc(100% - var(--bh, 48px)) 0 round calc(var(--bh, 48px) / 2)); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }

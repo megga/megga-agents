@@ -639,13 +639,91 @@ test(`l'appui long sur un message, et un toucher qui bouge un peu, referment la 
   await page.context().close();
 });
 
-test("mouvements réduits : un toucher à côté referme la fiche", async ({ browser }) => {
+test("mouvements réduits : un toucher à côté referme la fiche, sans attendre une animation qui n'a pas lieu", async ({ browser }) => {
   const page = await ouvrirPage(browser, TELEPHONE, { reducedMotion: "reduce" });
   await arriver(page, "agent");
   await ouvrir(page, TELEPHONE, "agent", 50);
-  await toucher(page, TELEPHONE, await aCote(page));
-  await expect(ficheDe(page)).toHaveCount(0);
+  const p = await aCote(page);
+  const reste = page.evaluate(
+    () =>
+      new Promise<number>((ok) => {
+        const partir = () => {
+          const debut = performance.now();
+          const voir = () => (document.querySelector(".ag-fiche") ? requestAnimationFrame(voir) : ok(performance.now() - debut));
+          voir();
+        };
+        addEventListener("click", partir, { capture: true, once: true });
+      }),
+  );
+  await toucher(page, TELEPHONE, p);
+  // La fermeture animée tient la fiche 430 ms.
+  expect(await reste).toBeLessThan(300);
   await expect(pastilleDe(page, "agent")).toBeFocused();
+  expect((await derriere(page)).inertes).toBe(0);
+  await page.context().close();
+});
+
+for (const ecran of [ORDINATEUR, TELEPHONE])
+  test(`le nom et le visage de l'agent restent là, à la place de sa pastille, de l'ouverture à la fin de la fermeture (${ecran.nom})`, async ({ browser }) => {
+    const page = await ouvrirPage(browser, ecran);
+    await arriver(page, "agent");
+    /** À chaque image, tant que la fiche est là : l'opacité de son nom, et son écart avec celui de la pastille. */
+    const suivre = () =>
+      page.evaluate(
+        () =>
+          new Promise<{ opacite: string; dx: number; dy: number }[]>((ok) => {
+            const vues: { opacite: string; dx: number; dy: number }[] = [];
+            const pastille = [...document.querySelectorAll("header [data-pastille-agent]")].find((e) => e.getClientRects().length)!;
+            const voir = () => {
+              const q = document.querySelector(".ag-fiche .ag-qui");
+              if (!q && vues.length) return ok(vues);
+              if (q) {
+                const [a, b] = [q.querySelector("b")!, pastille.querySelector("span.truncate")!].map((e) => e.getBoundingClientRect());
+                vues.push({ opacite: getComputedStyle(q).opacity, dx: Math.abs(a.x - b.x), dy: Math.abs(a.y - b.y) });
+              }
+              requestAnimationFrame(voir);
+            };
+            voir();
+          }),
+      );
+    const suivi = suivre();
+    await ouvrir(page, ecran, "agent");
+    await toucher(page, ecran, await aCote(page));
+    const vues = await suivi;
+    expect(vues.length).toBeGreaterThan(5);
+    expect(vues.filter((v) => v.opacite !== "1" || v.dx > 1 || v.dy > 1)).toEqual([]);
+    await expect(ficheDe(page)).toHaveCount(0);
+    await page.context().close();
+  });
+
+test(`la fiche défilée reprend le nom et le visage dès qu'elle se referme (${TELEPHONE.nom})`, async ({ browser }) => {
+  const page = await ouvrirPage(browser, TELEPHONE);
+  await arriver(page, "agent");
+  await ouvrir(page, TELEPHONE, "agent");
+  const fiche = ficheDe(page);
+  await fiche.getByRole("button", { name: /^Image/ }).click();
+  await fiche.evaluate((f) => f.scrollTo(0, f.scrollHeight));
+  expect(await fiche.evaluate((f) => f.scrollTop)).toBeGreaterThan(48);
+  const p = await aCote(page);
+  /** À chaque image après le toucher : l'opacité du nom, et son écart avec le haut de la fiche. */
+  const fin = page.evaluate(
+    () =>
+      new Promise<{ opacite: string; dy: number }[]>((ok) => {
+        const vues: { opacite: string; dy: number }[] = [];
+        const voir = () => {
+          const f = document.querySelector(".ag-fiche");
+          if (!f) return ok(vues);
+          const q = f.querySelector(".ag-qui")!;
+          vues.push({ opacite: getComputedStyle(q).opacity, dy: Math.abs(q.getBoundingClientRect().y - f.getBoundingClientRect().y) });
+          requestAnimationFrame(voir);
+        };
+        addEventListener("click", () => requestAnimationFrame(voir), { capture: true, once: true });
+      }),
+  );
+  await toucher(page, TELEPHONE, p);
+  const vues = await fin;
+  expect(vues.length).toBeGreaterThan(5);
+  expect(vues.filter((v) => v.opacite !== "1" || v.dy > 1)).toEqual([]);
   await page.context().close();
 });
 

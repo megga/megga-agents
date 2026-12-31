@@ -122,7 +122,10 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
     setVoile(false);
     const retour = rebrousser(fiche.current);
     if (retour === null) setSort(true);
-    fin.current = setTimeout(fermer, retour ?? 430);
+    fiche.current?.style.setProperty("--defile", `${fiche.current.scrollTop}px`);
+    // Mouvements réduits : rien ne s'anime (globals.css), donc rien à attendre.
+    const duree = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 430;
+    fin.current = setTimeout(fermer, retour ?? duree);
   };
   // Le nom du clone est écrit par la pastille de l'en-tête, posée sur sa fiche.
   const sousEnTete = agent.premier && pastilleEnTete;
