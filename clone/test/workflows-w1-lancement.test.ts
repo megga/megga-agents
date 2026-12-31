@@ -398,6 +398,8 @@ describe("l'agent d'extraction", () => {
     expect(lire({ nom: "Julie", courriel: "Julie <julie@exemple.fr>" })).toBeNull();
     expect(lire({ nom: "Julie", courriel: "julie@exemple.fr, autre@exemple.fr" })).toBeNull();
     expect(lire({ __proto__: { nom: "x" } })).toBeNull();
+    // Le schéma recopié autour des valeurs n'est pas réparé : la consigne l'évite (formeAttendue).
+    expect(lire({ properties: { nom: "Julie" }, required: ["nom"] })).toBeNull();
   });
 
   it("menée par le workflow : sur les modèles maison, une tâche fille au poids d'un brouillon, son objet gardé dans l'état", async () => {
@@ -410,6 +412,10 @@ describe("l'agent d'extraction", () => {
     expect(r.etat).toBe("finie");
     const maison = (await journal()).filter((x) => x.chemin.endsWith("/chat/completions") && x.corps.includes("You extract fields"));
     expect(maison.length).toBe(1);
+    // La forme attendue est écrite après le schéma : sans elle, un modèle rend souvent ses valeurs dans « properties », refusé.
+    const consigne = (JSON.parse(maison[0].corps) as { messages: { role: string; content: string }[] }).messages.find((x) => x.role === "system")!.content;
+    const forme = '{"nom": ..., "courriel": ..., "montant": ..., "payee": ..., "echeance": ...}';
+    expect(consigne).toContain(`the answer starts with the fields themselves, ${forme}, never with "properties" or "required".`);
     expect((await journal()).filter((x) => x.chemin === "/v1/messages" && x.corps.includes("You extract fields"))).toEqual([]);
     expect(await lignes(titulaire, "SELECT origine, credits FROM taches WHERE parent = ?", r.id)).toEqual([{ origine: "mission", credits: POIDS.style }]);
     expect((await utilises(titulaire)) - avant).toBe(POIDS.style);

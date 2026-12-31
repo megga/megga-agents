@@ -128,8 +128,10 @@ it(`${N} titulaires : nés, endormis, réveillés, sans erreur ni mélange`, asy
   await evictAllDurableObjects();
   const relecture = await vague("relecture", ECHANTILLON, async (i) => {
     const t = titulaires[i * pas];
-    const echanges = (await ok(await appel("/conversation", t.jeton))) as unknown as { texte: string }[];
-    if (!Array.isArray(echanges) || echanges.length !== 2 || echanges[0].texte !== "Je préfère les réunions le matin.")
+    // Le mot d'accueil du clone, que l'instance ajoute à la conversation, mis à part.
+    const tous = (await ok(await appel("/conversation", t.jeton))) as unknown as { texte: string }[];
+    const echanges = Array.isArray(tous) ? tous.filter((x) => !x.texte.startsWith("Bonjour ")) : [];
+    if (echanges.length !== 2 || echanges[0].texte !== "Je préfère les réunions le matin.")
       throw new Error("conversation inattendue");
   });
   lignes.push(rapport(relecture.m));

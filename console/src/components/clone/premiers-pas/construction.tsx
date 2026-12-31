@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconeClone } from "@/components/clone/icones";
+import { reagir } from "@/components/nilo/vivant";
 import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { appeler, enSortie } from "./garde";
@@ -92,6 +93,7 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
       if (e?.construction) setConstruction(e.construction);
       if (e?.construction?.finie && !fini.current) {
         fini.current = true;
+        reagir("trouve");
         tic.current = setTimeout(() => vivant.current && void finir(), 700);
         return;
       }

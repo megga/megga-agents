@@ -196,7 +196,7 @@ export function EcranJournal({ lignes: initiales, comptes = [], enCours = null }
       <>
         {zoneNote}
         <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-16">
-          <VisageClone className="size-24" />
+          <VisageClone place="milieu" className="size-24" />
           <p className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.journalVide}</p>
         </div>
       </>

@@ -1143,9 +1143,12 @@ function htmlCourriel(d: DonneesCourriel, m: Modele, theme: Theme, ctx: Contexte
       case "mesure":
         return libelle(b.l) + texte("t-n", 400, 32, 40, "encre", secable(T(b.v)), 4);
       case "code": {
-        // Le code d'un seul tenant (un double clic le sélectionne), lu chiffre par chiffre.
-        const chiffres = b.t.replace(/\s/g, "").split("").join(" ");
-        return table(`<tr><td class="c-champ c-encre t-c" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:12px;padding:22px 0 22px 0.1em;${corps(400, 40, 48)}letter-spacing:0.1em;color:${j.encre};text-align:center;white-space:nowrap;"><span role="text" aria-label="${echapper(chiffres)}">${echapper(b.t)}</span></td></tr>`, "border-collapse:separate;");
+        // Le code d'un seul tenant (un double clic le sélectionne), lu chiffre par chiffre. Le code long (douze chiffres, après
+        // trop d'erreurs) est plus petit, à l'écran d'un ordinateur aussi : en 40 px il dépasserait d'un téléphone.
+        const serre = b.t.replace(/\s/g, "");
+        const chiffres = serre.split("").join(" ");
+        const long = serre.length > 8;
+        return table(`<tr><td class="c-champ c-encre${long ? "" : " t-c"}" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:12px;padding:22px 0 22px 0.1em;${long ? corps(400, 24, 32) : corps(400, 40, 48)}letter-spacing:0.1em;color:${j.encre};text-align:center;white-space:nowrap;"><span role="text" aria-label="${echapper(chiffres)}">${echapper(b.t)}</span></td></tr>`, "border-collapse:separate;");
       }
       case "codeParrain":
         return boite("c-champ", j.champ, "12px", "20px 24px", libelle(b.l) + texte("t-v", 500, 20, 28, "encre", `<span style="letter-spacing:0.08em;word-break:break-all;">${echapper(b.t)}</span>`, 4));

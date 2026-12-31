@@ -1061,9 +1061,9 @@ export const TC = {
     jauge: (u: string, total: string) => `${u} crédit${u === "1" || u === "0" ? "" : "s"} sur ${total}`,
     autres: "Autres",
   },
-  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, sur le dégradé, et
-  // le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription par Google, Microsoft ou Apple (K), et
-  // celle du repli par e-mail (R).
+  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, pour les lecteurs
+  // d'écran seulement (Julien, 29.12.2026), et le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription
+  // par Google, Microsoft ou Apple (K), et celle du repli par e-mail (R).
   onboarding: {
     etapes: "Étapes",
     fait: "fait",
