@@ -4,6 +4,7 @@ import asyncio
 import datetime as dt
 import json
 import re
+import threading
 import time
 from dataclasses import dataclass
 from urllib.parse import parse_qs
@@ -15,7 +16,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from noyau import accueil, config as configuration, stockage
+from noyau import accueil, config as configuration, effacement, stockage
 from noyau.app import creer
 from noyau.roles import Personnes, lire_gestionnaires
 from noyau.tour import Conversations
@@ -1710,6 +1711,47 @@ def test_une_demande_du_site(monde):
         run(monde.relations.visiteurs.demande_du_site({"nom": ""}))
     # Le site qui réessaie la même demande : elle ne part pas deux fois (relecture du 16.11.2026)
     assert run(monde.relations.visiteurs.demande_du_site(d)) == 0 and len(monde.exp.pour(GREG, "texte")) == 2
+    # Ce qui le reconnaît ne garde pas son e-mail ; effacée par son numéro, elle quitte les notes du courtier
+    assert monde.etats.lire("_site", "demandes_vues") and "anna" not in str(monde.etats.lire("_site", "demandes_vues")).lower()
+    assert monde.etats.lire(GREG, "demandes_site")[0]["telephone"] == "079 123 45 67"
+    effacement.effacer(monde.url, "+41791234567")
+    assert monde.etats.lire(GREG, "demandes_site") is None
+
+
+@pytest.mark.parametrize("cle", ["contacts_visiteurs", "demandes_site"])
+def test_un_visiteur_efface_pendant_qu_un_autre_se_presente_ne_revient_pas(monde, monkeypatch, cle):
+    """L'effacement tombe entre la lecture et l'écriture des notes du courtier : il passe avant ou après, jamais au milieu. Un visiteur
+    qui se présente deux fois n'y est qu'une."""
+    anna, fils = "+41791234567", []
+    monde.etats.ecrire(GREG, cle, [{"personne": anna, "telephone": anna, "nom": "Anna Keller", "email": "anna@exemple.ch", "profil": "acheteur",
+                                    "langue": "fr", "bien": "", "quand": time.time()}])
+
+    def au_milieu(lire):
+        def lire_puis_effacer(self, *a):
+            lu = lire(self, *a)
+            if a[-1] == cle and not fils:
+                fils.append(threading.Thread(target=effacement.effacer, args=(monde.url, anna)))
+                fils[0].start()
+                fils[0].join(0.3)
+            return lu
+        return lire_puis_effacer
+
+    for lecteur in (stockage.Etats, stockage.EtatsEnsemble):
+        monkeypatch.setattr(lecteur, "lire", au_milieu(lecteur.lire))
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, VISITEUR)
+        if cle == "contacts_visiteurs":
+            for tour in ("v1", "v2"):
+                await monde.accueil["transmettre_contact"](True, "acheteur", "Paul Roux", "une villa", Tour(VISITEUR, tour))
+        else:
+            await monde.relations.visiteurs.demande_du_site({"nom": "Paul Roux", "email": "paul@exemple.ch", "telephone": "", "chemin": "/",
+                                                             "recue": dt.datetime.now(dt.timezone.utc).isoformat()})
+
+    run(essai())
+    fils[0].join(10)
+    assert [x["nom"] for x in monde.etats.lire(GREG, cle)] == ["Paul Roux"]
 
 
 # Le noyau : l'accueil, les choix touchés, les messages gardés, les routes du site

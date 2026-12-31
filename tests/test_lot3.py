@@ -4,7 +4,7 @@ import json
 import os
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from types import SimpleNamespace
 
 import httpx
@@ -320,7 +320,7 @@ def etats(request, tmp_path):
 
 def un_tour(p, personne, role="visiteur", maintenant=None, **options):
     p.compter(personne, role, maintenant, **options)
-    p.garder(personne, role, maintenant=maintenant, **options)
+    p.ecrire()
 
 
 def test_le_plafond_survit_au_redemarrage(etats):
@@ -343,11 +343,12 @@ def test_le_plafond_repart_le_lendemain(etats):
     for _ in range(2):
         p.compter(MOI, "visiteur", minuit - 1)
     assert p.libre(MOI, "visiteur", minuit - 1) == "personne" and p.libre(MOI, "visiteur", minuit) is None
-    for _ in range(2):
-        p.garder(MOI, "visiteur", maintenant=minuit - 1)
+    p.ecrire()
     assert etats.lire(MOI, "tours_jour") == {"jour": "2027-01-15", "n": 2} and p.libre(MOI, "visiteur", minuit) is None
+    veille = Plafond(etats=etats)
+    veille.compter(MOI, "visiteur", minuit - 1)
     un_tour(p, MOI, maintenant=minuit)
-    p.garder(MOI, "visiteur", maintenant=minuit - 1)
+    veille.ecrire()
     assert etats.lire(MOI, "tours_jour") == {"jour": "2027-01-16", "n": 1} == etats.lire("", "plafond:client")
     un_tour(p, MOI, maintenant=minuit)
     for maintenant, attendu in ((minuit, "personne"), (minuit + 86400, None)):
@@ -370,7 +371,7 @@ def test_des_tours_comptes_en_meme_temps(etats):
     def tour(p):
         p.compter(MOI, "visiteur")
         ensemble.wait()
-        p.garder(MOI, "visiteur")
+        p.ecrire()
 
     with ThreadPoolExecutor(8) as fils:
         list(fils.map(tour, (a, b) * 4, timeout=30))
@@ -470,42 +471,29 @@ class Horloge:
 
 @pytest.mark.parametrize("relance", [False, True], ids=["éveillé", "relancé"])
 @pytest.mark.parametrize("refus", [RuntimeError("Meta 400"), httpx.ConnectError("connexion fermée")], ids=["refus", "jamais parti"])
-def test_un_avis_en_echec_se_reprend_dix_minutes_apres(etats, monkeypatch, caplog, relance, refus):
-    """Le premier envoi de la phrase et la première ligne du journal échouent, les suivants passent. Un agent relancé reprend au
-    message suivant."""
-    horloge, essais, lignes = Horloge(), {"envoi": 0, "journal": 0}, []
+def test_un_avis_en_echec_se_reprend_dix_minutes_apres(etats, monkeypatch, relance, refus):
+    """Le premier envoi de la phrase échoue, le suivant passe. Un agent relancé reprend au message suivant."""
+    horloge, essais = Horloge(), []
     monkeypatch.setattr(garde, "time", horloge)
-
-    def essayer(quoi, erreur):
-        essais[quoi] += 1
-        if essais[quoi] == 1:
-            raise erreur
 
     class Refuse(Exp):
         async def texte(self, vers, texte, apercu=False):
-            essayer("envoi", refus)
+            essais.append(texte)
+            if len(essais) == 1:
+                raise refus
             return await super().texte(vers, texte)
-
-    def noter(genre, quantite=1, detail="", quand=None):
-        if genre == "plafond":
-            essayer("journal", OSError("base muette"))
-            lignes.append(detail)
 
     c, exp, vus = None, Refuse(), []
     for i, avance in enumerate((0, 599, 1, 3600)):
         horloge.t += avance
         if c is None or relance:
-            c = Conversations(conf(), Agent(), exp, contacts=Contacts(time.time()), etats=etats, journal=SimpleNamespace(noter=noter), attente=0.01)
+            c = Conversations(conf(), Agent(), exp, contacts=Contacts(time.time()), etats=etats, attente=0.01)
             c.plafond.par_personne = 0
             c.plafond.charger()
         asyncio.run(tourner(c, entrant("x", f"w{i}")))
-        dits = sum("plafond du jour atteint" in r.getMessage() for r in caplog.records)
-        assert essais["envoi"] == essais["journal"] == dits
-        vus.append(dits)
-        gardes = (etats.lire(MOI, "tours_jour"), etats.lire("", "plafond:client"))
-        assert (gardes == (None, None)) == (dits == 1)
-    assert vus == ([1, 2, 2, 2] if relance else [1, 1, 2, 2])
-    assert [e[2] for e in exp.journal] == [TROP_JOUR] and lignes == ["personne"]
+        vus.append(len(essais))
+        assert (etats.lire(MOI, "tours_jour") is None) == (len(essais) == 1)
+    assert vus == ([1, 2, 2, 2] if relance else [1, 1, 2, 2]) and [e[2] for e in exp.journal] == [TROP_JOUR]
 
 
 @pytest.mark.parametrize("panne", [httpx.ReadTimeout("trop long"), PanneMeta("Meta 502")], ids=["sans réponse", "panne"])
@@ -541,6 +529,63 @@ def test_la_ligne_du_journal_porte_l_heure_du_refus(monkeypatch):
 
     asyncio.run(refuser())
     assert lignes == [("plafond", 1, "client", 1_800_000_000.0)]
+
+
+def test_la_ligne_du_journal_se_rejoue_seule(etats, monkeypatch, caplog):
+    """La base la refuse quatre fois, et personne d'autre n'est arrêté ensuite : écrite une fois, à l'heure du refus, et l'avis
+    gardé avec elle. Un refus pendant les reprises n'en ajoute pas."""
+    horloge, essais, gardes, lignes, delais, sleep = Horloge(), [], [], [], [], asyncio.sleep
+    monkeypatch.setattr(module_tour, "time", horloge)
+    monkeypatch.setattr(module_tour, "REPRISES_S", (0.001, 0.002))
+
+    def noter(*ligne):
+        essais.append(ligne)
+        c.plafond.ecrire()  # l'écriture d'un tour, au même moment
+        gardes.append(etats.lire("", "plafond:client"))
+        if len(essais) <= 4:
+            raise OSError("base muette")
+        lignes.append(ligne)
+
+    async def dormir(delai, *a):
+        delais.append(delai)
+        await sleep(delai, *a)
+
+    monkeypatch.setattr(asyncio, "sleep", dormir)
+    c = Conversations(conf(), Agent(), Exp(), etats=etats, journal=SimpleNamespace(noter=noter))
+
+    async def refuser():
+        c.noter_plafond("client")
+        horloge.t += 60
+        while len(essais) < 2:
+            await sleep(0.001)
+        c.noter_plafond("client")
+        while c.reprises or c.taches:
+            await sleep(0.001)
+
+    asyncio.run(asyncio.wait_for(refuser(), 20))
+    assert lignes == [("plafond", 1, "client", 1_800_000_000.0)] and delais == [0.001, 0.002, 0.002, 0.002]
+    assert [r.getMessage() for r in caplog.records if "OSError" in r.getMessage()] == ["plafond du jour non noté : OSError"] * 4
+    assert gardes == [None] * 5 and etats.lire("", "plafond:client")["avis"] == ["client"]
+
+
+def test_une_ligne_ecrite_ne_se_rejoue_pas(etats, monkeypatch):
+    """La base prend la ligne du journal et refuse les comptes : l'avis part avec l'écriture suivante."""
+    lignes = []
+    c = Conversations(conf(), Agent(), Exp(), etats=etats, journal=SimpleNamespace(noter=lambda *ligne: lignes.append(ligne)))
+
+    def muette(*_, **__):
+        raise OSError("base muette")
+
+    async def refuser():
+        c.noter_plafond("client")
+        await finir(c.taches)
+        return len(c.reprises)
+
+    with monkeypatch.context() as m:
+        m.setattr(etats, "ensemble", muette)
+        assert asyncio.run(refuser()) == 0 and len(lignes) == 1
+    c.plafond.ecrire()
+    assert etats.lire("", "plafond:client")["avis"] == ["client"]
 
 
 def test_un_envoi_coupe_ne_laisse_pas_d_avis(etats, monkeypatch):
@@ -637,7 +682,7 @@ def test_une_personne_oubliee_pendant_l_envoi(etats, donne):
     p = Plafond(etats=etats)
     p.charger()
     avis = p.prevenir(MOI, "plafond")
-    p.oublier(MOI)
+    p.effacer(MOI, lambda: None)
     p.clore(avis, donne)
     p.ecrire()
     assert etats.lire(MOI, "tours_jour") is None and p.prevenir(MOI, "plafond") is not None
@@ -656,7 +701,7 @@ def test_un_avis_suit_les_comptes_et_repart_le_lendemain(etats):
     p.ecrire()
     un_tour(p, MOI, maintenant=minuit - 1)
     p = relance(minuit - 1)
-    assert p._personnes == {MOI: 1} and p.prevenir(MOI, "plafond") is p.signaler("personne") is None
+    assert p._compte(MOI, "tours_jour") == 1 and p.prevenir(MOI, "plafond") is p.signaler("personne") is None
     assert donne(p, p.prevenir(MOI, "enveloppe")) and donne(p, p.signaler("client"))
     p.ecrire()
     p = relance(minuit - 1)
@@ -735,13 +780,14 @@ def test_les_comptes_de_la_veille_s_effacent(etats):
 
 
 def test_la_purge_suit_le_jour_compte(etats, monkeypatch):
-    """Un tour de 23 h 59 gardé après minuit part au passage suivant ; une ligne récrite le jour même reste ; un passage que la
-    base refuse se rejoue."""
+    """Une ligne récrite le jour même reste ; un passage que la base refuse se rejoue ; un tour de 23 h 59 gardé après minuit part
+    au passage suivant."""
     minuit = 1_800_057_600.0
     p = Plafond(etats=etats)
     for personne in (MOI, AUTRE):
         un_tour(p, personne, maintenant=minuit - 1)
     un_tour(p, MOI, maintenant=minuit)
+    assert p._perimes == {MOI, AUTRE}  # le compte du client se récrit
 
     def muette(*_, **__):
         raise OSError("base muette")
@@ -752,10 +798,13 @@ def test_la_purge_suit_le_jour_compte(etats, monkeypatch):
             p.purger(minuit)
     p.purger(minuit)
     assert etats.par_prefixe("tours_jour") == [(MOI, "tours_jour", {"jour": "2027-01-16", "n": 1})]
-    p.garder(AUTRE, "visiteur", maintenant=minuit - 1)
+    p = Plafond(etats=etats)
+    p.compter(AUTRE, "visiteur", minuit - 1)
+    p.purger(minuit)
+    p.ecrire()
     assert etats.lire(AUTRE, "tours_jour")["jour"] == "2027-01-15"
     p.purger(minuit)
-    assert etats.lire(AUTRE, "tours_jour") is None and p._personnes == {MOI: 1} and p._perimes == set()
+    assert etats.lire(AUTRE, "tours_jour") is None and p._perimes == set()
 
 
 def test_la_purge_efface_ce_que_la_memoire_connait(etats, monkeypatch):
@@ -780,7 +829,7 @@ MINUIT, TIERS = 1_800_057_600.0, "+41790000002"
 
 def lecture_ratee(etats, monkeypatch, maintenant):
     """Trois tours du 15.01.2027 dans la base, que le démarrage n'a pas lus ; deux comptés depuis, à `maintenant` : l'un refusé par
-    la base, l'autre pas encore gardé."""
+    la base, l'autre pas encore écrit."""
     etats.ecrire(AUTRE, "tours_jour", {"jour": "2027-01-14", "n": 1})
     for personne, ligne in ((MOI, "tours_jour"), (TIERS, "tours_jour"), ("", "plafond:client")):
         etats.ecrire(personne, ligne, {"jour": "2027-01-15", "n": 3})
@@ -793,27 +842,32 @@ def lecture_ratee(etats, monkeypatch, maintenant):
     with monkeypatch.context() as m:
         m.setattr(etats, "ensemble", muette)
         with pytest.raises(OSError):
-            p.garder(MOI, "visiteur", maintenant=maintenant)
+            p.ecrire()
     p.compter(MOI, "visiteur", maintenant)
     return p
+
+
+def comptes(p):
+    """Ce que la mémoire compte ce jour-là : MOI, TIERS, puis le client."""
+    return p._compte(MOI, "tours_jour"), p._compte(TIERS, "tours_jour"), p._compte("", "plafond:client")
 
 
 def test_une_lecture_rejouee_donne_le_vrai_total(etats, monkeypatch):
     p = lecture_ratee(etats, monkeypatch, MINUIT - 1)
     p.charger(MINUIT - 1)
-    assert p._personnes == {MOI: 5, TIERS: 3} and p._total == 5 and p.libre(MOI, "visiteur", MINUIT - 1) == "personne"
-    p.garder(MOI, "visiteur", maintenant=MINUIT - 1)
-    assert etats.lire(MOI, "tours_jour")["n"] == p._personnes[MOI] == p._total == 5
+    assert comptes(p) == (5, 3, 5) and p.libre(MOI, "visiteur", MINUIT - 1) == "personne"
+    p.ecrire()
+    assert comptes(p) == (5, 3, 5) and etats.lire(MOI, "tours_jour")["n"] == etats.lire("", "plafond:client")["n"] == 5
 
 
 def test_une_lecture_rejouee_ne_revient_pas_a_la_veille(etats, monkeypatch):
     """La mémoire est déjà au lendemain de l'heure donnée : ses comptes restent, et les lignes de la veille sont à effacer."""
     p = lecture_ratee(etats, monkeypatch, MINUIT)
     p.charger(MINUIT - 1)
-    assert p._jour == "2027-01-16" and p._personnes == {MOI: 2} and p._total == 2
-    p.garder(MOI, "visiteur", maintenant=MINUIT)
+    assert p._jour == "2027-01-16" and comptes(p) == (2, 0, 2)
+    p.ecrire()
     p.purger(MINUIT - 1)
-    assert etats.par_prefixe("tours_jour") == [(MOI, "tours_jour", {"jour": "2027-01-16", "n": 2})] and p._total == 2
+    assert etats.par_prefixe("tours_jour") == [(MOI, "tours_jour", {"jour": "2027-01-16", "n": 2})] and comptes(p) == (2, 0, 2)
 
 
 def test_une_lecture_rejouee_le_lendemain(etats, monkeypatch):
@@ -821,35 +875,234 @@ def test_une_lecture_rejouee_le_lendemain(etats, monkeypatch):
     p = lecture_ratee(etats, monkeypatch, MINUIT - 1)
     p.charger(MINUIT)
     p.compter(MOI, "visiteur", MINUIT)
-    assert p._personnes == {MOI: 1} and p._total == 1 and p._perimes == {MOI, AUTRE, TIERS}
+    assert comptes(p) == (1, 0, 1) and p._perimes == {MOI, AUTRE, TIERS}
 
 
-@pytest.mark.parametrize("quand", ["avant", "après", "refusée"])
-def test_une_lecture_rejouee_pendant_une_ecriture(etats, monkeypatch, quand):
-    """La lecture passe avant la fin de la transaction, ou juste après ; ou la base refuse l'écriture après la lecture."""
-    maintenant, origine = 1_800_000_000.0, etats.ensemble
-    etats.ecrire(MOI, "tours_jour", {"jour": "2027-01-15", "n": 3})
-    p = Plafond(etats=etats)
+JOUR, CLIENT = 1_800_000_000.0, "plafond:client"
+
+
+def arreter(monkeypatch, etats, operation):
+    """La prochaine `operation` (« ensemble » ou « par_prefixe ») s'arrête une fois finie du côté de la base, avant de rendre la main à
+    son fil. Rend deux événements : elle y est, elle peut repartir."""
+    finie, suite, origine = threading.Event(), threading.Event(), getattr(etats, operation)
+
+    def attendre():
+        if not finie.is_set():
+            finie.set()
+            suite.wait(20)
 
     @contextlib.contextmanager
-    def lire(*a, **k):
+    def ensemble(*a, **k):
         with origine(*a, **k) as e:
             yield e
-            if quand != "après":
-                p.charger(maintenant)
-            if quand == "refusée":
-                raise OSError("base muette")
-        if quand == "après":
-            p.charger(maintenant)
+        attendre()
 
-    for _ in range(2):
-        p.compter(MOI, "visiteur", maintenant)
-    with monkeypatch.context() as m, pytest.raises(OSError) if quand == "refusée" else contextlib.nullcontext():
-        m.setattr(etats, "ensemble", lire)
-        p.garder(MOI, "visiteur", maintenant=maintenant)
-    assert p._personnes == {MOI: 5}
-    p.garder(MOI, "visiteur", maintenant=maintenant)
-    assert p._personnes == {MOI: 5} and etats.lire(MOI, "tours_jour")["n"] == 5
+    def par_prefixe(prefixe):
+        lignes = origine(prefixe)
+        attendre()
+        return lignes
+
+    monkeypatch.setattr(etats, operation, {"ensemble": ensemble, "par_prefixe": par_prefixe}[operation])
+    return finie, suite
+
+
+@pytest.mark.parametrize("second", ["écriture", "lecture"])
+@pytest.mark.parametrize("premier", ["écriture", "lecture"])
+def test_le_compte_est_juste_a_tout_instant(etats, monkeypatch, premier, second):
+    """Un fil a fini avec la base et n'a pas encore rendu ses comptes à la mémoire ; un tour se compte, un second fil arrive."""
+    for personne, ligne in ((MOI, "tours_jour"), ("", CLIENT)):
+        etats.ecrire(personne, ligne, {"jour": "2027-01-15", "n": 3})
+    p = Plafond(client=6, etats=etats)
+    p.charger(JOUR)
+    p.compter(MOI, "visiteur", JOUR)
+    faire = {"écriture": p.ecrire, "lecture": lambda: p.charger(JOUR)}
+    finie, suite = arreter(monkeypatch, etats, "ensemble" if premier == "écriture" else "par_prefixe")
+    with ThreadPoolExecutor(2) as fils:
+        fini = [fils.submit(faire[premier])]
+        assert finie.wait(10) and comptes(p) == (4, 0, 4)
+        p.compter(MOI, "visiteur", JOUR)
+        fini.append(fils.submit(faire[second]))
+        wait(fini[1:], timeout=0.3)  # le temps de finir, s'il n'attend pas le premier
+        vus = comptes(p), p.libre(AUTRE, "visiteur", JOUR)
+        suite.set()
+        for f in fini:
+            f.result(10)
+    assert vus == ((5, 0, 5), None) and comptes(p) == (5, 0, 5)
+    p.ecrire()
+    assert comptes(p) == (5, 0, 5) and etats.lire(MOI, "tours_jour")["n"] == etats.lire("", CLIENT)["n"] == 5
+
+
+@pytest.mark.parametrize("premier", ["écriture", "lecture"])
+def test_les_comptes_reviennent_avant_le_fil_suivant(etats, premier):
+    """Une écriture passe dès que l'accès aux comptes de la base est rendu : elle trouve la mémoire à jour."""
+    p, suivantes = Plafond(etats=etats), [lambda: un_tour(p, MOI, maintenant=JOUR)]
+
+    class Acces:
+        def __init__(self, verrou):
+            self.verrou = verrou
+
+        def __enter__(self):
+            self.verrou.acquire()
+
+        def __exit__(self, *_):
+            self.verrou.release()
+            if suivantes:
+                suivantes.pop()()
+
+    un_tour(Plafond(etats=etats), MOI, maintenant=JOUR)
+    p._acces = Acces(p._acces)
+    if premier == "écriture":
+        un_tour(p, MOI, maintenant=JOUR)
+    else:
+        p.charger(JOUR)
+    assert not suivantes and p._compte(MOI, "tours_jour") == etats.lire(MOI, "tours_jour")["n"] == 2 + (premier == "écriture")
+
+
+def test_un_avis_donne_pendant_une_ecriture(etats, monkeypatch):
+    """Il part avec la suivante, sans recompter le tour déjà écrit."""
+    p = Plafond(etats=etats)
+    p.compter(MOI, "visiteur", JOUR)
+    finie, suite = arreter(monkeypatch, etats, "ensemble")
+    with ThreadPoolExecutor(1) as fils:
+        ecriture = fils.submit(p.ecrire)
+        assert finie.wait(10) and donne(p, p.prevenir(MOI, "plafond"))
+        suite.set()
+        ecriture.result(10)
+    p.ecrire()
+    assert etats.lire(MOI, "tours_jour") == {"jour": "2027-01-15", "n": 1, "avis": ["plafond"]} and not p._a_garder
+
+
+def test_l_heure_du_dernier_tour_d_une_cle(etats):
+    """Deux conteneurs qui se chevauchent écrivent dans le désordre : la plus tardive reste, et avance encore ensuite."""
+    a, b, cle = Plafond(etats=etats), Plafond(etats=etats), {"id": "k1", "par_jour": None}
+    a.compter(MOI, "visiteur", JOUR + 10, cle=cle)
+    un_tour(b, MOI, maintenant=JOUR + 20, cle=cle)
+    a.ecrire()
+    assert etats.lire("", "plafond:cle:k1") == {"jour": "2027-01-15", "n": 2, "vu": JOUR + 20}
+    un_tour(a, MOI, maintenant=JOUR + 30, cle=cle)
+    assert etats.lire("", "plafond:cle:k1")["vu"] == JOUR + 30
+
+
+def test_la_base_deja_au_lendemain(etats):
+    """Un autre conteneur, à l'horloge en avance, y a compté le lendemain : la mémoire compte seule les tours de ce jour, pour la
+    personne, la clé, l'API et le client, et la base garde ses lignes. Passé minuit, elles comptent ensemble."""
+    cle, lignes = {"id": "k1", "par_jour": None}, [(MOI, "tours_jour"), ("", "plafond:cle:k1"), ("", "plafond:api"), ("", CLIENT)]
+    p, minuit = Plafond(par_personne=3, etats=etats), JOUR + 86400
+    un_tour(Plafond(etats=etats), MOI, maintenant=minuit, cle=cle)
+    avant = [etats.lire(*ligne) for ligne in lignes]
+    p.charger(JOUR)
+    for ensemble, n in ((1, 1), (2, 3)):  # un tour, puis deux d'une même écriture
+        for _ in range(ensemble):
+            assert p.libre(MOI, "visiteur", JOUR) is None
+            p.compter(MOI, "visiteur", JOUR, cle=cle)
+        p.ecrire()
+        assert [p._compte(*ligne) for ligne in lignes] == [n] * 4 and not p._a_garder
+    assert p.libre(MOI, "visiteur", JOUR) == "personne"
+    p.compter(MOI, "visiteur", JOUR, cle=cle)
+    assert p.libre(MOI, "visiteur", minuit) is None
+    p.ecrire()  # un tour d'avant minuit, gardé après : à aucun compte du lendemain
+    assert [p._compte(*ligne) for ligne in lignes] == [0] * 4 and [etats.lire(*ligne) for ligne in lignes] == avant
+    un_tour(p, MOI, maintenant=minuit, cle=cle)
+    assert [p._compte(*ligne) for ligne in lignes] == [etats.lire(*ligne)["n"] for ligne in lignes] == [2] * 4
+
+
+def test_un_seul_fil_attend_pour_ecrire(etats, monkeypatch):
+    """La base ne répond pas : un fil écrit, un second attend, les autres rendent la main ; le second écrit leurs tours."""
+    p, ouvertes = Plafond(etats=etats), []
+    finie, suite = arreter(monkeypatch, etats, "ensemble")
+    arretee = etats.ensemble
+    monkeypatch.setattr(etats, "ensemble", lambda *a, **k: ouvertes.append(a) or arretee(*a, **k))
+    with ThreadPoolExecutor(8) as fils:
+        p.compter(MOI, "visiteur", JOUR)
+        premier = fils.submit(p.ecrire)
+        assert finie.wait(10)
+        suivants = []
+        for _ in range(7):
+            p.compter(MOI, "visiteur", JOUR)
+            suivants.append(fils.submit(p.ecrire))
+        fin = time.monotonic() + 10
+        while sum(f.done() for f in suivants) < 6 and time.monotonic() < fin:
+            time.sleep(0.01)
+        rendus = sum(f.done() for f in suivants)
+        suite.set()
+        for f in (premier, *suivants):
+            f.result(10)
+    assert rendus == 6 and len(ouvertes) == 2 and etats.lire(MOI, "tours_jour")["n"] == 8
+
+
+@pytest.mark.parametrize("en_vol", ["écriture", "lecture", "purge"])
+def test_une_personne_effacee_ne_revient_pas_d_un_fil_en_vol(etats, monkeypatch, en_vol):
+    """Un fil tient encore la personne quand son effacement arrive ; la purge, elle, échoue."""
+    hier = {"jour": "2027-01-14", "n": 1}
+    for personne in (MOI, AUTRE):
+        etats.ecrire(personne, "tours_jour", hier if en_vol == "purge" else {"jour": "2027-01-15", "n": 3})
+    p = Plafond(etats=etats)
+    p.charger(JOUR)
+    if en_vol == "écriture":
+        p.compter(MOI, "visiteur", JOUR)
+    finie, suite = arreter(monkeypatch, etats, "par_prefixe" if en_vol == "lecture" else "ensemble")
+
+    def refusee():
+        arretee = etats.ensemble
+
+        @contextlib.contextmanager
+        def ensemble(*a, **k):
+            with arretee(*a, **k) as e:
+                yield e
+            raise OSError("base muette")
+
+        with monkeypatch.context() as m, pytest.raises(OSError):
+            m.setattr(etats, "ensemble", ensemble)
+            p.purger(JOUR)
+
+    faire = {"écriture": p.ecrire, "lecture": lambda: p.charger(JOUR), "purge": refusee}
+    with ThreadPoolExecutor(2) as fils:
+        fini = [fils.submit(faire[en_vol])]
+        assert finie.wait(10)
+        fini.append(fils.submit(p.effacer, MOI, lambda: etats.ecrire(MOI, "tours_jour", None) or "effacée"))
+        wait(fini[1:], timeout=0.3)
+        suite.set()
+        assert [f.result(10) for f in fini] == [None, "effacée"]
+    assert etats.lire(MOI, "tours_jour") is None and MOI not in repr(vars(p)) and AUTRE in repr(vars(p))
+
+
+def test_aucune_ecriture_entre_l_effacement_et_l_oubli(etats):
+    """Un tour qu'elle a fait avant n'est pas encore dans la base : l'écriture lancée par une autre ne l'y met pas."""
+    p, effacee, suite = Plafond(etats=etats), threading.Event(), threading.Event()
+
+    def de_la_base():
+        etats.ecrire(MOI, "tours_jour", None)
+        effacee.set()
+        suite.wait(20)
+
+    p.compter(MOI, "visiteur", JOUR)
+    with ThreadPoolExecutor(2) as fils:
+        fini = [fils.submit(p.effacer, MOI, de_la_base)]
+        assert effacee.wait(10)
+        p.compter(TIERS, "visiteur", JOUR)
+        fini.append(fils.submit(p.ecrire))
+        wait(fini[1:], timeout=0.3)
+        suite.set()
+        for f in fini:
+            f.result(10)
+    assert etats.lire(MOI, "tours_jour") is None and comptes(p) == (0, 1, 2) and etats.lire("", CLIENT)["n"] == 2
+
+
+@pytest.mark.parametrize("refus_compris", [False, True])
+def test_un_effacement_refuse(etats, refus_compris):
+    """La ligne est restée dans la base : la mémoire la connaît encore, ou l'oublie à la demande et la retrouve au tour suivant."""
+    p = Plafond(etats=etats)
+    un_tour(p, MOI, maintenant=JOUR)
+    assert donne(p, p.prevenir(MOI, "plafond"))
+
+    def muette():
+        raise OSError("base muette")
+
+    with pytest.raises(OSError):
+        p.effacer(MOI, muette, refus_compris)
+    assert comptes(p) == (0 if refus_compris else 1, 0, 1) and (p.prevenir(MOI, "plafond") is None) != refus_compris
+    un_tour(p, MOI, maintenant=JOUR)
+    assert comptes(p) == (2, 0, 2) and etats.lire(MOI, "tours_jour")["n"] == 2
 
 
 def test_une_plaquette_piegee_est_refusee():

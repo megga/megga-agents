@@ -132,6 +132,11 @@ class Debit:
         self._prevenu[personne] = maintenant
         return True
 
+    def oublier(self, personne: str) -> None:
+        """Une personne effacée : ni ses tours, ni l'heure où elle a été prévenue."""
+        self._tours.pop(personne, None)
+        self._prevenu.pop(personne, None)
+
 
 TROP_JOUR = "J'ai beaucoup échangé aujourd'hui et je dois m'arrêter là. Je reprends demain."
 # Les conversations du mois sont épuisées et l'entreprise n'a pas pris le paiement à l'usage (atelier/depassement.py).
@@ -146,7 +151,7 @@ SANS_PLAFOND = ("gestionnaire",)  # les gens du client ne sont jamais arrêtés
 # client, les plafonds notés au journal.
 TOURS_JOUR, TOURS_CLIENT, TOURS_API, TOURS_CLE = "tours_jour", "plafond:client", "plafond:api", "plafond:cle:"
 LOT_PURGE = 200  # personnes relues par transaction (Plafond.purger)
-REPRISE_AVIS_S = 600.0  # avant de redonner un avis dont l'envoi ou l'écriture a échoué (Plafond.clore)
+REPRISE_AVIS_S = 600.0  # avant de redonner un avis dont l'envoi a échoué (Plafond.clore)
 
 
 def _jour(maintenant: float | None) -> str:
@@ -176,13 +181,10 @@ class Plafond:
         self.par_role = dict(par_role or {})
         self.etats = etats
         self._jour = ""
-        self._personnes: dict[str, int] = {}
-        self._total = 0
-        self._api = 0
-        self._cles: dict[str, int] = {}
-        # Les tours comptés que la base n'a pas confirmés, {(personne, clé d'état): nombre} : les comptes ci-dessus en sont la
-        # somme avec celui de la base.
-        self._hors_base: dict[tuple[str, str], int] = {}
+        # Les tours du jour que la base compte, lus ou écrits la dernière fois, {(personne, clé d'état): nombre} ; ceux qu'elle n'a
+        # pas encore sont dans _a_garder, et un compte est la somme des deux (_compte). Sans base, ou si sa ligne est déjà au
+        # lendemain, tous sont ici.
+        self._comptes: dict[tuple[str, str], int] = {}
         # Les avis donnés ce jour-là, (personne, quoi) : la phrase qu'elle a reçue ; sans personne, le plafond noté au journal.
         self._avis: set[tuple[str, str]] = set()
         # Ceux qui ne sont pas à donner avant une heure (time.monotonic), {(jour, personne, quoi): heure} : sans fin pendant
@@ -192,18 +194,23 @@ class Plafond:
         self._a_garder: dict[tuple[str, str, str], dict] = {}
         # Les personnes dont la base porte peut-être le compte d'un jour passé (purger).
         self._perimes: set[str] = set()
-        # La boucle compte, un fil d'arrière-plan garde (garder). Jamais tenu pendant un accès à la base.
+        # La boucle compte, des fils d'arrière-plan lisent et écrivent la base. Jamais tenu pendant un accès à la base.
         self._verrou = threading.RLock()
+        # Un fil à la fois tient les comptes de la base (charger, ecrire, purger, effacer), de sa lecture à leur retour en mémoire.
+        # Pris avant _verrou, jamais par la boucle.
+        self._acces = threading.Lock()
+        self._ecriture_attend = False  # un fil attend _acces pour écrire (ecrire)
         # Posé par la porte : au démarrage du conteneur (ENVELOPPE_VIDE), puis à chaque changement (/interne/enveloppe).
         self.suspendu = False
 
     def _aujourdhui(self, maintenant: float | None) -> None:
+        """Un jour plus avancé que celui de la mémoire : les comptes et les avis repartent."""
         jour = _jour(maintenant)
         with self._verrou:
-            if jour != self._jour:
-                self._perimes.update(self._personnes)
-                self._jour, self._personnes, self._total, self._api, self._cles, self._avis = jour, {}, 0, 0, {}, set()
-                self._hors_base, self._attentes = {}, {avis: t for avis, t in self._attentes.items() if t == math.inf}
+            if jour > self._jour:
+                self._perimes.update(qui for qui, ligne in self._comptes if ligne == TOURS_JOUR)
+                self._jour, self._comptes, self._avis = jour, {}, set()
+                self._attentes = {avis: t for avis, t in self._attentes.items() if t == math.inf}
 
     def libre(self, personne: str, role: str, maintenant: float | None = None, *, cle: dict | None = None) -> str | None:
         """None si un tour est permis ; sinon « personne », « cle », « api » ou « client », le plafond atteint, ou « enveloppe »,
@@ -215,22 +222,32 @@ class Plafond:
         if role in SANS_PLAFOND and role not in self.par_role:
             return None
         self._aujourdhui(maintenant)
-        if self._personnes.get(personne, 0) >= self.par_role.get(role, self.par_personne):
+        if self._compte(personne, TOURS_JOUR) >= self.par_role.get(role, self.par_personne):
             return "personne"
         if cle is not None:
-            if cle.get("par_jour") is not None and self._cles.get(TOURS_CLE + cle["id"], 0) >= cle["par_jour"]:
+            if cle.get("par_jour") is not None and self._compte("", TOURS_CLE + cle["id"]) >= cle["par_jour"]:
                 return "cle"
-            if self.api is not None and self._api >= self.api:
+            if self.api is not None and self._compte("", TOURS_API) >= self.api:
                 return "api"
-        if role not in SANS_PLAFOND and self._total >= self.client:
+        if role not in SANS_PLAFOND and self._compte("", TOURS_CLIENT) >= self.client:
             return "client"
         return None
 
     def compter(self, personne: str, role: str, maintenant: float | None = None, *, cle: dict | None = None) -> None:
+        """Un tour de plus, en mémoire ; la base l'aura à la prochaine écriture (ecrire)."""
+        quand = time.time() if maintenant is None else maintenant
         with self._verrou:
-            self._aujourdhui(maintenant)
-            for ligne in self._lignes(personne, role, cle):
-                self._monter(*ligne)
+            self._aujourdhui(quand)
+            for qui, ligne in self._lignes(personne, role, cle):
+                if self.etats is None:
+                    self._comptes[(qui, ligne)] = self._comptes.get((qui, ligne), 0) + 1
+                else:
+                    self._attendre((self._jour, qui, ligne), {"n": 1, "vu": quand} if ligne.startswith(TOURS_CLE) else {"n": 1})
+
+    def _compte(self, personne: str, ligne: str) -> int:
+        """Les tours du jour d'une ligne : ceux de la base, et ceux qu'elle n'a pas encore."""
+        with self._verrou:
+            return self._comptes.get((personne, ligne), 0) + self._a_garder.get((self._jour, personne, ligne), {"n": 0})["n"]
 
     def _lignes(self, personne: str, role: str, cle: dict | None) -> list[tuple[str, str]]:
         """Les comptes qu'un tour fait monter : (personne, clé d'état), comme dans la base."""
@@ -239,94 +256,86 @@ class Plafond:
         par_api = [("", TOURS_API), ("", TOURS_CLE + cle["id"])] if cle is not None else []
         return [(personne, TOURS_JOUR), ("", TOURS_CLIENT), *par_api]
 
-    def _monter(self, personne: str, ligne: str, base: int | None = None, ecrits: int = 0) -> None:
-        """Un compte en mémoire : un tour de plus, ou le compte lu dans la base (`base`), où `ecrits` de nos tours viennent
-        d'entrer, plus les tours qu'elle n'a pas confirmés."""
-        hors = self._hors_base.get((personne, ligne), 0)
-        reste = self._hors_base[(personne, ligne)] = hors + 1 if base is None else max(0, hors - ecrits)
-
-        def suite(n: int) -> int:
-            return max(n - hors, base or 0) + reste
-
-        if ligne == TOURS_JOUR:
-            self._personnes[personne] = suite(self._personnes.get(personne, 0))
-        elif ligne == TOURS_CLIENT:
-            self._total = suite(self._total)
-        elif ligne == TOURS_API:
-            self._api = suite(self._api)
-        else:
-            self._cles[ligne] = suite(self._cles.get(ligne, 0))
-
     def charger(self, maintenant: float | None = None) -> None:
-        """Au démarrage : les comptes et les avis du jour, repris de la base. Rejouée plus tard (noyau/app.py), la lecture s'ajoute
-        à ce qui est compté depuis, et la mémoire garde son jour s'il est plus avancé que `maintenant`."""
+        """Au démarrage : les comptes et les avis du jour, repris de la base. Rejouée plus tard (noyau/app.py), la lecture laisse
+        ce qui est compté depuis, et la mémoire garde son jour s'il est plus avancé que `maintenant`."""
         if self.etats is None:
             return
-        lus = [*self.etats.par_prefixe(TOURS_JOUR), *self.etats.par_prefixe("plafond:")]
-        with self._verrou:
-            if _jour(maintenant) > self._jour:
+        with self._acces:
+            lus = [*self.etats.par_prefixe(TOURS_JOUR), *self.etats.par_prefixe("plafond:")]
+            with self._verrou:
                 self._aujourdhui(maintenant)
-            for personne, ligne, v in lus:
-                if v["jour"] == self._jour:
-                    self._reprendre(personne, ligne, v)
-                elif ligne == TOURS_JOUR:
-                    self._perimes.add(personne)
-
-    def garder(self, personne: str, role: str, *, cle: dict | None = None, maintenant: float | None = None) -> None:
-        """Ajoute un tour compté (compter) aux mêmes comptes dans la base. Lit et écrit la base : hors de la boucle."""
-        if self.etats is None:
-            return
-        quand = time.time() if maintenant is None else maintenant
-        with self._verrou:
-            for qui, ligne in self._lignes(personne, role, cle):
-                self._attendre((_jour(quand), qui, ligne), {"n": 1, "vu": quand} if ligne.startswith(TOURS_CLE) else {"n": 1})
-        self.ecrire()
+                for personne, ligne, v in lus:
+                    if v["jour"] == self._jour:
+                        self._reprendre(personne, ligne, v)
+                    elif ligne == TOURS_JOUR:
+                        self._perimes.add(personne)
 
     def ecrire(self) -> None:
         """Les tours et les avis que la base n'a pas encore, écrits en une transaction ; ce que la base a de plus revient en
         mémoire : deux conteneurs qui se chevauchent comptent ensemble. Ce que la base n'a pas pris part avec l'écriture
-        suivante. Lit et écrit la base : hors de la boucle."""
+        suivante. Un seul fil attend son tour d'écrire : il écrit aussi ce qui s'ajoute d'ici là, et les autres rendent la main.
+        Lit et écrit la base : hors de la boucle."""
         with self._verrou:
-            dus, self._a_garder = self._a_garder, {}
-        if not dus:
-            return
-        gardes = []
-        try:
+            if self._ecriture_attend:
+                return
+            self._ecriture_attend = True
+        with self._acces:
+            with self._verrou:
+                self._ecriture_attend, dus = False, dict(self._a_garder)
+            if not dus:
+                return
+            gardes, seuls = [], []
             with self.etats.ensemble("", verrou="plafond") as e:
                 for (jour, qui, ligne), du in dus.items():
                     etat = e.pour(qui)
                     avant = etat.lire(ligne) or {"jour": ""}
-                    if avant["jour"] > jour:  # un tour d'avant minuit, gardé après un tour du lendemain
+                    if avant["jour"] > jour:  # la base est déjà au lendemain : elle garde sa ligne, la mémoire compte seule
+                        seuls.append((jour, qui, ligne, du["n"]))
                         continue
                     compte = _ensemble(avant, du) if avant["jour"] == jour else du
                     etat.ecrire(ligne, {"jour": jour, "n": compte["n"], **({"vu": compte["vu"]} if compte["vu"] else {}),
                                         **({"avis": sorted(compte["avis"])} if compte["avis"] else {})})
-                    gardes.append((jour, qui, ligne, compte, du["n"]))
-        except Exception:
+                    gardes.append((jour, qui, ligne, compte))
             with self._verrou:
-                for ligne, du in dus.items():
-                    self._attendre(ligne, du)
-            raise
-        with self._verrou:
-            for jour, qui, ligne, compte, ecrits in gardes:
-                if jour == self._jour:
-                    self._reprendre(qui, ligne, compte, ecrits)
-                elif ligne == TOURS_JOUR:
-                    self._perimes.add(qui)
+                for cle, du in dus.items():
+                    reste = self._a_garder.pop(cle)
+                    if reste is not du:  # un tour ou un avis s'y est ajouté pendant la transaction (_attendre)
+                        self._a_garder[cle] = {**reste, "n": reste["n"] - du["n"]}
+                for jour, qui, ligne, n in seuls:
+                    if jour == self._jour:
+                        self._comptes[(qui, ligne)] = self._comptes.get((qui, ligne), 0) + n
+                for jour, qui, ligne, compte in gardes:
+                    if jour == self._jour:
+                        self._reprendre(qui, ligne, compte)
+                    elif ligne == TOURS_JOUR:
+                        self._perimes.add(qui)
 
     def _attendre(self, ligne: tuple[str, str, str], du: dict) -> None:
         self._a_garder[ligne] = _ensemble(self._a_garder.get(ligne, {}), du)
 
-    def _reprendre(self, personne: str, ligne: str, compte: dict, ecrits: int = 0) -> None:
+    def _reprendre(self, personne: str, ligne: str, compte: dict) -> None:
         """Un compte de la base et ses avis, remis en mémoire."""
-        self._monter(personne, ligne, compte["n"], ecrits)
+        self._comptes[(personne, ligne)] = compte["n"]
         self._avis.update((personne, quoi) for quoi in compte.get("avis", ()))
 
-    def oublier(self, personne: str) -> None:
-        """Une personne effacée : ni son compte, ni son avis, ni un tour à garder ne restent en mémoire."""
+    def effacer(self, personne: str, de_la_base, refus_compris: bool = False):
+        """Efface une personne par `de_la_base` (dont le résultat est rendu), puis de la mémoire : son compte, ses avis et ses tours à
+        garder. Aucune écriture des comptes ne passe entre les deux. Si la base refuse, la mémoire garde tout, sauf `refus_compris`.
+        Hors de la boucle."""
+        with self._acces:
+            try:
+                rendu = de_la_base()
+            except Exception:
+                if refus_compris:
+                    self._oublier(personne)
+                raise
+            self._oublier(personne)
+            return rendu
+
+    def _oublier(self, personne: str) -> None:
         with self._verrou:
-            self._personnes.pop(personne, None)
-            self._hors_base.pop((personne, TOURS_JOUR), None)
+            self._comptes.pop((personne, TOURS_JOUR), None)
             self._avis = {avis for avis in self._avis if avis[0] != personne}
             self._attentes = {avis: t for avis, t in self._attentes.items() if avis[1] != personne}
             self._perimes.discard(personne)
@@ -337,24 +346,25 @@ class Plafond:
         des clés se récrivent. Un lot que la base refuse se rejoue au passage suivant."""
         if self.etats is None:
             return
-        with self._verrou:
-            jour = max(_jour(maintenant), self._jour)  # minuit a pu passer depuis l'heure de l'appelant
-            perimes = sorted({*self._perimes, *(self._personnes if self._jour < jour else ())})
-        for i in range(0, len(perimes), LOT_PURGE):
-            lot = perimes[i:i + LOT_PURGE]
+        with self._acces:
             with self._verrou:
-                self._perimes.difference_update(lot)
-            try:
-                with self.etats.ensemble("", verrou="plafond") as e:
-                    for personne in lot:
-                        etat = e.pour(personne)
-                        compte = etat.lire(TOURS_JOUR)
-                        if compte is not None and compte["jour"] < jour:
-                            etat.ecrire(TOURS_JOUR, None)
-            except Exception:
+                self._aujourdhui(maintenant)
+                jour, perimes = self._jour, sorted(self._perimes)
+            for i in range(0, len(perimes), LOT_PURGE):
+                lot = perimes[i:i + LOT_PURGE]
                 with self._verrou:
-                    self._perimes.update(lot)
-                raise
+                    self._perimes.difference_update(lot)
+                try:
+                    with self.etats.ensemble("", verrou="plafond") as e:
+                        for personne in lot:
+                            etat = e.pour(personne)
+                            compte = etat.lire(TOURS_JOUR)
+                            if compte is not None and compte["jour"] < jour:
+                                etat.ecrire(TOURS_JOUR, None)
+                except Exception:
+                    with self._verrou:
+                        self._perimes.update(lot)
+                    raise
 
     def prevenir(self, personne: str, phrase: str) -> tuple[str, str, str] | None:
         """L'avis à donner à cette personne (« plafond » ou « enveloppe », la phrase), puis à clore ; None si elle l'a déjà reçu
@@ -362,7 +372,7 @@ class Plafond:
         return self._reserver(personne, phrase)
 
     def signaler(self, quoi: str) -> tuple[str, str, str] | None:
-        """De même pour la ligne du journal : une par jour et par plafond (ce que rend libre)."""
+        """De même pour la ligne du journal : une par jour et par plafond (ce que rend libre), réservée jusqu'à son écriture."""
         return self._reserver("", quoi)
 
     def _reserver(self, personne: str, quoi: str) -> tuple[str, str, str] | None:

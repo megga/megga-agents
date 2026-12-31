@@ -432,6 +432,16 @@ class Visiteurs:
             e = {**e, "jour": self.aujourdhui(), "contacts": 0, "questions": 0}
         return e
 
+    async def _noter_au_courtier(self, numero: str, cle: str, entree: dict, nombre: int, sauf: str = "") -> None:
+        """Une entrée de plus à ce que le courtier garde sept jours, `nombre` au plus, à la place de celle de `sauf` : lu et écrit d'un
+        seul geste (Etats.ensemble), une personne effacée entre-temps n'y revient pas."""
+        def noter() -> None:
+            with self.s.etats.ensemble(numero, verrou=cle) as e:
+                recentes = [x for x in e.lire(cle) or [] if time.time() - x["quand"] < 7 * JOUR and not (sauf and x["personne"] == sauf)]
+                e.ecrire(cle, [*recentes, {**entree, "quand": time.time()}][-nombre:])
+
+        await asyncio.to_thread(noter)
+
     async def garder_etat(self, personne: str, e: dict) -> None:
         await asyncio.to_thread(self.s.etats.ecrire, personne, "visiteur", e)
 
@@ -1129,10 +1139,8 @@ class Visiteurs:
             e["transmis"] = time.time()
             notee = await self.noter_recherche(personne, contact, e) if contact["profil"] in ("acheteur", "locataire") else False
             await self.garder_etat(personne, e)
-            recents = [c for c in await asyncio.to_thread(s.etats.lire, numero, "contacts_visiteurs") or [] if time.time() - c["quand"] < 7 * JOUR]
-            recents = [c for c in recents if c["personne"] != personne]
-            await asyncio.to_thread(s.etats.ecrire, numero, "contacts_visiteurs",
-                                    [*recents, {"personne": personne, "nom": contact["nom"], "profil": contact["profil"], "quand": time.time()}][-20:])
+            await self._noter_au_courtier(numero, "contacts_visiteurs", {"personne": personne, "nom": contact["nom"], "profil": contact["profil"]}, 20,
+                                          sauf=personne)
             suivi = (" Sa recherche est notée : le courtier sera prévenu dès qu'un bien y répond ; tu peux le lui dire." if notee else "")
             if etat == "libre":
                 return "Fiche envoyée au courtier. Confirme-lui en une phrase que c'est fait : le courtier a sa recherche et revient vers elle personnellement." + suivi
@@ -2076,8 +2084,9 @@ class Visiteurs:
         d = lire_demande(corps)
         if d is None:
             raise ValueError("demande illisible")
-        # Le site qui réessaie (délai dépassé, réseau) n'envoie pas deux fois la même demande au courtier.
-        cle = "|".join([d["email"].lower(), d["chemin"], d["recue"]])
+        # Le site qui réessaie (délai dépassé, réseau) n'envoie pas deux fois la même demande au courtier : elle se reconnaît à une
+        # empreinte, sans l'e-mail du visiteur.
+        cle = hashlib.sha256("|".join([d["email"].lower(), d["chemin"], d["recue"]]).encode()).hexdigest()
         vues = [x for x in await asyncio.to_thread(s.etats.lire, "_site", "demandes_vues") or [] if time.time() - x[1] < JOUR]
         if any(x[0] == cle for x in vues):
             return 0
@@ -2123,9 +2132,7 @@ class Visiteurs:
             await self.reseau.ecrire(numero, [{"texte": infos}, {"texte": reponse}], "demande",
                                      [f"information sur {court(etiquette, 180)}" if etiquette else "information depuis le site",
                                       d["nom"], ", ".join(x for x in (d["email"], d["telephone"]) if x) or "non indiqué"])
-            recentes = [x for x in await asyncio.to_thread(s.etats.lire, numero, "demandes_site") or [] if time.time() - x["quand"] < 7 * JOUR]
-            await asyncio.to_thread(s.etats.ecrire, numero, "demandes_site", [*recentes, {k: d[k] for k in ("nom", "email", "telephone", "langue")}
-                                                                             | {"bien": etiquette, "quand": time.time()}][-5:])
+            await self._noter_au_courtier(numero, "demandes_site", {k: d[k] for k in ("nom", "email", "telephone", "langue")} | {"bien": etiquette}, 5)
         return len(pour)
 
     def reponse_par_defaut(self, d: dict, bien: dict | None, signataire: str) -> str:

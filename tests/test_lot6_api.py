@@ -5,6 +5,7 @@ import contextlib
 import hashlib
 import json
 import os
+import threading
 import time
 
 import httpx
@@ -16,7 +17,7 @@ from atelier import routes_cles
 from atelier.app import creer as creer_atelier
 from atelier.porte import ATTENTE_CLES, Porte, PorteErreur
 from noyau import api, cles, config as configuration, pilotage, stockage, suivi
-from noyau import app as module_app
+from noyau import tour as module_tour
 from noyau.app import creer
 from noyau.garde import Debit
 from noyau.rappels import outils as outils_rappels
@@ -302,15 +303,18 @@ def test_l_agent_demarre_sans_ses_comptes(sqlite, monkeypatch):
 
 @pytest.mark.parametrize("ratees", [0, 4])
 def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatch, ratees):
-    """En arrière-plan, aux délais de RELECTURE_COMPTES_S, le dernier répété ; jamais quand le démarrage l'a réussie."""
+    """En arrière-plan et hors de la boucle, aux délais de REPRISES_S, le dernier répété ; jamais quand le démarrage l'a réussie.
+    Réussie, elle efface les lignes des jours passés sans attendre les rappels."""
     _, _, _, app = agent_api(sqlite)
-    p, delais, lectures, sleep = app.state.conversations.plafond, [], [], asyncio.sleep
-    monkeypatch.setattr(module_app, "RELECTURE_COMPTES_S", (0.001, 0.002))
+    p, delais, lectures, fils, sleep = app.state.conversations.plafond, [], [], set(), asyncio.sleep
+    monkeypatch.setattr(module_tour, "REPRISES_S", (0.001, 0.002))
     p.etats.ecrire("+41790000001", "tours_jour", {"jour": time.strftime("%Y-%m-%d", time.gmtime()), "n": 3})
+    p.etats.ecrire("+41790000002", "tours_jour", {"jour": "2026-01-01", "n": 3})
     par_prefixe = p.etats.par_prefixe
 
     def lire(prefixe):
         lectures.append(prefixe)
+        fils.add(threading.current_thread())
         if len(lectures) <= ratees:
             raise OSError("base muette")
         return par_prefixe(prefixe)
@@ -322,7 +326,7 @@ def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatc
 
     async def demarrer():
         async with app.router.lifespan_context(app):
-            while "+41790000001" not in p._personnes:
+            while not p._compte("+41790000001", "tours_jour") or app.state.conversations.reprises:
                 await sleep(0.01)
             await sleep(0.05)
 
@@ -330,26 +334,70 @@ def test_la_lecture_des_comptes_se_rejoue_jusqu_a_la_reussite(sqlite, monkeypatc
     monkeypatch.setattr(asyncio, "sleep", dormir)
     asyncio.run(asyncio.wait_for(demarrer(), 20))
     assert delais == [0.001, 0.002, 0.002, 0.002][:ratees] and lectures == ["tours_jour"] * (ratees + 1) + ["plafond:"]
+    assert (p.etats.lire("+41790000002", "tours_jour") is None) == bool(ratees) and threading.main_thread() not in fils
 
 
-def test_la_relecture_des_comptes_s_arrete_avec_le_noyau(sqlite, monkeypatch):
+def test_la_purge_d_apres_une_lecture_rejouee_se_rejoue_seule(sqlite, monkeypatch, caplog):
+    """La base rend les comptes, puis refuse deux fois la purge : la lecture ne se refait pas, et le journal du conteneur dit laquelle
+    a échoué."""
     _, _, _, app = agent_api(sqlite)
-    monkeypatch.setattr(module_app, "RELECTURE_COMPTES_S", (3600.0,))
+    c = app.state.conversations
+    p, lectures, purges, par_prefixe, purger = c.plafond, [], [], c.plafond.etats.par_prefixe, c.plafond.purger
+    monkeypatch.setattr(module_tour, "REPRISES_S", (0.001,))
+    p.etats.ecrire("+41790000002", "tours_jour", {"jour": "2026-01-01", "n": 3})
+
+    def lire(prefixe):
+        lectures.append(prefixe)
+        if len(lectures) == 1:
+            raise OSError("base muette")
+        return par_prefixe(prefixe)
+
+    def effacer(*a):
+        purges.append(a)
+        if len(purges) <= 2:
+            raise OSError("base muette")
+        return purger(*a)
+
+    async def demarrer():
+        async with app.router.lifespan_context(app):
+            while len(purges) < 3 or c.reprises:
+                await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(p.etats, "par_prefixe", lire)
+    monkeypatch.setattr(p, "purger", effacer)
+    asyncio.run(asyncio.wait_for(demarrer(), 20))
+    assert lectures == ["tours_jour"] * 2 + ["plafond:"] and len(purges) == 3 and p.etats.lire("+41790000002", "tours_jour") is None
+    assert [r.getMessage() for r in caplog.records if "OSError" in r.getMessage()] == \
+        ["comptes du jour non lus : OSError"] + ["comptes des jours passés non effacés : OSError"] * 2
+
+
+@pytest.mark.parametrize("quoi", ["comptes", "journal", "journal pendant l'arrêt"])
+def test_une_reprise_s_arrete_avec_le_noyau(sqlite, monkeypatch, quoi):
+    """L'arrêt n'attend pas l'heure d'une reprise, celle qu'une ligne refusée pendant l'arrêt a lancée comprise."""
+    _, _, _, app = agent_api(sqlite)
+    c, retenue = app.state.conversations, threading.Event()
+    monkeypatch.setattr(module_tour, "REPRISES_S", (3600.0,))
 
     def muette(*_):
+        if quoi == "journal pendant l'arrêt":
+            retenue.wait(10)
         raise OSError("base muette")
-
-    def relectures():
-        return [t for t in asyncio.all_tasks() if "relire_les_comptes" in repr(t)]
 
     async def vivre():
         async with app.router.lifespan_context(app):
-            en_marche = len(relectures())
+            if quoi != "comptes":
+                c.noter_plafond("client")
+            if quoi == "journal pendant l'arrêt":
+                asyncio.get_running_loop().call_later(0.05, retenue.set)
+            else:
+                while not c.reprises:
+                    await asyncio.sleep(0.01)
         await asyncio.sleep(0)
-        return en_marche, len(relectures())
+        await asyncio.sleep(0)
+        return len(c.reprises), len(c.taches)
 
-    monkeypatch.setattr(app.state.conversations.plafond.etats, "par_prefixe", muette)
-    assert asyncio.run(asyncio.wait_for(vivre(), 20)) == (1, 0)
+    monkeypatch.setattr(*((c.plafond.etats, "par_prefixe") if quoi == "comptes" else (c.journal, "noter")), muette)
+    assert asyncio.run(asyncio.wait_for(vivre(), 20)) == (0, 0)
 
 
 def test_le_debit_libre_et_attente():

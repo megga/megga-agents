@@ -190,11 +190,16 @@ def moteur(url: str) -> Engine:
 def message(e: BaseException, longueur: int = 200) -> str:
     """Le texte d'une erreur pour un journal. Une erreur de la base ne dit que son type et sa contrainte : son texte cite
     des valeurs (le DETAIL de Postgres, « Key (personne)=(+41...) already exists »), que hide_parameters ne couvre pas."""
-    if isinstance(e, DBAPIError):
-        orig = getattr(e, "orig", None)
-        contrainte = getattr(getattr(orig, "diag", None), "constraint_name", None)
-        return f"{type(e).__name__} ({type(orig).__name__}{', ' + contrainte if contrainte else ''})"
-    return str(e)[:longueur]
+    return genre(e) if isinstance(e, DBAPIError) else str(e)[:longueur]
+
+
+def genre(e: BaseException) -> str:
+    """Le type d'une erreur, jamais son texte ; celui du pilote et la contrainte pour une erreur de la base."""
+    if not isinstance(e, DBAPIError):
+        return type(e).__name__
+    orig = getattr(e, "orig", None)
+    contrainte = getattr(getattr(orig, "diag", None), "constraint_name", None)
+    return f"{type(e).__name__} ({type(orig).__name__}{', ' + contrainte if contrainte else ''})"
 
 
 # Les attentes du verrou d'écriture de SQLite, en secondes, quand un banc ou un essai les relève (une liste) ; None sinon.
@@ -336,6 +341,21 @@ def base_agno(url: str):
     from agno.db.postgres import PostgresDb
 
     return PostgresDb(db_engine=e)
+
+
+def oublier_en_memoire(url: str, personne: str, base=None) -> None:
+    """Après l'effacement d'une personne : ce que ce processus garde de ses lignes. Les requêtes déjà préparées portent les valeurs
+    de leur premier emploi ; la base d'Agno (`base`), les tours qu'elle a relus, par session (« <personne> » ou « <personne>:<heure> »)."""
+    if base is not None:
+        relus = base._run_object_cache
+        for session in list(relus._per_session):
+            if session == personne or session.startswith(f"{personne}:"):
+                relus.drop_session(session)
+    while True:
+        try:
+            return moteur(url).clear_compiled_cache()
+        except RuntimeError:  # un autre fil y ajoute une requête
+            continue
 
 
 # Les marques de l'export, pour ce que le JSON n'écrit pas : {"$t": genre, "v": valeur}. Un JSON de la base qui a lui-même
@@ -1376,14 +1396,14 @@ class Bloques:
         )
 
     def bloquer(self, personne: str, par: str = "", quand: float | None = None, nom: str = "") -> bool:
-        """Faux s'il l'était déjà (son nom est alors mis à jour, s'il en est donné un)."""
-        t = self._t
+        """Faux s'il l'était déjà : son heure avance alors, et son nom est mis à jour s'il en est donné un."""
+        t, quand = self._t, quand or time.time()
         with ecriture(self._e) as c:
-            if c.execute(select(t.c.personne).where(t.c.personne == personne)).first() is not None:
-                if nom:
-                    c.execute(update(t).where(t.c.personne == personne).values(nom=nom[:120]))
+            depuis = c.execute(select(t.c.quand).where(t.c.personne == personne)).scalar()
+            if depuis is not None:
+                c.execute(update(t).where(t.c.personne == personne).values(quand=max(depuis, quand), **({"nom": nom[:120]} if nom else {})))
                 return False
-            c.execute(insert(t).values(personne=personne, quand=quand or time.time(), par=par, nom=nom[:120]))
+            c.execute(insert(t).values(personne=personne, quand=quand, par=par, nom=nom[:120]))
             return True
 
     def debloquer(self, personne: str) -> bool:
@@ -1424,15 +1444,15 @@ class Partenaires:
         )
 
     def inscrire(self, personne: str, nom: str = "", par: str = "", quand: float | None = None, famille: str = "", agence: str = "") -> bool:
-        """Faux s'il l'était déjà (son nom, sa famille et son agence sont alors mis à jour)."""
-        t = self._t
+        """Faux s'il l'était déjà : son heure avance alors, et son nom, sa famille et son agence sont mis à jour."""
+        t, quand = self._t, quand or time.time()
         with ecriture(self._e) as c:
-            if c.execute(select(t.c.personne).where(t.c.personne == personne)).first() is not None:
+            depuis = c.execute(select(t.c.ajoute).where(t.c.personne == personne)).scalar()
+            if depuis is not None:
                 champs = {k: v for k, v in {"nom": nom[:120], "famille": famille[:60], "agence": agence[:120]}.items() if v}
-                if champs:
-                    c.execute(update(t).where(t.c.personne == personne).values(**champs))
+                c.execute(update(t).where(t.c.personne == personne).values(ajoute=max(depuis, quand), **champs))
                 return False
-            c.execute(insert(t).values(personne=personne, nom=nom[:120], ajoute=quand or time.time(), par=par, famille=famille[:60],
+            c.execute(insert(t).values(personne=personne, nom=nom[:120], ajoute=quand, par=par, famille=famille[:60],
                                        agence=agence[:120], regle=""))
             return True
 

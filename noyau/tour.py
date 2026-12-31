@@ -22,12 +22,15 @@ import contextlib
 import contextvars
 import functools
 import hashlib
+import inspect
+import itertools
 import logging
 import re
 import time
 import uuid
 from dataclasses import dataclass, field
 
+from .stockage import genre as _genre
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import accueil as accueils
 from . import panneau, phrases
@@ -46,6 +49,8 @@ log = logging.getLogger("megga")
 # la réponse depuis ce même envoi (un vocal à dire y compris).
 LENT_LECTURE = 30
 LENT_REPONSE = 120
+# Avant chaque reprise d'une lecture ou d'une écriture que la base a refusée (Conversations.insister) ; le dernier délai se répète.
+REPRISES_S = (5.0, 15.0, 60.0, 600.0)
 EXCUSE = phrases.EXCUSE[0]
 NON_COMPRIS = phrases.NON_COMPRIS[0]
 REGARD = "\U0001F440"
@@ -209,6 +214,8 @@ class Conversations(Envois, Autour):
         # Un verrou par personne, tant qu'un tour la concerne ; oublié ensuite (_a_son_tour).
         self._verrous: dict[str, list] = {}
         self.taches: set[asyncio.Task] = set()
+        # Ce qui se rejoue jusqu'à la réussite (insister) : hors de `taches`, un arrêt ne l'attend pas.
+        self.reprises: set[asyncio.Task] = set()
         # Les réponses en route vers le fil, et leur personne : _vu les attend avant de le relire.
         self._au_fil: dict[asyncio.Task, str] = {}
         # La boîte durable des messages reçus (stockage.Vus, ou app.Deja sans base) : posée par l'application.
@@ -685,10 +692,9 @@ class Conversations(Envois, Autour):
 
     def _compter_tour(self, personne: str, role: str, cle: dict | None = None) -> None:
         """Un tour de plus aux plafonds du jour : en mémoire tout de suite, dans la base en arrière-plan."""
-        maintenant = time.time()
-        self.plafond.compter(personne, role, maintenant, cle=cle)
+        self.plafond.compter(personne, role, cle=cle)
         if self.plafond.etats is not None:
-            self._plus_tard(functools.partial(self.plafond.garder, personne, role, cle=cle, maintenant=maintenant))
+            self._plus_tard(self.plafond.ecrire)
 
     def noter_plafond(self, atteint: str) -> None:
         """Le plafond du jour atteint (« personne », « cle », « api » ou « client ») : au journal, une fois par jour, sans
@@ -698,18 +704,15 @@ class Conversations(Envois, Autour):
             return
         if (avis := self.plafond.signaler(atteint)) is not None:
             log.warning("plafond du jour atteint (%s, %s)", atteint, self.conf.id)
-            self._plus_tard(self._noter_signal, avis, atteint, time.time())
+            self._lancer(self.tenir("plafond du jour non noté", self._noter_signal, avis, atteint, time.time()))
 
     def _noter_signal(self, avis: tuple[str, str, str], atteint: str, quand: float) -> None:
-        """La ligne du journal, en arrière-plan ; l'avis n'est gardé qu'une fois la ligne écrite."""
-        ecrite = False
-        try:
-            if self.journal is not None:
-                self.journal.noter("plafond", 1, atteint, quand)
-            ecrite = True
-        finally:
-            self.plafond.clore(avis, ecrite)
-        self.plafond.ecrire()
+        """La ligne du journal ; l'avis n'est gardé qu'une fois la ligne écrite."""
+        if self.journal is not None:
+            self.journal.noter("plafond", 1, atteint, quand)
+        self.plafond.clore(avis, True)
+        with contextlib.suppress(Exception):  # refusé, il part avec l'écriture suivante des comptes
+            self.plafond.ecrire()
 
     def entendu(self, personne: str) -> str:
         """Le dernier message de cette personne, tel qu'elle l'a écrit ou dit."""
@@ -867,6 +870,33 @@ class Conversations(Envois, Autour):
     def _plus_tard(self, f, *args) -> asyncio.Task:
         """Une écriture de suivi, en arrière-plan : jamais sur le chemin d'une réponse, jamais en échec visible."""
         return self._lancer(self._sans_echec(asyncio.to_thread(f, *args)))
+
+    async def essayer(self, echec: str, f, *args) -> bool:
+        """`f(*args)`, hors de la boucle si elle n'est pas asynchrone ; faux si elle lève : `echec` et le genre de l'erreur au journal
+        du conteneur, jamais son texte."""
+        try:
+            await (f(*args) if inspect.iscoroutinefunction(f) else asyncio.to_thread(f, *args))
+            return True
+        except Exception as e:
+            log.warning("%s : %s", echec, _genre(e))
+            return False
+
+    def insister(self, echec: str, f, *args) -> None:
+        """Rejoue `f(*args)` en arrière-plan, aux délais de REPRISES_S, jusqu'à la réussite. Un arrêt l'annule."""
+        async def reprendre() -> None:
+            for delai in itertools.chain(REPRISES_S, itertools.repeat(REPRISES_S[-1])):
+                await asyncio.sleep(delai)
+                if await self.essayer(echec, f, *args):
+                    return
+
+        t = asyncio.create_task(reprendre())
+        self.reprises.add(t)
+        t.add_done_callback(self.reprises.discard)
+
+    async def tenir(self, echec: str, f, *args) -> None:
+        """`f(*args)` tout de suite, puis en arrière-plan tant que la base la refuse (insister)."""
+        if not await self.essayer(echec, f, *args):
+            self.insister(echec, f, *args)
 
     # L'heure est prise ici, pas à l'écriture : en arrière-plan, l'ordre du fil resterait sinon au hasard.
 
