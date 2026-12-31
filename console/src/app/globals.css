@@ -1080,7 +1080,9 @@
 /* align-items et min-height : .ag-act et .ag-liste d'Argent (admin.css, sans portée) ne débordent pas dans la fiche. */
 .logiciel-clone .ag-act { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .logiciel-clone .ag-act button { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; text-align: left; }
-.logiciel-clone .ag-act button:hover { background: var(--c-survol); }
+@media (hover: hover) and (pointer: fine) {
+  .logiciel-clone .ag-act button:hover, .logiciel-clone .ag-liste button:hover { background: var(--c-survol); }
+}
 .logiciel-clone .ag-act svg { color: var(--c-texte-2); }
 .logiciel-clone .ag-act .libelle { flex: 1; }
 .logiciel-clone .ag-act .val { color: var(--c-texte-2); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
@@ -1089,7 +1091,6 @@
 .logiciel-clone .ag-pastille { display: block; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--t); }
 .logiciel-clone .ag-liste { display: flex; flex-direction: column; gap: 2px; min-height: 0; margin: 2px 0 8px; padding: 6px; border-radius: 14px; background: var(--c-creux); }
 .logiciel-clone .ag-liste button { height: 40px; padding: 0 10px; gap: 10px; font-weight: 400; }
-.logiciel-clone .ag-liste button:hover { background: var(--c-survol); }
 .logiciel-clone .ag-nouveau { display: flex; gap: 6px; align-items: center; padding-top: 4px; }
 .logiciel-clone .ag-nouveau input { flex: 1; min-width: 0; height: 38px; border: 0; border-radius: 10px; background: var(--c-carte); padding: 0 12px; color: var(--c-texte); font: 400 14px var(--font-poppins), sans-serif; outline: none; }
 .logiciel-clone .ag-act .ag-nouveau button { width: auto; height: 36px; padding: 0 12px; border-radius: 10px; background: var(--c-accent); color: #ffffff; font-weight: 500; flex: none; }
@@ -1108,8 +1109,8 @@
 /* La voix (la toile, .f-voix) : les voix, la vitesse, la langue. Un seul aplat de couleur, la voix choisie ; la jauge et la
    langue choisie sont en gris plein. La fiche reste le seul défilement. */
 /* La fiche du clone, sous la pastille de l'en-tête : quand les voix la font défiler, ses lignes passent derrière une bande. */
+.logiciel-clone .ag-fiche:has(.ag-voix):not(:has(> .ag-qui)) { --h: calc(var(--bh, 48px) + 12px); scroll-padding-top: var(--h); }
 .logiciel-clone .ag-fiche:has(.ag-voix):not(:has(> .ag-qui))::before {
-  --h: calc(var(--bh, 48px) + 12px);
   content: ""; position: sticky; z-index: 1; top: calc(-1 * var(--h)); flex: none; height: var(--h); margin: calc(-1 * var(--h)) -12px -2px; background: var(--c-carte);
 }
 .logiciel-clone .ag-voix { gap: 4px; }
@@ -1137,7 +1138,8 @@
 @media (pointer: coarse) {
   .logiciel-clone .ag-act .ag-voix button { min-height: 44px; }
 }
-.logiciel-clone .ag-souci { margin: 4px 12px 0; font-size: 13.5px; line-height: 20px; color: var(--c-rouge-texte); }
+/* Collé au bas visible de la fiche. sticky compte dans son padding : le bas et les marges le reprennent, l'aplat va à ses bords. */
+.logiciel-clone .ag-souci { position: sticky; z-index: 1; bottom: -16px; margin: 1px -12px -16px; padding: 3px 24px 16px; background: var(--c-carte); font-size: 13.5px; line-height: 20px; color: var(--c-rouge-texte); }
 .logiciel-clone .ag-fiche :is(button, input, label):focus-visible { outline: 1px solid var(--c-accent); outline-offset: 2px; }
 .logiciel-clone .ag-fiche .ag-nouveau input:focus-visible { outline: none; }
 @container (width < 700px) {

@@ -23,7 +23,7 @@ function reveler(panneau: HTMLElement) {
   const ici = f.scrollTop;
   const debut = f.getBoundingClientRect().top - ici;
   const haut = (panneau.previousElementSibling ?? panneau).getBoundingClientRect().top - debut - reserve;
-  const cible = defilementVers({ ici, vue: f.clientHeight, haut, bas: panneau.getBoundingClientRect().bottom - debut + 16 });
+  const cible = defilementVers({ ici, vue: f.clientHeight - (parseFloat(f.style.scrollPaddingBottom) || 0), haut, bas: panneau.getBoundingClientRect().bottom - debut + 16 });
   if (Math.abs(cible - ici) >= 1) f.scrollTo({ top: cible, behavior: reduit() ? "auto" : "smooth" });
 }
 

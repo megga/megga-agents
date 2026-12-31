@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Confirmer } from "@/app/clone/(logiciel)/gestes";
 import { type AgentVu, COULEURS, couleurDe, specialiteDe } from "@/lib/clone-agents";
 import { MASCOTTES } from "@/lib/clone-premiers-pas";
@@ -100,6 +100,17 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
     // Ouverte sur son nom : le champ a déjà le focus (autoFocus), il le garde.
     if (!fiche.current?.contains(document.activeElement)) fiche.current?.focus({ preventScroll: true });
   }, []);
+  // Le message tient au bas de la fiche (.ag-souci) : ses défilements le comptent, et il ne couvre pas ce qui a le focus.
+  useLayoutEffect(() => {
+    const f = fiche.current;
+    if (!f) return;
+    const message = f.querySelector<HTMLElement>(".ag-souci");
+    f.style.scrollPaddingBottom = message ? `${message.offsetHeight}px` : "";
+    const vise = message && f.querySelector(":focus");
+    if (!vise) return;
+    const [v, m] = [vise.getBoundingClientRect(), message.getBoundingClientRect()];
+    if (v.bottom > m.top && v.top < m.bottom) vise.scrollIntoView({ block: "nearest" });
+  }, [souci]);
 
   // La fiche se referme en sens inverse : elle remonte, se resserre, puis redevient la pastille.
   const fermerDoux = () => {

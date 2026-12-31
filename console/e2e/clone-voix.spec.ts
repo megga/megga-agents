@@ -17,6 +17,8 @@ const FAUX = "http://127.0.0.1:8788";
 const COURRIEL = `verif-voix-${Date.now()}@exemple.fr`;
 const MOT_DE_PASSE = "un-mot-de-passe-de-verification-voix";
 const CAPTURES = process.env.CAPTURES;
+const ORDINATEUR = { width: 1280, height: 900 };
+const TELEPHONE = { width: 402, height: 691 };
 
 async function codeRecu(): Promise<string> {
   for (let i = 0; i < 40; i++) {
@@ -58,9 +60,46 @@ const nommee = (voix: Locator, nom: string) => voix.getByRole("radio").filter({ 
 /** Le rang de la voix cochée dans la liste. */
 const rangCoche = (voix: Locator) => voix.getByRole("radio").evaluateAll((l) => l.findIndex((b) => b.getAttribute("aria-checked") === "true"));
 
+/**
+ * Un refus de la porte, sur ordinateur puis au téléphone, où l'écran reste : elle reçoit une voix qu'elle ne connaît pas. Le
+ * choix se voit, la voix d'avant revient, et la fiche le dit sans qu'on la fasse défiler.
+ */
+async function refuser(page: Page, f: Awaited<ReturnType<typeof ouvrirFiche>>, refusee: string, avant: string) {
+  for (const taille of [ORDINATEUR, TELEPHONE]) {
+    await page.setViewportSize(taille);
+    let laisser = () => {};
+    const retenue = new Promise<void>((ok) => (laisser = ok));
+    await page.route(/\/api\/clone\/agents\/\d+$/, async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      await retenue;
+      await route.continue({ postData: JSON.stringify({ voix: { cle: "inconnue" } }) });
+    });
+    await regler(
+      page,
+      async () => {
+        await nommee(f.voix, refusee).click();
+        await expect(f.ligne).toContainText(refusee);
+        laisser();
+      },
+      400,
+    );
+    await expect(f.ligne).toContainText(avant);
+    const souci = f.fiche.locator(".ag-souci");
+    await expect(souci).toHaveText("Un souci est survenu. Réessayez.");
+    await page.unroute(/\/api\/clone\/agents\/\d+$/);
+    // La fiche a encore de quoi défiler : le message n'y est en entier que s'il tient à son bas visible.
+    expect(await f.fiche.evaluate((e) => e.scrollHeight - e.clientHeight - e.scrollTop)).toBeGreaterThan(20);
+    const [m, c] = [(await souci.boundingBox())!, (await f.fiche.boundingBox())!];
+    expect(m.x).toBeGreaterThanOrEqual(c.x - 0.5);
+    expect(m.x + m.width).toBeLessThanOrEqual(c.x + c.width + 0.5);
+    expect(m.y).toBeGreaterThanOrEqual(c.y);
+    expect(m.y + m.height).toBeLessThanOrEqual(c.y + c.height + 0.5);
+  }
+}
+
 test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ page }) => {
   test.setTimeout(8 * 60_000);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize(ORDINATEUR);
   const image = async (nom: string) => {
     if (CAPTURES) await page.screenshot({ path: `${CAPTURES}/${nom}.png` });
   };
@@ -237,28 +276,9 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   await f.ligne.click();
   await expect(f.vitesse).toHaveAttribute("aria-valuetext", "×0,8");
 
-  // Un refus de la porte : elle reçoit une voix qu'elle ne connaît pas. Le choix se voit, puis la voix d'avant revient, et la
-  // fiche le dit.
-  const refusee = noms[(depart + 1) % noms.length];
-  let laisser = () => {};
-  const retenue = new Promise<void>((ok) => (laisser = ok));
-  await page.route(/\/api\/clone\/agents\/\d+$/, async (route) => {
-    if (route.request().method() !== "PUT") return route.fallback();
-    await retenue;
-    await route.continue({ postData: JSON.stringify({ voix: { cle: "inconnue" } }) });
-  });
-  await regler(
-    page,
-    async () => {
-      await nommee(f.voix, refusee).click();
-      await expect(f.ligne).toContainText(refusee);
-      laisser();
-    },
-    400,
-  );
-  await expect(f.ligne).toContainText(choisie);
-  await expect(f.fiche.locator(".ag-souci")).toHaveText("Un souci est survenu. Réessayez.");
-  await page.unroute(/\/api\/clone\/agents\/\d+$/);
+  // Un refus de la porte : la première voix de la liste qui n'est pas la sienne, visible sans défiler.
+  await refuser(page, f, noms.find((n) => n !== choisie)!, choisie);
+  await page.setViewportSize(ORDINATEUR);
   await page.keyboard.press("Escape");
   await expect(f.fiche).toHaveCount(0);
 
@@ -271,6 +291,16 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   await image("4-voix-du-clone");
   await expect(f.voix.getByRole("radio", { checked: true })).toHaveCount(1);
   const cochee = noms[await rangCoche(f.voix)];
+  await refuser(page, f, noms.find((n) => n !== cochee)!, cochee);
+  // Au clavier, sur ce téléphone : en remontant la liste, la voix visée ne passe jamais sous le bandeau, où est la pastille.
+  await f.voix.getByRole("radio").last().focus();
+  for (const nom of [...noms].reverse().slice(1)) {
+    await page.keyboard.press("ArrowUp");
+    await expect(nommee(f.voix, nom)).toBeFocused();
+    const sousLeBandeau = await f.fiche.evaluate((e) => document.activeElement!.getBoundingClientRect().top - e.getBoundingClientRect().top - parseFloat(getComputedStyle(e, "::before").height));
+    expect(sousLeBandeau).toBeGreaterThanOrEqual(-0.5);
+  }
+  await page.setViewportSize(ORDINATEUR);
   const duClone = noms.find((n) => n !== cochee && n !== choisie)!;
   await regler(page, () => nommee(f.voix, duClone).click());
   await page.reload();
