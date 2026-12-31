@@ -621,12 +621,14 @@ describe("taches-en-retard", () => {
     expect(await lancer(titulaire, ID, { sujet: "En retard", application: "linear" })).toMatchObject({ refus: "application" });
   });
 
-  it("par le titulaire seul : jamais offert à un agent ni à une routine", async () => {
+  it("par le titulaire seul : offert à un agent qui écrit, jamais en lecture seule ni à une routine", async () => {
     const { titulaire } = await titulaireAvec("w15-retard-lanceurs@exemple.fr", "jira");
     const o = await offerts(titulaire, "project-manager-senior", { outils: ["envoyer_mail"], applications: ["jira"], lecture: false });
     expect(o.titulaire.filter((x) => x === RETARD)).toEqual([ID]);
     expect(o.routine.filter((x) => x === RETARD)).toEqual([]);
-    expect(o.agent.filter((x) => x === RETARD)).toEqual([]);
+    expect(o.agent.filter((x) => x === RETARD)).toEqual([ID]);
+    const lit = await offerts(titulaire, "project-manager-senior", { outils: ["envoyer_mail"], applications: ["jira"], lecture: true });
+    expect(lit.agent.filter((x) => x === RETARD)).toEqual([]);
   });
 });
 
@@ -746,12 +748,14 @@ describe("retrouver-document", () => {
     expect(await lu({ ...ENTREE, application: "Notion" })).toEqual(["NOTION_SEARCH_NOTION_PAGE"]);
   });
 
-  it("par le titulaire seul : jamais offert à un agent ni à une routine", async () => {
+  it("par le titulaire seul : offert à un agent qui écrit, jamais en lecture seule ni à une routine", async () => {
     const { titulaire } = await titulaireAvec("w15-doc-lanceurs@exemple.fr", "notion");
     const o = await offerts(titulaire, "zk-steward", { outils: ["envoyer_mail"], applications: ["notion"], lecture: false });
     expect(o.titulaire.filter((x) => x === RETROUVER)).toEqual([ID]);
     expect(o.routine.filter((x) => x === RETROUVER)).toEqual([]);
-    expect(o.agent.filter((x) => x === RETROUVER)).toEqual([]);
+    expect(o.agent.filter((x) => x === RETROUVER)).toEqual([ID]);
+    const lit = await offerts(titulaire, "zk-steward", { outils: ["envoyer_mail"], applications: ["notion"], lecture: true });
+    expect(lit.agent.filter((x) => x === RETROUVER)).toEqual([]);
   });
 });
 

@@ -261,15 +261,15 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
     expect(enums.clone).toEqual([...WORKFLOWS.keys(), AUTRE]);
     expect(enums.margaux).toBeNull();
     // Paul envoie des mails : sa réponse à un litige tient aussi (W6 : des mails, puis une action proposée). Les deux points de
-    // W5 et la relance d'un impayé lisent une application en premier : le titulaire seul les lance (metadata.parLeTitulaire),
-    // seul le clone les offre.
+    // W5 et la relance d'un impayé lisent une application en premier (metadata.parLeTitulaire) : Paul écrit, ils lui sont offerts
+    // (lot A3.1) ; Margaux ne fait que lire, elle n'en a aucun.
     // La saisie d'une facture fournisseur tient aussi : des mails, puis une action proposée.
-    // S3 : ces trois, dans cet ordre ; un workflow de plus du comptable peut s'y ajouter, jamais un que le titulaire seul lance.
+    // S3 : ces trois, dans cet ordre ; un workflow de plus du comptable peut s'y ajouter.
     expect(() => verifierOrdre(enums.paul!, [ID, "saisir-facture-fournisseur", "repondre-litige"])).not.toThrow();
-    for (const id of enums.paul!) expect([convient(WORKFLOWS.get(id)!, COMPTABLE), WORKFLOWS.get(id)!.metadata.parLeTitulaire], id).toEqual([true, undefined]);
-    for (const n of ["point-mensuel", "point-paiements", "relancer-impaye"]) expect(enums.paul, n).not.toContain(n);
+    for (const id of enums.paul!) expect(convient(WORKFLOWS.get(id)!, COMPTABLE), id).toBe(true);
+    for (const n of ["point-mensuel", "point-paiements", "relancer-impaye"]) expect(enums.paul, n).toContain(n);
     expect(enums.lea).toBeNull();
-    // Le point mensuel de l'analyste lit une application en premier : réservé au titulaire (W6).
+    // Le point mensuel de l'analyste lit une application en premier : sans droits connus, il ne lui est pas offert (W6).
     expect(enums.analyste).toContain(AUTRE);
     expect(enums.analyste).not.toContain("point-mensuel");
     expect(enums.autre).toBeNull();
@@ -295,9 +295,10 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
           };
         }),
       );
-      // Le point des paiements de W5 (une lecture Stripe, un mail au titulaire) tiendrait dans ses droits, mais il lit une
-      // application en premier : le titulaire seul le lance (metadata.parLeTitulaire, W6).
-      expect(enums.ecrit).toEqual([ESSAI]);
+      // Ceux qui lisent une application en premier (metadata.parLeTitulaire, W6), comme le point des paiements de W5, tiennent
+      // dans ses droits et lui sont offerts depuis le lot A3.1 ; aucun autre que lui et le graphe d'essai.
+      expect(enums.ecrit!.filter((id) => !WORKFLOWS.get(id)?.metadata.parLeTitulaire)).toEqual([ESSAI]);
+      expect(enums.ecrit).toContain("point-paiements");
       expect(enums.lit).toBeNull();
       expect(enums.ailleurs).not.toContain(ESSAI);
     } finally {
@@ -954,9 +955,14 @@ describe("les droits de l'agent, relus avant chaque outil du workflow", () => {
 
   it("l'outil retiré de la liste de l'agent pendant la pause : au « oui », le workflow échoue, rien ne part", async () => {
     await injecte(ETAPES, async () => {
-      // Sans retrait : l'envoi part seul, le workflow finit.
+      // Sans retrait : l'envoi attend à son tour, un agent n'envoyant jamais seul (lot A3.1) ; au « oui », il part, le workflow finit.
       const temoin = await lanceParPaul("w1l-droits-temoin@exemple.fr");
       await oui(temoin.jeton, temoin.titulaire, temoin.id, temoin.rappel);
+      expect(await dans(temoin.titulaire, async (m) => workflows.reprendre(vrai(m), temoin.id))).toBe("en_pause");
+      expect(await envoyes(temoin.titulaire)).toBe(0);
+      const envoi = (await propositions(temoin.titulaire, temoin.id)).at(-1)!;
+      expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
+      await oui(temoin.jeton, temoin.titulaire, temoin.id, envoi.id as number);
       expect(await dans(temoin.titulaire, async (m) => workflows.reprendre(vrai(m), temoin.id))).toBe("finie");
       expect(await envoyes(temoin.titulaire)).toBe(1);
 

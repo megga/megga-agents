@@ -38,6 +38,10 @@ export const PROFONDEUR_MAX = 2;
 const APRES_CONTENU = "Après un contenu reçu : cela attend votre accord.";
 /** Un mail avec des pièces jointes (sous-lot W4) : toujours proposé. Brouillon, à écrire par Julien ; le workflow le reprend. */
 export const RAISON_PIECES = "Des pièces jointes partiraient : cela attend votre accord.";
+/** Une écriture menée par un agent du titulaire (lot A3.1) : toujours proposée. Brouillon, à écrire par Julien. */
+const RAISON_AGENT = "Un agent attend toujours votre accord.";
+/** L'agent qui mène cette tâche (sa ligne le garde, celle d'une délégation ou d'un workflow aussi) ; 1 : le clone. */
+const agentDe = (m: Magasin, tache: string): number => m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? 1;
 /**
  * Une lecture dont le pont a extrait l'identifiant d'une adresse Google (bloc G), que le sas propose : la paire n'est pas gardée
  * dans la proposition (aucun champ d'état), un « oui » ne l'enverrait jamais (tiers.ts, entreeExtraite). Rien n'est proposé,
@@ -980,8 +984,7 @@ export async function executerOutil(
   // type permis, 10 Mio et 3 au plus. Refusées ici, avant toute proposition ; avec elles, le mail est toujours proposé.
   let avecPieces = false;
   if (a.nom === "envoyer_mail" && e.pieces !== undefined) {
-    const agent = m.sql<{ agent: number | null }>("SELECT agent FROM taches WHERE id = ?", tache)[0]?.agent ?? 1;
-    const p = await verifierPieces(m, agent, e.pieces);
+    const p = await verifierPieces(m, agentDe(m, tache), e.pieces);
     if ("refus" in p)
       return {
         contenu: p.refus === "introuvable" ? "Invalid attachment: no such document." : "Invalid attachment: only your own non-sensitive pdf, png, jpeg or csv documents, 10 MiB and 3 at most.",
@@ -1159,6 +1162,10 @@ export async function executerOutil(
       d = { decision: "proposer", raison: RAISONS[v.raison] };
     }
   }
+  // Un agent autre que le clone ne fait jamais une écriture seul (lot A3.1), quel que soit le curseur du titulaire : sa demande
+  // directe, une délégation, une reprise, un workflow qu'il a lancé. En dernier, sur ce que tout le reste laisserait partir :
+  // les décisions plus sévères, leurs raisons et le motif (plus bas) ne changent pas, ni ses lectures.
+  if (d.decision === "agir" && genre !== "lire" && agentDe(m, tache) !== 1) d = { decision: "proposer", raison: RAISON_AGENT };
   const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
   // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
   // (son résultat est un contenu reçu).

@@ -240,9 +240,9 @@ export interface Graphe {
   id: string;
   description?: string;
   /**
-   * `metiers` et `sauf` : à quels spécialistes il est offert (convient). `parLeTitulaire` (W6) : offert au titulaire seul,
-   * jamais à un agent spécialisé ni à une routine, et lancé seulement par sa propre demande (reserveAuTitulaire, lanceur et
-   * lancer). `retire` : plus offert à personne ni lançable, mais une pause déjà ouverte se reprend.
+   * `metiers` et `sauf` : à quels spécialistes il est offert (convient). `parLeTitulaire` (W6) : lancé seulement par la
+   * propre demande du titulaire, à son clone ou à un agent qui n'est pas en lecture seule (lot A3.1) ; jamais offert à une
+   * routine ni à un agent en lecture seule (reserveAuTitulaire, offertsA, lanceur et lancer). `retire` : plus offert à personne ni lançable, mais une pause déjà ouverte se reprend.
    */
   metadata: { metiers: string[]; sauf: string[]; version: number; source: "MEGGA"; parLeTitulaire?: true; retire?: true };
   inputSchema: { type: "object"; properties: Record<string, ChampEntree>; required?: string[] };

@@ -205,7 +205,9 @@ describe("le chargement : un workflow écrit une fois, offert par ses métiers",
     expect(r.recruteur).toContain(FIXER);
     expect(r.recruteur).not.toContain(PREPARER);
     expect(r.commercial).toContain(PREPARER);
-    for (const id of [...r.recruteur!, ...r.commercial!]) expect(WORKFLOWS.get(id)!.metadata.parLeTitulaire, id).toBeUndefined();
+    // Ces agents écrivent : ceux que le titulaire seul lance leur sont offerts aussi, dans leurs métiers (lot A3.1).
+    for (const [s, l] of [["recruitment-specialist", r.recruteur!], ["sales-account-strategist", r.commercial!]] as const) for (const id of l) expect(convient(WORKFLOWS.get(id)!, s), id).toBe(true);
+    expect(r.recruteur!.some((id) => WORKFLOWS.get(id)!.metadata.parLeTitulaire)).toBe(true);
     // Sans créer d'événement, la préparation, et le compte rendu par e-mail (W6) ; sans rien envoyer, rien.
     expect(r.sansCreer).toEqual([F5, "compte-rendu"]);
     expect(r.lecteur).toBeNull();
@@ -906,16 +908,16 @@ describe("l'adresse du titulaire, l'entrée contrôlée, la reprise après une p
     const cree = await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: "specialized-chief-of-staff" }, outils: ["chercher_mails", "voir_agenda", "envoyer_mail", "creer_evenement"] });
     expect(cree.statut).toBe(201);
     const agent = cree.corps.id as number;
-    // Hors routine, le même agent a l'outil, avec F9, F5 et les workflows de W6 de son spécialiste, sauf le résumé des canaux, que
-    // le titulaire seul lance (metadata.parLeTitulaire) ; puis la rédaction d'un document, rattachée le 13.12.2026 (le résumé
-    // d'une page et le point d'avancement, rattachés le même jour, sont au titulaire seul). Dans l'ordre des fichiers de famille
-    // (S4) : ceux du clone, puis la gestion de projet, puis les documents.
+    // Hors routine, le même agent a l'outil, avec F9, F5 et les workflows de W6 de son spécialiste ; puis la
+    // rédaction d'un document, rattachée le 13.12.2026. Il écrit : ceux que le titulaire seul lance (metadata.parLeTitulaire), le
+    // résumé d'une page et le point d'avancement parmi eux, lui sont offerts aussi depuis le lot A3.1. Dans l'ordre des fichiers
+    // de famille (S4) : ceux du clone, puis la gestion de projet, puis les documents.
     const direct = await dans(titulaire, async (m) => (await agents.tacheDe(vrai(m), agent, "Bonjour")).workflow?.outil.schema as Json | undefined);
-    // S3 : ces six, dans cet ordre ; un workflow de plus du chef de cabinet peut s'y glisser, s'il n'est pas au titulaire seul.
+    // S3 : ces six, dans cet ordre ; un workflow de plus du chef de cabinet peut s'y glisser.
     const offertsDirect = direct?.properties.workflow.enum as string[];
     expect(() => verifierOrdre(offertsDirect, [F9, F5, "compte-rendu", "taches-compte-rendu", "compte-rendu-document", "rediger-document"])).not.toThrow();
     for (const id of offertsDirect) expect(convient(WORKFLOWS.get(id)!, "specialized-chief-of-staff"), id).toBe(true);
-    for (const id of offertsDirect) expect(WORKFLOWS.get(id)!.metadata.parLeTitulaire, id).toBeUndefined();
+    expect(offertsDirect).toEqual(expect.arrayContaining(["resume-page", "point-avancement"]));
     for (const qui of [1, agent]) {
       viderJournaux();
       const r = await appel("/routines", jeton, { agent: qui, consigne: "Fais le point du jour.", frequence: { jour: "07:30" } });

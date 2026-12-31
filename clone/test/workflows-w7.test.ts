@@ -861,12 +861,14 @@ describe("le rapport des positions", () => {
 
   it("sans le titulaire (une routine) ni par un agent, la propriété ne compte jamais comme donnée : rien ne part", async () => {
     const { titulaire } = await titulaireAvec("w7-positions-routine@exemple.fr", "google_search_console");
-    // La copie livrée : refusée à une routine et à un agent avant toute étape.
+    // La copie livrée : refusée à une routine, à des droits sans agent et à un agent en lecture seule avant toute étape.
     expect(await lancer(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, false)).toEqual({ refus: "titulaire" });
-    const parUnAgent = await dans(titulaire, async (m) =>
-      workflows.lancer(m as unknown as VraiMagasin, POSITIONS, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, agent: 1, specialiste: "marketing-seo-specialist", droits: { outils: ["envoyer_mail"], applications: ["google_search_console"], lecture: false } }),
-    );
-    expect(parUnAgent).toEqual({ refus: "titulaire" });
+    for (const [agent, lecture] of [[1, false], [2, true]] as const) {
+      const parUnAgent = await dans(titulaire, async (m) =>
+        workflows.lancer(m as unknown as VraiMagasin, POSITIONS, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, agent, specialiste: "marketing-seo-specialist", droits: { outils: ["envoyer_mail"], applications: ["google_search_console"], lecture } }),
+      );
+      expect(parUnAgent, `agent ${agent}`).toEqual({ refus: "titulaire" });
+    }
     // Une copie sans la marque, lancée comme une routine, la propriété donnée comme exacte : l'entrée d'une routine compte comme
     // un contenu reçu, et un contenu reçu ne remplit jamais un identifiant : refusée au lancement (relecture de W8), avant le sas.
     const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
@@ -957,7 +959,7 @@ describe("la synthèse d'une enquête", () => {
 
 
 describe("les routines", () => {
-  it("aucune routine ne se voit offrir un workflow de W7, ni ne le lance ; le titulaire les voit", async () => {
+  it("aucune routine, ni aucun agent en lecture seule, ne se voit offrir un workflow de W7 ; une routine ne le lance pas ; le titulaire les voit", async () => {
     const entrees: Record<string, Json> = {
       "rapport-positions": { site: SITE, sujet: "Positions" },
       "synthese-enquete": { formulaire: FORMULAIRE, sujet: "Enquête" },
@@ -973,7 +975,7 @@ describe("les routines", () => {
         ...enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
         ...W7.flatMap((n) => AVANT[n].flatMap((s) => [
           ...enumDe(workflows.lanceur(v, s, droits, { sansLeTitulaire: true })),
-          ...enumDe(workflows.lanceur(v, s, droits)),
+          ...enumDe(workflows.lanceur(v, s, { ...droits, lecture: true })),
         ])),
       ];
       const actions = [];

@@ -927,7 +927,7 @@ describe("les workflows de W10 : relus au chargement", () => {
     for (const g of WORKFLOWS.values()) if (g.id !== "rediger-document") expect(JSON.stringify(outilsDuGraphe(g)), g.id).not.toBe(seule);
   });
 
-  it("les deux résumés : jamais offerts à un agent ni à une routine ; la rédaction d'un document offerte aux agents qui écrivent dans l'outil de notes", async () => {
+  it("les deux résumés : offerts à un agent qui écrit, jamais en lecture seule ni à une routine ; la rédaction d'un document offerte aux agents qui écrivent dans l'outil de notes", async () => {
     const { titulaire } = await inscrire("w10-offres@exemple.fr");
     const r = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
@@ -936,6 +936,7 @@ describe("les workflows de W10 : relus au chargement", () => {
       return {
         routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
         agents: ["engineering-code-reviewer", "specialized-document-generator", "research-synthesist"].flatMap((s) => enumDe(workflows.lanceur(v, s, droits(["notion", "github"])))),
+        enLecture: ["engineering-code-reviewer", "specialized-document-generator", "research-synthesist"].flatMap((s) => enumDe(workflows.lanceur(v, s, droits(["notion", "github"], true)))),
         avecNotion: enumDe(workflows.lanceur(v, "research-synthesist", droits(["notion"]))),
         sansNotion: enumDe(workflows.lanceur(v, "research-synthesist", droits([]))),
         lecture: enumDe(workflows.lanceur(v, "research-synthesist", droits(["notion"], true))),
@@ -944,7 +945,8 @@ describe("les workflows de W10 : relus au chargement", () => {
     });
     const resumes = ["resume-pr", "resume-page"];
     expect(r.routine.filter((x) => resumes.includes(x))).toEqual([]);
-    expect(r.agents.filter((x) => resumes.includes(x))).toEqual([]);
+    expect(r.agents).toEqual(expect.arrayContaining(resumes));
+    expect(r.enLecture.filter((x) => resumes.includes(x))).toEqual([]);
     for (const n of W10) expect(r.titulaire, n).toContain(n);
     expect(r.avecNotion).toContain("rediger-document");
     expect(r.sansNotion).not.toContain("rediger-document");

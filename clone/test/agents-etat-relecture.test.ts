@@ -289,15 +289,22 @@ describe("les mails d'un agent mis au repos (relecture de M1)", () => {
     const e = new URL((await appel("/comptes/lien", jeton, { service: "gmail", ecriture: true })).corps.url);
     expect((await appel("/comptes/retour", jeton, { code: "code-ecriture", etat: e.searchParams.get("state") })).statut).toBe(200);
   }
-  /** Un mail que l'agent envoie seul (l'adresse dite dans la demande, l'envoi en « agir », déjà fait une fois) : il attend dans sa fenêtre. */
+  /**
+   * Un mail que l'agent a envoyé seul (l'adresse dite dans la demande, l'envoi en « agir », déjà fait une fois) : il attend dans
+   * sa fenêtre. Un agent n'envoie plus rien seul (lot A3.1) : c'est un mail d'avant ce lot, joué en cachant à la décision que la
+   * tâche est celle d'un agent, le temps qu'elle travaille.
+   */
   async function envoyeSeul(courriel: string) {
     const t = await avecAgent(courriel, "Margaux", true);
     await gmail(t.jeton);
     expect((await appel("/autonomie", t.jeton, { domaine: "mails", genre: "envoyer", niveau: "agir" }, "PUT")).statut).toBe(200);
     await lignes(t.titulaire, "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le) VALUES ('x', 'mails', 'envoyer', '', 'valide', 1)");
     await lignes(t.titulaire, "INSERT INTO reglages (cle, valeur) VALUES ('envois_autonomes', '1') ON CONFLICT(cle) DO UPDATE SET valeur = '1'");
+    await lignes(t.titulaire, "CREATE TRIGGER sans_agent AFTER INSERT ON taches WHEN NEW.agent IS NOT NULL BEGIN UPDATE taches SET agent = NULL WHERE id = NEW.id; END");
     const r = await appel(`/agents/${t.agent}/messages`, t.jeton, { texte: suite([["envoyer_mail", { a: "julie@exemple.fr", sujet: "S", corps: "Bonjour Julie." }]]) });
     expect(r.statut).toBe(200);
+    await lignes(t.titulaire, "DROP TRIGGER sans_agent");
+    await lignes(t.titulaire, "UPDATE taches SET agent = ?", t.agent);
     expect(await lignes(t.titulaire, "SELECT resultat FROM episodes WHERE tache <> 'x'")).toEqual([{ resultat: "fait" }]);
     expect(await sorties(t.titulaire)).toEqual([{ etat: "en_attente" }]);
     return t;

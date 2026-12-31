@@ -434,16 +434,18 @@ describe("chercher-ligne", () => {
     expect((await entreeProposee(titulaire, props[0].id as number)).a).toBe("w15-chercher-piege@exemple.fr");
   });
 
-  it("une base ou une table pas tapée exactement est refusée ; jamais lancé par un agent ni par une routine", async () => {
+  it("une base ou une table pas tapée exactement est refusée ; jamais lancé par un agent en lecture seule ni par une routine", async () => {
     const { titulaire } = await titulaireAvec("w15-chercher-forme@exemple.fr", "airtable");
     expect(await lancer(titulaire, ID, ENTREE, { exacts: ["table", "colonne", "valeur", "sujet"] })).toEqual({ refus: "identifiant" });
     expect(await lancer(titulaire, ID, { ...ENTREE, base: DOC })).toEqual({ refus: "identifiant" });
-    const droits = { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false };
+    const droits = { outils: ["envoyer_mail"], applications: ["airtable"], lecture: true };
     expect(await lancer(titulaire, ID, ENTREE, { agent: 2, specialiste: "gis-analyst", droits })).toEqual({ refus: "titulaire" });
     const o = await offerts(titulaire, "gis-analyst", droits);
     expect(o.titulaire.filter((x) => x === CHERCHER)).toEqual([ID]);
     expect(o.routine.filter((x) => x === CHERCHER)).toEqual([]);
     expect(o.agent.filter((x) => x === CHERCHER)).toEqual([]);
+    // Offert à un agent qui écrit (lot A3.1).
+    expect((await offerts(titulaire, "gis-analyst", { ...droits, lecture: false })).agent.filter((x) => x === CHERCHER)).toEqual([ID]);
     expect(await executions()).toEqual([]);
   });
 
