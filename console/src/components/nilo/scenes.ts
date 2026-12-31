@@ -1,24 +1,32 @@
-import type { Jeu, Pose } from "./moteur.js";
+import type { Corps, Jeu, Pose } from "./moteur.js";
 
+// Les scènes communes, écrites pour Nilo ; une autre mascotte joue les siennes à la place (`Propres`, mascottes/).
 // Ce que Nilo joue dans l'onboarding (Julien, 29.12.2026) : à l'arrivée sur un écran, une courte scène ou une simple pose, puis
 // des gestes qui répondent à la personne. L'arrivée tient en 5 secondes, retour au calme compris ; ensuite il ne bouge plus
-// (WCAG 2.2.2). Devant le prix, les conditions et le choix du clone (il est l'un des huit), il n'approuve rien ; devant les
-// propositions du Portrait, il laisse lire.
+// (WCAG 2.2.2), sauf au choix du clone, où celle qu'on a choisie reste vivante (vivant.ts). Devant le prix, les conditions et
+// le choix du clone (il est l'un des huit), il n'approuve rien ; devant les propositions du Portrait, il laisse lire.
 
 export type NomScene = "compte" | "accords" | "code" | "securite" | "secret" | "presentation" | "metier" | "outils" | "clone" | "avatar" | "limites" | "portrait" | "construction" | "essai";
-export type NomGeste = "oui" | "lit" | "trouve" | "desole";
+/** « etape » : une étape de la construction commence. */
+export type NomGeste = "oui" | "lit" | "trouve" | "desole" | "etape";
 
 /** Où est la carte, vue de Nilo : à droite sur un ordinateur, au-dessous sur un téléphone. */
 export type Cote = "droite" | "dessous";
 
-/** Des gestes et leur durée ; après, la pose de repos de l'écran, ou la leur. */
-export type Gestes = { jeu: readonly (readonly [number, Pose])[]; duree: number; repos?: Pose };
+/** Des gestes et leur durée, avec les postures du corps s'il y en a ; après, la pose de repos de l'écran, ou la leur. */
+export type Gestes = { jeu: readonly (readonly [number, Pose])[]; corps?: Corps; duree: number; repos?: Pose };
 export type Scene = Gestes & {
   repos: Pose;
   /** L'instant montré quand la personne préfère moins de mouvement ; sans lui, la pose de repos. */
   image?: number;
   /** Un pas de côté pour laisser sa place à un bras, en parts de sa hauteur. */
   pas?: number;
+};
+
+/** Le jeu d'une mascotte : ses scènes et ses gestes ; `rang` compte ses réponses sur l'écran, pour varier. Ce qui manque reste commun. */
+export type Propres = {
+  scenes?: Partial<Record<NomScene, (cote: Cote) => Scene>>;
+  gestes?: Partial<Record<NomGeste, (cote: Cote, rang: number) => Gestes>>;
 };
 
 const VERS: Record<Cote, Pose> = {
@@ -39,11 +47,16 @@ const DESCEND = ["paumes", 20, -20] as const;
 const DROIT: Pose = { G: "long", D: "long", etend: 0.013, tigeG: -0.2, tigeD: -0.2 };
 
 export const detourne = (cote: Cote): Pose => DETOURNE[cote];
+/** Tourné vers la carte. */
+export const vers = (cote: Cote): Pose => VERS[cote];
 
 /** Le regard sur le champ actif : `h`, sa hauteur dans la page vue de ses yeux, de -1 (au-dessus) à 1 (au-dessous). */
 export const regarder = (repos: Pose, cote: Cote, h: number): Pose => (cote === "droite" ? { ...repos, ry: 0.8 * h, tangage: (repos.tangage ?? 0) + 0.05 * h } : repos);
 
-export function sceneDe(nom: NomScene, cote: Cote): Scene {
+export function sceneDe(nom: NomScene, cote: Cote, propres?: Propres): Scene {
+  // « Votre clone » se montre comme « Vos outils », chacune avec ses bras à elle.
+  const sienne = propres?.scenes?.[nom === "presentation" ? "outils" : nom];
+  if (sienne) return sienne(cote);
   const vers = VERS[cote];
   const sens = cote === "droite" ? 1 : -1;
   const attentif: Pose = { ...vers, sourire: 0.5, roulis: 0.02 * sens };
@@ -115,7 +128,10 @@ export function sceneDe(nom: NomScene, cote: Cote): Scene {
   }
 }
 
-export function gesteDe(nom: NomGeste, cote: Cote): Gestes {
+/** Un geste, le sien ou le commun ; aucun si elle ne répond pas à ce moment. */
+export function gesteDe(nom: NomGeste, cote: Cote, propres?: Propres, rang = 0): Gestes | null {
+  const sien = propres?.gestes?.[nom];
+  if (sien) return sien(cote, rang);
   const vers = VERS[cote];
   switch (nom) {
     case "oui":
@@ -126,9 +142,11 @@ export function gesteDe(nom: NomGeste, cote: Cote): Gestes {
       return { jeu: [[0, { ...ligne(0, 0), roulis: 0.05, sourire: 0.4 }], [0.6, { ...ligne(1, 0), roulis: 0.06, sourire: 0.4 }], [1.3, { ...ligne(0, 0.15), roulis: 0.06, sourire: 0.45 }], [1.9, { ...ligne(1, 0.15), roulis: 0.04, sourire: 0.5 }]], duree: 2.7 };
     }
     case "trouve":
-      return { jeu: [[0, { ...NOUS, tangage: -0.05, grand: 0.8, sourire: 0.9, tigeG: -0.26, tigeD: -0.26, etend: 0.01 }]], duree: 1.4, repos: { ...vers, sourire: 0.7, roulis: 0.03 } };
+      return { jeu: [[0, { ...NOUS, tangage: -0.05, grand: 0.8, sourire: 0.9, tigeG: -0.26, tigeD: -0.26, etend: 0.01 }]], duree: 2, repos: { ...vers, sourire: 0.7, roulis: 0.03 } };
     case "desole":
       return { jeu: [[0, { ...vers, ry: 0.35, tangage: 0.07, roulis: 0.08, moue: 0.35, basG: 0.2, basD: 0.2, tigeG: 0.24, tigeD: 0.24, G: "long", D: "long" }]], duree: 1.5 };
+    case "etape":
+      return null;
   }
 }
 
