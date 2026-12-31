@@ -35,7 +35,7 @@ from typing import Any, Iterator
 from sqlalchemy import (JSON, REAL, TEXT, CheckConstraint, Column, Float, Index, Integer, MetaData, String, Table, Text, UniqueConstraint, and_,
                         create_engine, delete, event, func, insert, inspect, or_, select, text, update)
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, InvalidRequestError
 from sqlalchemy.pool import NullPool
 
 log = logging.getLogger("megga.stockage")
@@ -2443,12 +2443,13 @@ class Suivi:
         self._table: Table | None = None
 
     def _runs(self) -> Table | None:
-        """La table des tours, lue une fois dans le catalogue de la base (Agno la crée au premier tour)."""
+        """La table des tours, lue une fois dans le catalogue de la base ; None tant qu'elle n'y est pas (Agno la crée au premier
+        tour). Lève si la base refuse la lecture."""
         if self._table is None:
             meta = MetaData(schema=self._schema)
             try:
                 meta.reflect(bind=self._e, only=["agno_runs"])
-            except Exception:
+            except InvalidRequestError:
                 return None
             self._table = meta.tables.get(f"{self._schema}.agno_runs" if self._schema else "agno_runs")
         return self._table
@@ -2463,10 +2464,11 @@ class Suivi:
         except (TypeError, ValueError):
             return {}
 
-    def tours(self, depuis: float) -> list[dict]:
+    def tours(self, depuis: float, debut: str = "", outils: bool = True) -> list[dict]:
         """Les tours depuis cette date : personne, heure, statut, modèles et jetons (sans texte).
 
-        Seules les métriques sont lues dans la base, pas les messages de chaque tour.
+        Seules les métriques sont lues dans la base, pas les messages de chaque tour. `debut` : seulement les personnes dont le
+        nom commence ainsi. `outils` faux : les appels d'outils ne sont pas lus.
         """
         t = self._runs()
         if t is None:
@@ -2475,12 +2477,15 @@ class Suivi:
 
         json_natif = isinstance(t.c.run_data.type, JSON)
         metriques = t.c.run_data["metrics"] if json_natif else t.c.run_data
-        colonnes = [t.c.user_id, t.c.created_at, t.c.status, metriques.label("m")] + ([t.c.run_data["tools"].label("o")] if json_natif else [])
+        appels_lus = json_natif and outils
+        colonnes = [t.c.user_id, t.c.created_at, t.c.status, metriques.label("m"),
+                    *([t.c.run_data["tools"].label("o")] if appels_lus else [])]
+        filtres = [t.c.created_at >= int(depuis)] + ([t.c.user_id.startswith(debut, autoescape=True)] if debut else [])
         sortie = []
         with self._e.connect() as c:
-            for l in c.execute(select(*colonnes).where(t.c.created_at >= int(depuis))):
+            for l in c.execute(select(*colonnes).where(*filtres)):
                 m = self._donnees(l.m)
-                appels = l.o if json_natif else m.get("tools")
+                appels = l.o if appels_lus else m.get("tools") if outils else None
                 if "metrics" in m and not json_natif:
                     m = m.get("metrics") or {}
                 modeles = [x for liste in (m.get("details") or {}).values() for x in (liste or [])]

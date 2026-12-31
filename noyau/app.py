@@ -677,7 +677,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   juger=juger, decrire=decrire, role_de=personnes.role, memoire=memoire,
                                   seconde_passe=getattr(relations, "seconde_passe", None),
                                   differe_parti=getattr(relations, "differe_parti", None),
-                                  en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)))
+                                  en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)),
+                                  jetons_depuis=None if lecture is None else
+                                  lambda depuis: suivi_agent.jetons_par_api(lecture.tours(depuis, "api:", outils=False)))
     conversations.plafond.suspendu = env.get("ENVELOPPE_VIDE") == "1"
     tenues["conversations"] = conversations
     # Les paramètres que le courtier règle lui-même dans sa gestion (packs/immobilier/reglages.py) : relus pendant l'attente

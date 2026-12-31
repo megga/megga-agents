@@ -6,6 +6,7 @@
   modèle (protège la facture d'un client contre une boucle ou un abus).
 - Un plafond par jour pour les personnes qui ne sont pas les gens du client (visiteurs,
   partenaires, logiciels) : par personne, par clé d'API, pour toute l'API, et pour tout le client ; gardé dans la base.
+  L'API a aussi un budget de jetons par jour, mesuré dans ses tours.
 - Un corps JSON trop imbriqué pour être lu est refusé comme un corps illisible.
 """
 
@@ -144,6 +145,8 @@ SUSPENDU = "Je ne peux pas vous répondre pour le moment. Votre message est bien
 PAR_PERSONNE_JOUR = 100  # tours par jour pour un visiteur, un partenaire, une personne venue par API
 CLIENT_JOUR = 2000  # tours par jour pour tous ceux-là ensemble
 API_JOUR = 1000  # tours par jour pour les logiciels ensemble, quand l'agent a aussi WhatsApp (Config.api en règle un autre)
+JETONS_API_JOUR = 10_000_000  # jetons neufs par jour pour les logiciels ensemble (Config.api en règle un autre)
+MESURE_JETONS_S = 60.0  # entre deux mesures de ces jetons (Plafond.a_mesurer)
 SANS_PLAFOND = ("gestionnaire",)  # les gens du client ne sont jamais arrêtés
 # Les comptes du jour dans la base (stockage.Etats), {jour, n} : une ligne par personne ; sans personne, celles du client, de
 # l'API et de chaque clé (son identifiant à la fin), qui porte aussi l'heure de son dernier tour (vu). Les avis donnés ce
@@ -170,14 +173,15 @@ class Plafond:
     client. Le débit (Debit) arrête une rafale ; le plafond arrête un abus lent, qui ferait sinon 2 880 tours de modèle par
     jour et par numéro (relecture du 16.11.2026, I7). Un tour par API compte aussi pour l'API et pour sa clé, qui ont chacune
     leur plafond s'il est réglé. Compté en mémoire, et gardé dans la base (`etats`, stockage.Etats) : le compte du jour vaut
-    pour la journée entière, sommeil du conteneur compris."""
+    pour la journée entière, sommeil du conteneur compris. Les jetons de l'API ne se comptent pas ici : ils se relisent dans ses
+    tours (mesurer)."""
 
     def __init__(self, par_personne: int = PAR_PERSONNE_JOUR, client: int = CLIENT_JOUR, par_role: dict[str, int] | None = None, *,
-                 api: int | None = None, etats=None):
+                 api: int | None = None, jetons_api: int | None = None, etats=None):
         """`par_role` : le plafond par personne d'un rôle (Role.par_jour). Un rôle sans plafond (les gestionnaires) qui en
         reçoit un est compté pour lui seul, jamais dans celui du client. `api` : celui de tous les logiciels ensemble ; None :
-        celui du client seulement. Sans `etats`, en mémoire seulement."""
-        self.par_personne, self.client, self.api = par_personne, client, api
+        celui du client seulement. `jetons_api` : leur budget de jetons ; None : aucun. Sans `etats`, en mémoire seulement."""
+        self.par_personne, self.client, self.api, self.jetons_api = par_personne, client, api, jetons_api
         self.par_role = dict(par_role or {})
         self.etats = etats
         self._jour = ""
@@ -192,6 +196,8 @@ class Plafond:
         self._attentes: dict[tuple[str, str, str], float] = {}
         # Les tours et les avis que la base n'a pas encore : {(jour, personne, clé d'état): {n, vu, avis}}.
         self._a_garder: dict[tuple[str, str, str], dict] = {}
+        # Les jetons du jour de l'API et l'heure de leur dernière lecture (mesurer) ; None : pas encore lus ce jour-là.
+        self._jetons, self._mesuree = 0, None
         # Les personnes dont la base porte peut-être le compte d'un jour passé (purger).
         self._perimes: set[str] = set()
         # La boucle compte, des fils d'arrière-plan lisent et écrivent la base. Jamais tenu pendant un accès à la base.
@@ -210,12 +216,13 @@ class Plafond:
             if jour > self._jour:
                 self._perimes.update(qui for qui, ligne in self._comptes if ligne == TOURS_JOUR)
                 self._jour, self._comptes, self._avis = jour, {}, set()
+                self._jetons, self._mesuree = 0, None
                 self._attentes = {avis: t for avis, t in self._attentes.items() if t == math.inf}
 
     def libre(self, personne: str, role: str, maintenant: float | None = None, *, cle: dict | None = None) -> str | None:
-        """None si un tour est permis ; sinon « personne », « cle », « api » ou « client », le plafond atteint, ou « enveloppe »,
-        l'agent suspendu faute de conversations (jamais pour les gens du client). `cle` : la clé d'API du logiciel qui parle
-        (stockage.ClesApi). Ne compte rien."""
+        """None si un tour est permis ; sinon « personne », « cle », « api », « jetons » ou « client », le plafond atteint, ou
+        « enveloppe », l'agent suspendu faute de conversations (jamais pour les gens du client). `cle` : la clé d'API du logiciel
+        qui parle (stockage.ClesApi). Ne compte rien."""
         if self.suspendu and role not in SANS_PLAFOND:
             self._aujourdhui(maintenant)  # la personne est prévenue une fois par jour, comme pour un plafond
             return "enveloppe"
@@ -229,6 +236,8 @@ class Plafond:
                 return "cle"
             if self.api is not None and self._compte("", TOURS_API) >= self.api:
                 return "api"
+            if self.jetons_api is not None and self._jetons >= self.jetons_api:
+                return "jetons"
         if role not in SANS_PLAFOND and self._compte("", TOURS_CLIENT) >= self.client:
             return "client"
         return None
@@ -243,6 +252,24 @@ class Plafond:
                     self._comptes[(qui, ligne)] = self._comptes.get((qui, ligne), 0) + 1
                 else:
                     self._attendre((self._jour, qui, ligne), {"n": 1, "vu": quand} if ligne.startswith(TOURS_CLE) else {"n": 1})
+
+    def a_mesurer(self, maintenant: float | None = None) -> bool:
+        """Les jetons de l'API sont-ils à relire (mesurer) avant de regarder libre ? Au plus toutes les MESURE_JETONS_S ; jamais
+        sans budget, ni une fois le budget atteint."""
+        if self.jetons_api is None:
+            return False
+        quand = time.time() if maintenant is None else maintenant
+        with self._verrou:
+            self._aujourdhui(quand)
+            return self._jetons < self.jetons_api and (self._mesuree is None or quand - self._mesuree > MESURE_JETONS_S)
+
+    def mesurer(self, jetons: int, lus: float) -> None:
+        """Les jetons du jour de l'API, tels que la base les donnait à l'heure `lus` ; ils ne valent que pour ce jour-là. Le compte
+        ne redescend pas : une personne effacée emporte ses tours, pas leur dépense."""
+        with self._verrou:
+            self._aujourdhui(lus)
+            if _jour(lus) == self._jour:
+                self._jetons, self._mesuree = max(self._jetons, jetons), lus
 
     def _compte(self, personne: str, ligne: str) -> int:
         """Les tours du jour d'une ligne : ceux de la base, et ceux qu'elle n'a pas encore."""

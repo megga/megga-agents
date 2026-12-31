@@ -9,8 +9,8 @@ sans WhatsApp ni Meta.
 - La personne : un identifiant opaque choisi par le logiciel, jamais un numéro de téléphone. L'agent s'en
   souvient sous « api:<logiciel>:<identifiant> » : deux logiciels du même client ne mêlent pas leurs gens.
 - Le même tour que WhatsApp (mémoire, outils, garde-fous), sans regroupement d'attente ; pas de rappels.
-- Un débit par clé (par minute), en plus de celui de chaque personne ; un plafond du jour par clé, s'il est réglé, et un pour
-  l'API (noyau/garde.py, Plafond).
+- Un débit par clé (par minute), en plus de celui de chaque personne ; un plafond du jour par clé, s'il est réglé, un pour
+  l'API, et son budget de jetons (noyau/garde.py, Plafond).
 """
 
 from __future__ import annotations

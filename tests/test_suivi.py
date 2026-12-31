@@ -133,6 +133,33 @@ def test_entree_hors_cache_selon_le_fournisseur():
     assert entree_hors_cache({"input_tokens": 10, "cache_read_tokens": 30, "id": "x"}) == 0
 
 
+def test_les_jetons_du_jour_par_api():
+    """Les jetons neufs payés pour les logiciels : l'entrée hors cache, les écritures du cache et la sortie, jamais ses lectures."""
+    from noyau.suivi import jetons_par_api
+
+    claude = {"id": "claude-sonnet-5-5", "provider": "Anthropic", "input_tokens": 3, "cache_write_tokens": 900, "cache_read_tokens": 8000,
+              "output_tokens": 200}
+    gemini = {"id": "gemini-4-carbon", "provider": "Google", "input_tokens": 1000, "cache_read_tokens": 400, "output_tokens": 50,
+              "reasoning_tokens": 70}
+    deepseek = {"id": "deepseek-v4-pro", "provider": "DeepSeek", "input_tokens": 1000, "cache_read_tokens": 600, "cache_write_tokens": 100,
+                "output_tokens": 30, "reasoning_tokens": 20}
+
+    def jetons(*tours):
+        return jetons_par_api([{"personne": personne, "modeles": modeles} for personne, modeles in tours])
+
+    # Claude range les écritures du cache à part ; les autres les comptent déjà dans l'entrée
+    assert [jetons(("api:dossier:p1", [m])) for m in (claude, gemini, deepseek)] == [1103, 720, 430]
+    assert jetons(("api:dossier:p1", [claude, gemini]), ("api:site:p1", [deepseek]), (MOI, [claude]), (None, [claude])) == 2253
+    assert jetons(("api:dossier:p1", []), ("api:dossier:p1", [{"id": None, "input_tokens": None}])) == jetons() == 0
+
+
+def test_une_base_qui_refuse_n_est_pas_une_base_sans_tours(tmp_path):
+    assert stockage.Suivi(f"sqlite:///{tmp_path}/neuve.db").tours(0) == []  # Agno crée sa table au premier tour
+    (tmp_path / "illisible.db").write_bytes(b"autre chose qu'une base" * 100)
+    with pytest.raises(stockage.DBAPIError):
+        stockage.Suivi(f"sqlite:///{tmp_path}/illisible.db").tours(0)
+
+
 def test_sans_base_le_suivi_est_indisponible():
     from test_app import FauxAgent
 
@@ -500,6 +527,43 @@ def test_le_suivi_sur_les_deux_bases(moteur, tmp_path):
                 c.execute(supprimer(runs).where(runs.c.user_id == personne))
             schema = "ai." if moteur == "postgres" else ""
             c.execute(stockage.text(f"DELETE FROM {schema}agno_sessions WHERE user_id = :p"), {"p": personne})
+
+
+@pytest.mark.parametrize("moteur", ["sqlite"] + (["postgres"] if __import__("os").environ.get("TEST_POSTGRES_URL") else []))
+def test_les_tours_d_un_debut_de_nom_sur_les_deux_bases(moteur, tmp_path):
+    """Le début du nom se cherche dans la base, tel quel ; les outils se lisent sauf avis contraire."""
+    import os
+    import uuid
+
+    from sqlalchemy import delete, update
+
+    url = f"sqlite:///{tmp_path}/client.db" if moteur == "sqlite" else os.environ["TEST_POSTGRES_URL"]
+    agent = construire(lire("clients/exemple.yaml"), stockage.base_agno(url), {"ANTHROPIC_API_KEY": "x", "DEEPSEEK_API_KEY": "y"},
+                       principal=ModeleCompte(id="claude-sonnet-5-5", provider="Anthropic"))
+    lecture, essai, avant = stockage.Suivi(url), uuid.uuid4().hex[:8], time.time() - 5  # base partagée sous Postgres
+    gens = [f"api:{essai}:p1", f"api:{essai}:p2", f"{essai}:api:p3"]
+    try:
+        for personne in gens:
+            asyncio.run(agent.arun("Bonjour", user_id=personne, session_id=personne))
+        runs = lecture._runs()
+        with stockage.moteur(url).begin() as c:
+            for ident, donnees in c.execute(stockage.select(runs.c.run_id, runs.c.run_data).where(runs.c.user_id == gens[0])).all():
+                c.execute(update(runs).where(runs.c.run_id == ident).values(run_data={**donnees, "tools": [{"tool_name": "chercher"}]}))
+
+        def noms(*debut):
+            return sorted(t["personne"] for t in lecture.tours(avant, *debut) if essai in t["personne"])
+
+        assert noms() == sorted(gens) and noms("api:") == gens[:2] and noms(f"api:{essai}:p2") == [gens[1]]
+        assert noms("api_") == noms("%api:") == []
+        assert lecture.tours(time.time() + 60, "api:") == []
+        [avec], [sans] = (lecture.tours(avant, gens[0], **choix) for choix in ({}, {"outils": False}))
+        assert avec["outils"] == [{"nom": "chercher", "erreur": False, "duree": None}] and sans == {**avec, "outils": []}
+        assert sans["modeles"][0]["input_tokens"] == 1000
+    finally:
+        with stockage.moteur(url).begin() as c:
+            c.execute(delete(lecture._runs()).where(lecture._runs().c.user_id.in_(gens)))
+            schema = "ai." if moteur == "postgres" else ""
+            c.execute(stockage.text(f"DELETE FROM {schema}agno_sessions WHERE user_id LIKE :p"), {"p": f"%{essai}%"})
 
 
 def test_le_journal_garde_les_delais_et_les_reponses_lentes(tmp_path):
