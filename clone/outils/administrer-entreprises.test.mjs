@@ -140,7 +140,7 @@ test("un secret passé en argument, à n'importe quelle place, est refusé sans 
   const hachee = "aB3dE_fG7hI-jK9lM_nO2pQ-rS4tU_vW6xY-zA8bC_d";
   for (const s of [JETON, hexa, hachee]) {
     for (const args of [
-      [s], ["creer", s, "europe", config], ["creer", "cabinet-1", s, config], ["creer", "cabinet-1", "europe", s], ["creer", "cabinet-1", "europe", config, s],
+      [s], ["creer", s, "europe", config], ["creer", "cabinet-1", s, config], ["creer", "cabinet-1", "europe", s], ["creer", "cabinet-1", "europe", config, s], ["configurer", s, config], ["configurer", "cabinet-1", s], ["configurer", "cabinet-1", config, s],
       ["couper", s], ["couper", "cabinet-1", s], ["effacer", "cabinet-1", s], ["effacer", "cabinet-1", "--listes-videes", s], ["effacements", s],
       ["emettre", "cabinet-1", s], ["emettre", "cabinet-1", s, sortie()], ["emettre", "cabinet-1", "recu", s, sortie()], ["emettre", "cabinet-1", "emis", s],
       ["emettre", "cabinet-1", "emis", sortie(), s], ["retirer", "cabinet-1", "emis", s], ["retirer", "cabinet-1", "recu", "site", s], ["cle-operateur", s, sortie()], ["cle-operateur", "op-1", s],
@@ -202,6 +202,7 @@ test("chaque commande appelle sa route avec son corps, et montre la réponse", a
   writeFileSync(config, JSON.stringify({ metier: "accueil", noms: ["L'Étoile"] }));
   for (const [args, route, corps] of [
     [["creer", "cabinet-1", "europe", config], "creer", { entreprise: "cabinet-1", zone: "europe", config: { metier: "accueil", noms: ["L'Étoile"] } }],
+    [["configurer", "cabinet-1", config], "configurer", { entreprise: "cabinet-1", config: { metier: "accueil", noms: ["L'Étoile"] } }],
     [["ouvrir", "cabinet-1"], "ouvrir", { entreprise: "cabinet-1" }],
     [["couper", "cabinet-1"], "couper", { entreprise: "cabinet-1" }],
     [["relancer", "cabinet-1"], "relancer", { entreprise: "cabinet-1" }],

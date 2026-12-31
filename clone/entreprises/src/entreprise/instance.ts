@@ -78,6 +78,11 @@ export class Entreprise extends DurableObject<Env> {
     });
   }
 
+  /** Remplacer la configuration entière. Les versions d'avant restent, chiffrées, jusqu'à l'effacement de l'entreprise. */
+  configurer(c: { config: ConfigEntreprise; maintenant: number }): Promise<{ version: number; changee: boolean } | typeof PAS_PRETE> {
+    return this.#enSerie(async () => (this.#m.prete() ? this.#m.configurer(c.config, c.maintenant) : PAS_PRETE));
+  }
+
   couper(): { coupee: true } | typeof PAS_PRETE {
     if (!this.#m.prete()) return PAS_PRETE;
     this.#m.poser("coupe", "1");

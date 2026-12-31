@@ -151,7 +151,7 @@ export class Routage {
 // ---------- Les écritures et les lectures de l'administration ----------
 
 /** Les actes de l'administration, tels que le journal les nomme. Une étape de l'effacement a le sien. */
-export const ACTES = ["creer", "ouvrir", "couper", "relancer", "effacer", "effacer_instance", "effacer_listes", "emettre", "retirer", "empreintes"] as const;
+export const ACTES = ["creer", "configurer", "ouvrir", "couper", "relancer", "effacer", "effacer_instance", "effacer_listes", "emettre", "retirer", "empreintes"] as const;
 export type Acte = (typeof ACTES)[number];
 
 export const requeteEntreprise = (env: Env, id: string) =>

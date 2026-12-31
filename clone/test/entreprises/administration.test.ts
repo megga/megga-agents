@@ -205,6 +205,88 @@ describe("créer", () => {
   });
 });
 
+describe("configurer", () => {
+  const AUTRE = { ...CONFIG, consignes: "Répondre aux clients, en anglais aussi.", noms: { ...CONFIG.noms, equipe: ["Dominique"] } };
+  const versions = (e: Awaited<ReturnType<typeof environnement>>, id: string) => dansInstance(e, id, "SELECT version, contenu_c FROM config ORDER BY version");
+
+  it("remplace la configuration entière, une version de plus, chiffrée ; rejouée, elle n'en pose pas", async () => {
+    const e = await environnement();
+    const id = await creee(e, { ouverte: true });
+    const configurer = (config: unknown) => admin(e, "configurer", { entreprise: id, config });
+    expect(await configurer(AUTRE)).toEqual({ statut: 200, corps: { entreprise: id, version: 2, changee: true } });
+    expect((await configurer(AUTRE)).corps).toEqual({ entreprise: id, version: 2, changee: false });
+    const lignes = await versions(e, id);
+    expect(lignes.map((l) => l.version)).toEqual([1, 2]);
+    expect(JSON.stringify(lignes)).not.toMatch(/Dominique|anglais/);
+    // C'est bien elle qui sert : « creer » compare à la configuration en service.
+    const creer = (config: unknown) => admin(e, "creer", { entreprise: id, zone: "europe", config });
+    expect((await creer(AUTRE)).statut).toBe(200);
+    expect((await creer(CONFIG)).corps.erreur).toMatch(/configurer/);
+    // Le retour à celle d'avant est une version de plus.
+    expect((await configurer(CONFIG)).corps).toMatchObject({ version: 3, changee: true });
+    expect((await creer(CONFIG)).statut).toBe(200);
+    expect((await etatDe(id)).etat).toBe("ouvert");
+    expect(await actesDe(id)).toEqual(["creer op-1", "ouvrir op-1", "configurer op-1", "configurer op-1", "creer op-1", "configurer op-1", "creer op-1"]);
+  });
+
+  it("coupée, l'entreprise se configure et reste coupée ; inconnue, effacée ou jamais finie, elle est refusée", async () => {
+    const e = await environnement();
+    const id = await creee(e);
+    const configurer = (entreprise: string) => admin(e, "configurer", { entreprise, config: AUTRE });
+    await admin(e, "couper", { entreprise: id });
+    expect((await configurer(id)).corps.version).toBe(2);
+    expect(await (await instance(e, id)).etat()).toEqual({ prete: true, coupee: true });
+    await admin(e, "effacer", { entreprise: id });
+    expect((await configurer(id)).statut).toBe(409);
+    expect(await versions(e, id)).toHaveLength(2);
+    expect((await configurer(neuf())).statut).toBe(404);
+    const moitie = neuf();
+    await admin({ ...e, ENTREPRISES: instancesCassees("creer") }, "creer", { entreprise: moitie, zone: "europe", config: CONFIG });
+    expect((await configurer(moitie)).corps.erreur).toMatch(/création à finir/);
+  });
+
+  it("jugée comme à la création, pour la zone de l'entreprise ; refusée, elle ne change rien", async () => {
+    const e = await environnement();
+    const [europe, etats] = [await creee(e), neuf()];
+    await admin(e, "creer", { entreprise: etats, zone: "etats-unis", config: CONFIG });
+    const sante = { ...CONFIG, metier: "healthcare-customer-service" };
+    expect((await admin(e, "configurer", { entreprise: etats, config: sante })).statut).toBe(400);
+    expect((await admin(e, "configurer", { entreprise: europe, config: sante })).statut).toBe(200);
+    expect((await admin(e, "configurer", { entreprise: etats, config: { ...CONFIG, garde_fous: [] } })).corps).toEqual({ erreur: "config.garde_fous : champ inconnu" });
+    expect((await admin(e, "configurer", { entreprise: etats })).statut).toBe(400);
+    expect((await admin(e, "configurer", { entreprise: etats, zone: "europe", config: CONFIG })).statut).toBe(400);
+    expect(await versions(e, etats)).toHaveLength(1);
+    expect(await actesDe(etats)).toEqual(["creer op-1"]);
+  });
+
+  it("cassée à chaque étape puis rejouée, elle finit avec une seule version de plus ; deux en parallèle se suivent", async () => {
+    const e = await environnement();
+    const id = await creee(e);
+    const configurer = (env_: typeof e, config: unknown = AUTRE) => admin(env_, "configurer", { entreprise: id, config });
+    expect((await configurer({ ...e, ENTREPRISES: instancesCassees("configurer") })).statut).toBe(503);
+    expect(await versions(e, id)).toHaveLength(1);
+    expect((await configurer({ ...e, ENTREPRISES: instancesCassees("configurer", "apres") })).statut).toBe(503);
+    expect((await configurer({ ...e, ROUTAGE: baseCassee("INSERT INTO actes") })).statut).toBe(503);
+    expect((await configurer(e)).corps).toMatchObject({ version: 2, changee: false });
+    expect(await actesDe(id)).toEqual(["creer op-1", "configurer op-1"]);
+    const deux = await Promise.all(["Un.", "Deux."].map((consignes) => configurer(e, { ...CONFIG, consignes })));
+    expect(deux.map((r) => r.corps.version).sort()).toEqual([3, 4]);
+  });
+
+  it("un effacement passé pendant ce temps l'emporte : ni acte, ni configuration qui reste", async () => {
+    const e = await environnement();
+    const id = await creee(e);
+    const croisee = instancesAutour("configurer", async (f) => {
+      await admin(e, "couper", { entreprise: id });
+      for (const heure of [HEURE, HEURE + MINUTE]) await admin(e, "effacer", { entreprise: id }, { heure });
+      return f();
+    });
+    expect(await admin({ ...e, ENTREPRISES: croisee }, "configurer", { entreprise: id, config: AUTRE })).toEqual({ statut: 409, corps: { erreur: "entreprise effacée" } });
+    expect((await (await instance(e, id)).etat()).prete).toBe(false);
+    expect(await actesDe(id)).not.toContain("configurer op-1");
+  });
+});
+
 describe("ouvrir, couper, relancer", () => {
   it("ouvrir est refusé en production, sans écriture, et la constante reste fausse jusqu'à E2b", async () => {
     expect(OUVERTURE_EN_PRODUCTION).toBe(false);

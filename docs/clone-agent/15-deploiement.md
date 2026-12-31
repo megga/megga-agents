@@ -159,6 +159,7 @@ export ENTREPRISES_CLE_FICHIER=<fichier de la clé>
 | Commande, après `./entreprises/administrer.sh` | Ce qu'elle fait |
 |---|---|
 | `creer <entreprise> <zone> <configuration.json>` | crée l'entreprise à l'état `essai` ; zone `europe`, ou `etats-unis` une fois sa clé de zone posée ; les champs de la configuration sont dans `clone/entreprises/src/entreprise/config.ts` |
+| `configurer <entreprise> <configuration.json>` | remplace la configuration entière, même coupée ; la nouvelle sert aussitôt et la réponse donne sa version ; la zone ne change pas |
 | `ouvrir <entreprise>` | laisse entrer ses canaux et son système ; refusé en production jusqu'au lot E2b |
 | `couper <entreprise>` | arrête l'entreprise ; l'identifiant se retape |
 | `relancer <entreprise>` | la remet dans l'état d'avant la coupure |
@@ -168,6 +169,8 @@ export ENTREPRISES_CLE_FICHIER=<fichier de la clé>
 | `empreintes <entreprise>` | rend les deux empreintes, celle de la passerelle et celle du relais |
 | `effacer <entreprise> [--listes-videes]` | commence ou reprend l'effacement ; l'identifiant se retape |
 | `effacements` | les effacements à finir, avec leur étape |
+
+Aucune commande ne rend la configuration qui sert : garder le fichier, hors du dépôt, et repartir de lui pour la corriger. Les versions d'avant restent dans l'instance, chiffrées, jusqu'à l'effacement de l'entreprise.
 
 Chaque route se rejoue sans effet : une commande interrompue se relance telle quelle, sauf `emettre`.
 

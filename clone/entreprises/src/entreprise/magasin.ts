@@ -137,9 +137,24 @@ export class Magasin {
    * juger encore, avec un catalogue ou des bornes qui ont changé depuis, rendrait muette une entreprise déjà servie.
    */
   async config(): Promise<ConfigEntreprise> {
+    return JSON.parse((await this.#configPosee()).texte) as ConfigEntreprise;
+  }
+
+  async #configPosee(): Promise<{ version: number; texte: string }> {
     const l = this.sql<{ version: number; contenu_c: string }>("SELECT version, contenu_c FROM config WHERE version = (SELECT MAX(version) FROM config)")[0];
     if (!l) throw new Error("configuration absente");
-    return JSON.parse(await this.d(l.contenu_c, `config:${l.version}`)) as ConfigEntreprise;
+    return { version: l.version, texte: await this.d(l.contenu_c, `config:${l.version}`) };
+  }
+
+  /** Poser une version de plus, qui sert aussitôt. La même configuration n'en pose pas : l'appel se rejoue. */
+  async configurer(config: ConfigEntreprise, maintenant: number): Promise<{ version: number; changee: boolean }> {
+    const posee = await this.#configPosee();
+    const texte = JSON.stringify(config);
+    if (texte === posee.texte) return { version: posee.version, changee: false };
+    const version = posee.version + 1;
+    const contenu = await this.c(texte, `config:${version}`);
+    this.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (?, ?, ?)", version, contenu, maintenant);
+    return { version, changee: true };
   }
 
   /** Tout effacer : les données et les deux clés, l'alarme avec. Rejouable. */
