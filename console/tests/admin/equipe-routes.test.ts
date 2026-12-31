@@ -5,7 +5,7 @@ import { POST as inviter } from "@/app/api/admin/equipe/invitations/route";
 import { DELETE as retirerMembre, PATCH as modifierMembre } from "@/app/api/admin/equipe/membres/[id]/route";
 import { DELETE as retirerRole, PATCH as modifierRole } from "@/app/api/admin/equipe/roles/[id]/route";
 import { POST as creerRole } from "@/app/api/admin/equipe/roles/route";
-import { invitationsEnAttente } from "@/lib/admin/invitations";
+import { adresseAProuver, invitationsEnAttente } from "@/lib/admin/invitations";
 import { lireJournal } from "@/lib/admin/journal";
 import { membreEnCours } from "@/lib/admin/membres";
 import { lireRole, creerRole as creerRoleEnBase } from "@/lib/admin/roles";
@@ -57,6 +57,16 @@ async function gestionnaire() {
 
 const chef = { courriel: "Chef@Megga.test ", role: "lecture", externe: false, perimetre: "tous", finAcces: null };
 
+/** Une session ouverte d'un compte de l'essai, telle que la base la garde ; `forte` : ouverte par une clé d'accès. */
+async function ouvrirSession(utilisateur: string, n = 1, forte = false) {
+  const maintenant = new Date().toISOString();
+  await etat.db.ecrire('INSERT INTO session (id, "expiresAt", token, "createdAt", "updatedAt", "userId", "forteLe") VALUES (?, ?, ?, ?, ?, ?, ?)',
+    `s-${utilisateur}-${n}`, new Date(Date.now() + 3600_000).toISOString(), `jeton-${utilisateur}-${n}`, maintenant, maintenant, utilisateur, forte ? maintenant : null);
+}
+/** Ce que chaque session du compte attend, dans l'ordre de leur numéro. */
+const codesAttendus = async (utilisateur: string) =>
+  (await etat.db.tous<{ codeAttendu: unknown }>('SELECT "codeAttendu" FROM session WHERE "userId" = ? ORDER BY id', utilisateur)).map((l) => !!l.codeAttendu);
+
 describe("les invitations, par la route", () => {
   it("un superadmin invite : 201, le lien rendu une fois, et le journal ne garde pas le jeton", async () => {
     const r = await appel(inviter, "POST", { qui: "s", corps: chef });
@@ -93,17 +103,45 @@ describe("les invitations, par la route", () => {
     const { lien } = await (await appel(inviter, "POST", { qui: "s", corps: chef })).json();
     const jeton = lien.split("/").at(-1);
     await compte(etat.db, { id: "c", courriel: "chef@megga.test" });
+    // Deux sessions du compte invité, dont une ouverte par une clé d'accès qu'il a posée lui-même.
+    await ouvrirSession("c", 1);
+    await ouvrirSession("c", 2, true);
+    await compte(etat.db, { id: "x", courriel: "autre@megga.test" });
+    await ouvrirSession("x");
     const autre = await appel(accepter, "POST", { qui: "x", courriel: "autre@megga.test", corps: { jeton } });
     expect([autre.status, await autre.json()]).toEqual([403, { erreur: TA.autreCourriel }]);
     const r = await appel(accepter, "POST", { qui: "c", courriel: "CHEF@megga.test", corps: { jeton } });
     expect(r.status).toBe(200);
     expect((await r.json()).membre).toMatchObject({ utilisateur: "c", courriel: "chef@megga.test", role: "lecture", ajoutePar: "s" });
     expect(await membreEnCours(etat.db, "c")).toBeDefined();
+    // Le lien se transmet à la main et l'adresse n'est pas vérifiée : toutes les sessions du nouveau membre attendent le code
+    // reçu par e-mail, la seconde comme celle ouverte par un facteur fort. Celle d'un autre compte n'est pas touchée, ni par
+    // son refus ni par cette acceptation.
+    expect(await codesAttendus("c")).toEqual([true, true]);
+    expect(await codesAttendus("x")).toEqual([false]);
+    // Et le membre est marqué pour ses sessions à venir, jusqu'au bon code (code-mail.test.ts) ; l'autre compte ne l'est pas.
+    expect(await adresseAProuver(etat.db, "c")).toBe(true);
+    expect(await adresseAProuver(etat.db, "x")).toBe(false);
     const ligne = (await journal()).find((l) => l.action === "invitations.accepter" && l.resultat === "ok");
     expect(ligne).toMatchObject({ qui: "c", detail: { jeton: "[masqué]" } });
     expect(JSON.stringify((await etat.db.tous("SELECT * FROM admin_journal")))).not.toContain(jeton);
     expect((await appel(accepter, "POST", { qui: "c", courriel: "chef@megga.test", corps: { jeton } })).status).toBe(404);
     expect((await appel(accepter, "POST", { qui: "c", courriel: "chef@megga.test", corps: {} })).status).toBe(404);
+  });
+});
+
+describe("rejoindre : qui doit prouver son adresse", () => {
+  it("un client d'entreprise n'attend pas de code ; une invitation refusée ne marque aucune session", async () => {
+    const client = { courriel: "client@agence.test", role: "administration", externe: true, perimetre: ["garage-essai"], finAcces: null };
+    const { lien } = await (await appel(inviter, "POST", { qui: "s", corps: client })).json();
+    await compte(etat.db, { id: "e", courriel: "client@agence.test" });
+    await ouvrirSession("e");
+    // Un jeton inconnu : 404, rien n'est marqué.
+    expect((await appel(accepter, "POST", { qui: "e", courriel: "client@agence.test", corps: { jeton: "x".repeat(43) } })).status).toBe(404);
+    expect(await codesAttendus("e")).toEqual([false]);
+    expect((await appel(accepter, "POST", { qui: "e", courriel: "client@agence.test", corps: { jeton: lien.split("/").at(-1) } })).status).toBe(200);
+    expect(await codesAttendus("e")).toEqual([false]);
+    expect(await adresseAProuver(etat.db, "e")).toBe(false);
   });
 });
 
