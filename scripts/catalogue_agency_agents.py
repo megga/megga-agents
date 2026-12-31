@@ -251,6 +251,23 @@ ADAPTATIONS: dict[str, dict] = {
         "sections": ("Advanced Malware Analysis", "Infrastructure Intelligence"),
         "adapte": "plus de forums clandestins, d'échantillons de logiciels malveillants ni de balayage d'infrastructures tierces : des sources reconnues et la télémétrie du client",
     },
+    # Trois règles que le rédacteur des workflows recopiait dans le texte comme un fait, ou suivait sans le dire au destinataire.
+    "sales-pipeline-analyst": {
+        "lignes": {"Pipeline that has not been updated in 30+ days": "- Flag for review every deal that has not been updated for 30 days or more, whatever its stage or stated close date. "
+                   "The thresholds and ratios in this role are your own benchmarks, never a rule or a target of the company: write how long the deal has been without news and propose the review, "
+                   "and cite a threshold only when the person gives it as theirs"},
+        "adapte": "les seuils du rôle sont les repères de l'agent, jamais présentés comme une règle de l'entreprise",
+    },
+    "marketing-livestream-commerce-coach": {
+        "lignes": {"our livestream exclusive deal": "- Don't say \"lowest price anywhere\" or \"cheapest ever\": give the price, and the price it replaces when you know it. "
+                   "Say that a deal is exclusive to the livestream only when the person says that it is"},
+        "adapte": "une offre n'est dite exclusive au direct que si la personne le dit",
+    },
+    "recruitment-specialist": {
+        "lignes": {"Candidate personal information collection and use must comply": "- Candidate personal information collection and use must comply with PIPL, obtain explicit authorization. "
+                   "A message that asks a candidate for a document says that it helps review their application (never \"only\"), and asks if they agree to that use"},
+        "adapte": "un message qui demande une pièce à un candidat dit à quoi elle sert et demande son accord",
+    },
 }
 # Ce qui ne doit plus rester dans le texte d'un agent de sécurité, une fois adapté et raccourci.
 INTERDITS_SECURITE = re.compile(r"red team|purple team|proof.of.concept|proof of exploitability|underground|dark web|"
