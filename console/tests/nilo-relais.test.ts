@@ -332,6 +332,24 @@ describe("le relais des mascottes", () => {
     expect(montree).toEqual([false, false, false]);
   });
 
+  it("sur un téléphone, carte graphique reprise en quittant la présentation : elle reste effacée le temps de la rouvrir, puis paraît", async () => {
+    telephone = true;
+    const { noeud, panneau } = toile();
+    vi.stubGlobal("getComputedStyle", () => ({ opacity: "0" }));
+    Object.assign(panneau, { clientWidth: 370, clientHeight: 435 });
+    v.poser(noeud);
+    v.choisir(null);
+    v.entrer("presentation");
+    await passer(3000);
+    moteurs.Nilo.perdre();
+    panneau.clientHeight = 270;
+    monde.dessins = 0;
+    v.entrer("metier");
+    expect(["la" in noeud.dataset, monde.dessins]).toEqual([false, 0]);
+    await passer(3000);
+    expect(["la" in noeud.dataset, monde.vu, monde.cartes.size]).toEqual([true, "Nilo", 1]);
+  });
+
   it("sur un ordinateur, la présentation a le cadrage des autres écrans : rien ne s'efface", async () => {
     const { noeud } = toile();
     const lu = vi.fn();

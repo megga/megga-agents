@@ -143,7 +143,8 @@ function mesurer() {
 }
 
 /** La présentation a son cadrage sur un téléphone : en y entrant, en la quittant, celle qui est là reparaît en fondu à sa
- * nouvelle place ; sa tête ne saute pas, ne gonfle pas. Le style est lu une fois effacée : sans cela, aucun fondu ne part. */
+ * nouvelle place ; sa tête ne saute pas, ne gonfle pas. Le style est lu une fois effacée : sans cela, aucun fondu ne part.
+ * Carte graphique reprise à cet instant : elle reste effacée le temps de la rouvrir, sa dernière image serait déformée ici. */
 function recadrer() {
   mesurer();
   if (!toile || !etat || cadre?.cote !== "dessous") return;

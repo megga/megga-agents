@@ -831,11 +831,13 @@ div.ob-vx-texte {
   padding-bottom: 20px;
 }
 /* Nilo les dit : la carte est sa bulle. La pointe va vers lui, au milieu de la hauteur ; elle mord d'un point sur la carte, sans
-   joint. */
+   joint. Une fenêtre étroite ou haute le rapetisse, en bas : la pointe descend à la hauteur de ses yeux, au plus près du bas de la
+   carte. --ob-nilo : sa hauteur, celle de cadrer (nilo/scenes.ts) ; ses yeux sont à la moitié, au-dessus du bord du dégradé. */
 .ob-carte:has(.ob-bulle)::before {
+  --ob-nilo: min(95.5dvh, (100vw - 632px) / 0.925);
   content: "";
   position: absolute;
-  top: calc(50% - 28px);
+  top: min(50% - 28px + max(0px, 50dvh - 20px - 0.498 * var(--ob-nilo)), 100% - 58px);
   left: -23px;
   width: 24px;
   height: 38px;
