@@ -542,7 +542,7 @@
   },
   {
     "nom": "decliner-contenu",
-    "metiers": ["immobilier", "marketing"],
+    "metiers": ["marketing"],
     "sauf": [
       "design-image-prompt-engineer",
       "design-inclusive-visuals-specialist",
@@ -611,7 +611,7 @@
   },
   {
     "nom": "rediger-annonces",
-    "metiers": ["immobilier", "marketing"],
+    "metiers": ["marketing"],
     "sauf": [
       "paid-media-paid-social-strategist",
       "design-image-prompt-engineer",

@@ -95,14 +95,14 @@ async function finir(jeton: string, titulaire: string, id: string, rappel: numbe
 beforeEach(viderJournaux);
 
 describe("un ancien identifiant", () => {
-  it("chacun des 839 d'avant rend le workflow de ce nom", () => {
+  it("chacun des 837 d'avant rend le workflow de ce nom", () => {
     let n = 0;
     for (const [nom, specialistes] of Object.entries(AVANT))
       for (const s of specialistes) {
         n++;
         expect(workflowDe(`${s}.${nom}`), `${s}.${nom}`).toBe(WORKFLOWS.get(nom));
       }
-    expect(n).toBe(839);
+    expect(n).toBe(837);
   });
 
   it("d'un spécialiste à qui le workflow n'est pas offert, inconnu ou mal formé : aucun workflow", () => {

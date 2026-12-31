@@ -16,7 +16,7 @@ metiers:
   immobilier:
     genre: secteur
     familles: [crm, agenda_rendezvous, signature_contrats]
-    garde_fous: []
+    garde_fous: [juridique, immobilier]
   sante:
     genre: secteur
     familles: []

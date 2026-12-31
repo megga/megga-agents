@@ -13,7 +13,7 @@ export const deFamille = (famille: string): Json[] => (PARTAGES_PAR_FAMILLE[fami
 export const ENTREES: Json[] = Object.keys(PARTAGES_PAR_FAMILLE).flatMap(deFamille);
 export const entreeDe = (nom: string): Json => ENTREES.find((x) => x.nom === nom)!;
 /**
- * Les 839 rattachements d'un workflow à un spécialiste écrits à la main avant les métiers (31.12.2026), le premier de chaque
+ * Les 837 rattachements d'un workflow à un spécialiste écrits à la main avant les métiers (31.12.2026), le premier de chaque
  * liste étant celui dont le clone voyait la copie. Une référence : la règle doit rendre au moins ceux-là.
  */
 export const AVANT: Readonly<Record<string, readonly string[]>> = avant;

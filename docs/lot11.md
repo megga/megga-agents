@@ -41,6 +41,8 @@ Un client créé auparavant garde l'ancien texte dans sa configuration. L'emprei
 
 `project-manager-senior` a été réécrit le 29.12.2026 : la source ne servait qu'un site web confié à des développeurs, le modèle sert maintenant toute entreprise.
 
+`real-estate-buyer-seller` a été réécrit le 31.12.2026 : la source était écrite pour les États-Unis, le modèle sert maintenant dans tous les pays, sous deux garde-fous.
+
 ## Les garde-fous
 
 **Sécurité** (`_securite.md`, les 12 agents de `security`) : la règle strictement défensive. Protéger, surveiller, détecter, auditer ce que l'entreprise possède ; jamais d'attaque d'un tiers, de logiciel malveillant ni de contournement ; une preuve d'exploitation devient la description de la faille, sa correction et un test sur le code de l'entreprise ; un test d'intrusion se commande à un prestataire. Cinq passent tels quels avec la règle. Sept sont adaptés, phrase par phrase dans le script (une phrase introuvable dans la source l'arrête) :
@@ -57,7 +59,9 @@ Un client créé auparavant garde l'ancien texte dans sa configuration. L'emprei
 
 **Santé** (`_sante.md`) : aucun avis médical, le 144 d'abord à tout signe d'urgence, le 145 pour une intoxication, les données de santé sensibles (nLPD). Sept modèles, refusés pour la zone `etats-unis` (`PAS_AUX_ETATS_UNIS`), où ces numéros seraient faux.
 
-**Juridique** (`_juridique.md`) : aucun avis juridique, aucun délai calculé ; organiser, résumer, préparer les questions pour un avocat ; une échéance rend la demande urgente. Huit modèles.
+**Juridique** (`_juridique.md`) : aucun avis juridique, aucun délai calculé ; organiser, résumer, préparer les questions pour un avocat ; une échéance rend la demande urgente. Neuf modèles.
+
+**Immobilier** (`_immobilier.md`) : hors de l'équipe, jamais l'adresse d'un bien qui n'est pas public ; jamais un prix ou une valeur que rien n'a donné ; chaque fait d'un texte retrouvé dans ses sources ; rien de ce qu'une partie a confié ne passe à l'autre. Un modèle, `real-estate-buyer-seller`.
 
 ## Ce qui reste
 

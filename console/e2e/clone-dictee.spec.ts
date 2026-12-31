@@ -126,6 +126,7 @@ test.beforeAll(async ({ browser }) => {
   await page.getByRole("button", { name: "Vérifier" }).click();
   await expect(page).toHaveURL(/\/clone\/securite\/premiere/);
   await page.getByRole("button", { name: "Passer" }).click();
+  await page.getByRole("button", { name: "Commencer" }).click();
   await expect(page).toHaveURL(`${APP}/clone/premiers-pas/metier`);
 });
 test.afterAll(async () => {

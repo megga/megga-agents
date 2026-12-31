@@ -7,12 +7,13 @@ export const MASCOTTES = ["Nilo", "Mimo", "Lumo", "Brio", "Kumo", "Tilo", "Ouma"
 export type Mascotte = (typeof MASCOTTES)[number];
 
 /**
- * Les écrans de l'onboarding K (Julien, 19-20.12.2026 ; pré-production) après l'inscription, dans l'ordre : votre métier, vos
+ * Les écrans de l'onboarding K (Julien, 19-20.12.2026 ; pré-production) après l'inscription, dans l'ordre : la présentation du
+ * clone (Thomas, 30.12.2026 ; aucune réponse, elle n'est pas une étape de la liste), votre métier, vos
  * outils, votre clone (et son avatar, une sous-adresse de « Votre clone »), ses limites, puis le portrait et la construction
  * (`portrait`), que suit « Votre essai » (lot O6) ou le logiciel. Chaque écran a son nom, et son adresse
  * (/clone/premiers-pas/metier…).
  */
-export const ETAPES = ["metier", "outils", "clone", "avatar", "limites", "portrait"] as const;
+export const ETAPES = ["presentation", "metier", "outils", "clone", "avatar", "limites", "portrait"] as const;
 export type Etape = (typeof ETAPES)[number];
 /**
  * La version des réponses gardées : 3 depuis le lot O3 (les numéros de l'onboarding K dans `passees`, plus de corvées ni
@@ -159,7 +160,7 @@ export function nomDuClone(r: Pick<Reponses, "clone" | "nom">): string {
 
 /** Les réponses de départ : rien de choisi, rien de coché d'avance sauf les trois protections. */
 export function vides(): Reponses {
-  return { etape: "metier", clone: null, nom: "", travail: "", outils: [], regles: [...LIMITES_SURES], regleAutre: "", passees: [], envoye: false };
+  return { etape: "presentation", clone: null, nom: "", travail: "", outils: [], regles: [...LIMITES_SURES], regleAutre: "", passees: [], envoye: false };
 }
 
 const estEtape = (v: unknown): v is Etape => typeof v === "string" && (ETAPES as readonly string[]).includes(v);
@@ -190,7 +191,7 @@ export function etapeDeLAdresse(chemin: string | null | undefined): Etape | null
   if (bouts.length === 2 && bouts[0] === "clone" && bouts[1] === "avatar") return "avatar";
   if (bouts.length !== 1) return null;
   const e = bouts[0];
-  return e === "metier" || e === "outils" || e === "clone" || e === "limites" || e === "portrait" ? e : null;
+  return e === "presentation" || e === "metier" || e === "outils" || e === "clone" || e === "limites" || e === "portrait" ? e : null;
 }
 
 /** L'écran d'après l'envoi : la construction, à l'adresse du portrait. */
@@ -252,6 +253,7 @@ export function aGarder(r: Reponses, maintenant: number): string {
 
 /** L'écran d'après ; null après le portrait (la construction y suit). */
 export function suivante(e: Etape): Etape | null {
+  if (e === "presentation") return "metier";
   if (e === "metier") return "outils";
   if (e === "outils") return "clone";
   if (e === "clone" || e === "avatar") return "limites";

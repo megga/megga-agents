@@ -1,6 +1,6 @@
 // Les métiers en donnée : ceux des spécialistes (l'en-tête de leur fichier) et ceux des workflows (`metiers`, `sauf`), pris dans
 // atelier/gabarits/catalogue/_metiers.yaml. Ils décident seuls de l'offre (commun/workflows.ts, convient). Cet essai tient la
-// règle contre trois références : les 839 rattachements écrits à la main avant elle, qu'elle rend tous ; les paires refusées,
+// règle contre trois références : les 837 rattachements écrits à la main avant elle, qu'elle rend tous ; les paires refusées,
 // qu'elle ne rend jamais ; et la règle elle-même, réécrite ici, dont un changement en production se voit.
 //
 // La règle : un métier commun au workflow et au spécialiste, le spécialiste hors de `sauf`, et, pour chaque geste du graphe, une
@@ -181,8 +181,8 @@ const REFUSEES: Record<string, string[]> = {
   "tache-depuis-mail": ["project-management-meeting-notes-specialist"],
   // Une règle de leurs garde-fous contredit la consigne (W14, W15, W16, W18, W19) ; pour les annonces, l'annexe F aussi.
   "pieces-manquantes": ["healthcare-customer-service", "medical-billing-coding-specialist"],
-  "decliner-contenu": ["healthcare-marketing-compliance"],
-  "rediger-annonces": ["healthcare-marketing-compliance", "legal-client-intake", "paid-media-paid-social-strategist"],
+  "decliner-contenu": ["healthcare-marketing-compliance", "real-estate-buyer-seller"],
+  "rediger-annonces": ["healthcare-marketing-compliance", "legal-client-intake", "paid-media-paid-social-strategist", "real-estate-buyer-seller"],
   "completer-page": [
     "legal-document-review", "support-legal-compliance-checker", "healthcare-marketing-compliance", "healthcare-clinical-evidence-agent", "healthcare-innovation-strategist",
     "healthcare-sovereign-health-systems-agent",
@@ -207,8 +207,8 @@ const REFUSEES: Record<string, string[]> = {
 };
 
 describe("la règle des métiers", () => {
-  it("rend chacun des 839 rattachements d'avant : aucun spécialiste ne perd un workflow", () => {
-    expect(Object.values(AVANT).flat()).toHaveLength(839);
+  it("rend chacun des 837 rattachements d'avant : aucun spécialiste ne perd un workflow", () => {
+    expect(Object.values(AVANT).flat()).toHaveLength(837);
     // Chaque workflow d'avant est encore livré ; un nouveau n'a pas à entrer dans la référence.
     expect(Object.keys(AVANT).filter((nom) => !WORKFLOWS.has(nom))).toEqual([]);
     expect(perdues()).toEqual([]);
@@ -224,7 +224,7 @@ describe("la règle des métiers", () => {
 
   it("échoue dès qu'un métier nécessaire manque, au spécialiste comme au workflow", () => {
     expect(avecMetiers("real-estate-buyer-seller", ["vente"], perdues).sort()).toEqual(
-      ["compte-rendu-visite", "decliner-contenu", "echeances-mandats", "rediger-annonces"].map((n) => `real-estate-buyer-seller.${n}`),
+      ["compte-rendu-visite", "echeances-mandats"].map((n) => `real-estate-buyer-seller.${n}`),
     );
     const g = structuredClone(WORKFLOWS.get("repondre-litige")!);
     expect(convient(g, "finance-bookkeeper-controller")).toBe(true);
