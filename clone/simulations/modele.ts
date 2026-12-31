@@ -83,6 +83,7 @@ export async function modele(requete: Request): Promise<Response> {
   try {
     let statut = 0;
     let texte = "";
+    let panne: string | undefined;
     for (let essai = 0; essai < 4; essai++) {
       if (essai) await new Promise((f) => setTimeout(f, 1500 * 2 ** essai));
       try {
@@ -94,9 +95,12 @@ export async function modele(requete: Request): Promise<Response> {
         });
         statut = r.status;
         texte = await r.text();
+        panne = undefined;
       } catch (e) {
+        // Le détail reste dans le relevé ; la réponse ne dit que la panne.
         statut = 599;
-        texte = JSON.stringify({ error: { message: String(e) } });
+        panne = String(e);
+        texte = JSON.stringify({ error: { message: "modèle injoignable" } });
       }
       if (statut < 500 && statut !== 429) break;
     }
@@ -108,7 +112,7 @@ export async function modele(requete: Request): Promise<Response> {
     appendFileSync(
       JOURNAL,
       JSON.stringify({
-        le: debut, ms: Date.now() - debut, voie: claude ? "exterieur" : "maison", modele: brut.model, statut,
+        le: debut, ms: Date.now() - debut, voie: claude ? "exterieur" : "maison", modele: brut.model, statut, panne,
         entree: usage.input_tokens ?? usage.prompt_tokens, sortie: usage.output_tokens ?? usage.completion_tokens,
         systeme: claude ? textes(brut.system) : textes(brut.messages?.find((m: any) => m.role === "system")?.content),
         demande: (brut.messages ?? []).filter((m: any) => m.role !== "system").map((m: any) => `${m.role}: ${textes(m.content)}`).join("\n---\n"),
