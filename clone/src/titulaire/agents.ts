@@ -41,6 +41,7 @@ import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, 
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
+import { outilRegles } from "./regles-pays";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 import { oublierAgent as oublierPropositions } from "./routines-proposees";
@@ -730,8 +731,8 @@ const roleLibre = (specialite: string, consigne: string, d: Dossier) =>
 
 /**
  * Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, son identifiant, la recherche dans ses
- * documents s'il en a (lot D), et, pour un agent du catalogue dont les familles ont des applications, les services branchés
- * de ses familles (et la carte « Connecter » des autres, avec `cartes`).
+ * documents s'il en a (lot D), les règles vérifiées de son métier s'il y en a, et, pour un agent du catalogue dont les
+ * familles ont des applications, les services branchés de ses familles (et la carte « Connecter » des autres, avec `cartes`).
  */
 export async function tacheDe(
   m: Magasin,
@@ -771,6 +772,9 @@ export async function tacheDe(
   });
   // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
   const documents = await outilDocuments(m, id);
+  // Les règles vérifiées de son métier (regles-pays.ts), s'il y en a : fixées ici aussi, une délégation les garde.
+  const regles = "catalogue" in s ? outilRegles(m, specialiste(definition(), s.catalogue)?.metiers ?? []) : undefined;
+  const propres = [documents, regles].filter((p) => p !== undefined);
   // Les workflows de son spécialiste (sous-lot W1, workflows.ts), dans sa demande directe, ses routines et leurs reprises ;
   // jamais dans une délégation (sousTache ne le reprend pas). Dans ses droits, comme ses outils et ses applications : les
   // outils de sa liste, ses applications, et seulement des lectures s'il ne fait que lire (lienDe). Dans une routine
@@ -779,7 +783,7 @@ export async function tacheDe(
     "catalogue" in s
       ? lanceur(m, s.catalogue, { outils: outils.map((x) => x.nom), applications, lecture }, options)
       : undefined;
-  const tache = { systeme: d.stable, variable: d.variable, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils, agent: id, ...(documents ? { propres: [documents] } : {}), ...(lance ? { workflow: lance } : {}) };
+  const tache = { systeme: d.stable, variable: d.variable, ...(d.exemptes ? { exemptes: d.exemptes } : {}), outils, agent: id, ...(propres.length ? { propres } : {}), ...(lance ? { workflow: lance } : {}) };
   return lien ? { ...tache, tiers: true, cartes, lien } : tache;
 }
 
