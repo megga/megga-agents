@@ -1,6 +1,7 @@
 """Lot 6.6 : l'entrée par API. Un logiciel parle à l'agent d'un client et reçoit sa réponse, sans WhatsApp."""
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -235,13 +236,55 @@ def test_le_plafond_du_jour_d_une_cle(sqlite):
 def test_le_plafond_d_une_cle_survit_au_sommeil(sqlite):
     ident, entete = nouvelle_cle(sqlite, par_jour=1)
     debut, statuts = time.time(), []
-    for personne in ("p1", "p2"):  # le conteneur s'endort entre les deux
+    for personne in ("p1", "p2", "p3"):  # le conteneur s'endort après chacune
         t, *_ = agent_api(sqlite)
         with t:
             statuts.append(t.post("/api/messages", headers=entete, json={"personne": personne, "texte": "x"}).status_code)
-    assert statuts == [200, 429]
+    assert statuts == [200, 429, 429] and plafonds_notes(sqlite) == ["cle"]
     compte = stockage.Etats(sqlite).lire("", f"plafond:cle:{ident}")
     assert compte["n"] == 1 and debut <= compte["vu"] <= time.time()
+
+
+async def en_attente(app, entete, personnes, fois, avant_les_tours=lambda: None):
+    """`fois` requêtes par personne, toutes arrivées avant le premier tour, puis une de plus ; rend leurs réponses."""
+    verrous = app.state.conversations._verrous
+    async with (app.router.lifespan_context(app),
+                httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://agent") as t):
+        def envoyer(personne):
+            return t.post("/api/messages", headers=entete, json={"personne": personne, "texte": "x"})
+
+        async with contextlib.AsyncExitStack() as files:
+            for p in personnes:
+                await files.enter_async_context(app.state.conversations._a_son_tour(f"api:dossier:{p}"))
+            envois = [asyncio.create_task(envoyer(p)) for p in personnes for _ in range(fois)]
+            while sum(n for _, n in verrous.values()) < len(personnes) * (fois + 1):
+                await asyncio.sleep(0.01)
+            avant_les_tours()
+        return await asyncio.gather(*envois), await envoyer(personnes[0])
+
+
+@pytest.mark.parametrize("nom, conf, par_jour", [("cle", SANS_WHATSAPP, 2), ("api", {**CONF, "api": {"par_jour": 2}}, None)], ids=["cle", "api"])
+def test_des_requetes_ensemble_s_arretent_au_plafond(sqlite, nom, conf, par_jour):
+    t, agent, _, app = agent_api(sqlite, conf=conf)
+    _, entete = nouvelle_cle(sqlite, par_minute=10, par_jour=par_jour)
+    app.state.conversations.debit.maximum = 5
+    reponses, suivante = asyncio.run(asyncio.wait_for(en_attente(app, entete, ("p1", "p2"), 5), 30))
+    refus = [r for r in reponses if r.status_code != 200]
+    assert len(refus) == 8 and len(agent.appels) == 2
+    # Dix requêtes ont rempli les débits, huit n'ont pas eu lieu : la suivante trouve de la place, et le plafond
+    for r in (*refus, suivante):
+        assert r.status_code == 429 and r.json()["erreur"] == "plafond du jour atteint"
+        assert r.headers["retry-after"] == str(r.json()["attente"]) and abs(r.json()["attente"] - (86400 - time.time() % 86400)) < 60
+    assert plafonds_notes(sqlite) == [nom]
+
+
+def test_l_enveloppe_vide_arrete_les_requetes_en_attente(sqlite):
+    t, agent, _, app = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite)
+    reponses, _ = asyncio.run(asyncio.wait_for(
+        en_attente(app, entete, ("p1",), 3, lambda: setattr(app.state.conversations.plafond, "suspendu", True)), 30))
+    assert [(r.status_code, r.json()) for r in reponses] == [(503, {"erreur": "cet agent ne répond pas pour le moment"})] * 3
+    assert agent.appels == [] and plafonds_notes(sqlite) == []
 
 
 def test_l_agent_demarre_sans_ses_comptes(sqlite, monkeypatch):

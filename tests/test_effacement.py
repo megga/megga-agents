@@ -7,7 +7,9 @@ import contextlib
 import json
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from agno.run.agent import RunOutput
@@ -16,6 +18,7 @@ from agno.session import AgentSession
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+from noyau import app as module_app
 from noyau import effacement, stockage
 from noyau.garde import Plafond
 from packs.immobilier.reseau import DUREE_ENVOI
@@ -80,9 +83,14 @@ def test_le_compte_du_jour_part_avec_la_personne(nouvelle, genre):
     for personne in (P1, P2):
         p.compter(personne, "visiteur")
         p.garder(personne, "visiteur")
+        assert p.prevenir(personne)
+    p.ecrire()
     # Les comptes de tous ne sont à personne
     assert effacement.personnes(url) == {P1, P2} and effacement.effacer(url, P1) == {"megga_etats": 1}
     assert etats.lire(P1, "tours_jour") is None and etats.lire(P2, "tours_jour")["n"] == 1 and etats.lire("", "plafond:client")["n"] == 2
+    p = Plafond(etats=etats)
+    p.charger()
+    assert p.prevenir(P1) and not p.prevenir(P2)  # l'avis donné est parti avec elle
 
 
 def test_apres_l_effacement_la_memoire_ne_garde_pas_le_compte(tmp_path, monkeypatch):
@@ -104,6 +112,43 @@ def test_apres_l_effacement_la_memoire_ne_garde_pas_le_compte(tmp_path, monkeypa
         p.garder(P2, "visiteur")
     assert etats.lire(CLIENT, "tours_jour") is None and etats.lire(P2, "tours_jour")["n"] == 1
     assert CLIENT not in p._personnes
+
+
+def test_les_passages_d_apres_oublient_aussi_les_comptes(tmp_path, monkeypatch):
+    """Le tour d'une autre personne emporte dans la base celui de la personne effacée, et finit après l'effacement : le passage
+    suivant ôte son compte de la mémoire."""
+    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", (1.0,))
+    app, _, _, url = serveur(tmp_path)
+    p, ecrit, suite = app.state.conversations.plafond, threading.Event(), threading.Event()
+    origine = p.etats.ensemble
+
+    def muette(*_, **__):
+        raise OSError("base muette")
+
+    @contextlib.contextmanager
+    def en_vol(*a, **k):
+        with origine(*a, **k) as e:
+            yield e
+        ecrit.set()
+        suite.wait(10)
+
+    monkeypatch.setattr(p.etats, "ensemble", muette)
+    p.compter(CLIENT, "visiteur")
+    with pytest.raises(OSError):
+        p.garder(CLIENT, "visiteur")
+    monkeypatch.setattr(p.etats, "ensemble", en_vol)
+    with TestClient(app) as t, ThreadPoolExecutor(1) as fil:
+        p.compter(P2, "visiteur")
+        vol = fil.submit(p.garder, P2, "visiteur")
+        assert ecrit.wait(10)
+        assert "tables" in t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT}).json()
+        suite.set()
+        vol.result(10)
+        assert CLIENT in p._personnes
+        fin = time.monotonic() + 10
+        while CLIENT in p._personnes and time.monotonic() < fin:
+            time.sleep(0.02)
+    assert set(p._personnes) == {P2} and stockage.Etats(url).lire(CLIENT, "tours_jour") is None
 
 
 @pytest.mark.parametrize("genre", MOTEURS)

@@ -2164,13 +2164,13 @@ class Etats:
 
     def purger(self, prefixe: str, avant: float, limite: int = 200) -> int:
         """Les états dont la clé commence par `prefixe` et écrits avant `avant`, pour toutes les personnes : `limite` au
-        plus, les plus anciens d'abord ; rend leur nombre."""
+        plus, les plus anciens d'abord ; rend leur nombre. Un état récrit entre-temps reste."""
         t = self._t
         with ecriture(self._e) as c:
             lignes = list(c.execute(select(t.c.personne, t.c.cle).where(t.c.cle.startswith(prefixe, autoescape=True), t.c.quand < avant)
                                     .order_by(t.c.quand).limit(limite)))
             for personne, cle in lignes:
-                c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
+                c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle, t.c.quand < avant))
         return len(lignes)
 
 

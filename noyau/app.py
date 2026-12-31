@@ -1010,6 +1010,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             conversations.noter_journal("api_debit", detail=cle["id"] if de == "clé" else "personne")
             return erreur(429, f"trop de messages pour cette {de}", attente=attente, entetes={"retry-after": str(attente)})
 
+        def au_plafond(atteint: str) -> JSONResponse:
+            if atteint == "enveloppe":
+                return erreur(503, "cet agent ne répond pas pour le moment")
+            attente = conversations.plafond.attente()
+            return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
+
         role = await asyncio.to_thread(personnes.role, qui)
         if role is None:  # des rôles sans visiteurs : personne n'est servi par API
             return erreur(403, "cet agent ne répond pas par API")
@@ -1020,15 +1026,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return trop("personne", conversations.debit_attente(qui, role))
         if (atteint := conversations.plafond.libre(qui, role, cle=cle)) is not None:  # le plafond du jour (relecture, I7)
             conversations.noter_plafond(atteint)
-            if atteint == "enveloppe":
-                return erreur(503, "cet agent ne répond pas pour le moment")
-            attente = conversations.plafond.attente()
-            return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
+            return au_plafond(atteint)
         debit_cles.permis(cle)
         tour = await conversations.repondre_api(qui, texte.strip(), role, cle=cle)
         if tour is None:  # une autre requête de la même personne est passée entre-temps : la place de la clé est rendue
             debit_cles.rendre(cle)
             return trop("personne", conversations.debit_attente(qui, role))
+        if isinstance(tour, str):  # des tours passés entre-temps ont atteint un plafond : la place de la clé est rendue
+            debit_cles.rendre(cle)
+            return au_plafond(tour)
         reponse, echec = tour
         if echec:  # le tour a échoué : le logiciel peut réessayer, ou montrer l'excuse
             return erreur(503, "l'agent n'a pas pu répondre", reponse=reponse)
@@ -1329,10 +1335,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         finally:
             e["fini"] = time.monotonic()
             e["t"] = {"etapes": list((e["t"] or {}).get("etapes") or [])}
-        if tour is None:  # un autre tour de la même personne est passé entre-temps
-            attente = conversations.debit_attente(personne, role)
-            e["reponse"] = (429, {"erreur": "trop de messages pour cette personne", "attente": attente},
-                            {"retry-after": str(attente)}, [])
+        if tour is None or isinstance(tour, str):  # un autre tour de la même personne est passé entre-temps
+            attente = conversations.debit_attente(personne, role) if tour is None else conversations.plafond.attente()
+            message = "trop de messages pour cette personne" if tour is None else "plafond du jour atteint"
+            e["reponse"] = (429, {"erreur": message, "attente": attente}, {"retry-after": str(attente)}, [])
             return
         reponse, echec = tour
         if echec:
@@ -1419,6 +1425,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                                     vu=vu)
             if tour is None:  # un autre tour de la même personne est passé entre-temps
                 return trop(conversations.debit_attente(personne, role))
+            if isinstance(tour, str):
+                return trop(conversations.plafond.attente(), "plafond du jour atteint")
             reponse, echec = tour
             if echec:
                 return erreur(503, "l'agent n'a pas pu répondre", {"cache-control": "no-store"}, reponse=reponse)
@@ -2014,6 +2022,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             await asyncio.sleep(delai)
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(effacer_apres_vider, personne)
+            conversations.plafond.oublier(personne)
         # Hors des tâches des tours : un arrêt n'attend pas ces passages (au pire, le rejeu du registre s'en charge).
         for delai in EFFACEMENT_REPASSE_S:
             t = asyncio.create_task(plus_tard(delai))

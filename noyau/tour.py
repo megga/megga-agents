@@ -393,6 +393,7 @@ class Conversations(Envois, Autour):
                 self._noter_fil(personne, "recu", "vocal" if m.vocal else (m.media.genre if m.media else "texte"), m.texte)
             self.noter_plafond(atteint)
             if self.plafond.prevenir(personne):
+                self._plus_tard(self.plafond.ecrire)
                 await self._ecrire(personne, SUSPENDU if atteint == "enveloppe" else TROP_JOUR)
             return
         self._compter_tour(personne, role)
@@ -693,6 +694,7 @@ class Conversations(Envois, Autour):
         if self.plafond.signaler(atteint):
             log.warning("plafond du jour atteint (%s, %s)", atteint, self.conf.id)
             self.noter_journal("plafond", detail=atteint)
+            self._plus_tard(self.plafond.ecrire)
 
     def entendu(self, personne: str) -> str:
         """Le dernier message de cette personne, tel qu'elle l'a écrit ou dit."""
@@ -701,12 +703,13 @@ class Conversations(Envois, Autour):
     async def repondre_api(self, personne: str, texte: str, role: str = "public", *, noter_contact: bool = True,
                            trace: dict | None = None, delai: float | None = None,
                            pieces: list | None = None, bien: str = "", vu: float | None = None,
-                           cle: dict | None = None) -> tuple[str, bool] | None:
+                           cle: dict | None = None) -> tuple[str, bool] | str | None:
         """Un tour demandé par un logiciel (noyau/api.py) : la réponse est rendue, rien ne part sur WhatsApp.
 
         Pas de regroupement d'attente (le logiciel envoie un message entier), pas de rappels. Les tours d'une
-        même personne passent l'un après l'autre. Rend (réponse, échec), ou None si le débit de la personne
-        est dépassé : rien n'est alors noté, le logiciel renverra le même message.
+        même personne passent l'un après l'autre. Rend (réponse, échec), None si le débit de la personne
+        est dépassé, ou le plafond du jour atteint (Plafond.libre), regardé quand son tour vient : rien n'est
+        alors compté ni noté au fil, le logiciel renverra le même message.
 
         Le panneau d'Alix de la gestion (POST /site/conversation) passe `noter_contact` faux : un message du panneau
         n'est pas un message WhatsApp, il n'ouvre pas la fenêtre de 24 heures de Meta (contacts.dernier), que les
@@ -736,9 +739,13 @@ class Conversations(Envois, Autour):
             self.taches.add(lance)
         try:
             async with self._a_son_tour(personne):
-                if not self._debit_permis(personne, role):
+                if not self.debit_libre(personne, role):
                     self.noter_journal("debit_depasse")
                     return None
+                if (atteint := self.plafond.libre(personne, role, cle=cle)) is not None:
+                    self.noter_plafond(atteint)
+                    return atteint
+                self._debit_permis(personne, role)
                 self._compter_tour(personne, role, cle)
                 self._roles[personne] = role
                 premier = await self._premier(personne, role)
