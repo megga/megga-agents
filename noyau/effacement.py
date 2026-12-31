@@ -11,8 +11,8 @@ restauration à un instant donné, depuis un export, après un retour arrière),
 de la base dont l'empreinte est au registre est effacée de nouveau (rejouer), mais seulement dans ses lignes d'avant la
 demande (plus une marge de 5 minutes) : une personne effacée qui revient plus tard garde ce qu'elle a écrit depuis
 (relecture de la phase 3). Chaque table a sa colonne d'heure (HEURES) ; une ligne sans heure connue est effacée. Une
-session d'Agno continuée après cette heure garde ses tours d'après. Un blocage posé depuis la demande reste, sans marge :
-un gestionnaire l'a décidé après elle.
+session d'Agno continuée après cette heure garde ses tours d'après. Un blocage ou une inscription de partenaire posés
+depuis la demande restent, sans marge (DU_GESTIONNAIRE) : un gestionnaire en a décidé après elle.
 
 Une règle apprise « pour une personne » la nomme (packs/immobilier/travail.py) : elle part quand ce nom est l'un de
 ceux que la base lui donnait à la demande (contact, partenaire), sans tenir compte de la casse ni des espaces.
@@ -88,6 +88,8 @@ HEURES: dict[str, str] = {
 }
 # Les lignes écrites juste après la demande (un tour en route, un message regroupé) comptent encore comme d'avant.
 MARGE_S = 300.0
+# Ce qu'un gestionnaire pose lui-même sur une personne, daté sans marge : aucun tour de la personne ne l'écrit.
+DU_GESTIONNAIRE = ("megga_bloques", "megga_partenaires")
 
 
 def empreinte(cle: str, personne: str) -> str:
@@ -204,8 +206,9 @@ def _continuer(c, sessions, runs, siennes, avant: float) -> int:
 def effacer(url: str, personne: str, avant: float | None = None, demande: float | None = None, rejeu: bool = False) -> dict[str, int]:
     """Efface une personne de toutes les tables, en une transaction. Rend, par table, le nombre de lignes effacées,
     vidées ou voilées (des comptes, jamais une valeur). `avant` (secondes) : seulement les lignes d'avant cette heure.
-    `demande` (`avant` moins MARGE_S sans elle) : ce qu'un gestionnaire a posé depuis reste, un blocage, une règle pour un autre dont
-    la personne a pris le nom. `rejeu` : le registre rejoué, où rien ne dépend de l'heure qu'il est (megga_vus n'y est pas purgée)."""
+    `demande` (`avant` moins MARGE_S sans elle) : ce qu'un gestionnaire a posé depuis reste (DU_GESTIONNAIRE), et une règle pour un
+    autre dont la personne a pris le nom. `rejeu` : le registre rejoué, où rien ne dépend de l'heure qu'il est (megga_vus n'y est pas
+    purgée)."""
     personne = _valide(personne)
     if demande is None and avant is not None:
         demande = avant - MARGE_S
@@ -269,7 +272,7 @@ def effacer(url: str, personne: str, avant: float | None = None, demande: float 
                 if t.name == "agno_sessions" and avant is not None and "agno_runs" in tables:
                     compter(t.name, _continuer(c, t, tables["agno_runs"], or_(*conditions), avant))
                 q = delete(t).where(or_(*conditions))
-                if (borne := _avant(t, demande if t.name == "megga_bloques" else avant)) is not None:
+                if (borne := _avant(t, demande if t.name in DU_GESTIONNAIRE else avant)) is not None:
                     q = q.where(borne)
                 compter(t.name, c.execute(q).rowcount)
         for nom, colonnes in A_VIDER.items():

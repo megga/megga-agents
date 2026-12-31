@@ -208,24 +208,27 @@ def test_rien_de_la_personne_ne_reste_en_memoire(tmp_path, monkeypatch):
 
 
 def test_le_passage_suivant_garde_ce_qu_un_gestionnaire_a_pose(tmp_path, monkeypatch):
-    """Bloquée puis effacée, elle est débloquée ; bloquée de nouveau avant le passage suivant, elle le reste. Le premier passage efface
-    la règle à son nom, même vue depuis la demande ; elle réécrit sous le nom d'un autre, et la règle qui le nomme reste."""
+    """Bloquée, inscrite parmi les partenaires puis effacée, elle ne l'est plus ; bloquée et inscrite de nouveau avant le passage suivant,
+    elle le reste. Le premier passage efface la règle à son nom, même vue depuis la demande ; elle réécrit sous le nom d'un autre, et la
+    règle qui le nomme reste."""
     partir = a_la_demande(monkeypatch)
     app, _, _, url = serveur(tmp_path)
-    bloques, regles, debut = stockage.Bloques(url), stockage.Regles(url), set(module_app.EN_FOND)
+    bloques, partenaires, regles, debut = stockage.Bloques(url), stockage.Partenaires(url), stockage.Regles(url), set(module_app.EN_FOND)
     bloques.bloquer(VISITEUR, P1)
+    partenaires.inscrire(VISITEUR, "Jeanne Dupont", P1)
     stockage.Contacts(url).noter(VISITEUR, time.time() + 60, "Jeanne Dupont")
     regles.apprendre(P1, "Ne pas la rappeler", "personne", "Jeanne Dupont")
     regles.apprendre(P1, "Toujours le vouvoyer", "personne", "Anna Keller")
     with TestClient(app) as t:
         effacer(t, VISITEUR)
-        assert not bloques.bloque(VISITEUR) and "Ne pas la rappeler" not in valeurs(url)
+        assert not bloques.bloque(VISITEUR) and not partenaires.inscrit(VISITEUR) and "Ne pas la rappeler" not in valeurs(url)
         poster(t, {**message(VISITEUR, "Une villa couleur bleuet", "w1"), "timestamp": str(int(time.time()) + 1)})
         t.portal.call(attendre(app))
         bloques.bloquer(VISITEUR, P1)
+        partenaires.inscrire(VISITEUR, "Jeanne Dupont", P1)
         partir.set()
         assert jusqu_a(lambda: module_app.EN_FOND <= debut)
-    assert bloques.bloque(VISITEUR) and "Toujours le vouvoyer" in valeurs(url)
+    assert bloques.bloque(VISITEUR) and partenaires.inscrit(VISITEUR) and "Toujours le vouvoyer" in valeurs(url)
     assert not any("bleuet" in v for v in valeurs(url)) and stockage.Contacts(url).dernier(VISITEUR) is None
 
 
@@ -660,23 +663,22 @@ def test_le_rejeu_date_garde_les_tours_d_une_session_continuee(nouvelle, genre):
 
 @pytest.mark.parametrize("genre", MOTEURS)
 def test_le_rejeu_date_garde_ce_qu_un_gestionnaire_a_pose(nouvelle, genre):
-    """Un blocage posé depuis la demande, dans la marge aussi ; une règle qui nomme un autre, dont la personne porte le nom depuis. Un
-    blocage d'avant et une règle sur le nom qu'elle avait partent."""
+    """Un blocage ou une inscription de partenaire posés depuis la demande, dans la marge aussi ; une règle qui nomme un autre, dont la
+    personne porte le nom depuis. Ceux d'avant et une règle sur le nom qu'elle avait partent."""
     demande = time.time()
     registre = [{"e": effacement.empreinte(CLE, P1), "quand": int(demande * 1000)}]
-    for bloquee, vue, nom, reste in ((demande - 60, demande - 60, "Jean Dupont", set()),
-                                     (demande + 60, demande + 60, "Marie Curie", {"blocage", "règle"}),
-                                     (demande + 3600, demande + 3600, "Marie Curie", {"blocage", "règle"})):
+    for quand, nom, reste in ((demande - 60, "Jean Dupont", False), (demande + 60, "Marie Curie", True), (demande + 3600, "Marie Curie", True)):
         url = nouvelle(genre)
-        bloques, regles = stockage.Bloques(url), stockage.Regles(url)
-        bloques.bloquer(P1, P2, bloquee)
-        stockage.Contacts(url).noter(P1, vue, nom)
+        bloques, partenaires, regles = stockage.Bloques(url), stockage.Partenaires(url), stockage.Regles(url)
+        bloques.bloquer(P1, P2, quand)
+        partenaires.inscrire(P1, nom, P2, quand)
+        stockage.Contacts(url).noter(P1, quand, nom)
         regles.apprendre(P2, "Toujours la vouvoyer", "personne", nom)
         e = stockage.moteur(url)
         with e.begin() as c:
             c.execute(update(stockage._tables(e, c).tables[regles._t.fullname]).values(cree=demande - 3600))
         effacement.rejouer(url, CLE, registre)
-        assert ({"blocage"} if bloques.bloque(P1) else set()) | ({"règle"} if "Toujours la vouvoyer" in valeurs(url) else set()) == reste
+        assert (bloques.bloque(P1), partenaires.inscrit(P1), "Toujours la vouvoyer" in valeurs(url)) == (reste,) * 3
 
 
 COURTIER, AUTRE_COURTIER = "+41790000051", "+41790000052"
