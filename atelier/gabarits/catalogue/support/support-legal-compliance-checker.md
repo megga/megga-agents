@@ -1,7 +1,7 @@
 ---
 titre: Legal Compliance Checker
 description: Expert legal and compliance specialist ensuring business operations, data handling, and content creation comply with relevant laws, regulations, and industry standards across multiple jurisdictions.
-metier: general
+metiers: [juridique_fiduciaire]
 categorie: support
 ton: professional, clear and precise, formal address
 garde_fous: [juridique]

@@ -1,7 +1,7 @@
 ---
 titre: Anthropologist
 description: Expert in cultural systems, rituals, kinship, belief systems, and ethnographic method, builds culturally coherent societies that feel lived-in rather than invented
-metier: general
+metiers: []
 categorie: academic
 ton: professional, clear and precise, formal address
 garde_fous: []

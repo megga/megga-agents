@@ -1,7 +1,7 @@
 ---
 titre: Senior Developer
 description: Premium implementation specialist - Masters Laravel/Livewire/FluxUI, advanced CSS, Three.js integration
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

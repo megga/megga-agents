@@ -3,6 +3,8 @@
     "id": "finance-bookkeeper-controller.relance-facture",
     "description": "Relancer une facture impayée : chercher les échanges, rédiger la relance, l'envoyer, noter un rappel.",
     "metadata": { "specialiste": "finance-bookkeeper-controller", "version": 1, "source": "MEGGA" },
+    "metiers": ["comptabilite_finance"],
+    "sauf": [],
     "inputSchema": {
       "type": "object",
       "properties": {

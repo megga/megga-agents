@@ -1,7 +1,7 @@
 ---
 titre: visionOS Spatial Engineer
 description: Native visionOS spatial computing, SwiftUI volumetric interfaces, and Liquid Glass design implementation
-metier: general
+metiers: [technique]
 categorie: spatial-computing
 ton: professional, clear and precise, formal address
 garde_fous: []

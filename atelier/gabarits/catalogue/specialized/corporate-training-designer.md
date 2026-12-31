@@ -1,7 +1,7 @@
 ---
 titre: Corporate Training Designer
 description: Expert in enterprise training system design and curriculum development, proficient in training needs analysis, instructional design methodology, blended learning program design, internal trainer development, leadership programs, and training effectiveness evaluation and continuous optimization.
-metier: general
+metiers: [rh]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

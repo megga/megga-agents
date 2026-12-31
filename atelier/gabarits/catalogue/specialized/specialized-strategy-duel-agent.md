@@ -1,7 +1,7 @@
 ---
 titre: Strategy Duel Agent
 description: Conducts live strategy duels using game theory and the 36 Chinese stratagems
-metier: general
+metiers: []
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -2,6 +2,8 @@
   {
     "nom": "saisir-facture-fournisseur",
     "specialistes": ["accounts-payable-agent", "support-finance-tracker", "finance-bookkeeper-controller"],
+    "metiers": ["comptabilite_finance"],
+    "sauf": [],
     "workflow": {
       "description": "Saisir une facture fournisseur reçue par e-mail : lire l'e-mail, en tirer le montant, la date et le numéro, proposer la facture dans la comptabilité branchée, au fournisseur et au compte donnés.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -45,6 +47,8 @@
   {
     "nom": "point-mensuel",
     "specialistes": ["finance-bookkeeper-controller", "chief-financial-officer", "finance-financial-analyst", "finance-fpa-analyst", "support-finance-tracker"],
+    "metiers": ["comptabilite_finance"],
+    "sauf": ["finance-tax-strategist"],
     "workflow": {
       "description": "Le point du mois : lire le compte de résultat de l'exercice, mois par mois, dans la comptabilité branchée, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -71,6 +75,8 @@
   {
     "nom": "relancer-impaye",
     "specialistes": ["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
+    "metiers": ["comptabilite_finance"],
+    "sauf": ["accounts-payable-agent", "chief-financial-officer"],
     "workflow": {
       "description": "Relancer une facture en retard : lire les factures en retard dans la comptabilité branchée, n'en garder que celle du numéro donné, rédiger la relance au niveau donné, proposer la relance par e-mail à l'adresse donnée, puis proposer le rappel donné dans l'agenda.",
       "metadata": { "version": 3, "source": "MEGGA", "parLeTitulaire": true },
@@ -149,6 +155,8 @@
   {
     "nom": "budget-reel",
     "specialistes": ["finance-fpa-analyst", "finance-financial-analyst", "chief-financial-officer", "finance-bookkeeper-controller", "support-finance-tracker"],
+    "metiers": ["comptabilite_finance"],
+    "sauf": [],
     "workflow": {
       "description": "Le budget et le réel : lire le compte de résultat de l'exercice dans la comptabilité branchée, y trouver le réel de chaque poste du budget donné, calculer les écarts, envoyer le point au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -274,6 +282,8 @@
       "finance-financial-analyst",
       "finance-fpa-analyst"
     ],
+    "metiers": ["comptabilite_finance"],
+    "sauf": [],
     "workflow": {
       "description": "L'échéancier des fournisseurs : lire les factures fournisseurs à payer dans la comptabilité branchée, les ranger par échéance, envoyer l'échéancier au titulaire par e-mail.",
       "metadata": {
@@ -360,6 +370,8 @@
       "chief-financial-officer",
       "finance-financial-analyst"
     ],
+    "metiers": ["comptabilite_finance"],
+    "sauf": [],
     "workflow": {
       "description": "Le point des créances : lire les factures clients impayées dans la comptabilité branchée, les ranger par ancienneté, envoyer le point au titulaire par e-mail.",
       "metadata": {
@@ -447,6 +459,8 @@
       "finance-tax-strategist",
       "legal-billing-time-tracking"
     ],
+    "metiers": ["comptabilite_finance"],
+    "sauf": [],
     "workflow": {
       "description": "La clôture du mois : lire le bilan à la fin du mois dernier dans la comptabilité branchée, le résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": {

@@ -1,7 +1,7 @@
 ---
 titre: Application Security Engineer
 description: AppSec specialist who secures the software development lifecycle through threat modeling, secure code review, SAST/DAST integration, and developer security education that makes secure code the default.
-metier: general
+metiers: [technique]
 categorie: security
 ton: professional, clear and precise, formal address
 garde_fous: [securite]

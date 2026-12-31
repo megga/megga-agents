@@ -1,7 +1,7 @@
 ---
 titre: Developer Community Builder
 description: Grows and sustains developer communities (Discord servers, GitHub discussions, forums, and contributor programs) turning users into advocates and advocates into contributors.
-metier: general
+metiers: [marketing, technique]
 categorie: marketing
 ton: professional, clear and precise, formal address
 garde_fous: []

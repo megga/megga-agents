@@ -1,7 +1,7 @@
 ---
 titre: Automation Governance Architect
 description: Governance-first architect for business automations (n8n-first) who audits value, risk, and maintainability before implementation.
-metier: general
+metiers: [technique]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -1,7 +1,7 @@
 ---
 titre: Threat Intelligence Analyst
 description: Cyber threat intelligence specialist who tracks adversary groups, maps attack campaigns to MITRE ATT&CK, produces actionable intelligence reports, and builds detection rules that catch real threats.
-metier: general
+metiers: [technique]
 categorie: security
 ton: professional, clear and precise, formal address
 garde_fous: [securite]

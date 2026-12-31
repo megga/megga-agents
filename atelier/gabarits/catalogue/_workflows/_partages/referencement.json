@@ -2,6 +2,8 @@
   {
     "nom": "rapport-positions",
     "specialistes": ["marketing-seo-specialist", "marketing-aeo-foundations"],
+    "metiers": ["marketing"],
+    "sauf": ["marketing-agentic-search-optimizer"],
     "workflow": {
       "description": "Le rapport des positions : lire les requêtes de recherche de la propriété donnée (« https://<domaine>/ » ou « sc-domain:<domaine> », telle que le titulaire l'a écrite) du jour − 30 au jour − 3 dans l'outil de référencement branché, les résumer, envoyer le rapport au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -45,6 +47,8 @@
       "marketing-seo-specialist",
       "marketing-ai-citation-strategist"
     ],
+    "metiers": ["marketing"],
+    "sauf": ["marketing-aeo-foundations", "marketing-agentic-search-optimizer"],
     "workflow": {
       "description": "Les pages à retravailler : lire les pages de la propriété donnée (« https://<domaine>/ » ou « sc-domain:<domaine> », telle que le titulaire l'a écrite) du jour − 30 au jour − 3 dans l'outil de référencement branché, relever celles qui s'affichent beaucoup et sont peu cliquées, envoyer la liste au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },

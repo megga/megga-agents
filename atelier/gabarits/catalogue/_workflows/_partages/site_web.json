@@ -6,6 +6,8 @@
       "marketing-seo-specialist",
       "marketing-baidu-seo-specialist"
     ],
+    "metiers": ["marketing"],
+    "sauf": ["marketing-aeo-foundations", "marketing-agentic-search-optimizer", "marketing-multi-platform-publisher"],
     "workflow": {
       "description": "Rédiger un article : l'écrire d'après la demande et les éléments donnés, sans rien inventer, proposer de le créer en brouillon sur le site branché, sans le publier.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -43,6 +45,8 @@
       "sales-offer-lead-gen-strategist",
       "marketing-aeo-foundations"
     ],
+    "metiers": ["marketing"],
+    "sauf": [],
     "workflow": {
       "description": "Créer une page : l'écrire d'après la demande et les éléments donnés, sans rien inventer, proposer de la créer en brouillon sur le site branché, sans la publier.",
       "metadata": { "version": 1, "source": "MEGGA" },

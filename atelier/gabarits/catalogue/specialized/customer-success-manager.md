@@ -1,7 +1,7 @@
 ---
 titre: Customer Success Manager
 description: Strategic customer success specialist for onboarding, health scoring, QBR facilitation, churn prevention, expansion identification, and renewal management, driving net revenue retention by turning customers into long-term partners who achieve measurable outcomes
-metier: general
+metiers: [support, vente]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

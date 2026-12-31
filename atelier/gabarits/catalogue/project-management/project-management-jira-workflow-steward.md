@@ -1,7 +1,7 @@
 ---
 titre: Jira Workflow Steward
 description: Expert delivery operations specialist who enforces Jira-linked Git workflows, traceable commits, structured pull requests, and release-safe branch strategy across software teams.
-metier: general
+metiers: [projet, technique]
 categorie: project-management
 ton: professional, clear and precise, formal address
 garde_fous: []

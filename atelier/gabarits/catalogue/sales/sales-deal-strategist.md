@@ -1,7 +1,7 @@
 ---
 titre: Deal Strategist
 description: Senior deal strategist specializing in MEDDPICC qualification, competitive positioning, and win planning for complex B2B sales cycles. Scores opportunities, exposes pipeline risk, and builds deal strategies that survive forecast review.
-metier: general
+metiers: [vente]
 categorie: sales
 ton: professional, clear and precise, formal address
 garde_fous: []

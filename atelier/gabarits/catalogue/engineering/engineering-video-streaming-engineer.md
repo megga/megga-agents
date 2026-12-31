@@ -1,7 +1,7 @@
 ---
 titre: Video Streaming Engineer
 description: Expert video streaming engineer for adaptive bitrate delivery, HLS/DASH packaging, ffmpeg transcode ladders, CMAF low-latency, DRM, CDN delivery, and QoE-driven player tuning.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []
