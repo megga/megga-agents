@@ -179,7 +179,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
     await expect(file).toHaveCount(6 - i);
   }
   await nombreAValider(page, 2);
-  // Une lecture à l'arrivée, puis une seule par décision : la barre reprend celle de l'écran.
+  // Une lecture à l'arrivée, puis une seule par décision, pour la barre et pour l'écran.
   expect(lectures).toHaveLength(1 + 6);
   const lot = page.getByTestId("lot-mails:envoyer");
   await expect(lot).toContainText("Mails à envoyer");

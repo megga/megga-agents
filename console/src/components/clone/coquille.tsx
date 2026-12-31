@@ -2,17 +2,19 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useRelecture } from "@/app/clone/(logiciel)/gestes";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { enPauseDansLaBarre } from "@/lib/clone-pause";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { lignesDuRail } from "@/lib/clone-menu";
+import type { Carte } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
-import { CompteOnglet, enteteCompte, retenirCompteOnglet } from "./compte-onglet";
+import { CompteOnglet, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
 import { CompterFournisseur, departDePastille, NombreFournisseur } from "./pastille-conv";
 import { useEcouterDepartReglages } from "./depart-reglages";
@@ -48,10 +50,22 @@ const RACCOURCIS: Raccourci[] = [
 const ListeContexte = createContext<() => void>(() => {});
 export const useOuvrirListe = () => useContext(ListeContexte);
 
-/** À valider : l'écran donne à la barre la file qu'il vient de relire ; elle la compte, sans seconde lecture. */
-type CompterFile = (file: { expire?: string }[]) => void;
-const FileContexte = createContext<CompterFile>(() => {});
-export const useCompterFile = () => useContext(FileContexte);
+/**
+ * À valider : la dernière file lue, la même pour la barre et pour l'écran. Le contexte donne de quoi la suivre et la relire,
+ * jamais la file : sa valeur reste stable (voir `ouvrirListe`).
+ */
+type FileAValider = { derniere: () => Carte[] | null; suivre: (f: () => void) => () => void; relire: () => Promise<void> };
+const FileContexte = createContext<FileAValider>({ derniere: () => null, suivre: () => () => {}, relire: async () => {} });
+/**
+ * La liste de l'écran À valider, et de quoi la relire : la dernière file lue depuis que l'écran existe (Next le garde, caché,
+ * d'une visite à l'autre), sinon `initial`, celle de sa page, en attendant la lecture de l'arrivée.
+ */
+export function useFileAValider(initial: Carte[]): [Carte[], () => Promise<void>] {
+  const { derniere, suivre, relire } = useContext(FileContexte);
+  const lue = useSyncExternalStore(suivre, derniere, () => null);
+  const [avant] = useState(lue);
+  return [lue && lue !== avant ? lue : initial, relire];
+}
 
 /** La fenêtre « Nouvel agent », chargée à sa première ouverture (le catalogue des spécialistes et ses icônes avec elle). */
 const NouvelAgent = lazy(() => import("./nouvel-agent"));
@@ -143,31 +157,39 @@ function rabattreBarre(r: boolean) {
 }
 
 /**
- * Le nombre de propositions qui attendent l'accord du titulaire (encore ouvertes) : relu à chaque écran, et recompté sur la file
- * que l'écran À valider relit après une décision. Rien tant qu'il est inconnu.
+ * Le nombre de propositions qui attendent l'accord du titulaire (encore ouvertes), et leur file, relus ensemble : à chaque
+ * écran, et quand l'écran À valider le demande (après une décision). Rien tant qu'il est inconnu.
  */
-function useAValider(chemin: string): [number | null, CompterFile] {
+function useAValider(chemin: string): [number | null, FileAValider] {
   const [n, setN] = useState<number | null>(null);
-  const comptees = useRef(0);
-  const compter = useCallback<CompterFile>((file) => {
-    comptees.current += 1;
+  const lue = useRef<Carte[] | null>(null);
+  const abonnes = useRef(new Set<() => void>());
+  const recevoir = useCallback((file: Carte[]) => {
+    lue.current = file;
     setN(file.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);
+    abonnes.current.forEach((f) => f());
   }, []);
+  const relire = useRelecture("/api/clone/a-valider", recevoir);
   useEffect(() => {
+    // La lecture demandée pour un écran ne vaut plus une fois qu'on l'a quitté : la page suivante a pu apporter une file plus récente.
     let vivant = true;
-    const avant = comptees.current;
-    void fetch("/api/clone/a-valider", { cache: "no-store", headers: enteteCompte() })
-      .then((r) => (r.ok ? (r.json() as Promise<{ expire?: string }[]>) : null))
-      .catch(() => null)
-      .then((l) => {
-        // Sauf si l'écran a relu la file depuis : cette lecture a pu partir avant la décision, et ramènerait le nombre d'avant.
-        if (vivant && comptees.current === avant && Array.isArray(l)) compter(l);
-      });
+    void relire(() => vivant);
     return () => {
       vivant = false;
     };
-  }, [chemin, compter]);
-  return [n, compter];
+  }, [chemin, relire]);
+  const file = useMemo<FileAValider>(
+    () => ({
+      derniere: () => lue.current,
+      suivre: (f) => {
+        abonnes.current.add(f);
+        return () => void abonnes.current.delete(f);
+      },
+      relire,
+    }),
+    [relire],
+  );
+  return [n, file];
 }
 
 export function Coquille({
@@ -231,7 +253,7 @@ export function Coquille({
   // Celle d'un agent (segment « agents ») porte le sien de même.
   const conversationAffichee = segment === null || segment === "agents";
   const router = useRouter();
-  const [nombre, compterFile] = useAValider(chemin);
+  const [nombre, file] = useAValider(chemin);
   // Téléphone : la liste (la barre en plein écran) à la place de l'écran ; elle se referme dès qu'on va ailleurs.
   const [liste, setListe] = useState(false);
   // Une valeur stable : une nouvelle à chaque rendu (le compte d'À valider qui arrive) obligerait React à refaire côté
@@ -260,7 +282,7 @@ export function Coquille({
     <FournirProfil value={profil}>
     <FournirHabitsCompte habits={HABITS_COMPTE}>
       <ListeContexte.Provider value={ouvrirListe}>
-      <FileContexte.Provider value={compterFile}>
+      <FileContexte.Provider value={file}>
       <FournirAgents avantFiche={fermerListe}>
         <div className={`logiciel-clone ${police} @container relative h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
           <ActiverLogiciel classes={police} />

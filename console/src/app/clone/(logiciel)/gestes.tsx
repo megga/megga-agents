@@ -31,14 +31,15 @@ export async function poster(chemin: string, corps: unknown): Promise<{ ok: bool
 /**
  * Une relecture qui ne revient jamais en arrière : des gestes au clic peuvent se croiser, et une réponse partie plus tôt,
  * arrivée après une plus récente, ne ramène pas un état dépassé (une relecture en panne laisse la précédente en place).
+ * `vaut` est demandé à l'arrivée de la réponse ; s'il dit non, elle est laissée de côté.
  */
-export function useRelecture<T>(chemin: string, appliquer: (v: T) => void): () => Promise<void> {
+export function useRelecture<T>(chemin: string, appliquer: (v: T) => void): (vaut?: () => boolean) => Promise<void> {
   const demandee = useRef(0);
   const appliquee = useRef(0);
-  return useCallback(async () => {
+  return useCallback(async (vaut = () => true) => {
     const n = ++demandee.current;
     const v = await lireJson<T>(chemin);
-    if (v && n > appliquee.current) {
+    if (v && n > appliquee.current && vaut()) {
       appliquee.current = n;
       appliquer(v);
     }
