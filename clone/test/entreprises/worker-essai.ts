@@ -1,11 +1,86 @@
 // Le Worker des entreprises pour les essais (`npm run construire-entreprises`) : celui de la production, dont l'instance laisse
-// en plus lire et écrire sa base. Un essai ne peut pas entrer dans l'instance d'un Worker joint (runInDurableObject).
+// en plus lire et écrire sa base, choisir son heure et jouer son alarme. Un essai ne peut pas entrer dans l'instance d'un Worker
+// joint (runInDurableObject).
+//
+// L'alarme du moteur ne fait rien ici tant que l'essai ne le demande pas (`reelle`) : les heures écrites dans les essais finissent
+// par être passées, et la nuit d'une instance partirait au milieu d'un essai.
 
 import { Entreprise as DeProduction } from "../../entreprises/src/entreprise/instance";
+import { Magasin } from "../../entreprises/src/entreprise/magasin";
+import { prendre, rendre } from "../../entreprises/src/entreprise/main";
+import type { Env } from "../../entreprises/src/env";
 import { migrer } from "../../entreprises/src/entreprise/schema";
 import { purgerAppelsVus, purgerInstance, type Bilan } from "../../entreprises/src/entreprise/purges";
 
+interface Reglages {
+  heure?: number;
+  delai?: number;
+  reelle?: boolean;
+  pendant?: { reste: number; jouer: () => void };
+}
+
 export class Entreprise extends DeProduction {
+  readonly #r: Reglages;
+  constructor(ctx: DurableObjectState, env: Env) {
+    const r: Reglages = {};
+    const horloge = () => {
+      if (r.pendant && --r.pendant.reste === 0) r.pendant.jouer();
+      return r.heure ?? Date.now();
+    };
+    super(ctx, env, { horloge, delai: () => r.delai ?? 5_000 });
+    this.#r = r;
+  }
+
+  override async alarm(): Promise<void> {
+    if (this.#r.reelle) await super.alarm();
+  }
+
+  async essaiRegler(r: Reglages): Promise<void> {
+    Object.assign(this.#r, r);
+  }
+
+  /** L'alarme, livrée maintenant, à l'heure dite si l'essai en donne une. */
+  async essaiReveil(heure?: number): Promise<void> {
+    if (heure !== undefined) this.#r.heure = heure;
+    await super.alarm();
+  }
+
+  /** Des écritures glissées dans l'instance à sa énième lecture de l'heure : ce qu'une autre requête ferait à ce moment. */
+  async essaiPendant(reste: number, requetes: [string, ...(string | number | null)[]][]): Promise<void> {
+    this.#r.pendant = { reste, jouer: () => requetes.forEach(([q, ...p]) => this.ctx.storage.sql.exec(q, ...p)) };
+  }
+
+  async essaiAlarme(): Promise<number | null> {
+    return this.ctx.storage.getAlarm();
+  }
+
+  async essaiPerdreAlarme(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  /** L'instance tombe : sa mémoire part, sa base reste. */
+  async essaiTomber(): Promise<void> {
+    this.ctx.abort("tombée par l'essai");
+  }
+
+  /** La main, que l'équipe prendra par une route en E4. */
+  async essaiPrendre(conversation: number, reprise_le: number | null = null): Promise<boolean> {
+    return prendre(new Magasin(this.ctx, this.env), { conversation, par: "camille", reprise_le, maintenant: this.#r.heure ?? Date.now() });
+  }
+
+  async essaiRendre(conversation: number): Promise<boolean> {
+    return rendre(new Magasin(this.ctx, this.env), { conversation, par: "camille", maintenant: this.#r.heure ?? Date.now() });
+  }
+
+  /** Lire une colonne chiffrée, ou l'erreur de son lien ; chiffrer une valeur qu'aucune route n'écrit encore. */
+  async essaiClair(scelle: string, ou: string): Promise<string> {
+    return new Magasin(this.ctx, this.env).d(scelle, ou).catch(() => "illisible");
+  }
+
+  async essaiSceller(texte: string, ou: string): Promise<string> {
+    return new Magasin(this.ctx, this.env).c(texte, ou);
+  }
+
   /** Une requête jouée dans la base de l'instance ; l'erreur de la base est rendue, pour que l'essai la lise. */
   async essaiSql(requete: string, ...p: (string | number | null)[]): Promise<{ lignes: Record<string, SqlStorageValue>[] } | { erreur: string }> {
     try {

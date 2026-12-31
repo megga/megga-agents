@@ -211,6 +211,10 @@ test("chaque commande appelle sa route avec son corps, et montre la réponse", a
     [["retirer", "cabinet-1", "recu", "export", "3"], "retirer", { entreprise: "cabinet-1", sens: "recu", portee: "export", version: 3 }],
     [["retirer", "cabinet-1", "emis", "1"], "retirer", { entreprise: "cabinet-1", sens: "emis", version: 1 }],
     [["empreintes", "cabinet-1"], "empreintes", { entreprise: "cabinet-1" }],
+    [["essai", "cabinet-1", "ecrire", "Bonjour, c'est \"ouvert\" l'été ?"], "essai", { entreprise: "cabinet-1", texte: "Bonjour, c'est \"ouvert\" l'été ?" }],
+    [["essai", "cabinet-1", "ecrire", "Bonjour", "a".repeat(43)], "essai", { entreprise: "cabinet-1", texte: "Bonjour", personne: "a".repeat(43) }],
+    [["essai", "cabinet-1", "lire", "a".repeat(43)], "essai", { entreprise: "cabinet-1", personne: "a".repeat(43) }],
+    [["essai", "cabinet-1", "lire", "a".repeat(43), "1:12"], "essai", { entreprise: "cabinet-1", personne: "a".repeat(43), rang: { epoque: 1, numero: 12 } }],
   ]) {
     recues = [];
     const r = await lancer(args);
@@ -230,6 +234,16 @@ test("chaque commande appelle sa route avec son corps, et montre la réponse", a
   assert.match((await lancer(["ouvrir", "cabinet-1"])).sortie, /fermée, ou l'adresse/);
   repondre = json(404, { erreur: "version jamais émise" });
   assert.doesNotMatch((await lancer(["retirer", "cabinet-1", "emis", "9"])).sortie, /fermée/);
+});
+
+test("essai : un argument de travers n'appelle rien, et n'est pas répété", async () => {
+  recues = [];
+  for (const args of [["ecrire"], ["ecrire", ""], ["ecrire", "Bonjour", "camille-privee"], ["lire", "camille-privee"], ["lire", "a".repeat(43), "camille-privee"], ["effacer", "camille-privee"], ["lire", "a".repeat(43), "1:2", "camille-privee"]]) {
+    const r = await lancer(["essai", "cabinet-1", ...args]);
+    assert.equal(r.statut, 2, args.join(" "));
+    assert.doesNotMatch(r.sortie, /camille-privee/);
+  }
+  assert.equal(recues.length, 0);
 });
 
 test("cle-operateur : la clé dans un fichier 600, l'empreinte à l'écran, et cette clé ouvre", async () => {

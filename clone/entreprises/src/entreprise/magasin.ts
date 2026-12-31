@@ -30,7 +30,24 @@ export interface Naissance {
   maintenant: number;
 }
 
+/** Un texte à garder, et la table où sa ligne va naître. Pour `messages`, sa colonne est `texte_c` ; pour `signaux`, `donnees_c`. */
+export interface Texte {
+  table: "messages" | "signaux";
+  texte: string;
+}
+/** Le même, chiffré pour la ligne `id`, qui n'existe pas encore. */
+export interface Scelle {
+  id: number;
+  c: string;
+}
+/** Ce qu'une écriture avait lu avant de chiffrer a changé : tout est annulé, et elle recommence sur ce qui est là. */
+export class Depasse extends Error {}
+const CHAMP = { messages: "texte", signaux: "donnees" } as const;
+/** Au-delà, ce n'est plus un croisement : l'écriture échoue, et son échéance la reprend. */
+const ESSAIS_ECRITURE = 8;
+
 export class Magasin {
+  #plume: Promise<unknown> = Promise.resolve();
   #coffre: Coffre | null = null;
   #cleEmpreintes: string | null = null;
   /** deleteAll() a emporté les tables : plus rien ne se lit ni ne s'écrit dans cette vie de l'instance. */
@@ -43,6 +60,12 @@ export class Magasin {
 
   sql<T extends Ligne = Ligne>(requete: string, ...params: SqlStorageValue[]): T[] {
     return this.ctx.storage.sql.exec<T>(requete, ...params).toArray();
+  }
+
+  /** Écrire, et rendre le nombre de lignes écrites : une écriture sous condition se juge à lui. */
+  ecrites(requete: string, ...params: SqlStorageValue[]): number {
+    this.sql(requete, ...params);
+    return this.sql<{ n: number }>("SELECT changes() AS n")[0].n;
   }
 
   reglage(cle: string): string | null {
@@ -94,6 +117,8 @@ export class Magasin {
       this.poser("epoque", n.epoque);
       this.poser("coupe", "1");
       this.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (1, ?, ?)", contenu, n.maintenant);
+      // La première nuit de l'instance (alarme.ts) : chacune pose ensuite la suivante.
+      this.sql("INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (0, 'nuit', ?1 + 86400000, ?1)", n.maintenant);
       this.poser("prete", "1");
     });
     this.#coffre = coffre;
@@ -126,10 +151,56 @@ export class Magasin {
     return (await this.#ouvrir()).dechiffrer(scelle, ou);
   }
 
+  /**
+   * Écrire d'un bloc des lignes qui portent des textes. Un texte est lié au rang de sa ligne : déplacé dans une autre, il ne se
+   * déchiffre plus. Ce rang se lit donc avant de chiffrer, et `poser` vérifie que la ligne l'a bien pris (rang). Les écritures
+   * passent l'une après l'autre ; pendant qu'on chiffre, le reste de l'instance continue, et `poser` relit ce dont il dépend.
+   *
+   * `preparer` lit et rend les textes, sans attendre ; `poser` écrit, sans attendre, dans la transaction. L'un ou l'autre lève
+   * Depasse quand ce qui a été lu ne tient plus : rien ne reste écrit, et tout recommence.
+   */
+  ecrire<T>(preparer: () => Texte[], poser: (scelles: Scelle[]) => T): Promise<T> {
+    const p = this.#plume.then(async () => {
+      for (let n = 1; ; n++)
+        try {
+          const textes = preparer();
+          const suivant: Record<string, number> = {};
+          const rangs = textes.map(({ table }) => (suivant[table] = (suivant[table] ?? this.dernierRang(table)) + 1));
+          const scelles = await Promise.all(textes.map(async ({ table, texte }, i) => ({ id: rangs[i], c: await this.c(texte, `${table}:${rangs[i]}:${CHAMP[table]}`) })));
+          // Un effacement a pu passer pendant le chiffrement : plus rien ne s'écrit.
+          if (!this.prete()) throw new Error("instance non initialisée");
+          return this.ctx.storage.transactionSync(() => poser(scelles));
+        } catch (e) {
+          if (!(e instanceof Depasse) || n >= ESSAIS_ECRITURE) throw e;
+        }
+    });
+    this.#plume = p.catch(() => undefined);
+    return p;
+  }
+
+  /** Le dernier rang donné par une table, lignes effacées comprises : un rang ne ressert pas. */
+  dernierRang(table: "messages" | "signaux"): number {
+    return this.sql<{ seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = ?", table)[0]?.seq ?? 0;
+  }
+
+  /** La ligne insérée a-t-elle pris le rang pour lequel son texte est chiffré ? Sinon, tout recommence. */
+  rang(lignes: { id: number }[], attendu: Scelle): number {
+    if (lignes[0]?.id !== attendu.id) throw new Depasse();
+    return attendu.id;
+  }
+
   /** L'empreinte d'un identifiant de personne sur un canal, tirée avec une clé propre à l'entreprise. */
   async empreinte(canal: string, identifiant: string): Promise<string> {
-    this.#cleEmpreintes ??= await this.d(this.reglage("cle_empreintes") ?? "", "reglages:cle_empreintes");
-    return hmac(this.#cleEmpreintes, `${canal}:${identifiant}`);
+    return hmac(await this.#empreintes(), `${canal}:${identifiant}`);
+  }
+
+  /** Ce que la passerelle reçoit à la place du nom d'un tour. La barre n'entre pas dans un nom de canal : jamais l'empreinte d'une personne. */
+  async empreinteTour(ref: string): Promise<string> {
+    return hmac(await this.#empreintes(), `tour/${ref}`);
+  }
+
+  async #empreintes(): Promise<string> {
+    return (this.#cleEmpreintes ??= await this.d(this.reglage("cle_empreintes") ?? "", "reglages:cle_empreintes"));
   }
 
   /**

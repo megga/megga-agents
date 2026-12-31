@@ -862,5 +862,203 @@
   "usage": "La purge",
   "requete": "DELETE FROM compteurs WHERE jour < ?",
   "plan": "SEARCH compteurs USING PRIMARY KEY (jour<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'échéance qui vient pendant un passage de l'alarme",
+  "requete": "SELECT MIN(quand) FROM echeances WHERE quand > ?",
+  "plan": "SEARCH echeances USING COVERING INDEX echeances_dues (quand>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'heure d'une échéance, relue avant de la traiter et de la repousser",
+  "requete": "SELECT quand FROM echeances WHERE conversation = ? AND genre = ?",
+  "plan": "SEARCH echeances USING PRIMARY KEY (conversation=? AND genre=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un tour attend ou tourne-t-il, pour la lecture de l'essai",
+  "requete": "SELECT genre FROM echeances WHERE conversation = ?",
+  "plan": "SEARCH echeances USING PRIMARY KEY (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La reprise et l'envoi, posés ou reposés de neuf",
+  "requete": "INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (?, ?, ?, ?) ON CONFLICT (conversation, genre) DO UPDATE SET quand = excluded.quand, depuis = excluded.depuis, essais = 0",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "La première nuit, à la naissance",
+  "requete": "INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (0, 'nuit', ?1 + 86400000, ?1)",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Un tour ouvert fait attendre le suivant",
+  "requete": "UPDATE echeances SET quand = ? WHERE conversation = ? AND genre = ?",
+  "plan": "SEARCH echeances USING PRIMARY KEY (conversation=? AND genre=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La nuit suivante",
+  "requete": "UPDATE echeances SET quand = ?, essais = 0 WHERE conversation = ? AND genre = ?",
+  "plan": "SEARCH echeances USING PRIMARY KEY (conversation=? AND genre=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Une échéance en erreur, repoussée si rien ne l'a reposée",
+  "requete": "UPDATE echeances SET quand = ?, essais = essais + 1 WHERE conversation = ? AND genre = ? AND quand <= ?",
+  "plan": "SEARCH echeances USING PRIMARY KEY (conversation=? AND genre=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La conversation d'un premier message",
+  "requete": "INSERT INTO conversations (personne, ouverte_le, dernier_le) VALUES (?1, ?2, ?2) RETURNING id, etat",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "L'heure du dernier message reçu",
+  "requete": "UPDATE conversations SET entrant_le = ?1, dernier_le = ?1 WHERE id = ?2",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'état d'une conversation, relu dans chaque écriture du tour",
+  "requete": "SELECT personne, etat, mention_due FROM conversations WHERE id = ?",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La mention est partie, avec la première réponse",
+  "requete": "UPDATE conversations SET mention_due = 0, dernier_le = ? WHERE id = ?",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le passage à l'entreprise, sous sa raison",
+  "requete": "UPDATE conversations SET etat = 'a_repondre', main_raison = ?, main_le = ? WHERE id = ? AND etat = 'agent'",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La main rendue à l'agent",
+  "requete": "UPDATE conversations SET etat = 'agent', main_raison = NULL, main_par = NULL, main_le = NULL, reprise_le = NULL, mention_due = 1 WHERE id = ? AND etat IN ('a_repondre', 'humain')",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Chaque changement de main, au journal",
+  "requete": "INSERT INTO passages (conversation, de, vers, raison, par, le) VALUES (?, ?, ?, ?, ?, ?)",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "La personne d'un tour",
+  "requete": "SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le rang déjà accusé par une personne",
+  "requete": "SELECT lu_rang FROM personnes WHERE id = ?",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le rang présenté, accusé",
+  "requete": "UPDATE personnes SET lu_rang = ? WHERE id = ?",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le prochain rang d'une table, auquel son texte est lié par le chiffrement",
+  "requete": "SELECT seq FROM sqlite_sequence WHERE name = ?",
+  "plan": "SCAN sqlite_sequence"
+ },
+ {
+  "base": "instance",
+  "usage": "Les entrants que l'agent ne prendra pas",
+  "requete": "UPDATE messages SET marque = ? WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL",
+  "plan": "SEARCH messages USING INDEX messages_attente (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le dernier message d'une conversation, pour son signal",
+  "requete": "SELECT id FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT 1",
+  "plan": "SEARCH messages USING COVERING INDEX messages_fil (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les réponses à envoyer d'une conversation",
+  "requete": "SELECT id FROM messages WHERE conversation = ? AND etat = 'a_envoyer' ORDER BY id",
+  "plan": "SEARCH messages USING COVERING INDEX messages_a_envoyer (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Une coupure retient ce qui n'est pas parti",
+  "requete": "UPDATE messages SET etat = 'retenu', motif = 'coupure', maj_le = ? WHERE conversation = ? AND etat = 'a_envoyer'",
+  "plan": "SEARCH messages USING INDEX messages_a_envoyer (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un envoi fait",
+  "requete": "UPDATE messages SET etat = 'envoye', maj_le = ? WHERE id = ? AND etat = 'en_cours'",
+  "plan": "SEARCH messages USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La mention et une réponse retenue, dans la transaction de la fin",
+  "requete": "INSERT INTO messages (conversation, personne, canal, sens, auteur, regle, texte_c, etat, motif, tour, le) VALUES (?, ?, ?, 'sortant', ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Le texte fixe d'une fin, sous la même condition que la réponse",
+  "requete": "INSERT INTO messages (conversation, personne, canal, sens, auteur, regle, genre, texte_c, etat, tour, le) SELECT ?1, ?2, ?3, 'sortant', 'regle', ?8, 'texte', ?4, 'a_envoyer', ?5, ?6 WHERE (SELECT etat FROM conversations WHERE id = ?1) = 'agent' AND EXISTS (SELECT 1 FROM tours WHERE id = ?5 AND clos_le IS NULL) AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND sens = 'entrant' AND id > ?7) RETURNING id",
+  "plan": "SEARCH tours EXISTS USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 3 ; SEARCH messages USING INDEX messages_fil (conversation=? AND rowid>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le signal d'une main à prendre",
+  "requete": "INSERT INTO signaux (genre, personne, conversation, message, donnees_c, prochain_le, cree_le) VALUES ('main_a_prendre', ?1, ?2, ?3, ?4, ?5, ?5) RETURNING id",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Le signal d'un « stop » posé",
+  "requete": "INSERT INTO signaux (genre, personne, donnees_c, prochain_le, cree_le) VALUES ('stop_pose', ?1, ?2, ?3, ?3) RETURNING id",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Un « stop » est-il déjà posé",
+  "requete": "SELECT id FROM stops WHERE canal = ? AND identifiant_e = ? AND leve_le IS NULL",
+  "plan": "SEARCH stops USING INDEX stops_actif (canal=? AND identifiant_e=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le tour resté ouvert, à reprendre",
+  "requete": "SELECT id, ref, conversation, personne, vu, reprises FROM tours WHERE conversation = ? AND clos_le IS NULL",
+  "plan": "SEARCH tours USING INDEX tours_ouvert (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La reprise d'un tour, une seule fois",
+  "requete": "UPDATE tours SET reprises = reprises + 1 WHERE id = ? AND clos_le IS NULL AND reprises = 0",
+  "plan": "SEARCH tours USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le coût d'une réponse arrivée après la clôture",
+  "requete": "UPDATE tours SET cout = cout + ? WHERE id = ?",
+  "plan": "SEARCH tours USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les tours ouverts, une réserve chacun sous le plafond en argent",
+  "requete": "SELECT COUNT(*) FROM tours WHERE clos_le IS NULL",
+  "plan": "SCAN tours USING INDEX tours_ouvert"
  }
 ]

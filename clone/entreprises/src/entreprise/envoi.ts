@@ -1,0 +1,86 @@
+// L'envoi des réponses d'une conversation (plan 26.E, « Un tour », point 6). Le canal d'essai n'a personne au bout : un message
+// envoyé y est un message que la lecture depuis un rang rend (lectures.ts). La coupure se relit dans l'écriture même.
+
+import type { Env } from "../env";
+import { CANAUX, type Canal } from "./arrivee";
+import { Depasse, type Magasin } from "./magasin";
+import { donneesMain, passerARepondre } from "./main";
+
+/** Ce que partagent les étapes d'un tour. */
+export interface Contexte {
+  m: Magasin;
+  env: Env;
+  horloge: () => number;
+  /** Ce qu'un appel à la passerelle peut durer. */
+  delai: number;
+}
+
+export interface Personne {
+  canal: Canal;
+  identifiant: string;
+  empreinte: string;
+  nom: string | null;
+  langue: string | null;
+}
+interface Conversation extends Record<string, SqlStorageValue> {
+  personne: number;
+  etat: string;
+  mention_due: number;
+}
+
+export function conversationDe(m: Magasin, id: number): Conversation {
+  const c = m.sql<Conversation>("SELECT personne, etat, mention_due FROM conversations WHERE id = ?", id)[0];
+  if (!c) throw new Error("conversation absente");
+  return c;
+}
+
+export async function personneDuTour(m: Magasin, id: number): Promise<Personne> {
+  const p = m.sql<{ canal: string; identifiant_e: string; identifiant_c: string; nom_c: string | null; langue: string | null }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", id)[0];
+  if (!p) throw new Error("personne absente");
+  return {
+    canal: p.canal as Canal,
+    identifiant: await m.d(p.identifiant_c, `personnes:${p.canal}:${p.identifiant_e}:identifiant`),
+    empreinte: p.identifiant_e,
+    nom: p.nom_c === null ? null : await m.d(p.nom_c, `personnes:${id}:nom`),
+    langue: p.langue,
+  };
+}
+
+/** Un canal sans fenêtre de réponse : le dernier entrant peut avoir tout âge. */
+const SANS_FENETRE = 0;
+
+export async function envoyer(x: Contexte, conversation: number): Promise<void> {
+  const { m } = x;
+  const c = conversationDe(m, conversation);
+  const p = await personneDuTour(m, c.personne);
+  if (!Object.hasOwn(CANAUX, p.canal)) throw new Error("canal sans envoi");
+  let coupee: boolean;
+  let agent: boolean;
+  const relire = () => ({ coupee: m.coupee(), agent: conversationDe(m, conversation).etat === "agent" });
+  await m.ecrire(
+    () => {
+      ({ coupee, agent } = relire());
+      return coupee && agent ? [{ table: "signaux", texte: donneesMain(p.canal, p.identifiant, "coupure") }] : [];
+    },
+    ([signal]) => {
+      const vu = relire();
+      if (vu.coupee !== coupee || vu.agent !== agent) throw new Depasse();
+      const maintenant = x.horloge();
+      const dus = m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? AND etat = 'a_envoyer' ORDER BY id", conversation);
+      if (coupee && dus.length) {
+        m.sql("UPDATE messages SET etat = 'retenu', motif = 'coupure', maj_le = ? WHERE conversation = ? AND etat = 'a_envoyer'", maintenant, conversation);
+        if (agent) passerARepondre(m, { conversation, personne: c.personne, raison: "coupure", signal, maintenant });
+      } else
+        for (const { id } of dus) {
+          const partie = m.ecrites(
+            "UPDATE messages SET etat = 'en_cours', maj_le = ?1 WHERE id = ?2 AND etat = 'a_envoyer' AND (auteur <> 'agent' OR (SELECT etat FROM conversations WHERE id = messages.conversation) = 'agent') AND (SELECT entrant_le FROM conversations WHERE id = messages.conversation) >= ?3 AND NOT EXISTS (SELECT 1 FROM messages e WHERE e.conversation = messages.conversation AND e.etat = 'en_cours')",
+            maintenant, id, SANS_FENETRE,
+          );
+          // Rien n'est parti : l'échéance reste, et l'alarme y revient.
+          if (!partie) throw new Error("envoi refusé");
+          m.sql("UPDATE messages SET etat = 'envoye', maj_le = ? WHERE id = ? AND etat = 'en_cours'", maintenant, id);
+        }
+      m.sql("DELETE FROM echeances WHERE conversation = ? AND genre = ?", conversation, "envoi");
+    },
+  );
+}

@@ -76,6 +76,7 @@ export default defineConfig(async () => ({
           COURRIEL_COMPTE_DE: "compte@notifications.megga.ai",
           ADRESSE_CONSOLE: "https://app.megga.ai",
           // Le paiement réel, simulé : le chemin de la production une fois ouverte (le faux Stripe accepte une clé « live »).
+          ...(SIMULES ? { EVALUATION: SIMULES.evaluation() } : {}),
           ...(PAIEMENT ? { PAIEMENT: "reel", STRIPE_CLE: "rk_live_cle-des-essais" } : {}),
         },
         serviceBindings: {
@@ -94,6 +95,7 @@ export default defineConfig(async () => ({
           DICTEE_API: "faux-dictee",
           // Pour les essais seulement : la porte des entreprises (entreprises/), jointe en direct.
           ENTREPRISES_ESSAI: "megga-clone-entreprises",
+          PASSERELLE_ENTREPRISES: "fausse-passerelle",
         },
         // Pour les essais seulement : la base de routage des entreprises, la même que celle de leur Worker.
         d1Databases: { ROUTAGE_ESSAI: "routage-entreprises" },
@@ -207,11 +209,21 @@ export default defineConfig(async () => ({
             bindings: ENTREPRISES_ESSAI,
             durableObjects: { ENTREPRISES: { className: "Entreprise", useSQLite: true } },
             d1Databases: { ROUTAGE: "routage-entreprises" },
+            serviceBindings: { PASSERELLE: { name: SIMULATION ? "megga-clone-passerelle" : "fausse-passerelle", entrypoint: "Passerelle" } },
             ratelimits: {
               DEBIT_REFUS: { namespace_id: "2001", simple: { limit: 20, period: 60 } },
               DEBIT_ENTREPRISE: { namespace_id: "2002", simple: { limit: 600, period: 60 } },
               DEBIT_ADMIN: { namespace_id: "2003", simple: { limit: 20, period: 60 } },
             },
+            outboundService: "garde-sortie",
+          },
+          {
+            // La passerelle que voient les entreprises : elle répond ce que l'essai demande, ou transmet à la vraie.
+            name: "fausse-passerelle",
+            modules: true,
+            scriptPath: "./test/entreprises/fausse-passerelle.js",
+            ...COMPAT,
+            serviceBindings: { VRAIE: { name: "megga-clone-passerelle", entrypoint: "Passerelle" } },
             outboundService: "garde-sortie",
           },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },

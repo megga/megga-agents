@@ -150,6 +150,6 @@ describe("les gestes de l'instance", () => {
 
   it("ses méthodes privées ne s'appellent pas à distance", async () => {
     const i = env.INSTANCES_ENTREPRISES_ESSAI.getByName("privees") as unknown as Record<string, () => Promise<unknown>>;
-    for (const nom of ["migrer", "enSerie", "m", "poser"]) await expect((async () => i[nom]())(), nom).rejects.toThrow();
+    for (const nom of ["migrer", "enSerie", "m", "poser", "alarme", "servir", "horloge", "passer", "sonner", "veiller"]) await expect((async () => i[nom]())(), nom).rejects.toThrow();
   });
 });

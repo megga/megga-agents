@@ -1,5 +1,6 @@
 // Les purges d'une entreprise et de la base de routage (plan 26.E, section 6, « Les durées et les purges »), par lots de 500,
-// relancés jusqu'au dernier. Rien ne les appelle encore en production : l'alarme naît en E2.
+// relancés jusqu'au dernier. L'alarme de l'instance appelle la sienne une fois par jour (alarme.ts), le passage planifié celle de la
+// base de routage (porte/passage.ts). Les appels vus naissent en E3, et leur purge n'est pas encore appelée.
 // L'état d'une ligne passe avant son âge : rien d'ouvert n'est effacé. Les tours, les passages et les actes partent par leurs
 // 500 rangs les plus anciens, dont seuls ceux qui ont l'âge s'en vont.
 // Chaque purge est à part : la panne de l'une se compte et n'empêche pas les autres. Les requêtes sont celles du tableau des

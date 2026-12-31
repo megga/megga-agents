@@ -1,0 +1,308 @@
+// L'alarme et son filet (plan 26.E, E2) : la reprise d'un tour interrompu, l'échéance en erreur à côté des autres, les tours ensemble,
+// l'alarme perdue rattrapée par une requête puis par le passage planifié, la nuit.
+
+import { env } from "cloudflare:test";
+import { describe, expect, it, vi } from "vitest";
+import { REPLI_MS, SECOURS_MS } from "../../entreprises/src/entreprise/alarme";
+import { RESERVE_TOUR } from "../../entreprises/src/entreprise/plafonds";
+import { BORNE_TOUR_MS } from "../../entreprises/src/entreprise/tour";
+import { CRON_FILET, CRON_NUIT, passer, planifie } from "../../entreprises/src/porte/passage";
+// @ts-ignore : le fichier tel qu'il est écrit.
+import WRANGLER from "../../entreprises/wrangler.jsonc?raw";
+import { baseCassee, creee, enRoutage, environnement, instance, instancesCassees, neuf } from "./outils";
+import { CONFIG_TOUR, ouvrirPorte, SECONDE, type Servie, servie, TEXTES } from "./tours";
+
+const REPONSE = "Nous sommes ouverts du mardi au samedi.";
+const JOUR = 24 * 3600 * SECONDE;
+const echeances = (s: Servie) => s.sql("SELECT conversation, genre, essais FROM echeances WHERE genre <> 'nuit' ORDER BY conversation, genre");
+
+/** Un tour resté ouvert parce que l'instance est tombée pendant qu'il composait. */
+async function interrompu(porte: string) {
+  const s = await servie();
+  const { personne } = await s.ecrire("Bonjour");
+  await s.prevoir({ texte: "Trop tard.", porte });
+  const passage = s.passer().catch(() => undefined);
+  await s.attendre(1);
+  await s.tomber();
+  await passage;
+  return { s, personne };
+}
+
+describe("un tour interrompu", () => {
+  it("est repris une fois après sa borne, et finit ; l'appel perdu compte sa réserve", async () => {
+    const { s, personne } = await interrompu("chute-1");
+    expect([await s.tours(), await echeances(s)]).toEqual([[null], [{ conversation: 1, genre: "reprise", essais: 0 }]]);
+    await s.passer(BORNE_TOUR_MS - 10 * SECONDE);
+    expect(await s.tours()).toEqual([null]);
+    await s.passer(20 * SECONDE);
+    expect(await s.sql("SELECT issue, reprises, cout FROM tours")).toEqual([{ issue: "repondu", reprises: 1, cout: RESERVE_TOUR + 500 }]);
+    expect(await s.lus(personne)).toEqual([TEXTES.mention, REPONSE]);
+    expect(await s.sql("SELECT n FROM compteurs WHERE issue = 'argent'")).toEqual([{ n: RESERVE_TOUR + 500 }]);
+    const [a, b] = await s.recues();
+    expect(a.tache).toBe(b.tache);
+  });
+
+  it("interrompu deux fois, il est clos comme une panne du modèle, sans troisième appel", async () => {
+    const { s, personne } = await interrompu("chute-2");
+    await s.prevoir({ texte: "Trop tard.", porte: "chute-2" });
+    const passage = s.passer(BORNE_TOUR_MS).catch(() => undefined);
+    await s.attendre(2);
+    await s.tomber();
+    await passage;
+    await s.passer(BORNE_TOUR_MS + SECONDE);
+    expect(await s.sql("SELECT issue, reprises, cout FROM tours")).toEqual([{ issue: "interrompu", reprises: 1, cout: 2 * RESERVE_TOUR }]);
+    expect([await s.lus(personne), (await s.recues()).length]).toEqual([[TEXTES.mention, TEXTES.panne], 2]);
+    expect(await s.sql("SELECT etat, main_raison FROM conversations")).toEqual([{ etat: "a_repondre", main_raison: "interrompu" }]);
+  });
+
+  it("un message arrivé entre-temps attend, puis reçoit un autre tour", async () => {
+    const { s, personne } = await interrompu("chute-3");
+    await s.ecrire("Vous êtes là ?", personne);
+    await s.passer();
+    expect(await s.tours()).toEqual([null]);
+    expect(await echeances(s)).toEqual([{ conversation: 1, genre: "reprise", essais: 0 }, { conversation: 1, genre: "tour", essais: 0 }]);
+    // La reprise voit le message arrivé depuis : sa réponse ne s'écrit pas, et le tour suivant répond à tout.
+    await s.passer(BORNE_TOUR_MS);
+    await s.passer(5 * SECONDE);
+    expect([await s.tours(), await s.lus(personne)]).toEqual([["depasse", "repondu"], [TEXTES.mention, REPONSE]]);
+  });
+
+  it("coupée entre-temps, l'entreprise ne fait plus rien composer", async () => {
+    const { s, personne } = await interrompu("chute-4");
+    await s.i.couper();
+    await s.passer(BORNE_TOUR_MS + SECONDE);
+    expect([await s.tours(), await s.lus(personne), (await s.recues()).length]).toEqual([["coupure"], [], 1]);
+  });
+
+  it("repris sous une configuration devenue incomplète, il ne fait rien composer non plus", async () => {
+    const { s, personne } = await interrompu("chute-5");
+    await s.i.configurer({ config: { ...CONFIG_TOUR, textes: { ...TEXTES, identite: undefined } }, maintenant: s.heure });
+    await s.passer(BORNE_TOUR_MS + SECONDE);
+    expect([await s.tours(), await s.lus(personne), (await s.recues()).length]).toEqual([["config_incomplete"], [], 1]);
+  });
+
+  it("encore vivant dans l'instance, il n'est pas doublé, et l'essai d'avant une reprise n'écrit plus rien", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.prevoir({ texte: "D'avant la reprise.", porte: "vivant" });
+    const passage = s.passer();
+    await s.attendre(1);
+    const second = s.passer(BORNE_TOUR_MS + SECONDE);
+    // Une autre personne écrit : le passage en cours relit les échéances, et trouve la reprise due.
+    await s.ecrire("Bonsoir");
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await s.recues()).length).toBe(1);
+    // Une reprise passée par ailleurs : le tour n'est plus celui de cet essai.
+    await s.sql("UPDATE tours SET reprises = 1");
+    await ouvrirPorte("vivant");
+    await Promise.all([passage, second]);
+    expect((await s.lus(personne)).includes("D'avant la reprise.")).toBe(false);
+  });
+});
+
+describe("les échéances", () => {
+  it("une échéance en erreur se repousse, de plus en plus loin, et les autres passent", async () => {
+    const s = await servie();
+    const malade = await s.ecrire("Bonjour");
+    const saine = await s.ecrire("Bonjour");
+    await s.sql("UPDATE messages SET texte_c = 'abîmé' WHERE id = 1");
+    await s.passer();
+    expect((await s.lus(saine.personne)).length).toBe(2);
+    expect([await s.lus(malade.personne), await echeances(s)]).toEqual([[], [{ conversation: 1, genre: "tour", essais: 1 }]]);
+    const quand = async () => (await s.sql("SELECT quand FROM echeances WHERE genre = 'tour'"))[0].quand - s.heure;
+    expect([await quand(), (await s.i.essaiAlarme())! - s.heure]).toEqual([REPLI_MS, REPLI_MS]);
+    await s.passer(REPLI_MS);
+    expect(await quand()).toBe(2 * REPLI_MS);
+    for (let n = 0; n < 12; n++) await s.passer(3600 * SECONDE);
+    expect(await quand()).toBe(3600 * SECONDE);
+  });
+
+  it("une échéance d'un genre inconnu ne tourne pas à vide et n'arrête rien", async () => {
+    const s = await servie();
+    await s.sql("INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (7, 'plus_tard', 1, 1)");
+    const { personne } = await s.ecrire("Bonjour");
+    await s.passer();
+    expect([(await s.lus(personne)).length, await echeances(s)]).toEqual([2, [{ conversation: 7, genre: "plus_tard", essais: 1 }]]);
+  });
+
+  it("les tours de plusieurs conversations tournent ensemble : l'une n'attend pas le modèle de l'autre", async () => {
+    const s = await servie();
+    const lente = await s.ecrire("Bonjour");
+    await s.prevoir({ texte: "Enfin.", porte: "ensemble" });
+    const passage = s.passer();
+    await s.attendre(1);
+    // Une autre écrit pendant que le premier tour compose : le même passage la sert.
+    const vive = await s.ecrire("Bonjour");
+    s.heure += 3 * SECONDE;
+    await s.regler({ heure: s.heure });
+    await vi.waitFor(async () => expect((await s.lus(vive.personne)).length).toBe(2), { timeout: 8000 });
+    expect(await s.lus(lente.personne)).toEqual([]);
+    await ouvrirPorte("ensemble");
+    await passage;
+    expect(await s.lus(lente.personne)).toEqual([TEXTES.mention, "Enfin."]);
+  });
+
+  it("plus de conversations que de places : toutes sont servies dans le même passage", async () => {
+    const s = await servie();
+    const personnes = [];
+    for (let n = 0; n < 9; n++) personnes.push((await s.ecrire("Bonjour")).personne);
+    await s.passer(4 * SECONDE);
+    expect(await s.tours()).toEqual(Array(9).fill("repondu"));
+  });
+
+  it("un seul tour ouvert par conversation, même si l'alarme est livrée deux fois", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.prevoir({ texte: REPONSE, porte: "double" });
+    s.heure += 3 * SECONDE;
+    const passages = [s.i.essaiReveil(s.heure), s.i.essaiReveil(s.heure)];
+    await s.attendre(1);
+    await ouvrirPorte("double");
+    await Promise.all(passages);
+    expect([await s.tours(), await s.lus(personne), (await s.recues()).length]).toEqual([["repondu"], [TEXTES.mention, REPONSE], 1]);
+    // Et la base le tient seule : un second tour ouvert ne s'écrit pas.
+    await s.sql("INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES ('0123456789abcdef', 1, 1, 1, 1)");
+    expect(await s.sql("INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES ('0123456789abcdeg', 1, 1, 1, 1) ON CONFLICT DO NOTHING RETURNING id")).toEqual([]);
+  });
+
+  it("un tour déjà ouvert fait attendre celui qui vient : jamais deux réponses ensemble", async () => {
+    const s = await servie();
+    await s.ecrire("Bonjour");
+    await s.sql("INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES ('0123456789abcdef', 1, 1, 0, ?)", s.heure);
+    await s.passer();
+    expect([(await s.recues()).length, await s.tours()]).toEqual([0, [null]]);
+  });
+});
+
+describe("l'alarme", () => {
+  it("se réarme d'abord, puis pour la prochaine échéance", async () => {
+    const s = await servie();
+    await s.ecrire("Bonjour");
+    expect(await s.i.essaiAlarme()).toBe(s.heure + 2500);
+    await s.prevoir({ texte: REPONSE, porte: "secours" });
+    const passage = s.passer();
+    await s.attendre(1);
+    expect(await s.i.essaiAlarme()).toBe(s.heure + SECOURS_MS);
+    await ouvrirPorte("secours");
+    await passage;
+    const [{ quand }] = await s.sql("SELECT quand FROM echeances WHERE genre = 'nuit'");
+    expect(await s.i.essaiAlarme()).toBe(quand);
+  });
+
+  it("perdue, elle se rattrape à la première requête, quelle qu'elle soit", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    const attendue = await s.i.essaiAlarme();
+    const requetes: ((s: Servie) => Promise<unknown>)[] = [
+      (s) => s.i.etat(), (s) => s.i.reveiller(), (s) => s.i.relancer(), (s) => s.i.emise(1), (s) => s.i.essaiLire({ personne, rang: null }), (s) => s.i.essaiLire({ personne: "x", rang: null }),
+      (s) => s.i.retirer({ sens: "recu", portee: "site", version: 1 }), (s) => s.i.couper(),
+    ];
+    for (const r of requetes) {
+      await s.i.essaiPerdreAlarme();
+      await r(s);
+      expect(await s.i.essaiAlarme(), r.toString()).toBe(attendue);
+    }
+  });
+
+  it("une alarme déjà posée plus tôt n'est pas repoussée par une requête", async () => {
+    const s = await servie();
+    await s.ecrire("Bonjour");
+    s.heure += SECONDE;
+    await s.regler({ heure: s.heure });
+    await s.ecrire("Bonsoir");
+    expect(await s.i.essaiAlarme()).toBe(s.heure + 1500);
+  });
+
+  it("aucune instance vide ni effacée n'en garde une", async () => {
+    const vide = env.INSTANCES_ENTREPRISES_ESSAI.getByName(neuf("vide"));
+    await vide.etat();
+    await vide.reveiller();
+    expect(await vide.essaiAlarme()).toBeNull();
+    const s = await servie();
+    await s.ecrire("Bonjour");
+    await s.prevoir({ texte: REPONSE, porte: "efface" });
+    const passage = s.passer();
+    await s.attendre(1);
+    await s.i.effacer();
+    await ouvrirPorte("efface");
+    await passage;
+    await s.i.etat();
+    expect(await s.i.essaiAlarme()).toBeNull();
+    expect(await s.i.essaiSql("SELECT * FROM messages")).toMatchObject({ erreur: expect.stringMatching(/no such table/) });
+  });
+
+  it("le moteur la livre pour de bon", async () => {
+    const s = await servie();
+    // À l'heure du moteur : l'alarme part d'elle-même au bout de l'attente.
+    await s.i.essaiRegler({ heure: undefined, reelle: true });
+    const { personne } = await s.ecrire("Bonjour");
+    await vi.waitFor(async () => expect((await s.lus(personne)).length).toBe(2), { timeout: 10_000, interval: 100 });
+  });
+});
+
+describe("la nuit", () => {
+  it("passe une fois par jour, après les tours, et purge sur la durée de l'entreprise", async () => {
+    const s = await servie();
+    await s.passer();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.sql("INSERT INTO conversations (id, personne, etat, ouverte_le, dernier_le, close_le) VALUES (50, 9, 'close', 1, 1, ?), (51, 9, 'close', 1, 1, ?)", s.heure - 366 * JOUR, s.heure - 360 * JOUR);
+    await s.passer();
+    expect((await s.sql("SELECT id FROM conversations WHERE etat = 'close'")).length).toBe(2);
+    await s.passer(JOUR);
+    expect(await s.sql("SELECT id FROM conversations WHERE etat = 'close'")).toEqual([{ id: 51 }]);
+    expect(await s.sql("SELECT quand, essais FROM echeances WHERE genre = 'nuit'")).toEqual([{ quand: s.heure + JOUR, essais: 0 }]);
+    expect((await s.lus(personne)).length).toBe(2);
+  });
+
+  it("en erreur, elle se repousse et n'arrête pas les tours", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.passer();
+    await s.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (9, 'abîmé', 1)");
+    await s.passer(2 * JOUR);
+    expect(await s.sql("SELECT quand, essais FROM echeances WHERE genre = 'nuit'")).toEqual([{ quand: s.heure + REPLI_MS, essais: 1 }]);
+    expect((await s.lus(personne)).length).toBe(2);
+  });
+});
+
+describe("le passage planifié", () => {
+  it("rattrape l'alarme perdue de chaque entreprise en service, coupée comprise, malgré la panne d'une autre", async () => {
+    const a = await servie();
+    const b = await servie();
+    await a.ecrire("Bonjour");
+    await b.ecrire("Bonjour");
+    await b.i.couper();
+    for (const s of [a, b]) await s.i.essaiPerdreAlarme();
+    // La première instance jointe se casse ; les autres sont réveillées.
+    await passer({ ...a.e, ENTREPRISES: instancesCassees("reveiller") }, CRON_FILET, a.heure);
+    const premier = [await a.i.essaiAlarme(), await b.i.essaiAlarme()];
+    expect(premier.filter((x) => x !== null).length).toBeGreaterThanOrEqual(1);
+    await passer(a.e, CRON_FILET, a.heure);
+    expect([await a.i.essaiAlarme(), await b.i.essaiAlarme()]).toEqual([a.heure + 2500, b.heure + 2500]);
+  });
+
+  it("ne réveille pas une entreprise effacée", async () => {
+    const e = await environnement();
+    const id = await creee(e);
+    await (await instance(e, id)).essaiPerdreAlarme();
+    await enRoutage("UPDATE entreprises SET etat = 'efface', efface_le = 1 WHERE id = ? RETURNING id", id);
+    await passer(e, CRON_FILET, 1);
+    expect(await (await instance(e, id)).essaiAlarme()).toBeNull();
+  });
+
+  it("purge la base de routage une fois par jour, et sa panne ne sort pas", async () => {
+    const e = await environnement();
+    const maintenant = Date.parse("2028-06-01T03:23:00Z");
+    const id = await creee(e);
+    await planifie(e, CRON_FILET, maintenant);
+    expect((await enRoutage("SELECT id FROM actes WHERE entreprise = ?", id)).length).toBe(1);
+    await planifie(e, CRON_NUIT, maintenant);
+    expect(await enRoutage("SELECT id FROM actes WHERE entreprise = ?", id)).toEqual([]);
+    await planifie({ ...e, ROUTAGE: baseCassee("SELECT id, zone") }, CRON_FILET, maintenant);
+  });
+
+  it("ses heures sont celles de la configuration du Worker", () => {
+    const crons = JSON.parse(WRANGLER.match(/"crons":\s*(\[[^\]]*\])/)![1]);
+    expect(crons).toEqual([CRON_FILET, CRON_NUIT]);
+  });
+});

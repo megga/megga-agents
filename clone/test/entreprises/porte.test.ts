@@ -367,7 +367,9 @@ describe("le vrai Worker", () => {
     expect(c.observability.logs.invocation_logs).toBe(false);
     expect(c.durable_objects.bindings).toEqual([{ name: "ENTREPRISES", class_name: "Entreprise" }]);
     expect(c.d1_databases.map((d: { binding: string }) => d.binding)).toEqual(["ROUTAGE"]);
-    expect([c.services, c.kv_namespaces, c.r2_buckets, c.queues, c.secrets_store_secrets, c.env]).toEqual(Array(6).fill(undefined));
+    // Un seul autre Worker est relié, celui qui tient les clés des modèles ; ni le relais des applications, ni les instances des titulaires.
+    expect(c.services).toEqual([{ binding: "PASSERELLE", service: "megga-clone-passerelle", entrypoint: "Passerelle" }]);
+    expect([c.kv_namespaces, c.r2_buckets, c.queues, c.secrets_store_secrets, c.env]).toEqual(Array(5).fill(undefined));
     // Les noms des titulaires, cherchés dans tout le fichier, commentaires compris.
     for (const nom of ["CLE_SESSION", "CLE_ANNUAIRE", "CLE_ZONE_EUROPE", "CLE_ZONE_ETATS_UNIS", "CLE_ADMIN", "CLE_CONSOLE", "CLE_PONT", "STRIPE_CLE", "STRIPE_SIGNATURE", "TITULAIRES", "megga-clone-annuaire"]) expect(WRANGLER, nom).not.toMatch(new RegExp(`\\b${nom}\\b`));
     // Ses espaces de compte ne sont pas ceux des titulaires.

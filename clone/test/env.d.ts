@@ -10,6 +10,10 @@ declare global {
       ENTREPRISES_ESSAI: Fetcher;
       ROUTAGE_ESSAI: D1Database;
       INSTANCES_ENTREPRISES_ESSAI: DurableObjectNamespace<import("./entreprises/worker-essai").Entreprise>;
+      /** La fausse passerelle des entreprises (test/entreprises/fausse-passerelle.js). */
+      PASSERELLE_ENTREPRISES: Fetcher;
+      /** Les cas de l'évaluation, sous SIMULATION seulement (simulations/entreprises.sim.ts). */
+      EVALUATION?: string;
       FAUX: Fetcher;
       GARDE: Fetcher;
       STRIPE_API?: Fetcher;
