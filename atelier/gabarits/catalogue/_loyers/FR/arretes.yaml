@@ -1,15 +1,20 @@
 # Les arrêtés qui fixent les loyers de référence, un par territoire encadré, et le secteur de chaque commune. Les montants sont
 # dans montants.csv, les quartiers de Paris dans quartiers-paris.csv. noyau/loyers.py contrôle l'accord des trois.
 #
-#   au       la fin écrite ; absente si l'arrêté n'en écrit pas
-#   relire   le jour où un nouvel arrêté est attendu, un jour après la fin écrite au plus
-#   carte    l'adresse qui donne le secteur d'un logement ; absente, c'est celle de la source
-#   communes le secteur de chaque commune, ou la liste de ceux qu'une carte départage
-#   en_partie les communes encadrées sur une partie seulement
-#   notes    ce qu'il faut savoir pour trouver le secteur dans une commune
-#   reserve  ce qui reste à vérifier pour un bail signé après une date
+#   departement le département de toutes ses communes
+#   au          la dernière date de bail pour laquelle un montant est donné : la fin écrite par l'arrêté, ou une date plus tardive
+#               avec une reserve ; absente si l'arrêté n'écrit pas de fin
+#   relire      le jour où un nouvel arrêté est attendu, le lendemain de `au` au plus tard
+#   carte       l'adresse qui donne le secteur d'un logement ; absente, c'est celle de la source
+#   communes    le secteur de chaque commune, ou la liste de ceux qu'une carte départage
+#   homonymes   les noms portés aussi par une commune d'un autre département, avec ces départements (geo.api.gouv.fr, communes et
+#               communes déléguées, 31.12.2026) ; un nom sans son « -sur-Seine » en est un
+#   en_partie   les communes encadrées sur une partie seulement
+#   notes       ce qu'il faut savoir pour trouver le secteur dans une commune
+#   reserve     `apres` : la fin écrite par l'arrêté lu, avant `au` ; `texte` : ce qui reste à vérifier pour un bail signé plus tard
 
 - nom: Paris
+  departement: "75"
   arrete: IDF-2026-06-12-00003
   source:
     titre: "Arrêté IDF-2026-06-12-00003 (Paris)"
@@ -22,6 +27,7 @@
     Paris: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
 
 - nom: Plaine Commune
+  departement: "93"
   arrete: IDF-2026-04-28-00033
   source:
     titre: "Arrêté IDF-2026-04-28-00033 (Plaine Commune)"
@@ -40,10 +46,16 @@
     Saint-Ouen-sur-Seine: "310"
     Stains: "318"
     Villetaneuse: "316"
+  homonymes:
+    Saint-Denis: ["11", "30", "974"]
+    Épinay: ["27"]
+    Pierrefitte: ["19", "23", "79", "88"]
+    Saint-Ouen: ["41", "80"]
   notes:
     Saint-Denis: "Le secteur 317 est l'ancienne commune de Pierrefitte-sur-Seine, aujourd'hui commune déléguée de Saint-Denis. Le reste de Saint-Denis est en 311 ou en 312, selon la carte de l'arrêté."
 
 - nom: Est Ensemble
+  departement: "93"
   arrete: IDF-2026-04-28-00032
   source:
     titre: "Arrêté IDF-2026-04-28-00032 (Est Ensemble)"
@@ -62,8 +74,11 @@
     Noisy-le-Sec: "311"
     Pantin: "308"
     Romainville: "313"
+  homonymes:
+    Montreuil: ["28", "85"]
 
 - nom: Lille, Hellemmes et Lomme
+  departement: "59"
   arrete: arrêté du 10.02.2026
   source:
     titre: "Arrêté du 10 février 2026 (Lille, Hellemmes et Lomme)"
@@ -80,6 +95,7 @@
     Lomme: ["1", "2", "3", "4", "5"]
 
 - nom: Lyon et Villeurbanne
+  departement: "69"
   arrete: DDT-69-2026-10-23-00004
   source:
     titre: "Arrêté DDT-69-2026-10-23-00004 (Lyon et Villeurbanne)"
@@ -94,6 +110,7 @@
     Villeurbanne: ["1", "2", "3", "4", "5"]
 
 - nom: Montpellier
+  departement: "34"
   arrete: DDTM34-2026-06-17135
   source:
     titre: "Arrêté DDTM34-2026-06-17135 (Montpellier)"
@@ -102,7 +119,7 @@
   du: 2026-07-01
   au: 2027-06-30
   lue: 2026-12-31
-  relire: 2027-07-01
+  relire: 2027-04-01
   carte: https://eservices.montpellier3m.fr/habitat/encadrement-des-loyers/
   reserve:
     apres: 2026-11-23
@@ -111,6 +128,7 @@
     Montpellier: ["1", "2", "3", "4", "5"]
 
 - nom: Bordeaux
+  departement: "33"
   arrete: 33-2026-07-06-00004
   source:
     titre: "Arrêté 33-2026-07-06-00004 (Bordeaux)"
@@ -125,6 +143,7 @@
     Bordeaux: ["1", "2", "3", "4"]
 
 - nom: Pays basque
+  departement: "64"
   arrete: 64-2026-11-24-00008
   source:
     titre: "Arrêté 64-2026-11-24-00008 (Pays basque)"
@@ -158,8 +177,11 @@
     Urrugne: "2"
     Ustaritz: "3"
     Villefranque: "3"
+  homonymes:
+    Villefranque: ["65"]
 
 - nom: Grenoble-Alpes Métropole
+  departement: "38"
   arrete: 38-2026-11-24-00026
   source:
     titre: "Arrêté 38-2026-11-24-00026 (Grenoble-Alpes Métropole)"
@@ -191,4 +213,10 @@
     Seyssins: "A"
     Varces-Allières-et-Risset: "A"
     Venon: "A"
+  homonymes:
+    Claix: ["16"]
+    Fontaine: ["10", "90"]
+    La Tronche: ["19"]
+    Meylan: ["47"]
+    Venon: ["27"]
   en_partie: [Grenoble, Échirolles, Fontaine, Le Pont-de-Claix, Saint-Égrève, Saint-Martin-d'Hères, Sassenage, Seyssinet-Pariset]

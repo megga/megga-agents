@@ -14,3 +14,12 @@ const CONNUES = new Set(LIVREES.flatMap((f) => [contenuFiche(f, false), contenuF
 // Un résultat de loyer_reference (commun/loyers.ts) est de MEGGA aussi : son calcul est refait et comparé au caractère près. Sans
 // cela, le numéro d'un arrêté y passe pour un téléphone ou une carte, et l'adresse officielle devient un jeton.
 export const estFiche = (contenu: unknown): boolean => typeof contenu === "string" && (CONNUES.has(contenu) || estLoyer(contenu));
+
+/**
+ * Ce que le contrôle de sortie lit d'un texte reconnu : rien d'une fiche ; d'un loyer, les faits qu'il répète, qui viennent de
+ * l'appel. Une valeur masquée que le modèle y a glissée (un numéro de dossier dans `construction`) garde la tâche chez MEGGA.
+ */
+export function faitsDe(contenu: string): string {
+  const { facts } = JSON.parse(contenu) as { facts?: unknown };
+  return facts ? JSON.stringify(facts) : "";
+}

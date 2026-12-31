@@ -81,7 +81,7 @@ REFUS = {
     "quartier en moins": ("quartiers-paris.csv", "80;Charonne;20;13", "", "80 quartiers"),
     "quartier dans un autre arrondissement": ("quartiers-paris.csv", "80;Charonne;20;13", "80;Charonne;19;13", "80 quartiers"),
     "deux quartiers qui se lisent pareil": ("quartiers-paris.csv", "80;Charonne;", "80;bel air;", "se lisent pareil"),
-    "commune en moins": ("arretes.yaml", '    Venon: "A"\n', "", r"communes différentes.*Venon"),
+    "commune en moins": ("arretes.yaml", '    Poisat: "A"\n', "", r"communes différentes.*Poisat"),
     "commune en plus": ("arretes.yaml", '    Venon: "A"\n', '    Venon: "A"\n    Uriage: "A"\n', r"communes différentes.*Uriage"),
     "commune en partie oubliée": ("arretes.yaml", "[Grenoble, Échirolles,", "[Grenoble,", r"en partie différentes.*Échirolles"),
     "note d'une autre commune": ("arretes.yaml", "  notes:\n    Saint-Denis:", "  notes:\n    Nice:", "absente de ce territoire"),
@@ -89,7 +89,19 @@ REFUS = {
     "champ manquant": ("arretes.yaml", "  relire: 2027-04-01\n", "", "relire : manquant"),
     "relire après la fin": ("arretes.yaml", "relire: 2027-04-01", "relire: 2027-05-01", "relire le lendemain"),
     "relire trop tard": ("arretes.yaml", "relire: 2028-01-01", "relire: 2098-01-01", "deux ans au plus"),
-    "carte en http": ("arretes.yaml", "carte: https://", "carte: http://", "https"),
+    "carte en http": ("arretes.yaml", "carte: https://", "carte: http://", "carte : .*http"),
+    "carte avec un jeton du sas": ("arretes.yaml", "encadrement-des-loyers/\n", "[ADRESSE_1]\n", "carte : .*jeton"),
+    "carte avec un courriel": ("arretes.yaml", "encadrement-des-loyers/\n", "?a=loyers@exemple.fr\n", "carte : .*courriel"),
+    "carte avec un signe invisible": ("arretes.yaml", "encadrement-des-loyers/\n", "encadrement\u200bloyers\n", "carte : signe invisible"),
+    "réserve avant du": ("arretes.yaml", "apres: 2026-11-23", "apres: 2026-06-30", "entre du et au"),
+    "réserve à la fin": ("arretes.yaml", "apres: 2026-11-23", "apres: 2027-06-30", "entre du et au"),
+    "réserve sans fin": ("arretes.yaml", "  relire: 2027-07-01\n", "  relire: 2027-07-01\n  reserve: {apres: 2026-11-23, texte: x}\n", "entre du et au"),
+    "département manquant": ("arretes.yaml", '  departement: "75"\n', "", "departement : manquant"),
+    "département sans guillemets": ("arretes.yaml", 'departement: "75"', "departement: 75", "departement"),
+    "département en toutes lettres": ("arretes.yaml", 'departement: "75"', 'departement: "Paris"', "un département"),
+    "homonyme d'un autre territoire": ("arretes.yaml", '    Montreuil: ["28", "85"]', '    Venon: ["28", "85"]', "absente de ce territoire"),
+    "homonyme du même département": ("arretes.yaml", '    Montreuil: ["28", "85"]', '    Montreuil: ["28", "93"]', "les autres départements"),
+    "homonyme sans département": ("arretes.yaml", '    Montreuil: ["28", "85"]', "    Montreuil: []", "un département"),
     "source en http": ("arretes.yaml", "adresse: https://", "adresse: http://", "http"),
     "jeton du sas": ("arretes.yaml", "l'équipe la vérifie.", "[TITULAIRE] la vérifie.", "jeton"),
 }
@@ -102,12 +114,26 @@ def test_un_releve_faux_est_refuse(dossier, fichier, avant, apres, message):
         exporter(dossier)
 
 
+def test_un_nom_se_reconnait_sans_son_article_ni_ses_signes():
+    assert loyers.cles("L'Île-St-Denis") == {"lilesaintdenis", "ilesaintdenis"}
+    assert loyers.cles("Saint-Ouen") == loyers.cles("st ouen") == {"saintouen"}
+    assert loyers.cles("Lille") == {"lille"}
+
+
+def test_les_noms_portes_ailleurs_demandent_leur_departement():
+    noms = {h for t in loyers.loyers()["territoires"] for c in t["communes"] for h in c["homonymes"]}
+    assert noms == {"Saint-Denis", "Saint-Ouen", "Épinay", "Pierrefitte", "Montreuil", "Villefranque", "Claix", "Fontaine", "La Tronche",
+                    "Meylan", "Venon"}
+
+
 def test_a_relire_a_une_date_donnee(capsys):
     assert a_relire(date(2027, 3, 17)) == []  # quinze jours avant, pas encore
     assert main(["--a-relire"], date(2027, 3, 17)) == 0
     assert capsys.readouterr().out == ""
     assert main(["--a-relire"], date(2027, 3, 18)) == 1
-    assert capsys.readouterr().out == "Lille, Hellemmes et Lomme, arrêté du 10.02.2026 : lu le 2026-12-31, à relire le 2027-04-01\n"
+    assert capsys.readouterr().out == (
+        "Lille, Hellemmes et Lomme, arrêté du 10.02.2026 : lu le 2026-12-31, à relire le 2027-04-01\n"
+        "Montpellier, DDTM34-2026-06-17135 : lu le 2026-12-31, à relire le 2027-04-01\n")
 
 
 def test_un_arrete_dit_lu_demain_est_signale():

@@ -21,7 +21,7 @@ import { A_MOITIE, autresEcritures, detecter, DETECTES_MAX, EchecDetection, MORC
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
-import { estFiche } from "./fiches";
+import { estFiche, faitsDe } from "./fiches";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
 import { suitesDeMetier } from "./metiers";
 import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
@@ -472,10 +472,10 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         // tierces (un nombre écrit en texte), chacune jugée seule ; les noms des outils et les listes de MEGGA non : un nom de
         // service (« notion ») pris pour une organisation y ferait une fausse fuite à chaque tour. Une valeur de liste encore de
         // classe A (listeA : seulement une garde, le jugement l'a déjà masquée ou retirée) garde la tâche chez MEGGA.
-        // Une fiche reconnue n'en est pas : c'est un texte de MEGGA, parti tel quel.
+        // Une fiche reconnue n'en est pas : c'est un texte de MEGGA, parti tel quel. D'un loyer reconnu, seuls ses faits (faitsDe).
         const controles = ajouts.map((a) => ({
           ...a,
-          content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) => (b.type === "tool_result" && estFiche(b.content) ? { ...b, content: "" } : b)),
+          content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) => (b.type === "tool_result" && typeof b.content === "string" && estFiche(b.content) ? { ...b, content: faitsDe(b.content) } : b)),
         }));
         const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: controles });
         const sortantA = JSON.stringify({ s: systemeControleA, v: await sansRoles(variableSortant, req.exemptes?.roles), m: controles });

@@ -141,13 +141,13 @@ describe("un loyer de référence dans un résultat d'outil", () => {
   beforeEach(viderJournaux);
 
   const PARIS = { commune: "Paris", quartier: "Invalides", location: "vide", pieces: 1, construction: "avant 1946", date_bail: "2026-12-31", surface: 20 };
-  const GRENOBLE = { ...PARIS, commune: "Meylan", date_bail: "2027-01-01" };
+  const GRENOBLE = { ...PARIS, commune: "38240 Meylan", date_bail: "2027-01-01" };
   const parti = async () => (await partis()).find((b) => b.type === "tool_result")!.content;
 
   it("reconnu : la tâche reste dehors, et il part au caractère près, avec le montant, le secteur, l'arrêté et l'adresse", async () => {
     // Le numéro de l'arrêté de Grenoble a la forme d'un numéro de carte : de classe A dans tout autre texte.
     expect(contientA(contenuLoyer(GRENOBLE), true)).toBe(true);
-    for (const e of [PARIS, GRENOBLE, { ...PARIS, commune: "Grenoble" }, { commune: "Saint-Denis" }, { commune: "Marseille" }, {}]) {
+    for (const e of [PARIS, GRENOBLE, { ...PARIS, commune: "Grenoble" }, { commune: "Saint-Denis (93)" }, { commune: "Montreuil" }, { commune: "28500 Montreuil" }, { commune: "Marseille" }, {}]) {
       const contenu = contenuLoyer(e);
       const r = await generer([resultat(neutraliserMegga(contenu))]);
       expect([r.route, r.motif], contenu).toEqual(["exterieur", undefined]);
@@ -161,6 +161,42 @@ describe("un loyer de référence dans un résultat d'outil", () => {
     expect(r.route).toBe("exterieur");
     expect(await parti()).toBe(contenu);
     expect(JSON.stringify((await partis()).filter((b) => b.type === "text"))).not.toContain("Paris");
+  });
+
+  // Un tour entier : le modèle appelle l'outil avec ce qu'il a lu, jetons compris (« OUTIL », faux-modeles.js), la passerelle y remet
+  // les vraies valeurs, et le résultat repart au tour suivant.
+  const tour = async (entree: Json, connus: Connu[] = []) => {
+    const reste = { systeme: "You are a personal AI clone.", tache: `tache-${crypto.randomUUID()}` };
+    const r1 = await generer([texte(`OUTIL loyer_reference ${JSON.stringify(entree)}`)], connus, undefined, reste);
+    expect(r1.route).toBe("exterieur");
+    const appel = r1.blocs.find((b) => b.type === "outil") as Json;
+    const contenu = contenuLoyer(appel.entree);
+    const masque = JSON.stringify(await partis());
+    await viderJournaux();
+    return { masque, entree: appel.entree as Json, contenu, r2: await generer([resultat(contenu, appel.id)], connus, r1.fil, reste) };
+  };
+
+  it("une adresse masquée revient entière à l'outil, qui y lit le code postal ; elle ne part pas", async () => {
+    const t = await tour({ ...PARIS, quartier: undefined, commune: "12 rue Saint-Dominique, 75007 Paris" });
+    expect(t.masque).toContain("[ADRESSE_1]");
+    expect(t.masque).not.toContain("75007");
+    expect(t.entree.commune).toBe("12 rue Saint-Dominique, 75007 Paris");
+    expect(JSON.parse(t.contenu).euros_per_m2.majore).toBe(42.6);
+    expect(t.r2.route).toBe("exterieur");
+    expect(await parti()).toBe(t.contenu);
+  });
+
+  it("une valeur masquée glissée dans un fait : refusée si c'est un texte, sinon la tâche reste chez MEGGA", async () => {
+    const dossier = (valeur: string): Connu[] => [{ genre: "identifiant", valeur }];
+    const surface = await tour({ ...PARIS, surface: "4821" }, dossier("4821"));
+    expect(surface.entree.surface).toBe("4821");
+    expect(surface.r2.route).toBe("exterieur");
+    expect(await parti()).toBe(surface.contenu);
+    expect(surface.contenu).not.toContain("4821");
+    const construction = await tour({ ...PARIS, construction: "1985" }, dossier("1985"));
+    expect(construction.contenu).toContain('"construction":"1985"');
+    expect(construction.r2.route).toBe("maison");
+    expect((await journal()).filter((x) => x.chemin === "/v1/messages")).toEqual([]);
   });
 
   it("un montant ou un fait changé, un mot de plus : jugé comme tout texte", async () => {

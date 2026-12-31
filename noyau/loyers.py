@@ -22,14 +22,15 @@ from pathlib import Path
 from typing import Any
 
 from . import regles
-from .regles import ADRESSE, AVANCE, RELIRE_MAX, _date, _source, _texte
+from .regles import ADRESSE, AVANCE, BORNES, RELIRE_MAX, _date, _source, _texte
 from .specialistes import TABLE, _liste, _objet, _refus, _yaml
 
 VERSION = 1
 DOSSIER = TABLE.with_name("_loyers") / "FR"
 FICHE_COMMUNES = regles.DOSSIER / "immobilier" / "FR" / "encadrement-loyers-communes.md"
-CHAMPS = ("nom", "arrete", "source", "du", "lue", "relire", "communes")
-FACULTATIFS = ("au", "carte", "reserve", "en_partie", "notes")
+CHAMPS = ("nom", "departement", "arrete", "source", "du", "lue", "relire", "communes")
+FACULTATIFS = ("au", "carte", "reserve", "en_partie", "notes", "homonymes")
+DEPARTEMENT = re.compile(r"[0-9]{2}|2[AB]|97[0-9]")
 SECTEUR = re.compile(r"[0-9]{1,3}|[A-Z]")
 TYPES = ("tous", "appartement", "maison")
 # Les époques d'un arrêté, de la plus ancienne à la plus récente : quatre, ou cinq quand la dernière est coupée en deux.
@@ -73,16 +74,25 @@ def _territoire(x: Any) -> dict:
         _refus(f"{ou} : relire : après lue, de deux ans au plus")
     if au and not (du < au and relire <= au + timedelta(days=1)):
         _refus(f"{ou} : au : après du, et relire le lendemain au plus tard")
-    if "carte" in t and not (type(t["carte"]) is str and ADRESSE.fullmatch(t["carte"])):
+    if "carte" in t and not ADRESSE.fullmatch(_texte(f"{ou} : carte", t["carte"], BORNES["adresse"])):
         _refus(f"{ou} : carte : une adresse en https")
     reserve = _objet(f"{ou} : reserve", t["reserve"], ("apres", "texte")) if "reserve" in t else None
+    if reserve and not (au and du <= _date(f"{ou} : reserve.apres", reserve["apres"]) < au):
+        _refus(f"{ou} : reserve.apres : entre du et au")
+    departement, homonymes = t["departement"], _objet(f"{ou} : homonymes", t.get("homonymes", {}))
+    for nom, ailleurs in (("departement", [departement]), *homonymes.items()):
+        if not all(DEPARTEMENT.fullmatch(d) for d in _liste(f"{ou} : {nom}", ailleurs)) or not ailleurs:
+            _refus(f"{ou} : {nom} : un département entre guillemets, ou une liste")
+        if nom != "departement" and departement in ailleurs:
+            _refus(f"{ou} : homonymes.{nom} : les autres départements seulement")
     communes = {_texte(f"{ou} : commune", c, 80): _secteurs(f"{ou} : {c}", s) for c, s in _objet(f"{ou} : communes", t["communes"]).items()}
     partie, notes = _liste(f"{ou} : en_partie", t.get("en_partie", [])), _objet(f"{ou} : notes", t.get("notes", {}))
-    if inconnues := [c for c in (*partie, *notes) if c not in communes]:
+    if inconnues := [c for c in (*partie, *notes, *homonymes) if c not in communes and not (c in homonymes and f"{c}-sur-Seine" in communes)]:
         _refus(f"{ou} : {', '.join(map(str, inconnues))} : commune absente de ce territoire")
     source = _source(f"{ou} : source", t["source"])
     return {
         "nom": ou,
+        "departement": departement,
         "arrete": _texte(f"{ou} : arrete", t["arrete"], 80),
         "source": source,
         "du": du.isoformat(),
@@ -90,9 +100,11 @@ def _territoire(x: Any) -> dict:
         "lue": lue.isoformat(),
         "relire": relire.isoformat(),
         "carte": t.get("carte", source["adresse"]),
-        "reserve": {"apres": _date(f"{ou} : reserve.apres", reserve["apres"]).isoformat(),
+        "reserve": {"apres": reserve["apres"].isoformat(),
                     "texte": _texte(f"{ou} : reserve.texte", reserve["texte"], 400)} if reserve else None,
+        # `homonymes` : les noms de cette commune, entier ou court, qui ne la désignent qu'avec son département.
         "communes": [{"nom": c, "secteurs": s, "en_partie": c in partie,
+                      "homonymes": [h for h in homonymes if c in (h, f"{h}-sur-Seine")],
                       "note": _texte(f"{ou} : notes.{c}", notes[c], 400) if c in notes else None} for c, s in communes.items()],
     }
 
@@ -175,9 +187,12 @@ def communes_encadrees(fiche: Path = FICHE_COMMUNES) -> tuple[set[str], set[str]
     return toutes, partie
 
 
-def cle(nom: str) -> str:
-    """Un nom de commune ou de quartier sans accents, tirets, apostrophes ni majuscules (le même calcul que clone/commun/loyers.ts)."""
-    return re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", nom.lower().replace("œ", "oe")))
+def cles(nom: str) -> set[str]:
+    """Ce qui fait reconnaître un nom : sans accents ni signes, « st » en toutes lettres, avec et sans son article (le même calcul
+    que clone/commun/loyers.ts)."""
+    plat = "".join(c for c in unicodedata.normalize("NFKD", nom.lower().replace("œ", "oe")) if not unicodedata.combining(c))
+    mots = re.sub(r"\bst(e?)\b", r"saint\1", re.sub(r"[^a-z0-9]+", " ", plat).strip())
+    return {m.replace(" ", "") for m in (mots, re.sub(r"^(?:les?|la|l) (?=.)", "", mots))}
 
 
 def loyers(dossier: Path | None = None, fiche: Path = FICHE_COMMUNES) -> dict:
@@ -202,8 +217,10 @@ def loyers(dossier: Path | None = None, fiche: Path = FICHE_COMMUNES) -> dict:
     if not paris:
         _refus("arretes.yaml : Paris manque")
     quartiers = _quartiers(dossier / "quartiers-paris.csv", paris)
-    for quoi, l in (("communes", communes), ("quartiers", quartiers)):
-        if len({cle(x["nom"]) for x in l}) != len(l):
+    noms_communes = {n for c in communes for n in (c["nom"], *c["homonymes"])}
+    for quoi, l in (("communes", list(noms_communes)), ("quartiers", [q["nom"] for q in quartiers])):
+        lues = [k for nom in l for k in cles(nom)]
+        if len(set(lues)) != len(lues):
             _refus(f"{quoi} : deux noms qui se lisent pareil")
     return {"territoires": territoires, "quartiers": quartiers}
 
