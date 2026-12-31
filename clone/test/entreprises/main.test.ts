@@ -81,6 +81,20 @@ describe("prendre et rendre la main", () => {
     expect(await s.sql("SELECT etat, motif FROM messages WHERE auteur = 'agent'")).toEqual(reponses);
   });
 
+  it("la réponse d'avant est retenue dès que la main passe : rendue avant tout nouvel envoi, elle ne part pas non plus", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.panneEnvoi(true);
+    await s.passer();
+    await s.ecrire("urgence", personne);
+    await s.passer();
+    expect(await s.sql("SELECT etat, motif FROM messages WHERE auteur = 'agent'")).toEqual(reponses);
+    await s.i.essaiRendre(1);
+    await s.panneEnvoi(false);
+    await s.passer(3_600_000);
+    expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte]);
+  });
+
   it("une réponse que la main ne permet plus est retenue à l'envoi, sans arrêter les autres textes", async () => {
     const s = await servie();
     const { personne } = await s.ecrire("Bonjour");
