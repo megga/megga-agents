@@ -41,7 +41,7 @@ import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, 
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
-import { outilRegles } from "./regles-pays";
+import { outilRegles, SOCLE_REGLES } from "./regles-pays";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 import { oublierAgent as oublierPropositions } from "./routines-proposees";
@@ -701,8 +701,9 @@ export function outilsDe(noms: string[]): DefOutil[] {
 /**
  * Les consignes d'un agent (en anglais, comme toutes les consignes) : qui il est, ce qu'il sait du titulaire (le même dossier
  * que le clone, avec ses missions à lui et non celles du clone), son rôle, puis les mêmes règles d'écriture et le même socle que le clone, en dernier.
+ * `regles` : il a l'outil des règles par pays, et le socle finit par ce qui vaut pour elles.
  */
-export function consignesAgent(d: Dossier, role: string): string {
+export function consignesAgent(d: Dossier, role: string, regles = false): string {
   const liste = (titre: string, l: string[]) => (l.length ? `\n${titre}:\n${l.map((x) => `- ${x}`).join("\n")}` : "");
   return `You are ${d.nomAgent}, an AI agent working for ${d.prenom}, alongside their personal AI clone. You work for ${d.prenom} only, within the role given below, using what you know about them.
 You only have your tools. For everything else you advise, explain and draft, and you never pretend an action has taken place. When you write to someone on their behalf, sign as ${d.prenom}.
@@ -712,7 +713,7 @@ What you may do on your own: ${d.autonomie}
 ${role}
 ${SAVOIR}
 ${ECRITURE}
-${SOCLE}`;
+${SOCLE}${regles ? `\n${SOCLE_REGLES}` : ""}`;
 }
 
 /**
@@ -764,16 +765,16 @@ export async function tacheDe(
     if (!connu || !texte) throw new Error("spécialiste introuvable");
     role = (d) => roleCatalogue(connu.nom, texte, d, !!(lien?.ouvreur || lien?.proposeur));
   } else role = (d) => roleLibre(s.libre, consigne, d);
+  // Les règles vérifiées de son métier (regles-pays.ts), s'il y en a : fixées ici, une délégation les garde.
+  const regles = "catalogue" in s ? outilRegles(m, specialiste(definition(), s.catalogue)?.metiers ?? []) : undefined;
   // Le dossier du clone, sous le nom de l'agent, sans ce qui n'est confié qu'au clone (ses missions, les applications dites).
   // Ses missions à lui sont celles que le titulaire lui a confiées (docs/clones-et-agents.md, levier 4), jamais celles d'un autre.
   const d = await dossier(m, demande, true, new Set(), (x) => {
     const sien = { ...x, nomAgent: prenom, missions: (x.missionsAgents ?? []).filter((y) => y.agent === id).map((y) => y.texte), missionsAgents: [], outils: [] };
-    return consignesAgent(sien, role(sien));
+    return consignesAgent(sien, role(sien), !!regles);
   });
   // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
   const documents = await outilDocuments(m, id);
-  // Les règles vérifiées de son métier (regles-pays.ts), s'il y en a : fixées ici aussi, une délégation les garde.
-  const regles = "catalogue" in s ? outilRegles(m, specialiste(definition(), s.catalogue)?.metiers ?? []) : undefined;
   const propres = [documents, regles].filter((p) => p !== undefined);
   // Les workflows de son spécialiste (sous-lot W1, workflows.ts), dans sa demande directe, ses routines et leurs reprises ;
   // jamais dans une délégation (sousTache ne le reprend pas). Dans ses droits, comme ses outils et ses applications : les

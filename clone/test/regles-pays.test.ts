@@ -8,10 +8,11 @@ import type { Fiche } from "../commun/regles-pays";
 import { definition, specialiste } from "../commun/specialistes";
 import { OUTILS_AGENT, tacheDe } from "../src/titulaire/agents";
 import { sousTache } from "../src/titulaire/delegation";
+import { SOCLE } from "../src/titulaire/identite";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerTache, texteDe } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
-import { LIRE_REGLE, outilRegles } from "../src/titulaire/regles-pays";
+import { LIRE_REGLE, outilRegles, SOCLE_REGLES } from "../src/titulaire/regles-pays";
 import { appel, dans, inscrire, viderJournaux } from "./c3-outils";
 import { FICHE, FICHES } from "./fiches-essai";
 
@@ -145,6 +146,16 @@ describe("dans la tâche d'un agent", () => {
       }),
     );
     expect(noms).toEqual([[[LIRE_REGLE], [LIRE_REGLE]], [[], []], [[], []]]);
+  });
+
+  it("son socle finit par ce qui vaut pour une règle lue ; celui des autres agents ne change pas", async () => {
+    const { jeton, titulaire } = await inscrire("regles-pays-socle@exemple.fr");
+    for (const [prenom, catalogue] of [["Margaux", IMMOBILIER], ["Paul", COMPTABLE]] as const)
+      expect((await appel("/agents", jeton, { prenom, specialite: { catalogue }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    const [margaux, paul] = await avecFiches(() => vrai(titulaire, async (m) => [(await tacheDe(m, 2, "Bonjour.")).systeme, (await tacheDe(m, 3, "Bonjour.")).systeme]));
+    expect(margaux).toContain(`${SOCLE}\n${SOCLE_REGLES}`);
+    expect(paul).toContain(SOCLE);
+    expect(paul).not.toContain(LIRE_REGLE);
   });
 
   it("le modèle la lit : rien n'est tenu pour un contenu reçu, et un message qui dicte la loi ne change pas ce qu'elle dit", async () => {

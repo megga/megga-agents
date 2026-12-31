@@ -187,7 +187,8 @@ def test_une_fiche_n_est_pas_prise_pour_un_specialiste(tmp_path, monkeypatch, ca
     catalogue = tmp_path / "catalogue"
     shutil.copytree(gabarits.CATALOGUE_DIR, catalogue, ignore=shutil.ignore_patterns("_workflows", "_applications"))
     ecrire(catalogue / "_regles")
-    assert len(fiches(catalogue / "_regles")) == 1
+    livrees = len(fiches())
+    assert len(fiches(catalogue / "_regles")) == livrees + 1
     assert gabarits.charger_catalogue(catalogue) == gabarits.CATALOGUE
 
     # Le script du catalogue supprime tout fichier qu'il ne connaît pas : une fiche n'en est pas.
@@ -198,5 +199,5 @@ def test_une_fiche_n_est_pas_prise_pour_un_specialiste(tmp_path, monkeypatch, ca
     monkeypatch.setattr(script, "agents", lambda clone: [])
     monkeypatch.setattr("sys.argv", ["catalogue_agency_agents.py", str(tmp_path)])
     assert script.main() == 0
-    assert list(catalogue.glob("*/*.md")) == []  # tout le catalogue de la copie est parti, pas la fiche
-    assert len(fiches(catalogue / "_regles")) == 1
+    assert list(catalogue.glob("*/*.md")) == []  # tout le catalogue de la copie est parti, pas les fiches
+    assert len(fiches(catalogue / "_regles")) == livrees + 1
