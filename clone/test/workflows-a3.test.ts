@@ -18,12 +18,12 @@ import { DATES_DE_MEGGA, dateDeMegga, GESTES, lireGestes } from "../commun/geste
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
 import { ApplicationsInvalides, FICHIERS_APPLICATIONS, lireApplication, lireApplications } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { contientA } from "../passerelle/src/classes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers, texteArguments } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -87,8 +87,8 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   await viderJournaux();
   return t;
 }
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-/** La copie d'un workflow partagé chez le responsable des services informatiques, rattaché aux quatre du support. */
+const partage = entreeDe;
+/** Le responsable des services informatiques, rattaché aux quatre du support. */
 const IT = "engineering-it-service-manager";
 
 beforeEach(async () => {
@@ -515,7 +515,7 @@ describe("synthese-demandes et retours-vers-backlog, avec Freshservice", () => {
 });
 
 describe("resume-canaux, avec Microsoft Teams", () => {
-  const ID = `${partage("resume-canaux").specialistes[0]}.resume-canaux`;
+  const ID = "resume-canaux";
 
   it("les messages d'hier partent seuls, par les constantes de la table, coupés ; le résumé va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireAvec("a3-canaux@exemple.fr", "microsoft_teams");

@@ -14,20 +14,19 @@ import { appel, dans, inscrire, jouer, journal, passer, viderJournaux } from "./
 
 type Json = Record<string, any>;
 
-const ID = "finance-bookkeeper-controller.relance-facture";
-const ESSAI = "finance-bookkeeper-controller.essai";
-const AUTRE = "finance-bookkeeper-controller.essai-fini";
+const ID = "relance-facture";
+const ESSAI = "essai";
+const AUTRE = "essai-fini";
 const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
 const vrai = (m: unknown) => m as VraiMagasin;
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p) as Json[]);
 const etat = (jeton: string, id: number, corps: unknown) => appel(`/agents/${id}/etat`, jeton, corps, "PUT");
 const redactions = async () => (await journal()).filter((x) => x.corps.includes("You write short, clear messages"));
 
-/** Un graphe d'essai sous le spécialiste du comptable, l'entrée du workflow livré. */
+/** Un graphe d'essai du métier du comptable, l'entrée du workflow livré. */
 function graphe(etapes: Json[], id: string): Json {
   const g = structuredClone(WORKFLOWS.get(ID)!) as unknown as Json;
   g.id = id;
-  g.metadata = { ...g.metadata, specialiste: id.split(".")[0] };
   g.graph = etapes;
   return g;
 }

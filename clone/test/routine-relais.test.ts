@@ -374,8 +374,8 @@ describe("la migration 39 → 40", () => {
         (o as unknown as { migrer(): void }).migrer();
         etat.storage.sql.exec(INDEX);
       });
-    expect(VERSION_SCHEMA).toBe(41);
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "41" }]);
+    expect(VERSION_SCHEMA).toBe(42);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: "42" }]);
     expect(await lue(jeton, id)).toEqual(avant);
     expect((await appel(`/routines/${id}`, jeton, { relais: true }, "PUT")).corps.relais).toBe(true);
   });
@@ -407,7 +407,7 @@ describe("la migration 40 → 41", () => {
         (o as unknown as { migrer(): void }).migrer();
         etat.storage.sql.exec(INDEX);
       });
-    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual(version ? [{ valeur: "41" }] : []);
+    expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual(version ? [{ valeur: "42" }] : []);
     expect(await lus(titulaire)).toEqual(ATTENDUS);
     expect(await lignes(titulaire, "SELECT id, proposee FROM routines ORDER BY id")).toEqual([{ id: 71, proposee: 0 }, { id: 72, proposee: 1 }]);
   });

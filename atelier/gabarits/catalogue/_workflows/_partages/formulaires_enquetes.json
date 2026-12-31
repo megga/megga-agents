@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "synthese-enquete",
-    "specialistes": ["product-feedback-synthesizer", "design-ux-researcher", "organizational-psychologist", "legal-client-intake"],
     "metiers": ["vente", "rh", "projet", "technique"],
     "sauf": [],
     "workflow": {
@@ -35,4 +34,4 @@
       ]
     }
   }
-]
+] }

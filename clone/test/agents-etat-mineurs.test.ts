@@ -59,12 +59,12 @@ async function avecAgent(courriel: string) {
   return { ...t, agent: r.corps.id as number };
 }
 
-const ESSAI = "finance-bookkeeper-controller.essai";
+const ESSAI = "essai";
 const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
 beforeEach(async () => {
   await viderJournaux();
   // Un rappel proposé, puis une rédaction.
-  const g = structuredClone(WORKFLOWS.get("finance-bookkeeper-controller.relance-facture")!) as unknown as Json;
+  const g = structuredClone(WORKFLOWS.get("relance-facture")!) as unknown as Json;
   g.id = ESSAI;
   g.graph = [
     { type: "mapping", id: "rappel-prepare", mapConfig: JSON.stringify({ titre: { initData: true, path: "titre_rappel" }, debut: { template: "2026-12-14T09:00:00Z" }, fin: { template: "2026-12-14T09:15:00Z" } }) },

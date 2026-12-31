@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "resultats-campagnes",
-    "specialistes": ["marketing-email-strategist", "marketing-growth-hacker", "sales-outreach"],
     "metiers": ["vente", "marketing"],
     "sauf": ["customer-success-manager", "report-distribution-agent"],
     "workflow": {
@@ -29,7 +28,6 @@
   },
   {
     "nom": "brouillon-campagne",
-    "specialistes": ["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"],
     "metiers": ["marketing"],
     "sauf": [],
     "workflow": {
@@ -88,13 +86,6 @@
   },
   {
     "nom": "ajouter-abonne",
-    "specialistes": [
-      "marketing-email-strategist",
-      "marketing-growth-hacker",
-      "sales-offer-lead-gen-strategist",
-      "customer-success-manager",
-      "sales-outreach"
-    ],
     "metiers": ["vente", "marketing"],
     "sauf": ["report-distribution-agent", "sales-outbound-strategist"],
     "workflow": {
@@ -145,4 +136,4 @@
       ]
     }
   }
-]
+] }

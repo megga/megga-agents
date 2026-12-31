@@ -15,7 +15,7 @@ import {
   FORMES_FERMEES, GESTES, gesteDe, GestesInvalides, lireGeste, lireGestes, NOM_TIERS_MAX, nomTiers, PREFIXE_TIERS_MAX, PROPRIETE_SEARCH_CONSOLE,
   TEXTE_LIBRE_PAR_APPLICATION,
 } from "../commun/gestes";
-import { calculDeMegga, copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { calculDeMegga, reserveAuTitulaire, toutesLesEtapes, verifier, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { contientSecret } from "../commun/secrets";
 import { contientA } from "../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser } from "../passerelle/src/pseudonymes";
@@ -28,6 +28,7 @@ import { noterLecon } from "../src/titulaire/apprendre";
 import * as reprise from "../src/titulaire/reprise";
 import { accepter, ANCIENS_NOMS, ANCIENS_NOMS_MS, anciensNoms, appeler as appelerTiers, couvre, empreinte, garder, gardesDe, nomBrutVu, outilTiers, VERSION_NOMS_TIERS } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { AVANT, ENTREES, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, jouer, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -100,10 +101,9 @@ async function resultatAuTitulaire(jeton: string, titulaire: string, courriel: s
 const autourDe = (j: number) => [-1, 0, 1].map((d) => new Date(Date.now() + (j + d) * 86_400_000).toISOString().slice(0, 10));
 
 const W7 = ["rapport-positions", "synthese-enquete"];
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
-const POSITIONS = copie("rapport-positions");
-const ENQUETE = copie("synthese-enquete");
+const partage = entreeDe;
+const POSITIONS = "rapport-positions";
+const ENQUETE = "synthese-enquete";
 /** Les outils d'un workflow, dans l'ordre du graphe. */
 const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" ? [e.toolId as string] : []));
 
@@ -196,7 +196,7 @@ async function avecFiltre<T>(f: (id: string) => Promise<T>): Promise<T> {
   def.applications.google_search_console.champs.filtre = "dimension_filter_groups.0.filters.0.expression";
   GESTES.set(nom, lireGeste(nom, def));
   const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
-  g.id = `${g.metadata.specialiste}.positions-filtre-w7`;
+  g.id = "positions-filtre-w7";
   g.inputSchema.properties.filtre = { type: "string" };
   const prepare = (g.graph as Json[]).find((e) => e.id === "positions-prepare")!;
   prepare.mapConfig = JSON.stringify({ ...JSON.parse(prepare.mapConfig), filtre: { initData: true, path: "filtre" } });
@@ -260,7 +260,7 @@ describe("la table de W7 : relue au chargement", () => {
     // (test/workflows-g.test.ts) ; leur identifiant nu reste refusé, plus bas.
     expect(JSON.stringify(table)).not.toMatch(/GOOGLEDRIVE_|FACEBOOK_/);
     for (const n of ["reseaux_sociaux__resultats_page", "reseaux_sociaux__messages_page"]) expect(gesteDe(`geste_${n}`), n).toBeNull();
-    const noms = (PARTAGES as Json[]).map((x) => x.nom);
+    const noms = ENTREES.map((x) => x.nom);
     for (const n of ["ajouter-ligne-tableur", "rapport-tableur", "document-modele", "resultats-page", "brouillons-messages-page"])
       expect(noms, n).not.toContain(n);
     // Pourquoi. L'identifiant d'un classeur ou d'un document Google (44 lettres et chiffres) a la forme d'un secret : le sas
@@ -452,7 +452,7 @@ describe("le nom d'un outil tiers : le même pour l'instance et le pont", () => 
   it("l'identité du compte : la lecture gardée sous son nom doit être celle de la table, au signe près ; sinon l'étape échoue", async () => {
     const { titulaire } = await titulaireAvec("w7-identite-brut@exemple.fr", "linkedin");
     await lignes(titulaire, "UPDATE serveur_outils SET outil = json_set(outil, '$.nom', 'LINKEDIN_GET_MY_INFO_V2') WHERE serveur = 'c-linkedin' AND modele = ?", nomTiers("c-linkedin", "LINKEDIN_GET_MY_INFO"));
-    const r = await lancer(titulaire, "marketing-linkedin-content-creator.rediger-post", { sujet: "Atelier" });
+    const r = await lancer(titulaire, "rediger-post", { sujet: "Atelier" });
     expect((await etat(titulaire, r.id)).etat).toBe("echec");
     expect(await compteur(titulaire, "workflows_echecs_identite")).toBe(1);
     expect(await propositions(titulaire, r.id)).toEqual([]);
@@ -696,7 +696,7 @@ describe("l'horloge, une valeur de MEGGA", () => {
   /** Le rapport des positions dont le début est calculé depuis une date de l'entrée. */
   const mixte = () => {
     const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
-    g.id = `${g.metadata.specialiste}.positions-essai-w7`;
+    g.id = "positions-essai-w7";
     g.inputSchema.properties.depuis = { type: "string" };
     (g.graph as Json[]).find((e) => e.id === "debut")!.args.date = { initData: true, path: "depuis" };
     return g;
@@ -706,7 +706,7 @@ describe("l'horloge, une valeur de MEGGA", () => {
     const g = WORKFLOWS.get(POSITIONS)!;
     expect(calculDeMegga(g, "debut")).toBe(true);
     expect(calculDeMegga(g, "fin")).toBe(true);
-    expect(calculDeMegga(WORKFLOWS.get("finance-bookkeeper-controller.relancer-impaye")!, "jour")).toBe(true);
+    expect(calculDeMegga(WORKFLOWS.get("relancer-impaye")!, "jour")).toBe(true);
     for (const e of ["positions-prepare", "positions", "consigne", "rapport", "absente"]) expect(calculDeMegga(g, e), e).toBe(false);
     const m = verifier(mixte() as never);
     expect(calculDeMegga(m, "debut")).toBe(false);
@@ -731,7 +731,7 @@ describe("l'horloge, une valeur de MEGGA", () => {
 });
 
 describe("les workflows de W7 : relus au chargement", () => {
-  it("chacun recopié sous ses spécialistes, réservé au titulaire, lit en premier ; le premier spécialiste porte la copie du clone", () => {
+  it("chacun offert à ses spécialistes, réservé au titulaire, lit en premier", () => {
     const specialistes: Record<string, string[]> = {
       // Le bloc RF du plan 29 retire marketing-agentic-search-optimizer.
       "rapport-positions": ["marketing-seo-specialist", "marketing-aeo-foundations"],
@@ -744,12 +744,11 @@ describe("les workflows de W7 : relus au chargement", () => {
     };
     for (const nom of W7) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(specialistes[nom]);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(specialistes[nom]));
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
-      for (const [i, s] of (x.specialistes as string[]).entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
+      for (const s of AVANT[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
         expect(reserveAuTitulaire(g), g.id).toBe(true);
-        expect(copieDuClone(g), g.id).toBe(i === 0);
         expect(outilsDe(g.id), g.id).toEqual([lecture[nom], "clone_envoyer_mail"]);
       }
     }
@@ -774,7 +773,7 @@ describe("les workflows de W7 : relus au chargement", () => {
     };
     expect(casse(ENQUETE, "envoi-prepare", (c) => ({ ...c, a: { step: "reponses", path: "contenu" } }))).toThrow(/un contenu lu ne remplit pas/);
     expect(casse(POSITIONS, "envoi-prepare", (c) => ({ ...c, a: { step: "positions", path: "contenu" } }))).toThrow(/un contenu lu ne remplit pas/);
-    for (const n of W7) expect(toutesLesEtapes(WORKFLOWS.get(copie(n))!).some((e) => e.type === "agent" && e.arret), n).toBe(false);
+    for (const n of W7) expect(toutesLesEtapes(WORKFLOWS.get(n)!).some((e) => e.type === "agent" && e.arret), n).toBe(false);
   });
 });
 
@@ -822,14 +821,14 @@ describe("le rapport des positions", () => {
   it("lancé par un agent avec ses droits, le titulaire à l'origine et le site écrit exactement : le lien reste inconnu, la lecture est proposée", async () => {
     const { jeton, titulaire } = await titulaireAvec("w7-positions-agent@exemple.fr", "google_search_console");
     expect((await appel("/agents", jeton, { prenom: "Paul", specialite: { catalogue: "marketing-seo-specialist" }, outils: ["envoyer_mail"] })).statut).toBe(201);
-    // Une copie sans la marque : un agent peut la lancer ; la garde de simple (workflows.ts, liensDonnes) seule le retient.
+    // Le même sans la marque : un agent peut le lancer ; la garde de simple (workflows.ts, liensDonnes) seule le retient.
     const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
-    g.id = `${g.metadata.specialiste}.positions-agent-w7`;
+    g.id = "positions-agent-w7";
     delete g.metadata.parLeTitulaire;
     const droits = { outils: ["envoyer_mail"], applications: ["google_search_console"], lecture: false };
     const r = (await avec(g, (id) =>
       dans(titulaire, async (m) =>
-        workflows.lancer(m as unknown as VraiMagasin, id, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, agent: 2, droits, tapes: ["site", "sujet"], exacts: ["site", "sujet"] }),
+        workflows.lancer(m as unknown as VraiMagasin, id, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, agent: 2, specialiste: "marketing-seo-specialist", droits, tapes: ["site", "sujet"], exacts: ["site", "sujet"] }),
       ),
     )) as Json;
     expect(await executions()).toEqual([]);
@@ -865,13 +864,13 @@ describe("le rapport des positions", () => {
     // La copie livrée : refusée à une routine et à un agent avant toute étape.
     expect(await lancer(titulaire, POSITIONS, { site: SITE, sujet: "Positions" }, false)).toEqual({ refus: "titulaire" });
     const parUnAgent = await dans(titulaire, async (m) =>
-      workflows.lancer(m as unknown as VraiMagasin, POSITIONS, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, agent: 1, droits: { outils: ["envoyer_mail"], applications: ["google_search_console"], lecture: false } }),
+      workflows.lancer(m as unknown as VraiMagasin, POSITIONS, { site: SITE, sujet: "Positions" }, { parLeTitulaire: true, agent: 1, specialiste: "marketing-seo-specialist", droits: { outils: ["envoyer_mail"], applications: ["google_search_console"], lecture: false } }),
     );
     expect(parUnAgent).toEqual({ refus: "titulaire" });
     // Une copie sans la marque, lancée comme une routine, la propriété donnée comme exacte : l'entrée d'une routine compte comme
     // un contenu reçu, et un contenu reçu ne remplit jamais un identifiant : refusée au lancement (relecture de W8), avant le sas.
     const g = structuredClone(WORKFLOWS.get(POSITIONS)!) as unknown as Json;
-    g.id = `${g.metadata.specialiste}.positions-routine-w7`;
+    g.id = "positions-routine-w7";
     delete g.metadata.parLeTitulaire;
     const r = (await avec(g, (id) =>
       dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, { site: SITE, sujet: "Positions" }, { parLeTitulaire: false, tapes: ["site"], exacts: ["site"] })),
@@ -967,12 +966,12 @@ describe("les routines", () => {
     const droits = { outils: ["envoyer_mail"], applications: ["google_search_console", "typeform"], lecture: false };
     const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
     const routine = { origine: "mission", cause: { genre: "routine" }, gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID() };
-    const ids = W7.map(copie);
+    const ids = W7;
     const r = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       const offerts = [
         ...enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
-        ...W7.flatMap((n) => (partage(n).specialistes as string[]).flatMap((s) => [
+        ...W7.flatMap((n) => AVANT[n].flatMap((s) => [
           ...enumDe(workflows.lanceur(v, s, droits, { sansLeTitulaire: true })),
           ...enumDe(workflows.lanceur(v, s, droits)),
         ])),
@@ -980,12 +979,11 @@ describe("les routines", () => {
       const actions = [];
       for (const n of W7)
         actions.push(...(await workflows.lanceur(v)!.executer(
-          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: copie(n), entree: entrees[n] } }, routine as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: n, entree: entrees[n] } }, routine as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
         )).actions);
       return { offerts, titulaire: enumDe(workflows.lanceur(v)), actions };
     });
-    const toutes = W7.flatMap((n) => (partage(n).specialistes as string[]).map((s) => `${s}.${n}`));
-    expect(r.offerts.filter((x) => toutes.includes(x))).toEqual([]);
+    expect(r.offerts.filter((x) => W7.includes(x))).toEqual([]);
     for (const id of ids) expect(r.titulaire, id).toContain(id);
     expect(r.actions).toEqual(ids.map(() => ({ outil: "lancer_workflow", decision: "refuser", raison: "titulaire" })));
     expect(await executions()).toEqual([]);

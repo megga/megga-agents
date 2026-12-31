@@ -1,13 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "avis-a-traiter",
-    "specialistes": [
-      "customer-service",
-      "hospitality-guest-services",
-      "retail-customer-returns",
-      "customer-success-manager",
-      "marketing-social-media-strategist"
-    ],
     "metiers": ["support", "marketing"],
     "sauf": [],
     "workflow": {
@@ -41,4 +34,4 @@
       ]
     }
   }
-]
+] }

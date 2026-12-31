@@ -13,7 +13,7 @@ import { type Offre, OFFRES, type Payante, POIDS, RECHARGE } from "../../commun/
 import type { Abonnement } from "../porte/stripe";
 import type { Env } from "../env";
 import { configDeDepart } from "../../commun/config";
-import { litUneApplication, nomDuWorkflow, workflowDe } from "../../commun/workflows";
+import { litUneApplication, workflowDe } from "../../commun/workflows";
 import {
   type Autonomie,
   type Domaine,
@@ -2578,7 +2578,7 @@ export class Titulaire extends DurableObject<Env> {
     )) {
       const g = workflowDe(v.workflow);
       if (!g || litUneApplication(g) || agents.repos(m, agents.agentDeLaTache(m, v.tache)) || this.workflowArrete(v.tache)) continue;
-      if ((await this.workflowEnGroupe(v)) && (await this.partiraitEnGroupe(v.id))) l.set(v.id, { id: v.tache, nom: nomDuWorkflow(g) });
+      if ((await this.workflowEnGroupe(v)) && (await this.partiraitEnGroupe(v.id))) l.set(v.id, { id: v.tache, nom: g.id });
     }
     return l;
   }

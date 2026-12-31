@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "tableau-publicite-semaine",
-    "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer", "paid-media-search-query-analyst", "paid-media-tracking-specialist", "paid-media-creative-strategist", "paid-media-paid-social-strategist"],
     "metiers": ["marketing"],
     "sauf": [],
     "workflow": {
@@ -37,7 +36,6 @@
   },
   {
     "nom": "alerte-budget-publicite",
-    "specialistes": ["paid-media-ppc-strategist", "paid-media-auditor", "marketing-growth-hacker", "paid-media-programmatic-buyer"],
     "metiers": ["marketing"],
     "sauf": [
       "paid-media-search-query-analyst",
@@ -81,13 +79,6 @@
   },
   {
     "nom": "termes-de-recherche",
-    "specialistes": [
-      "paid-media-search-query-analyst",
-      "paid-media-ppc-strategist",
-      "paid-media-auditor",
-      "paid-media-tracking-specialist",
-      "marketing-growth-hacker"
-    ],
     "metiers": ["marketing"],
     "sauf": ["marketing-china-ecommerce-operator", "marketing-social-media-strategist", "paid-media-programmatic-buyer"],
     "workflow": {
@@ -113,4 +104,4 @@
       ]
     }
   }
-]
+] }

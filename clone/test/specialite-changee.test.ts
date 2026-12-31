@@ -1,7 +1,7 @@
 // Le lot S9 du plan 29, droitsActuels (choix de Julien du 14.12.2026) : un workflow lancé par un agent du catalogue, en pause,
-// dont l'agent change de spécialité pour une autre à qui ce workflow n'est plus offert. À la reprise comme au « oui » d'une de
-// ses propositions : échec, motif specialite_changee, rien ne part, ses propositions closes comme pour des gestes changés. Le
-// même changement vers une spécialité qui offre encore le workflow, ou un simple changement de prénom, ne l'arrête pas. Au
+// dont l'agent change de spécialité. À la reprise comme au « oui » d'une de ses propositions : échec, motif
+// specialite_changee, rien ne part, ses propositions closes comme pour des gestes changés ; de même vers une spécialité qui a
+// aussi ce workflow (test/workflows-bascule.test.ts). Un simple changement de prénom ne l'arrête pas. Au
 // « oui », l'agent passé en spécialité libre ou l'outil de la proposition retiré de sa liste : échec, motif droits. Un workflow
 // lancé par le titulaire, sans droits gardés, n'est jamais recoupé.
 
@@ -16,8 +16,8 @@ import { appel, dans, inscrire, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
-const ID = "finance-bookkeeper-controller.relance-facture";
-const ESSAI = "finance-bookkeeper-controller.essai-s9";
+const ID = "relance-facture";
+const ESSAI = "essai-s9";
 const COMPTABLE = "finance-bookkeeper-controller";
 const AUTRE = "customer-service";
 const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
@@ -37,11 +37,10 @@ const ETAPES = [
   { type: "tool", id: "envoi", toolId: "clone_envoyer_mail" },
 ];
 
-/** Le graphe d'essai sous le spécialiste du comptable, ajouté aux workflows livrés le temps de l'essai. */
+/** Le graphe d'essai du métier du comptable, ajouté aux workflows livrés le temps de l'essai. */
 async function injecte<T>(f: () => Promise<T>): Promise<T> {
   const g = structuredClone(WORKFLOWS.get(ID)!) as unknown as Json;
   g.id = ESSAI;
-  g.metadata = { ...g.metadata, specialiste: COMPTABLE };
   g.graph = ETAPES;
   WORKFLOWS.set(ESSAI, verifier(g) as never);
   try {
@@ -293,10 +292,8 @@ describe("au « oui », les droits de l'agent relus (droitsAuOui)", () => {
       expect(await compteur(titulaire, "workflows_echecs_droits")).toBe(1);
     }));
 
-  // Le chargeur refuse tout workflow d'un spécialiste absent de la liste (commun/workflows.ts, charger et lireFichier : un
-  // déploiement qui le garderait lève en portée globale) : le spécialiste sort du catalogue avec ses copies. Au « oui », le
-  // graphe absent l'emporte donc (graphe_change, contrôlé avant les droits) ; droitsAuOui seul rend droits.
-  it("le spécialiste de l'agent sorti du catalogue, avec ses copies : le « oui » refusé, échec graphe_change", () =>
+  // Le graphe absent se contrôle avant les droits (graphe_change) ; droitsAuOui seul rend droits.
+  it("le spécialiste de l'agent et le workflow sortis du catalogue ensemble : le « oui » refusé, échec graphe_change", () =>
     injecte(async () => {
       const { jeton, titulaire, id, rappel } = await lanceParPaul("s9-droits-catalogue@exemple.fr");
       const liste = definition().specialistes;

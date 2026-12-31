@@ -1,13 +1,14 @@
 # Les métiers de MEGGA, écrits et relus par MEGGA.
 #
 # Un métier relie un spécialiste à un workflow : l'en-tête d'un spécialiste dit les siens (`metiers`, une liste prise ici,
-# vide quand aucun ne convient), une entrée de _workflows/ dit les siens de même. Deux genres : `secteur`, ce que fait
-# l'entreprise ; `fonction`, un travail que toute entreprise peut avoir. Chacun avec ses familles d'applications (prises dans
-# _familles.yaml ; vide tant qu'aucune n'est choisie) et ses garde-fous (_<nom>.md).
+# vide quand aucun ne convient), une entrée de _workflows/ dit les siens de même. Un workflow est offert aux spécialistes
+# qui ont un métier en commun avec lui et une application pour chacun de ses gestes (clone/commun/workflows.ts, convient).
+# Deux genres : `secteur`, ce que fait l'entreprise ; `fonction`, un travail que toute entreprise peut avoir. Chacun avec
+# ses familles d'applications (prises dans _familles.yaml ; vide tant qu'aucune n'est choisie) et ses garde-fous
+# (_<nom>.md), que reçoit toute rédaction d'un de ses workflows.
 #
-# Lue par noyau/specialistes.py (definition), exportée dans clone/commun/specialistes.json. Rien ne s'en sert encore pour
-# offrir un workflow : sa liste `specialistes` décide seule. Après un changement :
-#     python -m noyau.specialistes > clone/commun/specialistes.json
+# Lue par noyau/specialistes.py (definition), exportée dans clone/commun/specialistes.json. Après un changement :
+#     python -m noyau.specialistes > clone/commun/specialistes.json && node clone/outils/empreintes-catalogue.mjs
 
 version: 1
 metiers:

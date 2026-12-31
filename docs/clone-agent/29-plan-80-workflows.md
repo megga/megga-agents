@@ -463,9 +463,9 @@ Rien n'est dit terminé sans sa checklist cochée dans la PR, et sa ligne coché
 - [ ] Avec deux applications branchées dans la famille : le défaut est pris, le nom tapé est pris, le lancement par une routine passe.
 - [ ] Relecture du code à l'aveugle faite, chaque constat vérifié et corrigé.
 - [ ] Relecture de sécurité faite si une lecture, une écriture ou une table du sas a changé.
-- [ ] Rattaché aux spécialistes de l'annexe C, ajoutés en fin de liste ; `specialistes.json` régénéré.
+- [ ] Ses métiers sont posés (`metiers`), et les spécialistes de ces métiers à qui il ne va pas, dans `sauf`.
 - [ ] Offert aux agents ou lancé par le titulaire, comme le plan le dit.
-- [ ] S'il rédige et qu'il est offert aux agents : aucun spécialiste rattaché n'a un garde-fou que sa consigne contredit.
+- [ ] S'il rédige et qu'il est offert aux agents : aucun spécialiste à qui ses métiers l'offrent n'a un garde-fou que sa consigne contredit.
 - [ ] Rejoué sur un compte d'essai réel, avec chaque application de la famille déjà relevée.
 - [ ] Ses lancements et leur issue se lisent dans `mesures_workflows` (après S9).
 - [ ] Son nom et sa description sont relus par Julien.

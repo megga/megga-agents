@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "rediger-post",
-    "specialistes": ["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"],
     "metiers": ["marketing"],
     "sauf": [
       "marketing-multi-platform-publisher",
@@ -56,15 +55,6 @@
   },
   {
     "nom": "resultats-publications",
-    "specialistes": [
-      "marketing-social-media-strategist",
-      "marketing-video-optimization-specialist",
-      "marketing-instagram-curator",
-      "marketing-content-creator",
-      "marketing-carousel-growth-engine",
-      "marketing-growth-hacker",
-      "marketing-global-podcast-strategist"
-    ],
     "metiers": ["marketing"],
     "sauf": [
       "marketing-bilibili-content-strategist",
@@ -111,4 +101,4 @@
       ]
     }
   }
-]
+] }
