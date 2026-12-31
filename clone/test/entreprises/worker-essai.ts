@@ -31,6 +31,16 @@ Magasin.prototype.c = async function (texte, ou) {
   return chiffrer.call(this, texte, ou);
 };
 
+/** Les identifiants de personnes qu'une instance déchiffre en même temps, au plus : chaque ouverture et chaque envoi commence par là. */
+const ENSEMBLE = new WeakMap<DurableObjectState, { ici: number; plus: number }>();
+const dechiffrer = Magasin.prototype.d;
+Magasin.prototype.d = async function (scelle, ou) {
+  const e = ENSEMBLE.get(this.ctx);
+  if (!e || !ou.startsWith("personnes:")) return dechiffrer.call(this, scelle, ou);
+  e.plus = Math.max(e.plus, ++e.ici);
+  return dechiffrer.call(this, scelle, ou).finally(() => e.ici--);
+};
+
 export class Entreprise extends DeProduction {
   readonly #r: Reglages;
   constructor(ctx: DurableObjectState, env: Env) {
@@ -65,6 +75,13 @@ export class Entreprise extends DeProduction {
   /** Des écritures glissées pendant que le texte de ce lien se chiffre : après ce que l'instance a lu, avant ce qu'elle écrit. */
   async essaiAuChiffrement(ou: string, requetes: [string, ...(string | number | null)[]][]): Promise<void> {
     GLISSES.set(this.ctx, { ou, jouer: () => requetes.forEach(([q, ...p]) => this.ctx.storage.sql.exec(q, ...p)) });
+  }
+
+  /** Le plus d'étapes menées ensemble depuis le dernier appel. */
+  async essaiEnsemble(): Promise<number> {
+    const plus = ENSEMBLE.get(this.ctx)?.plus ?? 0;
+    ENSEMBLE.set(this.ctx, { ici: 0, plus: 0 });
+    return plus;
   }
 
   async essaiAlarme(): Promise<number | null> {

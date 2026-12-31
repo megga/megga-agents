@@ -12,7 +12,7 @@ const LUES = [
   mots(`a ai aide aider aller alors annuler apporter apportez appeler appelez apres au aucun aucune aujourd aupres aussi autre autres aux avant avec avez avoir ayez
     beaucoup besoin bien bon bonjour bonne bonsoir c ca car ce ceci cela celle celui ces cet cette chaque chez comme comment comprends concerne contre d dans de demain demander demandez depuis
     derriere des deux devant dire dit dites dois doit donc donne donner dont du elle elles en encore entre envoyer envoyez es est et etes etre eu eux facon faire fait faites faut ferme fermes fois
-    gratuit heure heures hier horaires hui ici il ils informations j jamais je jour jours journee jusqu jusque l la le les leur leurs lui ma mais matin me meme mes merci messieurs midi mieux moi moins mon n ne ni
+    gratuit heure heures hier horaires hui ici il ils informations j jamais je jour jours journee soiree excellent excellente agreable jusqu jusque l la le les leur leurs lui ma mais matin me meme mes merci messieurs midi mieux moi moins mon n ne ni
     non nos notre nous on ont ou oui ouvert ouverte ouverts ouvre par parce parfait partage partir pas passer passez pendant personne peu peut peuvent peux plaisir plait plus plutot pour pourquoi pouvez pouvons pres prix puis qu quand que quel quelle quelles quelqu quelque quelques quels question questions qui quoi
     rappelez rendez renseigner repondre reponse rien s sa sais sans se semaine ser sera serez ses seul seulement si soir son sont sous souhaitez suis sur t ta te telephone tes toi ton toujours tous tout toute toutes tres trop trouver trouverez tu un une vais venez venir vers veuillez voici voir vont vos votre voulez vous vrai y
     accueil adresse apres bientot dimanche lundi mardi mercredi jeudi vendredi samedi janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre atelier cabinet accord desole excusez avis cas cher chers compte devis etait ecrire ecrivez composez ensuite numero place possible premier premiere rue service trois quatre chose choses suffit enfin volontiers absolument certainement exactement effectivement comptez cinq six sept huit neuf dix onze douze quinze vingt trente quarante cinquante soixante quatorze cent mille`),
@@ -49,24 +49,46 @@ const PART = 0.33;
 
 const TITRE = /(?<![\p{L}])(M|Mme|Mlle|Dr|Dre|Pr|Mr|Mrs|Ms|Hr|Fr|Sig|Dott|St)\. /gu;
 
+/** Ce qui se lit comme une phrase : un titre (« M. », « Dr. ») et une heure (« 13:30 ») n'en finissent pas une. */
+const phrases = (t: string): string[] => t.replace(TITRE, "$1 ").split(/[.!?;\n]+|:(?!\d)/);
+const lue = (m: string): boolean => LUES.some((l) => l.has(m));
+
+/** « Pneus, chaînes et selles » : des noms à la suite, tenus par une liaison qu'une seule des quatre langues porte. « e » est aussi portugais. */
+const LIAISON = / (?:et|und|and) /;
+function enumeration(phrase: string): boolean {
+  if (!LIAISON.test(` ${normaliser(phrase)} `)) return false;
+  const noms = phrase.split(/,/).flatMap((x) => normaliser(x).split(/(?:^| )(?:et|und|and)(?= |$)/)).map((x) => x.split(" ").filter(Boolean)).filter((x) => x.length);
+  return noms.length <= 6 && noms.every((x) => x.length <= 2);
+}
+
+/** Les mots des consignes que l'entreprise a écrits dans l'une des quatre langues : ceux de son métier, qu'aucune liste ne porte. */
+export function motsEcrits(consignes: string, declares: readonly string[]): ReadonlySet<string> {
+  const lisibles = phrases(consignes).filter((p) => langueLue(p, declares));
+  return new Set(lisibles.flatMap((p) => normaliser(p).split(" ")).filter((m) => !VOISINES.has(m)));
+}
+
 /** Une lettre d'une autre écriture que la latine, hors de ce que l'entreprise déclare. */
 const AUTRE_ECRITURE = /(?![\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}])\p{L}/u;
 
-/** Le texte se lit-il en entier dans l'une des quatre langues ? `declares` : les noms et les coordonnées de l'entreprise, sans langue. */
-export function langueLue(texte: string, declares: readonly string[]): boolean {
+/**
+ * Le texte se lit-il en entier dans l'une des quatre langues ? `declares` : les noms et les coordonnées de l'entreprise, `ecrits` :
+ * les mots de ses consignes. Ils n'ont pas de langue et ne comptent pas, sauf les mots courants, que l'une des quatre porte.
+ */
+export function langueLue(texte: string, declares: readonly string[], ecrits: ReadonlySet<string> = new Set()): boolean {
   let reste = ` ${texte.normalize("NFKC")} `;
   for (const d of [...declares].sort((a, b) => b.length - a.length)) if (d.trim()) reste = reste.replaceAll(d.normalize("NFKC"), " ");
   if (AUTRE_ECRITURE.test(reste)) return false;
   const noms = new Set(declares.flatMap((d) => normaliser(d).split(" ")));
+  const neutre = (m: string) => (noms.has(m) || ecrits.has(m)) && !lue(m);
   const compter = (bout: string) => {
-    const m = normaliser(bout).split(" ").filter((x) => x && !/\d/.test(x) && !noms.has(x));
+    const m = normaliser(bout).split(" ").filter((x) => x && !/\d/.test(x) && !neutre(x));
     return { mots: m.length, connus: Math.max(...LUES.map((l) => m.filter((x) => l.has(x)).length)), autres: m.filter((x) => VOISINES.has(x)).length };
   };
-  // Un titre (« M. », « Dr. ») et une heure (« 13:30 ») ne finissent pas une phrase.
-  return reste.replace(TITRE, "$1 ").split(/[.!?;\n]+|:(?!\d)/).every((phrase) => {
+  return phrases(reste).every((phrase) => {
     const { mots: n, connus, autres } = compter(phrase);
     if (!n) return true;
-    if (connus < Math.max(1, n * PART) || autres * 2 > connus) return false;
+    if (connus < Math.max(1, n * PART) && !enumeration(phrase)) return false;
+    if (autres * 2 > connus) return false;
     // Un membre de phrase dans une autre langue ne se cache pas derrière le reste.
     return phrase.split(/[,()]/).every((bout) => {
       const b = compter(bout);

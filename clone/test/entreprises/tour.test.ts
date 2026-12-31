@@ -5,7 +5,8 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { MOTIFS } from "../../entreprises/src/entreprise/controle";
 import { RAISONS } from "../../entreprises/src/entreprise/main";
-import { ISSUES } from "../../entreprises/src/entreprise/tour";
+import { FIL_SIGNES } from "../../entreprises/src/entreprise/plafonds";
+import { BORNE_TOUR_MS, ISSUES } from "../../entreprises/src/entreprise/tour";
 import { empreintesDe } from "../../entreprises/src/porte/routage";
 // @ts-ignore : le fichier tel qu'il est écrit.
 import FAUX_MODELES from "../faux-modeles.js?raw";
@@ -17,6 +18,14 @@ const etat = async (s: Servie) => (await s.sql("SELECT etat, main_raison, mentio
 const signaux = async (s: Servie) => (await s.sql("SELECT genre, etat FROM signaux ORDER BY id")).map((x) => x.genre);
 const compteurs = async (s: Servie) => Object.fromEntries((await s.sql("SELECT issue, SUM(n) AS n FROM compteurs GROUP BY issue")).map((c) => [c.issue, c.n]));
 const echeances = async (s: Servie) => (await s.sql("SELECT genre FROM echeances ORDER BY genre")).map((x) => x.genre);
+
+const AU_DOSSIER = 10;
+/** Le second message de la première personne, glissé dans la base comme le ferait une autre requête. */
+const glisser = async (s: Servie, texte: string): Promise<[string, ...(string | number)[]]> => [
+  "INSERT INTO messages (conversation, personne, canal, sens, auteur, externe, texte_c, etat, le, canal_le) VALUES (1, 1, 'essai', 'entrant', 'personne', 'glisse', ?, 'recu', ?, 1)",
+  await s.i.essaiSceller(texte, "messages:2:texte"),
+  s.heure,
+];
 
 describe("un tour ordinaire", () => {
   it("garde le message, attend, compose, envoie la mention puis la réponse, et la suite sans mention", async () => {
@@ -99,13 +108,39 @@ describe("un tour ordinaire", () => {
   it("l'historique est borné : les plus anciens tombent, le dernier message reste entier", async () => {
     const s = await servie();
     const { personne } = await s.ecrire(`debut ${"a ".repeat(1900)}`);
-    for (const n of [1, 2, 3]) await s.ecrire(`${n} ${"b ".repeat(1900)}`, personne);
-    await s.passer(11 * SECONDE);
-    const [r] = await s.recues();
+    for (const n of [1, 2, 3]) {
+      await s.passer();
+      await s.ecrire(`${n} ${"b ".repeat(1900)}`, personne);
+    }
+    await s.passer();
+    const r = (await s.recues()).at(-1)!;
     const texte = r.nouveaux.map((m: Json) => m.blocs[0].texte).join("");
-    expect(texte.length).toBeLessThanOrEqual(12_010);
+    expect(JSON.stringify(r.nouveaux).length).toBeLessThanOrEqual(FIL_SIGNES);
     expect(texte).not.toContain("debut");
     expect(texte).toContain("3 b");
+  });
+
+  it.each([["des lettres", "é ", 1700], ["des guillemets et des retours à la ligne", '"\n', 700], ["de courts messages", "a", 1]])("tout ce qui a été admis en attente est lu, du premier au dernier : %s", async (_, morceau, fois) => {
+    const s = await servie();
+    const { personne } = await s.ecrire(`n0 ${morceau.repeat(fois)}`);
+    let n = 1;
+    while (!("refus" in (await s.i.essaiEcrire({ texte: `n${n} ${morceau.repeat(fois)}`, personne })))) n++;
+    await s.passer(11 * SECONDE);
+    const [r] = await s.recues();
+    const texte = r.nouveaux.map((m: Json) => m.blocs[0].texte).join("\n\n");
+    expect(texte.match(/n\d+ /g)).toEqual(Array.from({ length: n }, (_, k) => `n${k} `));
+    expect(JSON.stringify(r.nouveaux).length).toBeLessThanOrEqual(FIL_SIGNES);
+  });
+
+  it("l'historique se compte tel que la passerelle le paie : ses guillemets et ses retours à la ligne doublent", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire(`debut ${'"\n'.repeat(1900)}`);
+    await s.passer();
+    await s.ecrire(`suite ${'"\n'.repeat(1900)}`, personne);
+    await s.passer();
+    const { nouveaux } = (await s.recues())[1];
+    expect(JSON.stringify(nouveaux).length).toBeLessThanOrEqual(FIL_SIGNES);
+    expect([JSON.stringify(nouveaux).includes("debut"), JSON.stringify(nouveaux).includes("suite")]).toEqual([false, true]);
   });
 
   it("chaque texte est chiffré pour sa ligne : déplacé dans une autre, il ne se lit plus", async () => {
@@ -195,8 +230,9 @@ describe("pendant que l'agent compose", () => {
     expect(await s.tours()).toEqual(["coupure"]);
   });
 
+  const relance = async (s: Servie) => void (await s.i.couper(), await s.i.relancer());
+
   it("coupée puis relancée avant la réponse, elle ne part pas non plus, et la conversation passe à l'entreprise", async () => {
-    const relance = async (s: Servie) => void (await s.i.couper(), await s.i.relancer());
     const { s, personne } = await pendant("relancee", relance);
     expect([await s.tours(), await s.lus(personne), await etat(s), await signaux(s)]).toEqual([["coupure"], [], { etat: "a_repondre", main_raison: "coupure", mention_due: 1 }, ["main_a_prendre"]]);
     // Une coupure d'avant la composition ne compte plus.
@@ -205,6 +241,77 @@ describe("pendant que l'agent compose", () => {
     const p = await avant.ecrire("Bonjour");
     await avant.passer();
     expect(await avant.lus(p.personne)).toEqual([TEXTES.mention, REPONSE]);
+  });
+
+  it("coupée puis relancée, un mot d'alerte arrivé après : le texte d'alerte part, la main passe", async () => {
+    const { s, personne } = await pendant("relancee-alerte", async (s, p) => {
+      await relance(s);
+      await s.ecrire("urgence", p);
+    });
+    expect([await s.tours(), await s.lus(personne), await etat(s), await signaux(s)]).toEqual([["coupure"], [TEXTES.mention, TEXTES.alerte], { etat: "a_repondre", main_raison: "alerte", mention_due: 0 }, ["main_a_prendre"]]);
+    expect(await s.sql("SELECT cout FROM tours")).toEqual([{ cout: 500 }]);
+    await s.passer();
+    expect(await s.tours()).toEqual(["coupure"]);
+  });
+
+  it("de même quand la composition s'arrête avant l'appel", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    // À cette lecture de l'heure, la composition écrit son dossier : l'appel n'est pas parti.
+    await s.i.essaiPendant(AU_DOSSIER, [["INSERT INTO reglages (cle, valeur) VALUES ('coupures', '9')"], await glisser(s, "urgence")]);
+    await s.passer();
+    expect([await s.recues(), await s.sql("SELECT issue, cout FROM tours"), await s.lus(personne)]).toEqual([[], [{ issue: "coupure", cout: 0 }], [TEXTES.mention, TEXTES.alerte]]);
+  });
+
+  it("encore coupée quand le tour se clôt, rien ne part, mot d'alerte compris", async () => {
+    const { s, personne } = await pendant("coupee-alerte", async (s, p) => {
+      await relance(s);
+      await s.ecrire("urgence", p);
+      await s.i.couper();
+    });
+    expect([await s.tours(), await s.lus(personne), (await etat(s)).main_raison]).toEqual([["coupure"], [], "coupure"]);
+  });
+
+  it("un mot d'alerte arrivé pendant que cette fin s'écrit fait relire", async () => {
+    const { s, personne } = await pendant("relancee-pendant", async (s) => {
+      await relance(s);
+      await s.i.essaiAuChiffrement("signaux:1:donnees", [await glisser(s, "urgence")]);
+    });
+    expect([await s.tours(), await s.lus(personne), (await etat(s)).main_raison]).toEqual([["coupure"], [TEXTES.mention, TEXTES.alerte], "alerte"]);
+  });
+
+  it("coupée de nouveau pendant que le texte d'alerte s'écrit, il ne s'écrit pas", async () => {
+    const { s, personne } = await pendant("recoupee-pendant", async (s, p) => {
+      await relance(s);
+      await s.ecrire("urgence", p);
+      await s.i.essaiAuChiffrement("signaux:1:donnees", [["UPDATE reglages SET valeur = '1' WHERE cle = 'coupe'"]]);
+    });
+    expect([await s.sql("SELECT valeur FROM reglages WHERE cle = 'coupe'"), await s.tours(), await s.lus(personne), (await etat(s)).main_raison]).toEqual([[{ valeur: "1" }], ["coupure"], [], "coupure"]);
+  });
+
+  it("une route refusée relit aussi ce qui arrive pendant qu'elle s'écrit", async () => {
+    const { s, personne } = await pendant(
+      "route-pendant",
+      async (s) => s.i.essaiAuChiffrement("signaux:1:donnees", [await glisser(s, "urgence")]),
+      { route: "exterieur" },
+    );
+    expect([await s.tours(), await s.lus(personne), (await etat(s)).main_raison]).toEqual([["route_refusee"], [TEXTES.mention, TEXTES.alerte], "alerte"]);
+  });
+
+  it("la prise de main ferme aussi un tour repris : les deux appels comptent leur réserve", async () => {
+    const s = await servie();
+    await s.ecrire("Bonjour");
+    await s.prevoir({ texte: REPONSE, porte: "reprise-prise" }, { texte: REPONSE, porte: "reprise-prise" });
+    const chute = s.passer().catch(() => undefined);
+    await s.attendre(1);
+    await s.tomber();
+    await chute;
+    const passage = s.passer(BORNE_TOUR_MS + SECONDE);
+    await s.attendre(2);
+    await s.i.essaiPrendre(1);
+    await ouvrirPorte("reprise-prise");
+    await passage;
+    expect([await s.sql("SELECT issue, cout FROM tours"), (await compteurs(s)).argent]).toEqual([[{ issue: "main_prise", cout: 2 * RESERVE }], 2 * RESERVE]);
   });
 
   it("un message arrivé sous la coupure clôt le tour en coupure, pas en prise de main", async () => {
@@ -449,6 +556,43 @@ describe("avant tout modèle", () => {
     await s.i.configurer({ config: { ...CONFIG_TOUR, plafonds: { tours_jour: 5, tours_personne_jour: 5 } }, maintenant: DEBUT });
     await s.passer();
     expect([await s.tours(), await s.recues()]).toEqual([["config_incomplete"], []]);
+  });
+
+  it.each([["à la reprise", 1], ["à la seconde", 2]])("devenue incomplète pendant un tour, vue %s : le mot d'alerte arrivé depuis fait partir son texte", async (_, chutes) => {
+    for (const [ecrit, lus, raison] of [["urgence", [TEXTES.mention, TEXTES.alerte], "alerte"], ["Vous êtes là ?", [], "config_incomplete"]] as const) {
+      const s = await servie();
+      const { personne } = await s.ecrire("Bonjour");
+      const porte = `incomplete-${chutes}-${ecrit}`;
+      await s.prevoir(...Array(chutes).fill({ texte: REPONSE, porte }));
+      for (let n = 1; n <= chutes; n++) {
+        const passage = s.passer(BORNE_TOUR_MS + SECONDE).catch(() => undefined);
+        await s.attendre(n);
+        await s.tomber();
+        await passage;
+      }
+      await s.regler({ heure: (s.heure += BORNE_TOUR_MS + SECONDE) });
+      // Encore dans son regroupement quand la reprise passe.
+      await s.ecrire(ecrit, personne);
+      await s.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (2, ?, 1)", await s.i.essaiSceller(JSON.stringify({ ...CONFIG_TOUR, textes: { ...TEXTES, panne: undefined } }), "config:2"));
+      await s.passer(0);
+      expect([await s.tours(), await s.lus(personne), (await etat(s)).main_raison, await signaux(s)]).toEqual([["config_incomplete"], lus, raison, ["main_a_prendre"]]);
+      await s.passer(30 * SECONDE);
+      expect(await s.tours()).toEqual(["config_incomplete"]);
+    }
+  });
+
+  it("devenue incomplète pendant un tour, elle relit aussi ce qui arrive pendant que cette fin s'écrit", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.prevoir({ texte: REPONSE, porte: "incomplete-pendant" });
+    const passage = s.passer(BORNE_TOUR_MS + SECONDE).catch(() => undefined);
+    await s.attendre(1);
+    await s.tomber();
+    await passage;
+    await s.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (2, ?, 1)", await s.i.essaiSceller(JSON.stringify({ ...CONFIG_TOUR, textes: { ...TEXTES, panne: undefined } }), "config:2"));
+    await s.i.essaiAuChiffrement("signaux:1:donnees", [await glisser(s, "urgence")]);
+    await s.passer(BORNE_TOUR_MS + SECONDE);
+    expect([await s.tours(), await s.lus(personne), (await etat(s)).main_raison]).toEqual([["config_incomplete"], [TEXTES.mention, TEXTES.alerte], "alerte"]);
   });
 
   it("un métier sorti du catalogue : une panne, sans appel ni dépense", async () => {

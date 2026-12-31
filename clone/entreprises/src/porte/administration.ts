@@ -21,11 +21,12 @@
 // rejoués, l'un émet une version de plus, l'autre écrit le message une seconde fois.
 
 import { egal } from "../../../src/titulaire/chiffrement";
-import { MESSAGE_MAX, type Rang } from "../entreprise/arrivee";
+import { ATTENTE_MESSAGES, MESSAGE_MAX, type Rang } from "../entreprise/arrivee";
 import { ConfigInvalide, lireConfig } from "../entreprise/config";
 import { effacements, effacer } from "../entreprise/effacement";
 import { ORPHELINE_MS } from "../entreprise/instance";
 import { cleDeZone, VERSIONS_MAX } from "../entreprise/magasin";
+import { FIL_SIGNES } from "../entreprise/plafonds";
 import type { Env } from "../env";
 import { debitAdmin, type Motif } from "./debit";
 import { clePresentee, CORPS_ADMIN_DELAI_MS, CORPS_ADMIN_MAX, erreur, introuvable, lireObjet, Refus, reponse, tropVite } from "./http";
@@ -391,12 +392,13 @@ async function essai(d: Demande) {
     if ("refus" in e) {
       if (e.refus === "config_incomplete") throw new Refus(`configuration incomplète pour un tour : ${e.champs.join(", ")}`, 409, { champs: e.champs });
       if (e.refus === "texte") throw new Refus(`texte : de 1 à ${MESSAGE_MAX} signes`);
-      if (e.refus === "trop_de_messages") throw new Refus("trop de messages en attente dans cette conversation : lire, puis écrire de nouveau", 429);
+      if (e.refus === "trop_de_messages") throw new Refus(`trop de messages en attente dans cette conversation (${ATTENTE_MESSAGES} messages ou ${FIL_SIGNES} signes) : lire, puis écrire de nouveau`, 429);
       throw e.refus === "pas_prete" ? aFinir() : inconnue();
     }
+    // Le message est gardé : l'acte s'écrit d'abord, quoi que rende la suite.
+    await noter(d, "essai_ecrire").run();
     // Ouverte pendant l'écriture, l'entreprise n'a plus cette route.
     await aLEssai();
-    await noter(d, "essai_ecrire").run();
     return { entreprise, personne: e.personne, rang: e.rang };
   }
   if (personne === undefined) throw new Refus("texte, ou personne pour lire");

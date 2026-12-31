@@ -2,9 +2,12 @@
 // prend et rend la main par une route en E4 ; ici, par le Worker d'essai.
 
 import { describe, expect, it } from "vitest";
-import { servie, TEXTES } from "./tours";
+import { CONFIG_TOUR, servie, TEXTES } from "./tours";
 
 const REPONSE = "Nous sommes ouverts du mardi au samedi.";
+
+/** Un texte que la main a retenu. */
+const reponses = [{ etat: "retenu", motif: "main_prise" }];
 
 describe("prendre et rendre la main", () => {
   it("les messages reçus sous la main d'un humain n'ouvrent aucun tour, même après la remise ; le suivant, si, avec la mention", async () => {
@@ -40,7 +43,7 @@ describe("prendre et rendre la main", () => {
     }
   });
 
-  it("retient ce que l'agent avait à envoyer, pas le texte de la règle", async () => {
+  it("retient ce que l'agent avait à envoyer, avec la mention qui le précédait : elle redevient due", async () => {
     const s = await servie();
     const { personne } = await s.ecrire("Bonjour");
     await s.passer();
@@ -48,8 +51,56 @@ describe("prendre et rendre la main", () => {
     await s.sql("INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (1, 'envoi', 1, 1)");
     await s.i.essaiPrendre(1);
     await s.passer();
-    expect(await s.lus(personne)).toEqual([TEXTES.mention]);
-    expect(await s.sql("SELECT etat, motif FROM messages WHERE auteur = 'agent'")).toEqual([{ etat: "retenu", motif: "main_prise" }]);
+    expect(await s.lus(personne)).toEqual([]);
+    expect(await s.sql("SELECT regle, etat, motif FROM messages WHERE sens = 'sortant'")).toEqual([{ regle: "mention", ...reponses[0] }, { regle: null, ...reponses[0] }]);
+    expect(await s.sql("SELECT mention_due FROM conversations")).toEqual([{ mention_due: 1 }]);
+  });
+
+  it.each([["une panne", "Bonjour", TEXTES.panne], ["un mot d'alerte", "urgence", TEXTES.alerte]])("le texte fixe qui a clos un tour part, sa mention devant lui : %s", async (_, ecrit, texte) => {
+    const s = await servie();
+    const { personne } = await s.ecrire(ecrit);
+    if (texte === TEXTES.panne) await s.prevoir({ arret: "erreur" });
+    await s.panneEnvoi(true);
+    await s.passer();
+    await s.panneEnvoi(false);
+    await s.i.essaiPrendre(1);
+    await s.passer(60_000);
+    expect(await s.lus(personne)).toEqual([TEXTES.mention, texte]);
+    expect(await s.sql("SELECT mention_due FROM conversations")).toEqual([{ mention_due: 0 }]);
+  });
+
+  it("une mention déjà partie n'est pas due une seconde fois", async () => {
+    for (const couper of [false, true]) {
+      const s = await servie();
+      const { personne } = await s.ecrire("Bonjour");
+      await s.passer();
+      await s.panneEnvoi(true);
+      await s.ecrire("Et le lundi ?", personne);
+      await s.passer();
+      await s.panneEnvoi(false);
+      if (couper) await s.i.couper();
+      else await s.i.essaiPrendre(1);
+      await s.passer(60_000);
+      expect(await s.lus(personne)).toEqual([TEXTES.mention, REPONSE]);
+      expect(await s.sql("SELECT mention_due FROM conversations")).toEqual([{ mention_due: 0 }]);
+    }
+  });
+
+  it("à répondre, une mention que rien ne suit ne part pas non plus ; le texte d'alerte la dira", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.panneEnvoi(true);
+    await s.passer();
+    await s.panneEnvoi(false);
+    await s.ecrire("Et le lundi ?", personne);
+    await s.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (2, ?, 1)", await s.i.essaiSceller(JSON.stringify({ ...CONFIG_TOUR, textes: { ...TEXTES, panne: undefined } }), "config:2"));
+    await s.passer();
+    await s.passer(60_000);
+    expect([await s.tours(), await s.lus(personne)]).toEqual([["repondu", "config_incomplete"], []]);
+    await s.sql("DELETE FROM config WHERE version = 2");
+    await s.ecrire("urgence", personne);
+    await s.passer();
+    expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte]);
   });
 
   /** Une réponse écrite dont le premier envoi est tombé en panne, puis un mot d'alerte. */
@@ -64,8 +115,6 @@ describe("prendre et rendre la main", () => {
     await s.passer();
     return { s, personne };
   }
-  const reponses = [{ etat: "retenu", motif: "main_prise" }];
-
   it("un premier envoi en panne, puis un mot d'alerte : le texte d'alerte part, la réponse d'avant est retenue", async () => {
     const { s, personne } = await panneePuisAlerte();
     expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte]);
@@ -104,8 +153,9 @@ describe("prendre et rendre la main", () => {
     // La main a changé sans passer par une prise.
     await s.sql("UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_le = 1");
     await s.passer(60_000);
-    expect(await s.lus(personne)).toEqual([TEXTES.mention]);
-    expect(await s.sql("SELECT etat, motif FROM messages WHERE auteur = 'agent'")).toEqual(reponses);
+    expect(await s.lus(personne)).toEqual([]);
+    expect(await s.sql("SELECT etat, motif FROM messages WHERE sens = 'sortant'")).toEqual([...reponses, ...reponses]);
+    expect(await s.sql("SELECT mention_due FROM conversations")).toEqual([{ mention_due: 1 }]);
     expect(await s.sql("SELECT genre FROM echeances")).toEqual([{ genre: "nuit" }]);
   });
 

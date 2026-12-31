@@ -17,11 +17,18 @@ describe("la réserve d'un tour", () => {
 
   it("couvre le plus long appel que la configuration permet, sans le dépasser d'un multiple", () => {
     const longue = "Répondre « oui ». \n".repeat(1100).slice(0, 20_000);
+    // Un historique à sa borne, compté comme la passerelle le compte : beaucoup de courts messages, faits de guillemets.
+    const message = (texte: string) => ({ role: "titulaire", blocs: [{ type: "texte", texte }] });
+    const courts = Array.from({ length: 29 }, () => message('"'.repeat(20)));
+    const fil = [...courts, message("a".repeat(FIL_SIGNES - JSON.stringify([...courts, message("")]).length))];
+    expect(JSON.stringify(fil).length).toBe(FIL_SIGNES);
     const metiers = definition().specialistes.map((s) => s.id);
+    // Des consignes de toutes longueurs : l'arrondi de la réserve ne cache pas ce qui y manquerait.
+    const longueurs = Array.from({ length: 14 }, (_, n) => longue.slice(0, 1_000 + n * 450));
     for (const metier of [CONFIG_TOUR.metier, metiers[0], metiers.at(-1)!])
-      for (const texte of [CONFIG_TOUR.consignes, longue]) {
+      for (const texte of [CONFIG_TOUR.consignes, longue, ...longueurs]) {
         const config = { ...CONFIG_TOUR, metier, consignes: texte };
-        const requete = JSON.stringify([consignes(config), dossier({ maintenant: 0, langue: "fr" }), [{ role: "user", content: "a".repeat(FIL_SIGNES) }], []]);
+        const requete = JSON.stringify([consignes(config), dossier({ maintenant: 0, langue: "fr" }), fil, []]);
         const plus = coutMaximal(PRIX_MODELE, requete.length, SORTIE_MAX);
         expect(reserveTour(config)).toBeGreaterThanOrEqual(plus);
         expect(reserveTour(config)).toBeLessThan(plus + 2_000);

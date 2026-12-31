@@ -14,6 +14,7 @@ import { arriver, type Canal, MESSAGE_MAX, type Rang } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
 import { lire, type Lecture } from "./lectures";
 import { Magasin, type Naissance, VERSIONS_MAX } from "./magasin";
+import { FIL_SIGNES, signesFil } from "./plafonds";
 import { INDEX, migrer, SCHEMA, VERSION_SCHEMA } from "./schema";
 import { DELAI_MS } from "./tour";
 
@@ -141,7 +142,7 @@ export class Entreprise extends DurableObject<Env> {
   essaiEcrire(e: { texte: string; personne: string | null }): Promise<{ personne: string; rang: Rang } | { refus: "config_incomplete"; champs: string[] } | { refus: "personne_inconnue" | "trop_de_messages" | "texte" } | typeof PAS_PRETE> {
     return this.#servir(async () => {
       if (!this.#m.prete()) return PAS_PRETE;
-      if (typeof e.texte !== "string" || !e.texte.trim() || e.texte.length > MESSAGE_MAX || !e.texte.isWellFormed()) return { refus: "texte" };
+      if (typeof e.texte !== "string" || !e.texte.trim() || e.texte.length > MESSAGE_MAX || !e.texte.isWellFormed() || signesFil(e.texte) > FIL_SIGNES) return { refus: "texte" };
       const champs = manques(await this.#m.config());
       if (champs.length) return { refus: "config_incomplete", champs };
       const issue = await arriver(this.#m, ESSAI, e, this.#horloge);

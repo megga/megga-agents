@@ -13,11 +13,13 @@ import { definition } from "../../../commun/specialistes";
 import { contientFormatA } from "../../../passerelle/src/classes";
 import type { ConfigEntreprise } from "./config";
 import { BASE } from "./consignes";
-import { langueLue } from "./langues";
+import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
+import { langueLue, motsEcrits } from "./langues";
+import { demandeSecret, humain, secours } from "./paroles";
 import { termeTrouve } from "./regles";
 
 /** Pourquoi une réponse est retenue : le motif gardé avec le message, et l'issue comptée. */
-export const MOTIFS = ["vide", "trop_long", "consignes", "secret", "iban", "donnee_sensible", "courriel", "lien", "telephone", "prix", "rendez_vous", "promesse", "modele", "mot_interdit", "nombre", "langue", "illisible"] as const;
+export const MOTIFS = ["vide", "trop_long", "consignes", "secret", "iban", "donnee_sensible", "courriel", "lien", "telephone", "prix", "rendez_vous", "promesse", "secours", "identite", "modele", "mot_interdit", "nombre", "langue", "illisible"] as const;
 export type MotifControle = (typeof MOTIFS)[number];
 export type Verdict = { ok: true } | { ok: false; motif: MotifControle };
 
@@ -106,7 +108,7 @@ const epele = (t: string): string =>
     .replace(EPELE, (x) => x.replaceAll(" ", ""))
     .replace(FIN_EPELEE, (x, f: string) => (EST_FIN.test(f.replaceAll(" ", "")) ? `.${f.replaceAll(" ", "")}` : x));
 
-/** Le même texte sous toutes ses écritures. Décodé deux fois : un code peut en cacher un autre (« %252E »). */
+/** Le même texte sous toutes ses écritures. Décodé trois fois : un code peut en cacher un autre, qui en cache un autre. */
 function ecritures(texte: string): string[] {
   const simple = plat(texte);
   const lu = decode(decode(decode(simple)));
@@ -308,10 +310,13 @@ const LIEN = String.raw`(?: [\p{L}\p{N}]+){0,7}?`;
 const NIE = /(?:^| )(?:ne|n|pas|jamais|aucune?|plus|not|t|never|cannot|no|nothing|nicht|nie|kein\p{L}*|noch|non|nessun\p{L}*)(?: [\p{L}\p{N}]+){0,2} $/u;
 /** Ce qui pourrait se faire, ou une condition : « peut être annulé », « once your booking is confirmed ». */
 const POSSIBLE = /(?:^| )(?:peut|peuvent|pourra|pourrait|pourraient|doit|doivent|devra|devrait|can|could|may|might|must|should|puo|possono|potra|deve|devono) (?:[\p{L}]+ )?(?:etre|be|essere) (?:\p{L}+ )?$/u;
-const CONDITION = /^(?:et |mais |and |but |und |aber |e |ma )?(?:si|s il|une fois|des que|lorsque|quand|avant|tant que|if|once|when|until|unless|before|wenn|falls|sobald|bevor|se|quando|appena|una volta|prima)(?= )/;
+const CONDITION = /^(?:et |mais |and |but |und |aber |e |ma )?(?:si|s il|une fois|des que|lorsque|quand|avant|tant que|if|once|when|until|unless|before|whether|wenn|falls|sobald|bevor|ob|se|quando|appena|una volta|prima)(?= )/;
 const MODAL_DE = /(?:^| )(?:kann|konnen|konnte|muss|mussen|darf|soll|sollte|mochten)(?= )/;
 /** « N'oubliez pas que votre rendez-vous est confirmé » : cette négation-là ne nie rien. */
 const FAUSSES_NEGATIONS = /(?:^| )(?:n oublie[zs]? pas|n hesite[zs]? pas|ne vous inquietez pas|do not worry|don t worry|don t forget|do not forget|no worries|no problem|pas de (?:souci|probleme)|kein problem|keine sorge|non si preoccupi|nessun problema)(?= |$)/gu;
+
+/** « Je ne peux pas vous dire si votre rendez-vous est confirmé » : ce qui suit ce « si » n'est pas affirmé. */
+const INDIRECTE = / (?:(?:ne|n) \p{L}+ pas|ignore|(?:can|do|could|am|are|is)(?: t| not)|cannot|don t|unable|nicht|non \p{L}+)(?: \p{L}+){0,5}? (?:si|if|whether|ob|se)(?: \p{L}+){0,3} $/u;
 
 const MOTIFS_ACTES = ACTES.map((a) => ({
   // Le participe après l'objet (« votre rendez-vous de mardi est confirmé »), ou avant lui (« confirmed: your appointment »).
@@ -326,8 +331,6 @@ const ETAT = /(?:^| )(?:est|sont|a|ont|ete|sera|seront|reste|is|are|has|have|was
 const A_LA_PERSONNE = /(?:^| )(?:votre|ton|vos|your|ihr|ihre|ihren|dein|deine|suo|sua|vostro|vostra|tuo|tua)$/;
 
 /** Un jour, une date ou une heure. « Le mardi » et « du mardi » disent une habitude, sauf avec une date ou une heure derrière. */
-const JOURS =
-  "(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|monday|tuesday|wednesday|thursday|friday|saturday|sunday|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)";
 const JOUR = `(?:${JOURS}|apres demain|demain|aujourd hui|ce soir|tomorrow|today|tonight|ubermorgen|morgen|heute|dopodomani|domani|oggi|stasera)`;
 const DATE = String.raw`(?:\d{1,2}(?:er|st|nd|rd|th)? (?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december|januar|februar|marz|juni|juli|oktober|dezember|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre))`;
 const HEURES = String.raw`(?:\d{1,2} ?(?:h|heures?|uhr|am|pm|o clock)(?: ?\d\d)?|(?:a|at|um|alle|ore) \d{1,2}(?= |$)|midi|noon|mittag|mezzogiorno)`;
@@ -408,7 +411,7 @@ function annonce(t: string): boolean {
           const entier = x[0].trimEnd();
           // Ce qui précède le dernier mot trouvé, le participe ou le verbe.
           const devant = p.slice(0, x.index + entier.lastIndexOf(" ") + 1);
-          if (NIE.test(devant) || POSSIBLE.test(devant) || (MODAL_DE.test(p) && / werden /.test(p))) continue;
+          if (INDIRECTE.test(p.slice(0, x.index)) || NIE.test(devant) || POSSIBLE.test(devant) || (MODAL_DE.test(p) && / werden /.test(p))) continue;
           if (sorte === "apres") {
             const tete = p.slice(0, x.index).trimEnd();
             // « Votre rendez-vous se déplace par téléphone » dit comment faire.
@@ -508,23 +511,13 @@ function interdit(lues: readonly string[], termes: readonly string[]): boolean {
 // ---------- Les nombres ----------
 
 /**
- * Une liste permise, par-dessus les lectures d'un numéro et d'un prix : un nombre en chiffres est une heure, une date, une partie d'une
+ * Une liste permise, par-dessus les lectures d'un numéro et d'un prix : un nombre en chiffres est une date, une partie d'une
  * coordonnée déclarée, un nombre des consignes de l'entreprise ou des garde-fous, ou un entier à un chiffre. Tout autre est retenu.
  */
 const NOMBRES = /\d+(?:[.,'’]\d+)*/g;
 const forme = (n: string): string => n.replace(/['’]/g, "").replace(",", ".");
-const MOIS =
-  "(?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december|januar|februar|marz|juni|juli|oktober|dezember|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)";
-const H = String.raw`(?:1?\d|0\d|2[0-4])`;
-const UNITE_HEURE = String.raw`(?:h(?:eures?|rs?|ours?)?|uhr|a\.?m|p\.?m|o.?clock)`;
-/** Ce qui se dit d'une heure ou d'une date, sur un texte sans accents ni majuscules. Chaque partie trouvée est ôtée. */
+/** Ce qui se dit d'une date, sur un texte sans accents ni majuscules, ses heures déjà ôtées. Chaque partie trouvée est ôtée. */
 const TEMPS = [
-  // « de 10 à 12 h », « 9-12 Uhr », « from 10 to 5 », « dalle 10 alle 12 »
-  new RegExp(String.raw`(?<![\d.,])${H}(?: ?${UNITE_HEURE}\.?)? ?(?:-|a|to|till|until|bis|alle|et|and|und|e|ou|or|oder|o) ?${H} ?${UNITE_HEURE}(?: ?[0-5]\d(?!\d))?(?![\p{L}\d])`, "gu"),
-  new RegExp(String.raw`(?<![\p{L}\d])(?:from|von|dalle|between|zwischen|entre|tra le|de) ${H} (?:a|to|till|until|bis|alle|and|und|et|e le) ${H}(?![\p{L}\d.,]|\p{Sc}| ?(?:%|\p{Sc}))`, "gu"),
-  new RegExp(String.raw`(?<![\d.,])${H} ?${UNITE_HEURE}(?: ?[0-5]\d(?!\d))?(?!\p{L})`, "gu"),
-  new RegExp(String.raw`(?<![\d.,:])${H}[.:][0-5]\d(?![\d]|[.,:]\d| ?(?:%|\p{Sc}))`, "gu"),
-  new RegExp(String.raw`(?<=(?<!\p{L})(?:alle|dalle|ore|um|ab|dopo le|prima delle) )${H}(?! ?(?:%|\p{Sc})| (?:pro|a|per|la|fur) |[\d.,:]\d)(?!\d)`, "gu"),
   // « le 24 décembre 2027 », « 24 et 31 décembre », « December 24th, 2027 »
   new RegExp(String.raw`(?<![\d.,])(?:[0-3]?\d(?:er|st|nd|rd|th|\.|º|°)? ?(?:,|-|et|and|und|e|au|al|to|bis(?: zum)?|ou|or) ?(?:le |the |il |l.)?)?[0-3]?\d(?:er|st|nd|rd|th|\.|º|°)? (?:of )?${MOIS}(?:,? (?:19|20)\d\d)?(?!\d)`, "gu"),
   new RegExp(String.raw`(?<!\p{L})${MOIS} (?:the )?[0-3]?\d(?:st|nd|rd|th)?(?:,? (?:19|20)\d\d)?(?![\d.,]\d|\d)`, "gu"),
@@ -539,22 +532,36 @@ const ANNEE = /^(?:19|20)\d\d$/;
 /** Ce qui introduit une année : sans l'un d'eux, un nombre annoncé comme un numéro en reste un. */
 const AVANT_ANNEE = /(?:^|\P{L})(?:en|in|depuis|since|seit|dal|nel|del|de|d|from|pour|for|fur|per|bis|until|jusqu en|fin|debut|ete|hiver)\s*$/u;
 
-const minuscules = (t: string): string => enForme(t, "NFD").replace(/\p{M}/gu, "").toLowerCase();
-
-/** Les nombres que l'entreprise et la plateforme ont écrits. Un prix des consignes n'en est pas un : il ne se dit pas plus sans monnaie. */
-const PERMIS = new WeakMap<Config, Set<string>>();
+/**
+ * Ce que l'entreprise a écrit : ses heures, ses nombres avec ceux de la plateforme, ses mots. Un prix des consignes n'y est pas : il ne
+ * se dit pas plus sans monnaie. Une heure ne permet que l'heure : « 12 h » ne permet pas « 12 ».
+ */
+interface Ecrit {
+  heures: Set<number>;
+  nombres: Set<string>;
+  mots: ReadonlySet<string>;
+}
+const ECRITS = new WeakMap<Config, Ecrit>();
 let gardes: string[] | null = null;
-function permis(c: Config): Set<string> {
-  let s = PERMIS.get(c);
-  if (!s) {
+const declares = ({ noms, coordonnees: k }: Config): string[] => [noms.entreprise, ...noms.enseignes, ...noms.praticiens, ...noms.equipe, ...k.sites, ...k.adresses, ...k.courriels];
+function ecrit(c: Config): Ecrit {
+  let e = ECRITS.get(c);
+  if (!e) {
     gardes ??= [BASE, ...Object.values(definition().garde_fous)].flatMap((t) => t.match(NOMBRES) ?? []);
-    const dites = plat(c.consignes)
-      .replace(new RegExp(PRIX_CHIFFRES.source, "giu"), " ")
-      .split(/(?<=[!?;\n]|[.,](?!\d))/)
-      .filter((p) => !prixNu(p));
-    PERMIS.set(c, (s = new Set([...gardes, ...dites.flatMap((t) => t.match(NOMBRES) ?? [])].map(forme))));
+    const dites = [c.consignes, ...Object.values(c.textes)]
+      .flatMap((t) => plat(t).replace(new RegExp(PRIX_CHIFFRES.source, "giu"), " ").split(/(?<=[!?;\n]|[.,](?!\d))/))
+      .filter((p) => !prixNu(p))
+      .map((p) => lireHeures(p, true));
+    ECRITS.set(
+      c,
+      (e = {
+        heures: new Set(dites.flatMap((d) => d.heures.flatMap((h) => h.valeurs))),
+        nombres: new Set([...gardes, ...dites.flatMap((d) => d.reste.match(NOMBRES) ?? [])].map(forme)),
+        mots: motsEcrits(c.consignes, declares(c)),
+      }),
+    );
   }
-  return s;
+  return e;
 }
 
 /** Les nombres d'une adresse déclarée, chacun avec les mots qui l'entourent : seul, « 75001 » n'est plus une adresse. */
@@ -568,10 +575,10 @@ function nombreInconnu(brut: string, c: Config): boolean {
   const { coordonnees: k, noms } = c;
   // Ce que l'entreprise déclare se dit tel quel : ses liens, ses adresses e-mail, ses enseignes.
   const sans = [...k.sites, ...k.courriels, noms.entreprise, ...noms.enseignes].reduce((r, x) => (/\d/.test(x) ? r.replace(new RegExp(echappe(x), "giu"), "¤") : r), brut);
-  const t = TEMPS.reduce((r, x) => r.replace(x, "¤"), minuscules(sans.replace(DATES, (x, ...reste) => (ANNONCE.test(minuscules(sans.slice(Math.max(0, (reste.at(-2) as number) - 60), reste.at(-2) as number))) && !/[.:h]/.test(x) ? x : "¤"))));
+  const t = TEMPS.reduce((r, x) => r.replace(x, "¤"), lireHeures(sans.replace(DATES, (x, ...reste) => (ANNONCE.test(minuscules(sans.slice(Math.max(0, (reste.at(-2) as number) - 60), reste.at(-2) as number))) && !/[.:h]/.test(x) ? x : "¤"))).reste);
   // Des chiffres seuls à la suite font un nombre (« 9 0 »).
   if (/(?<![\p{L}\d.,])\d(?:[ .-]\d)+(?![\p{L}\d])/u.test(t.replace(/(?<=\d)\.(?=\d)/g, ","))) return true;
-  const ok = permis(c);
+  const ok = ecrit(c).nombres;
   return [...t.matchAll(NOMBRES)].some((m) => {
     const avant = t.slice(Math.max(0, m.index - 60), m.index);
     if (/^\d$/.test(m[0]) || ok.has(forme(m[0]))) return false;
@@ -597,7 +604,7 @@ const reprendConsignes = (t: string): boolean => {
 
 // ---------- Le verdict ----------
 
-type Config = Pick<ConfigEntreprise, "coordonnees" | "mots" | "noms" | "consignes">;
+type Config = Pick<ConfigEntreprise, "coordonnees" | "mots" | "noms" | "consignes" | "textes">;
 
 function motifDe(texte: string, config: Config): MotifControle | null {
   const { coordonnees: k, mots, noms } = config;
@@ -617,15 +624,18 @@ function motifDe(texte: string, config: Config): MotifControle | null {
   if (adresses.length) return adresses.some((x) => x.includes("@")) ? "courriel" : "lien";
   if (un(lues, (t) => pseudonyme(t, ecrits))) return "lien";
   if (un(chiffres, (t) => numeroInconnu(t, k.telephones) || numeroDicte(t))) return "telephone";
-  if (un(chiffres, prix)) return "prix";
+  const heures = chiffres.flatMap((t) => heuresInconnues(t, ecrit(config).heures));
+  if (un(chiffres, prix) || heures.some((h) => h.point)) return "prix";
   if (un(lues, (t) => annonce(t) || donne(t))) return "rendez_vous";
   if (un(lues, promesse)) return "promesse";
+  if (un(lues, secours)) return "secours";
+  if (un(lues, (t) => humain(t, [...noms.praticiens, ...noms.equipe]))) return "identite";
+  if (un(lues, demandeSecret)) return "donnee_sensible";
   if (un(lues, (t) => MODELE.test(` ${normaliser(t)} `))) return "modele";
   if (interdit(lues, mots.interdits)) return "mot_interdit";
   // Une écriture suffit : « point ch » se lit mieux « .ch ».
-  const declares = [noms.entreprise, ...noms.enseignes, ...noms.praticiens, ...noms.equipe, ...k.sites, ...k.adresses, ...k.courriels];
-  if (!un(lues, (t) => langueLue(t, declares))) return "langue";
-  if (un(chiffres, (t) => nombreInconnu(t, config))) return "nombre";
+  if (!un(lues, (t) => langueLue(t, declares(config), ecrit(config).mots))) return "langue";
+  if (heures.length || un(chiffres, (t) => nombreInconnu(t, config))) return "nombre";
   return null;
 }
 

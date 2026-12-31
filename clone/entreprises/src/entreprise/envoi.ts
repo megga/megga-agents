@@ -4,7 +4,7 @@
 import type { Env } from "../env";
 import { CANAUX, type Canal } from "./arrivee";
 import { Depasse, type Magasin } from "./magasin";
-import { donneesMain, passerARepondre, retenir, retenirAlerte } from "./main";
+import { donneesMain, passerARepondre, retenir } from "./main";
 
 /** Ce que partagent les étapes d'un tour. */
 export interface Contexte {
@@ -65,8 +65,7 @@ export async function envoyer(x: Contexte, conversation: number): Promise<void> 
       if (vu.coupee !== coupee || vu.etat !== etat) throw new Depasse();
       const maintenant = x.horloge();
       // La main a quitté l'agent depuis qu'il a répondu : sa réponse est retenue, le texte fixe qui a clos un tour part.
-      if (!coupee && etat !== "agent") retenir(m, conversation, maintenant);
-      if (!coupee && etat === "humain") retenirAlerte(m, conversation, maintenant);
+      if (!coupee && etat !== "agent") retenir(m, conversation, etat === "humain" ? "humain" : "a_repondre", maintenant);
       const dus = m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? AND etat = 'a_envoyer' ORDER BY id", conversation);
       if (coupee && dus.length) {
         // La personne n'a pas lu la mention : elle reste due.

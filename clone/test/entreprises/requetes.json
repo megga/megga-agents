@@ -1075,9 +1075,21 @@
  },
  {
   "base": "instance",
-  "usage": "La prise de main retient le texte d'alerte écrit sans tour, et sa mention",
-  "requete": "UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'regle' AND tour IS NULL AND etat = 'a_envoyer'",
+  "usage": "La prise de main retient le texte d'alerte écrit sans tour",
+  "requete": "UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND regle = 'alerte' AND tour IS NULL AND etat = 'a_envoyer'",
   "plan": "SEARCH messages USING INDEX messages_a_envoyer (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Une mention que plus rien ne suit est retenue",
+  "requete": "UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ?1 WHERE conversation = ?2 AND regle = 'mention' AND etat = 'a_envoyer' AND NOT EXISTS (SELECT 1 FROM messages s WHERE s.conversation = ?2 AND s.etat = 'a_envoyer' AND s.id > messages.id)",
+  "plan": "SEARCH messages USING INDEX messages_a_envoyer (conversation=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH s USING COVERING INDEX messages_a_envoyer (conversation=? AND rowid>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Une mention retenue par la main redevient due",
+  "requete": "UPDATE conversations SET mention_due = 1 WHERE id = ?",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
  },
  {
   "base": "instance",

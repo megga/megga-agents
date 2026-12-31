@@ -18,7 +18,7 @@ import { type Contexte, conversationDe, envoyer, type Personne, personneDuTour }
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin, type Scelle, type Texte } from "./magasin";
 import { donneesMain, echoir, fermer, marquerAttente, passerARepondre, type Raison } from "./main";
-import { compter, depenser, FIL_SIGNES, garderReserve, type Plafond, plafondAtteint, reserveDe, reserveTour, SORTIE_MAX } from "./plafonds";
+import { compter, depenser, FIL_SIGNES, garderReserve, type Plafond, plafondAtteint, reserveDe, reserveTour, signesFil, SORTIE_MAX } from "./plafonds";
 import { alerte, estStop } from "./regles";
 
 export const DELAI_MS = 90_000;
@@ -49,7 +49,10 @@ interface Fin {
   /** La réponse du modèle, contrôlée ; ou retenue, avec son motif. */
   reponse?: string;
   retenue?: { texte: string; motif: MotifControle | "decision" };
-  /** Vaut même si la personne a écrit depuis : une route refusée passe toujours la main. */
+  /**
+   * Vaut même si la personne a écrit depuis : une route refusée et une configuration incomplète passent toujours la main. Un mot
+   * d'alerte arrivé entre-temps se lit alors à la fin (relisant), aucun autre tour ne viendra le juger.
+   */
   oblige?: boolean;
   route?: string;
   cout: number;
@@ -299,39 +302,45 @@ function verifier(m: Magasin, t: Tour): void {
 }
 
 /** Le dernier message d'une conversation. */
-const dernierDe = (m: Magasin, conversation: number): number => m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.id ?? 0;
+export const dernierDe = (m: Magasin, conversation: number): number => m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.id ?? 0;
 
-async function finir(x: Contexte, t: Tour, f: Fin, config: ConfigEntreprise, p: Personne): Promise<void> {
-  if (!f.oblige) return conclure(x, t, f, config, p);
-  // Cette fin part même si la personne a écrit depuis, et la main passe : un mot d'alerte arrivé entre-temps se lit donc ici.
+/** Un autre message est arrivé depuis que `dernier` a été lu ; null ne demande plus rien. */
+function relu(m: Magasin, t: Tour, dernier: number | null): void {
+  if (dernier !== null && dernierDe(m, t.conversation) !== dernier) throw new Relire();
+}
+
+/**
+ * Écrire une fin qui passe la main, en sachant si la personne a laissé un mot d'alerte sans réponse : aucun tour ne le jugera après
+ * elle. Un message arrivé pendant qu'elle s'écrit la fait recommencer.
+ */
+async function relisant(x: Contexte, t: Tour, config: ConfigEntreprise, ecrire: (alertee: boolean, dernier: number | null) => Promise<void>): Promise<void> {
   for (let n = 1; ; n++)
     try {
       const dernier = dernierDe(x.m, t.conversation);
       const alertee = !!config.textes.alerte && !!config.textes.mention && alerte(await clair(x.m, sansReponse(x.m, t.conversation, [])), config.mots.alerte);
-      return await conclure(x, t, alertee ? { ...f, regle: "alerte", raison: "alerte" } : f, config, p, n < ESSAIS_LECTURE ? dernier : null);
+      return await ecrire(alertee, n < ESSAIS_LECTURE ? dernier : null);
     } catch (e) {
       if (!(e instanceof Relire)) throw e;
     }
 }
 
+const finir = (x: Contexte, t: Tour, f: Fin, config: ConfigEntreprise, p: Personne): Promise<void> =>
+  f.oblige ? relisant(x, t, config, (alertee, dernier) => conclure(x, t, alertee ? { ...f, regle: "alerte", raison: "alerte" } : f, config, p, dernier)) : conclure(x, t, f, config, p);
+
 /** `dernier` : le dernier message lu avant de choisir le texte ; un autre arrivé depuis fait relire. */
 async function conclure(x: Contexte, t: Tour, f: Fin, config: ConfigEntreprise, p: Personne, dernier: number | null = null): Promise<void> {
   const { m } = x;
   let mentionDue = false;
-  const relu = () => {
-    if (dernier !== null && dernierDe(m, t.conversation) !== dernier) throw new Relire();
-  };
   try {
     await m.ecrire(
       () => {
         verifier(m, t);
-        relu();
         mentionDue = conversationDe(m, t.conversation).mention_due === 1;
         return textesDeFin(f, config, mentionDue, p);
       },
       (scelles) => {
         verifier(m, t);
-        relu();
+        relu(m, t, dernier);
         // La coupure a pu passer pendant que l'agent composait, et même être levée : rien ne part.
         if (coupeeDepuis(m, t)) throw new Perdu();
         if ((conversationDe(m, t.conversation).mention_due === 1) !== mentionDue) throw new Depasse();
@@ -341,7 +350,7 @@ async function conclure(x: Contexte, t: Tour, f: Fin, config: ConfigEntreprise, 
   } catch (e) {
     if (e instanceof Tardif) return compterTardif(x, t, f.cout);
     if (!(e instanceof Perdu)) throw e;
-    return abandonner(x, t, f, p);
+    return abandonner(x, t, f, config, p);
   }
   await envoyerApres(x, t.conversation);
 }
@@ -366,37 +375,47 @@ function perte(m: Magasin, t: Tour): "coupure" | "main_prise" | null {
 }
 
 /**
- * Clore sans rien envoyer : l'entreprise est coupée, la main est prise, ou la personne a écrit pendant que l'agent composait ; un
- * autre tour part alors sur tout ce qui attend.
+ * Clore sans la réponse : l'entreprise est coupée, la main est prise, ou la personne a écrit pendant que l'agent composait ; un autre
+ * tour part alors sur tout ce qui attend. Une coupure passe la main ; levée depuis, elle laisse encore partir le texte d'alerte.
  */
-async function abandonner(x: Contexte, t: Tour, f: Pick<Fin, "issue" | "route" | "cout">, p: Personne): Promise<void> {
+async function abandonner(x: Contexte, t: Tour, f: Pick<Fin, "issue" | "route" | "cout">, config: ConfigEntreprise, p: Personne): Promise<void> {
   const { m } = x;
-  let cause: "coupure" | "main_prise" | "depasse";
-  let passe = false;
-  const lire = () => ({ cause: perte(m, t) ?? ("depasse" as const), agent: conversationDe(m, t.conversation).etat === "agent" });
+  let alertee = false;
+  const situer = (mot: boolean) => {
+    const { etat, mention_due } = conversationDe(m, t.conversation);
+    const cause = perte(m, t) ?? ("depasse" as const);
+    const passe = cause === "coupure" && etat === "agent";
+    return { cause, passe, alertee: passe && mot && !m.coupee(), mentionDue: mention_due === 1 };
+  };
   try {
-    await m.ecrire(
-      () => {
-        verifier(m, t);
-        const l = lire();
-        cause = l.cause;
-        passe = cause === "coupure" && l.agent;
-        return passe ? [{ table: "signaux", texte: donneesMain(p.canal, p.identifiant, "coupure") }] : [];
-      },
-      ([signal]) => {
-        verifier(m, t);
-        const l = lire();
-        if (l.cause !== cause || (cause === "coupure" && l.agent) !== passe) throw new Depasse();
-        const maintenant = x.horloge();
-        if (passe) passerARepondre(m, { conversation: t.conversation, personne: t.personne, raison: "coupure", signal, maintenant });
-        // Une route refusée reste une route refusée : c'est elle que MEGGA doit voir.
-        clore(m, t, { ...f, issue: f.issue === "route_refusee" ? f.issue : cause }, p.canal, maintenant);
-      },
-    );
+    await relisant(x, t, config, async (mot, dernier) => {
+      let vu: ReturnType<typeof situer>;
+      // Une route refusée reste une route refusée : c'est elle que MEGGA doit voir.
+      const fin = (): Fin => ({ issue: f.issue === "route_refusee" ? f.issue : vu.cause, route: f.route, cout: f.cout, ...(vu.alertee && { regle: "alerte", raison: "alerte", oblige: true }) });
+      await m.ecrire(
+        () => {
+          verifier(m, t);
+          vu = situer(mot);
+          if (vu.alertee) return textesDeFin(fin(), config, vu.mentionDue, p);
+          return vu.passe ? [{ table: "signaux", texte: donneesMain(p.canal, p.identifiant, "coupure") }] : [];
+        },
+        (scelles) => {
+          verifier(m, t);
+          relu(m, t, dernier);
+          if (JSON.stringify(situer(mot)) !== JSON.stringify(vu)) throw new Depasse();
+          const maintenant = x.horloge();
+          if (vu.alertee) return ecrireFin(m, t, fin(), scelles, vu.mentionDue, p.canal, maintenant);
+          if (vu.passe) passerARepondre(m, { conversation: t.conversation, personne: t.personne, raison: "coupure", signal: scelles[0], maintenant });
+          clore(m, t, fin(), p.canal, maintenant);
+        },
+      );
+      alertee = vu!.alertee;
+    });
   } catch (e) {
     if (e instanceof Tardif) return compterTardif(x, t, f.cout);
     throw e;
   }
+  if (alertee) await envoyerApres(x, t.conversation);
 }
 
 /** Envoyer aussitôt. Un envoi qui échoue garde son échéance : l'alarme y revient. */
@@ -429,7 +448,7 @@ export async function reprendre(x: Contexte, conversation: number): Promise<void
   });
   if (reprise) return composer(x, { ...t, reprises: 1 }, p);
   const config = await m.config();
-  await finir(x, t, manques(config).length ? { issue: "config_incomplete", raison: "config_incomplete", cout: reserveDe(m) } : panne("interrompu", reserveDe(m)), config, p);
+  await finir(x, t, manques(config).length ? { issue: "config_incomplete", raison: "config_incomplete", oblige: true, cout: reserveDe(m) } : panne("interrompu", reserveDe(m)), config, p);
 }
 
 // ---------- La composition ----------
@@ -443,8 +462,8 @@ async function fil(m: Magasin, t: Tour): Promise<Message[]> {
   let signes = 0;
   for (const { role, texte } of lus) {
     if (role === "titulaire" && estStop(texte)) continue;
-    signes += texte.length;
-    if (messages.length && signes > FIL_SIGNES) break;
+    signes += signesFil(texte);
+    if (signes > FIL_SIGNES) break;
     // Deux messages du même côté à la suite n'en font qu'un : le modèle maison attend qu'ils alternent.
     if (messages[0]?.role === role) messages[0].blocs.unshift({ type: "texte", texte });
     else messages.unshift({ role, blocs: [{ type: "texte", texte }] });
@@ -510,7 +529,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
   const config = await m.config();
   if (manques(config).length) {
     await noter(x, "configuration-incomplete");
-    return finir(x, t, { issue: "config_incomplete", raison: "config_incomplete", cout: 0 }, config, p);
+    return finir(x, t, { issue: "config_incomplete", raison: "config_incomplete", oblige: true, cout: 0 }, config, p);
   }
   let f: Fin;
   let parti = false;
@@ -523,7 +542,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
     const [{ passerelle: titulaire }, tache] = await Promise.all([empreintesDe(env, m.entreprise), m.empreinteTour(t.ref)]);
     // Rien n'attend entre cette relecture et l'appel : coupée ou reprise par un humain, l'entreprise ne fait plus rien composer.
     verifier(m, t);
-    if (perte(m, t)) return await abandonner(x, t, { issue: "coupure", cout: 0 }, p);
+    if (perte(m, t)) return await abandonner(x, t, { issue: "coupure", cout: 0 }, config, p);
     parti = true;
     const r = await avantDelai(
       (async () => env.PASSERELLE.generer({ titulaire, tache, niveau: "strict", gamme: "standard", systeme, variable, outils: [], nouveaux, connus: connus(config), sortieMax: SORTIE_MAX }))(),

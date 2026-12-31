@@ -16,8 +16,12 @@ export const jourDe = (t: number): number => t - (t % JOUR);
 
 /** La sortie demandée au modèle, en jetons : trois phrases, et sa réflexion. */
 export const SORTIE_MAX = 2_000;
-/** L'historique d'un tour, en signes. */
+/**
+ * L'historique d'un tour, en signes. Ce qui attend un tour a la même borne (arrivee.ts) : le modèle lit tout ce qui a été admis.
+ */
 export const FIL_SIGNES = 12_000;
+/** Ce qu'un message pèse dans la requête, tel que la passerelle le compte : en JSON, où un guillemet en vaut deux, avec son enveloppe. */
+export const signesFil = (texte: string): number => JSON.stringify({ role: "titulaire", blocs: [{ type: "texte", texte }] }).length + 2;
 /** Le prix du modèle d'un tour, tel que la passerelle le compte : un essai le compare à son réglage. */
 export const PRIX_MODELE: Prix = [0.35, 0.75, 0];
 /** Le dossier du tour et ce qui sépare les parties d'une requête. */

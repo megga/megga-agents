@@ -9,7 +9,7 @@
 import { envoyer, type Contexte } from "./envoi";
 import { nomDe, noter } from "./journal";
 import { purgerInstance } from "./purges";
-import { type Attente, ouvrir, reprendre } from "./tour";
+import { type Attente, dernierDe, ouvrir, reprendre } from "./tour";
 
 const MINUTE = 60_000;
 const JOUR = 24 * 60 * MINUTE;
@@ -18,7 +18,7 @@ export const SECOURS_MS = MINUTE;
 /** Les compositions menées ensemble. Une valeur de départ, à revoir à la mesure. */
 export const EN_PARALLELE = 6;
 /** Les ouvertures et les envois menés ensemble : du chiffrement et la base, jamais un modèle. */
-const ETAPES = 20;
+export const ETAPES = 20;
 /** Passé ce temps, plus aucune composition ne se lance ; ce qui court finit. Le moteur coupe un passage à quinze minutes. */
 export const PASSAGE_MS = 5 * MINUTE;
 /** Une échéance en erreur revient après ce délai, doublé à chaque essai, une heure au plus. */
@@ -99,8 +99,9 @@ export class Alarme {
     const debut = horloge();
     const etapes = new Map<number, Promise<unknown>>();
     const compositions = new Set<Composition>();
-    // Ce qui attend une place ou la fin de son tour, tel qu'il a été jugé : le rejuger avant ne changerait rien.
-    const attentes = new Map<number, { quand: number; quoi: Attente }>();
+    // Ce qui attend une place ou la fin de son tour, et le dernier message connu quand il a été jugé : le rejuger avant ne changerait
+    // rien. Un message arrivé depuis le fait toujours rejuger, même quand il ne déplace plus l'échéance.
+    const attentes = new Map<number, { dernier: number; quoi: Attente }>();
     const ouvert = () => horloge() - debut < PASSAGE_MS;
     const libres = () => (ouvert() ? EN_PARALLELE - compositions.size : 0);
     const vivante = (conversation: number) => [...compositions].some((c) => c.conversation === conversation);
@@ -114,13 +115,15 @@ export class Alarme {
         if (!place && libres() > 0) compositions.add((place = { conversation: e.conversation }));
         return place !== undefined;
       };
+      // Lu avant d'ouvrir : un message arrivé pendant l'ouverture la fait recommencer.
+      const dernier = dernierDe(m, e.conversation);
       let suite: Awaited<ReturnType<typeof ouvrir>> = null;
       try {
         suite = await ouvrir(this.x, e.conversation, { vivante: () => vivante(e.conversation), prendre });
       } finally {
         if (place && typeof suite !== "function") compositions.delete(place);
       }
-      if (typeof suite === "string") attentes.set(e.conversation, { quand: e.quand, quoi: suite });
+      if (typeof suite === "string") attentes.set(e.conversation, { dernier, quoi: suite });
       if (typeof suite === "function") composer(e, place!, suite);
       return typeof suite === "string";
     };
@@ -144,7 +147,7 @@ export class Alarme {
             continue;
           }
           const attente = attentes.get(e.conversation);
-          if (e.genre === "tour" && attente?.quand === e.quand && (attente.quoi === "tour" ? vivante(e.conversation) : places-- <= 0)) continue;
+          if (e.genre === "tour" && attente?.dernier === dernierDe(m, e.conversation) && (attente.quoi === "tour" ? vivante(e.conversation) : places-- <= 0)) continue;
           const faire = () => (e.genre === "tour" ? ouvrirTour(e) : this.#envoyer(e));
           etapes.set(e.conversation, this.#isoler(e, faire).finally(() => etapes.delete(e.conversation)));
         }

@@ -3,7 +3,7 @@
 
 import { env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { EN_PARALLELE, REPLI_MS, SECOURS_MS } from "../../entreprises/src/entreprise/alarme";
+import { EN_PARALLELE, ETAPES, PASSAGE_MS, REPLI_MS, SECOURS_MS } from "../../entreprises/src/entreprise/alarme";
 import { BORNE_TOUR_MS } from "../../entreprises/src/entreprise/tour";
 import { CRON_FILET, CRON_NUIT, passer, planifie } from "../../entreprises/src/porte/passage";
 // @ts-ignore : le fichier tel qu'il est écrit.
@@ -151,6 +151,11 @@ describe("les échéances", () => {
 
   /** L'heure avance sans que l'alarme soit livrée : le passage en cours voit ce qui vient d'échoir. */
   const avancer = async (s: Servie, ms = 3 * SECONDE) => s.regler({ heure: (s.heure += ms) });
+  /** Quelqu'un d'autre écrit : le passage en cours relit tout de suite ce qui est dû, sans attendre son minuteur. */
+  const rejuger = async (s: Servie) => {
+    await s.ecrire("stop");
+    await new Promise((r) => setTimeout(r, 200));
+  };
 
   it("un mot d'alerte n'attend pas la place d'une composition ; un message ordinaire, si, sans tour ouvert ni réserve", async () => {
     const s = await servie();
@@ -202,11 +207,92 @@ describe("les échéances", () => {
     await s.attendre(1);
     await s.ecrire("Et le lundi ?", personne);
     await avancer(s);
-    await new Promise((r) => setTimeout(r, 200));
+    await rejuger(s);
     expect([await s.tours(), (await s.recues()).length]).toEqual([[null], 1]);
+    // Son échéance n'a pas bougé : rien ne la fera attendre une fois la composition finie.
+    expect(await s.sql("SELECT quand FROM echeances WHERE genre = 'tour' AND conversation = 1")).toEqual([{ quand: s.heure - 500 }]);
     await ouvrirPorte("suite");
     await passage;
     expect([await s.tours(), await s.lus(personne)]).toEqual([["depasse", "repondu"], [TEXTES.mention, REPONSE]]);
+  });
+
+  it.each([["sa conversation compose", 1], ["toutes les places sont prises", EN_PARALLELE]])("un mot d'alerte arrivé après le plafond du regroupement se juge aussitôt ; %s", async (_, compositions) => {
+    const s = await servie();
+    const premiers = [];
+    for (let n = 0; n < compositions; n++) premiers.push(await s.ecrire("Bonjour"));
+    await s.prevoir(...Array(compositions).fill({ texte: REPONSE, porte: `plafond-${compositions}` }));
+    const passage = s.passer();
+    await s.attendre(compositions);
+    const { personne } = await s.ecrire("allô ?", compositions === 1 ? premiers[0].personne : undefined);
+    const conversation = compositions === 1 ? 1 : compositions + 1;
+    const quand = async () => (await s.sql("SELECT quand - depuis AS d FROM echeances WHERE genre = 'tour' AND conversation = ?", conversation))[0].d;
+    try {
+      await avancer(s, 8 * SECONDE);
+      await rejuger(s);
+      await s.ecrire("vous êtes là ?", personne);
+      await avancer(s, 3 * SECONDE);
+      await rejuger(s);
+      // Le plafond du regroupement est passé : le message suivant ne déplace plus l'échéance.
+      expect(await quand()).toBe(10 * SECONDE);
+      await s.ecrire("urgence", personne);
+      await vi.waitFor(async () => expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte]), { timeout: 4000 });
+      expect((await s.recues()).length).toBe(compositions);
+    } finally {
+      await ouvrirPorte(`plafond-${compositions}`);
+      await passage;
+    }
+  });
+
+  it("passé le temps des compositions, un mot d'alerte s'ouvre encore tant que l'une d'elles court", async () => {
+    const s = await servie();
+    await s.ecrire("Bonjour");
+    await s.prevoir({ texte: REPONSE, porte: "longue" });
+    const passage = s.passer();
+    await s.attendre(1);
+    await avancer(s, PASSAGE_MS);
+    const { personne } = await s.ecrire("urgence");
+    await avancer(s);
+    try {
+      await rejuger(s);
+      await vi.waitFor(async () => expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte]), { timeout: 4000 });
+    } finally {
+      await ouvrirPorte("longue");
+      await passage;
+    }
+  });
+
+  it("une reprise attend sa place comme les autres", async () => {
+    const { s, personne } = await interrompu("chute-6");
+    for (let n = 0; n < EN_PARALLELE; n++) await s.ecrire("Bonjour");
+    await s.prevoir(...Array(EN_PARALLELE).fill({ texte: REPONSE, porte: "reprise-place" }));
+    const passage = s.passer(BORNE_TOUR_MS - 10 * SECONDE);
+    await s.attendre(1 + EN_PARALLELE);
+    await avancer(s, 20 * SECONDE);
+    await rejuger(s);
+    expect((await s.recues()).length).toBe(1 + EN_PARALLELE);
+    await ouvrirPorte("reprise-place");
+    await passage;
+    expect(await s.lus(personne)).toEqual([TEXTES.mention, REPONSE]);
+  });
+
+  it("une ouverture qui échoue rend sa place : le passage finit, et l'échéance revient plus tard", async () => {
+    const s = await servie();
+    const { personne } = await s.ecrire("Bonjour");
+    await s.sql("CREATE TRIGGER panne_tour BEFORE INSERT ON tours BEGIN SELECT RAISE(ABORT, 'panne'); END");
+    await s.passer();
+    expect([await s.tours(), await echeances(s)]).toEqual([[], [{ conversation: 1, genre: "tour", essais: 1 }]]);
+    await s.sql("DROP TRIGGER panne_tour");
+    await s.passer(REPLI_MS);
+    expect(await s.lus(personne)).toEqual([TEXTES.mention, REPONSE]);
+  }, 10_000);
+
+  it("les ouvertures menées ensemble sont comptées, et toutes passent", async () => {
+    const s = await servie();
+    for (let n = 0; n < ETAPES + 5; n++) await s.ecrire("urgence");
+    await s.i.essaiEnsemble();
+    await s.passer(4 * SECONDE);
+    expect(await s.i.essaiEnsemble()).toBe(ETAPES);
+    expect(await s.tours()).toEqual(Array(ETAPES + 5).fill("alerte"));
   });
 
   it("jamais plus de compositions que de places, même quand beaucoup attendent", async () => {

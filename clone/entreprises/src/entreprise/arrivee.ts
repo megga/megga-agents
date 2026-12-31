@@ -11,7 +11,7 @@
 import { tirerSecret } from "../porte/routage";
 import { type Magasin, Depasse, type Scelle, type Texte } from "./magasin";
 import { donneesMain, echoir, passerARepondre } from "./main";
-import { compter } from "./plafonds";
+import { compter, FIL_SIGNES, signesFil } from "./plafonds";
 import { alerte, estStop } from "./regles";
 
 /**
@@ -24,9 +24,11 @@ export type Canal = keyof typeof CANAUX;
 /** La plus longue question qu'une personne écrit en un message ; au-delà, la route refuse. */
 export const MESSAGE_MAX = 4_000;
 
-/** Ce qu'une conversation peut avoir en attente d'un tour, en messages et en signes ; au-delà, un message se refuse avant d'être écrit. */
+/**
+ * Ce qu'une conversation peut avoir en attente d'un tour, en messages (en signes : FIL_SIGNES, comptés comme l'historique) ; au-delà,
+ * un message se refuse avant d'être écrit.
+ */
 export const ATTENTE_MESSAGES = 20;
-export const ATTENTE_SIGNES = 20_000;
 
 /** Les textes qui attendent un tour dans cette conversation. */
 async function enAttente(m: Magasin, conversation: number): Promise<string[]> {
@@ -104,7 +106,7 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
       // Les arrivées s'écrivent l'une après l'autre : rien ne s'ajoute à l'attente d'ici à l'écriture.
       const ouverte = connue ? ouverteDe(connue.id) : undefined;
       const attente = ouverte ? await enAttente(m, ouverte.id) : [];
-      trop = attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + t.length, a.texte.length) > ATTENTE_SIGNES;
+      trop = attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + signesFil(t), signesFil(a.texte)) > FIL_SIGNES;
       if (trop) return [];
       coupee = m.coupee();
       stop = stopNeuf();

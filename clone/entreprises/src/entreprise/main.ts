@@ -35,17 +35,19 @@ export function marquerAttente(m: Magasin, conversation: number, marque: "coupur
 /** Ce que porte le signal d'une main à prendre : la personne telle que l'entreprise la connaît, jamais un texte. */
 export const donneesMain = (canal: string, identifiant: string, raison: Raison): string => JSON.stringify({ canal, personne: identifiant, raison });
 
-/** Ce que l'agent avait écrit et qui n'est pas parti ne partira plus. Le texte fixe qui a clos un tour part toujours. */
-export function retenir(m: Magasin, conversation: number, maintenant: number): void {
-  m.sql("UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'agent' AND etat = 'a_envoyer'", maintenant, conversation);
-}
-
 /**
- * Un humain a la main : le texte d'alerte écrit pendant que la conversation attendait ne part plus, ni sa mention. De tous les textes
- * fixes, eux seuls n'ont pas de tour.
+ * Ce qui n'est pas parti quand la main quitte l'agent. Sa réponse est retenue ; le texte fixe qui a clos un tour part toujours. Sous la
+ * main d'un humain, le texte d'alerte écrit pendant que la conversation attendait ne part plus non plus : de tous les textes fixes, il
+ * est le seul sans tour. Une mention que plus rien ne suit ne part pas seule : la personne ne l'a pas lue, elle redevient due.
  */
-export function retenirAlerte(m: Magasin, conversation: number, maintenant: number): void {
-  m.sql("UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'regle' AND tour IS NULL AND etat = 'a_envoyer'", maintenant, conversation);
+export function retenir(m: Magasin, conversation: number, par: "a_repondre" | "humain", maintenant: number): void {
+  m.sql("UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'agent' AND etat = 'a_envoyer'", maintenant, conversation);
+  if (par === "humain") m.sql("UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND regle = 'alerte' AND tour IS NULL AND etat = 'a_envoyer'", maintenant, conversation);
+  const seule = m.ecrites(
+    "UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ?1 WHERE conversation = ?2 AND regle = 'mention' AND etat = 'a_envoyer' AND NOT EXISTS (SELECT 1 FROM messages s WHERE s.conversation = ?2 AND s.etat = 'a_envoyer' AND s.id > messages.id)",
+    maintenant, conversation,
+  );
+  if (seule) m.sql("UPDATE conversations SET mention_due = 1 WHERE id = ?", conversation);
 }
 
 /**
@@ -71,7 +73,7 @@ export function passerARepondre(m: Magasin, p: { conversation: number; personne:
   if (!passe) return false;
   journal(m, p.conversation, "agent", "a_repondre", p.raison, null, p.maintenant);
   marquerAttente(m, p.conversation, p.raison === "coupure" ? "coupure" : "main");
-  retenir(m, p.conversation, p.maintenant);
+  retenir(m, p.conversation, "a_repondre", p.maintenant);
   // Le rang du dernier message, celui que la réponse de l'agent vient d'écrire compris.
   const dernier = m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT 1", p.conversation)[0]?.id ?? null;
   m.rang(
@@ -98,8 +100,7 @@ export function prendre(m: Magasin, p: { conversation: number; par: string; repr
     if (!prise) return false;
     journal(m, p.conversation, avant.etat, "humain", "equipe", p.par, p.maintenant);
     marquerAttente(m, p.conversation, "main");
-    retenir(m, p.conversation, p.maintenant);
-    retenirAlerte(m, p.conversation, p.maintenant);
+    retenir(m, p.conversation, "humain", p.maintenant);
     const { canal } = m.sql<{ canal: string }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", avant.personne)[0];
     fermer(m, p.conversation, "main_prise", canal, p.maintenant);
     return true;
