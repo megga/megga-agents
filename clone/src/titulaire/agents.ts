@@ -41,6 +41,7 @@ import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, 
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
+import { outilLoyers } from "./loyers";
 import { outilRegles, SOCLE_REGLES } from "./regles-pays";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
@@ -732,8 +733,9 @@ const roleLibre = (specialite: string, consigne: string, d: Dossier) =>
 
 /**
  * Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, son identifiant, la recherche dans ses
- * documents s'il en a (lot D), les règles vérifiées de son métier s'il y en a, et, pour un agent du catalogue dont les
- * familles ont des applications, les services branchés de ses familles (et la carte « Connecter » des autres, avec `cartes`).
+ * documents s'il en a (lot D), les règles vérifiées de son métier s'il y en a (et les loyers de référence, dans l'immobilier),
+ * et, pour un agent du catalogue dont les familles ont des applications, les services branchés de ses familles (et la carte
+ * « Connecter » des autres, avec `cartes`).
  */
 export async function tacheDe(
   m: Magasin,
@@ -765,8 +767,11 @@ export async function tacheDe(
     if (!connu || !texte) throw new Error("spécialiste introuvable");
     role = (d) => roleCatalogue(connu.nom, texte, d, !!(lien?.ouvreur || lien?.proposeur));
   } else role = (d) => roleLibre(s.libre, consigne, d);
-  // Les règles vérifiées de son métier (regles-pays.ts), s'il y en a : fixées ici, une délégation les garde.
-  const regles = "catalogue" in s ? outilRegles(m, specialiste(definition(), s.catalogue)?.metiers ?? []) : undefined;
+  // Les règles vérifiées de son métier (regles-pays.ts), s'il y en a, et les loyers de référence dans l'immobilier (loyers.ts) :
+  // fixés ici, une délégation les garde.
+  const metiers = "catalogue" in s ? (specialiste(definition(), s.catalogue)?.metiers ?? []) : [];
+  const regles = outilRegles(m, metiers);
+  const loyers = outilLoyers(m, metiers);
   // Le dossier du clone, sous le nom de l'agent, sans ce qui n'est confié qu'au clone (ses missions, les applications dites).
   // Ses missions à lui sont celles que le titulaire lui a confiées (docs/clones-et-agents.md, levier 4), jamais celles d'un autre.
   const d = await dossier(m, demande, true, new Set(), (x) => {
@@ -775,7 +780,7 @@ export async function tacheDe(
   });
   // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
   const documents = await outilDocuments(m, id);
-  const propres = [documents, regles].filter((p) => p !== undefined);
+  const propres = [documents, regles, loyers].filter((p) => p !== undefined);
   // Les workflows de son spécialiste (sous-lot W1, workflows.ts), dans sa demande directe, ses routines et leurs reprises ;
   // jamais dans une délégation (sousTache ne le reprend pas). Dans ses droits, comme ses outils et ses applications : les
   // outils de sa liste, ses applications, et seulement des lectures s'il ne fait que lire (lienDe). Dans une routine

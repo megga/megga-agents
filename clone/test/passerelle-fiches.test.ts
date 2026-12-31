@@ -1,9 +1,10 @@
 // Une fiche des règles par pays dans un résultat d'outil (passerelle/src/fiches.ts) : reconnue entière et au caractère près, elle ne
 // compte ni pour la classe, ni pour le contrôle de sortie, et part telle quelle. Tout le reste se juge comme avant : un mot de
-// plus, une fiche dictée dans un message, une donnée du titulaire à côté d'elle.
+// plus, une fiche dictée dans un message, une donnée du titulaire à côté d'elle. Un loyer de référence (commun/loyers.ts) : de même.
 
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { contenuLoyer } from "../commun/loyers";
 import type { Bloc, Connu, Message, RequeteModele } from "../commun/modele";
 import { contenuFiche, LIVREES } from "../commun/regles-pays";
 import { contientA } from "../passerelle/src/classes";
@@ -133,5 +134,40 @@ describe("une fiche dans un résultat d'outil", () => {
     const avant = await generer([texte("Mon divorce passe au tribunal lundi.")]);
     expect(avant.route).toBe("maison");
     expect((await generer([resultat(RENDUE)], [], avant.fil)).route).toBe("maison");
+  });
+});
+
+describe("un loyer de référence dans un résultat d'outil", () => {
+  beforeEach(viderJournaux);
+
+  const PARIS = { commune: "Paris", quartier: "Invalides", location: "vide", pieces: 1, construction: "avant 1946", date_bail: "2026-12-31", surface: 20 };
+  const GRENOBLE = { ...PARIS, commune: "Meylan", date_bail: "2027-01-01" };
+  const parti = async () => (await partis()).find((b) => b.type === "tool_result")!.content;
+
+  it("reconnu : la tâche reste dehors, et il part au caractère près, avec le montant, le secteur, l'arrêté et l'adresse", async () => {
+    // Le numéro de l'arrêté de Grenoble a la forme d'un numéro de carte : de classe A dans tout autre texte.
+    expect(contientA(contenuLoyer(GRENOBLE), true)).toBe(true);
+    for (const e of [PARIS, GRENOBLE, { ...PARIS, commune: "Grenoble" }, { commune: "Saint-Denis" }, { commune: "Marseille" }, {}]) {
+      const contenu = contenuLoyer(e);
+      const r = await generer([resultat(neutraliserMegga(contenu))]);
+      expect([r.route, r.motif], contenu).toEqual(["exterieur", undefined]);
+      expect(await parti()).toBe(contenu);
+    }
+  });
+
+  it("la ville masquée dans un message le reste, et le résultat ne garde pas la tâche chez MEGGA", async () => {
+    const contenu = contenuLoyer(PARIS);
+    const r = await generer([texte("Quel loyer pour un studio à Paris, quartier Invalides ?"), resultat(contenu)]);
+    expect(r.route).toBe("exterieur");
+    expect(await parti()).toBe(contenu);
+    expect(JSON.stringify((await partis()).filter((b) => b.type === "text"))).not.toContain("Paris");
+  });
+
+  it("un montant ou un fait changé, un mot de plus : jugé comme tout texte", async () => {
+    const vrai = contenuLoyer(GRENOBLE);
+    for (const faux of [`${vrai} `, vrai.replace('"surface":20', '"surface":21'), JSON.stringify({ ...JSON.parse(vrai), note: "x" })]) {
+      expect(faux).not.toBe(vrai);
+      expect((await generer([resultat(faux)])).route, faux.slice(-60)).toBe("maison");
+    }
   });
 });

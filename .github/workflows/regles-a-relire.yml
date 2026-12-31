@@ -1,7 +1,7 @@
 name: règles à relire
 
-# Les règles par pays (atelier/gabarits/catalogue/_regles) à relire dans les deux semaines : la loi a pu changer depuis.
-# L'échec prévient MEGGA, son journal nomme les fiches. À part de tests.yml, dont aucun essai ne dépend de la date du jour.
+# Les règles par pays et les arrêtés des loyers (atelier/gabarits/catalogue/_regles et _loyers) à relire dans les deux semaines : la
+# loi a pu changer depuis. L'échec prévient MEGGA, son journal les nomme. À part de tests.yml, dont aucun essai ne dépend de la date du jour.
 on:
   # 05:37 UTC le lundi ; pas à l'heure pile, où GitHub retarde les tâches planifiées.
   schedule:
@@ -22,3 +22,6 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - run: uv venv --python 3.12 && uv pip install -e .
       - run: .venv/bin/python -m noyau.regles --a-relire
+      # Même si des règles sont à relire : les deux listes sortent.
+      - if: ${{ !cancelled() }}
+        run: .venv/bin/python -m noyau.loyers --a-relire

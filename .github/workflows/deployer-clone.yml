@@ -33,7 +33,7 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  # Les spécialistes et les règles par pays que le clone embarque suivent le catalogue (_familles.yaml, _regles) : un export
+  # Les spécialistes, les règles par pays et les loyers que le clone embarque suivent le catalogue (_familles.yaml, _regles, _loyers) : un export
   # oublié partirait en ligne.
   specialistes:
     if: ${{ github.event.inputs.confirmation == 'Fusionne et déploie' && github.ref == 'refs/heads/main' }}
@@ -55,6 +55,11 @@ jobs:
           .venv/bin/python -m noyau.regles > "$RUNNER_TEMP/regles.json"
           cmp "$RUNNER_TEMP/regles.json" clone/commun/regles.json \
             || { echo "::error::clone/commun/regles.json ne suit plus les fiches de catalogue/_regles. Le régénérer : python -m noyau.regles > clone/commun/regles.json"; exit 1; }
+      - name: clone/commun/loyers.json est à jour
+        run: |
+          .venv/bin/python -m noyau.loyers > "$RUNNER_TEMP/loyers.json"
+          cmp "$RUNNER_TEMP/loyers.json" clone/commun/loyers.json \
+            || { echo "::error::clone/commun/loyers.json ne suit plus catalogue/_loyers. Le régénérer : python -m noyau.loyers > clone/commun/loyers.json"; exit 1; }
 
   # Les gestes face aux outils vivants du fournisseur de connexions (garde-gestes.yml). Sa clé est dans l'environnement
   # « garde » : elle lui est passée par son nom, et elle seule (sans quoi elle arrive vide). Aucun autre secret de ce

@@ -233,7 +233,7 @@ function borneSortie(demande: unknown, route: number): number | undefined {
   return Math.min(route, Math.max(SORTIE_PLANCHER, n));
 }
 
-/** Les textes des messages, sans les fiches de MEGGA que rend lire_regle (fiches.ts). */
+/** Les textes des messages, sans ce que rendent lire_regle et loyer_reference, des textes de MEGGA (fiches.ts). */
 const textes = (m: Message[]) =>
   m.flatMap((x) => x.blocs.filter((b) => b.type !== "resultat" || !estFiche(b.contenu)).map((b) => (b.type === "texte" ? b.texte : b.type === "resultat" ? b.contenu : JSON.stringify(b.entree))));
 

@@ -1,0 +1,194 @@
+# Les arrêtés qui fixent les loyers de référence, un par territoire encadré, et le secteur de chaque commune. Les montants sont
+# dans montants.csv, les quartiers de Paris dans quartiers-paris.csv. noyau/loyers.py contrôle l'accord des trois.
+#
+#   au       la fin écrite ; absente si l'arrêté n'en écrit pas
+#   relire   le jour où un nouvel arrêté est attendu, un jour après la fin écrite au plus
+#   carte    l'adresse qui donne le secteur d'un logement ; absente, c'est celle de la source
+#   communes le secteur de chaque commune, ou la liste de ceux qu'une carte départage
+#   en_partie les communes encadrées sur une partie seulement
+#   notes    ce qu'il faut savoir pour trouver le secteur dans une commune
+#   reserve  ce qui reste à vérifier pour un bail signé après une date
+
+- nom: Paris
+  arrete: IDF-2026-06-12-00003
+  source:
+    titre: "Arrêté IDF-2026-06-12-00003 (Paris)"
+    adresse: https://www.drihl.ile-de-france.developpement-durable.gouv.fr/encadrement-des-loyers-a-paris-a291.html
+    version: "arrêté du 12.06.2026, prolongé par celui du 23.11.2026"
+  du: 2026-07-01
+  lue: 2026-12-31
+  relire: 2027-07-01
+  communes:
+    Paris: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+
+- nom: Plaine Commune
+  arrete: IDF-2026-04-28-00033
+  source:
+    titre: "Arrêté IDF-2026-04-28-00033 (Plaine Commune)"
+    adresse: https://www.drihl.ile-de-france.developpement-durable.gouv.fr/IMG/pdf/arrete_pco-2.pdf
+    version: "arrêté du 28.04.2026, prolongé par celui du 23.11.2026"
+  du: 2026-06-01
+  lue: 2026-12-31
+  relire: 2027-06-01
+  communes:
+    Aubervilliers: "314"
+    Épinay-sur-Seine: "315"
+    L'Île-Saint-Denis: "312"
+    La Courneuve: "316"
+    Pierrefitte-sur-Seine: "317"
+    Saint-Denis: ["311", "312", "317"]
+    Saint-Ouen-sur-Seine: "310"
+    Stains: "318"
+    Villetaneuse: "316"
+  notes:
+    Saint-Denis: "Le secteur 317 est l'ancienne commune de Pierrefitte-sur-Seine, aujourd'hui commune déléguée de Saint-Denis. Le reste de Saint-Denis est en 311 ou en 312, selon la carte de l'arrêté."
+
+- nom: Est Ensemble
+  arrete: IDF-2026-04-28-00032
+  source:
+    titre: "Arrêté IDF-2026-04-28-00032 (Est Ensemble)"
+    adresse: https://www.drihl.ile-de-france.developpement-durable.gouv.fr/IMG/pdf/arrete_ee-2.pdf
+    version: "arrêté du 28.04.2026, prolongé par celui du 23.11.2026"
+  du: 2026-06-01
+  lue: 2026-12-31
+  relire: 2027-06-01
+  communes:
+    Bagnolet: "308"
+    Bobigny: "315"
+    Bondy: "318"
+    Le Pré-Saint-Gervais: "308"
+    Les Lilas: "307"
+    Montreuil: ["307", "308"]
+    Noisy-le-Sec: "311"
+    Pantin: "308"
+    Romainville: "313"
+
+- nom: Lille, Hellemmes et Lomme
+  arrete: arrêté du 10.02.2026
+  source:
+    titre: "Arrêté du 10 février 2026 (Lille, Hellemmes et Lomme)"
+    adresse: https://www.lille.fr/Vivre-a-Lille/Mon-logement/L-encadrement-des-loyers
+    version: "arrêté du 10.02.2026, prolongé par celui du 23.11.2026"
+  du: 2026-04-01
+  au: 2027-03-31
+  lue: 2026-12-31
+  relire: 2027-04-01
+  carte: https://encadrement-loyers.lille.fr/
+  communes:
+    Lille: ["1", "2", "3", "4", "5"]
+    Hellemmes: ["1", "2", "3", "4", "5"]
+    Lomme: ["1", "2", "3", "4", "5"]
+
+- nom: Lyon et Villeurbanne
+  arrete: DDT-69-2026-10-23-00004
+  source:
+    titre: "Arrêté DDT-69-2026-10-23-00004 (Lyon et Villeurbanne)"
+    adresse: https://www.rhone.gouv.fr/Actions-de-l-Etat/Amenagement-du-territoire-urbanisme-construction-logement/Logement/Encadrement-des-loyers
+    version: "arrêté du 23.10.2026, prolongé par celui du 23.11.2026"
+  du: 2026-11-01
+  au: 2027-10-31
+  lue: 2026-12-31
+  relire: 2027-11-01
+  communes:
+    Lyon: ["1", "2", "3", "4", "5"]
+    Villeurbanne: ["1", "2", "3", "4", "5"]
+
+- nom: Montpellier
+  arrete: DDTM34-2026-06-17135
+  source:
+    titre: "Arrêté DDTM34-2026-06-17135 (Montpellier)"
+    adresse: https://www.montpellier.fr/vie-quotidienne/vivre-ici/se-loger/lencadrement-des-loyers
+    version: "arrêté du 09.06.2026"
+  du: 2026-07-01
+  au: 2027-06-30
+  lue: 2026-12-31
+  relire: 2027-07-01
+  carte: https://eservices.montpellier3m.fr/habitat/encadrement-des-loyers/
+  reserve:
+    apres: 2026-11-23
+    texte: "Bail signé après le 23.11.2026 : l'arrêté lu s'arrête à cette date. Sa prolongation jusqu'au 30.06.2027 n'est connue que par service-public.fr (F36437), l'équipe la vérifie."
+  communes:
+    Montpellier: ["1", "2", "3", "4", "5"]
+
+- nom: Bordeaux
+  arrete: 33-2026-07-06-00004
+  source:
+    titre: "Arrêté 33-2026-07-06-00004 (Bordeaux)"
+    adresse: https://www.bordeaux-metropole.fr/a-votre-service/services-aux-particuliers/logement-urbanisme/je-suis-locataire/mes-droits-en-tant
+    version: "arrêté du 06.07.2026, prolongé par celui du 24.11.2026"
+  du: 2026-07-15
+  au: 2027-07-14
+  lue: 2026-12-31
+  relire: 2027-07-15
+  carte: https://simulateur-loyer.bordeaux-metropole.fr/
+  communes:
+    Bordeaux: ["1", "2", "3", "4"]
+
+- nom: Pays basque
+  arrete: 64-2026-11-24-00008
+  source:
+    titre: "Arrêté 64-2026-11-24-00008 (Pays basque)"
+    adresse: https://www.communaute-paysbasque.fr/logement-et-urbanisme/lencadrement-des-loyers
+    version: "arrêté du 24.11.2026"
+  du: 2026-11-25
+  lue: 2026-12-31
+  relire: 2027-11-25
+  communes:
+    Ahetze: "2"
+    Anglet: ["1", "2"]
+    Arbonne: "2"
+    Arcangues: "1"
+    Ascain: "2"
+    Bassussarry: "2"
+    Bayonne: ["1", "2", "3"]
+    Biarritz: "1"
+    Bidart: "1"
+    Biriatou: "3"
+    Boucau: "3"
+    Ciboure: ["1", "2"]
+    Guéthary: "1"
+    Hendaye: "3"
+    Jatxou: "3"
+    Lahonce: "3"
+    Larressore: "3"
+    Mouguerre: "3"
+    Saint-Jean-de-Luz: "1"
+    Saint-Pierre-d'Irube: "3"
+    Urcuit: "3"
+    Urrugne: "2"
+    Ustaritz: "3"
+    Villefranque: "3"
+
+- nom: Grenoble-Alpes Métropole
+  arrete: 38-2026-11-24-00026
+  source:
+    titre: "Arrêté 38-2026-11-24-00026 (Grenoble-Alpes Métropole)"
+    adresse: https://www.isere.gouv.fr/Actions-de-l-Etat/Amenagement-du-territoire-construction-logement-et-associations-de-proprietaires/Construction-logement/Logement/Encadrement-des-loyers/Application-de-l-encadrement-des-loyers-2027
+    version: "arrêté du 24.11.2026"
+  du: 2027-01-01
+  lue: 2026-12-31
+  relire: 2028-01-01
+  carte: https://www.grenoblealpesmetropole.fr/loyers
+  communes:
+    Grenoble: ["1", "2"]
+    Bresson: "A"
+    Claix: "A"
+    Domène: "A"
+    Échirolles: "A"
+    Eybens: "A"
+    Fontaine: "A"
+    Gières: "A"
+    La Tronche: "A"
+    Le Fontanil-Cornillon: "A"
+    Le Pont-de-Claix: "A"
+    Meylan: "A"
+    Murianette: "A"
+    Poisat: "A"
+    Saint-Égrève: "A"
+    Saint-Martin-d'Hères: "A"
+    Sassenage: "A"
+    Seyssinet-Pariset: "A"
+    Seyssins: "A"
+    Varces-Allières-et-Risset: "A"
+    Venon: "A"
+  en_partie: [Grenoble, Échirolles, Fontaine, Le Pont-de-Claix, Saint-Égrève, Saint-Martin-d'Hères, Sassenage, Seyssinet-Pariset]

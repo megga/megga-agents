@@ -3,6 +3,7 @@
 // la tâche en classe A. Le résultat entier doit être celui d'une fiche, au caractère près ; un mot de plus, et il se juge comme
 // tout texte. Qui le recopie n'y gagne rien : il n'a écrit que notre fiche.
 
+import { estLoyer } from "../../commun/loyers";
 import { contenuFiche, LIVREES } from "../../commun/regles-pays";
 import { neutraliserJetons } from "./pseudonymes";
 
@@ -10,4 +11,6 @@ import { neutraliserJetons } from "./pseudonymes";
 // noyau/regles.py la refuse déjà.
 const CONNUES = new Set(LIVREES.flatMap((f) => [contenuFiche(f, false), contenuFiche(f, true)]).filter((c) => neutraliserJetons(c) === c));
 
-export const estFiche = (contenu: unknown): boolean => typeof contenu === "string" && CONNUES.has(contenu);
+// Un résultat de loyer_reference (commun/loyers.ts) est de MEGGA aussi : son calcul est refait et comparé au caractère près. Sans
+// cela, le numéro d'un arrêté y passe pour un téléphone ou une carte, et l'adresse officielle devient un jeton.
+export const estFiche = (contenu: unknown): boolean => typeof contenu === "string" && (CONNUES.has(contenu) || estLoyer(contenu));
