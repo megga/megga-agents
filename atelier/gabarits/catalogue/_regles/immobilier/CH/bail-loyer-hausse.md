@@ -21,7 +21,7 @@ sources:
 - Le bailleur peut augmenter le loyer pour le prochain terme de résiliation. (CO, art. 269d, al. 1.)
 - L'avis utilise la formule agréée par le canton, donne les motifs, et parvient au locataire dix jours au moins avant le début du délai de résiliation. (CO, art. 269d, al. 1.)
 - La hausse est nulle sans formule officielle, sans motifs, ou si elle est assortie d'une résiliation ou d'une menace de résiliation. (CO, art. 269d, al. 2.)
-- La formule donne l'ancien et le nouveau loyer, l'ancien et le nouvel état des charges, la date d'entrée en vigueur et le montant de chaque motif. (OBLF, art. 19, al. 1.)
+- La formule donne l'ancien et le nouveau loyer, l'ancien et le nouvel état des charges, la date d'entrée en vigueur et le montant de chaque motif. (OBLF, art. 19, al. 1.) Elle dit aussi comment contester et liste les autorités de conciliation. Si le motif est dans une lettre jointe, la formule y renvoie expressément. (OBLF, art. 19, al. 1 et 1 bis.)
 - Les mêmes règles valent pour une baisse de prestations ou de nouveaux frais accessoires. (CO, art. 269d, al. 3.)
 - Le locataire peut contester dans les 30 jours qui suivent l'avis. (CO, art. 270b, al. 1.)
 
@@ -32,12 +32,14 @@ sources:
 
 ### Les autres motifs
 
+- Les loyers usuels de la localité ou du quartier. (CO, art. 269a, let. a.)
+- La hausse des coûts : taxes, impôts sur les immeubles, rentes de superficie, primes d'assurance, frais d'entretien. (OBLF, art. 12, al. 1.)
 - Le renchérissement : 40 % au plus de la hausse de l'indice suisse des prix à la consommation. (OBLF, art. 16.)
-- Les travaux à plus-value et les améliorations énergétiques, seulement une fois les travaux achevés et avec les pièces justificatives. Les aides reçues sont déduites. (OBLF, art. 14, al. 3 bis et 5.)
+- Les travaux à plus-value et les améliorations énergétiques, seulement une fois les travaux achevés et avec les pièces justificatives. Pour des travaux d'envergure, des hausses par étapes sont admises, en proportion des paiements déjà faits. (OBLF, art. 14, al. 5.) Seule compte la part qui dépasse le maintien ou la remise en état, et les aides reçues sont déduites. (OBLF, art. 14, al. 3 et 3 bis.) D'importantes réparations comptent en règle générale pour 50 à 70 % de leur coût. (OBLF, art. 14, al. 1.)
 
 ### La baisse demandée par le locataire
 
-Il écrit au bailleur, qui a 30 jours pour répondre. Sans accord complet, il a 30 jours pour saisir l'autorité de conciliation. (CO, art. 270a.)
+Il demande la baisse pour le prochain terme de résiliation, si la base de calcul a nettement changé. Il écrit au bailleur, qui a 30 jours pour répondre. Sans accord complet, il a 30 jours pour saisir l'autorité de conciliation. (CO, art. 270a.)
 
 ## Ce que l'agent doit faire
 
@@ -49,12 +51,13 @@ Il écrit au bailleur, qui a 30 jours pour répondre. Sans accord complet, il a 
 
 ## Ce que l'agent doit refuser ou signaler
 
-- Refuser d'annoncer une hausse par simple lettre ou message.
+- Refuser d'annoncer une hausse par simple lettre ou message, sauf la hausse déjà prévue par un loyer échelonné.
 - Refuser de joindre une menace de résiliation à une hausse.
 - Refuser de citer un taux de référence de mémoire.
 - Signaler une réserve oubliée : une hausse partielle doit indiquer le montant auquel le bailleur renonce. (OBLF, art. 18.)
 
 ## Les cas où la règle change
 
-- Loyer échelonné : la forme écrite suffit pour notifier la hausse prévue. (CO, art. 269d, al. 5.)
-- Loyer indexé : la hausse ne dépasse pas celle de l'indice, et se notifie pour la fin d'un mois avec 30 jours de préavis au moins. (OBLF, art. 17, al. 1 et 3.)
+- Loyer échelonné : la forme écrite suffit pour notifier la hausse prévue. (CO, art. 269d, al. 5.) Chaque hausse s'annonce quatre mois au plus tôt avant son entrée en vigueur. (OBLF, art. 19a.) Le locataire ne peut pas contester le loyer pendant le bail, sauf le loyer initial. (CO, art. 270d.)
+- Loyer indexé : la hausse ne dépasse pas celle de l'indice, et se notifie pour la fin d'un mois avec 30 jours de préavis au moins. (OBLF, art. 17, al. 1 et 3.) La formule officielle est nécessaire, et le nouvel indice doit être publié. (OBLF, art. 19, al. 2.) Seule la variation de l'indice se discute, sauf pour le loyer initial. (CO, art. 270c.) La baisse liée au taux de référence ne s'applique donc pas.
+- Logement de luxe de six pièces ou plus, ou logement subventionné à loyer contrôlé : ces règles ne s'appliquent pas, ou presque pas. (OBLF, art. 2.) Transmettre à l'équipe.

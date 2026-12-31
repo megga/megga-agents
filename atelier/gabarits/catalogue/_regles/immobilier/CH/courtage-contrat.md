@@ -28,9 +28,13 @@ Il perd sa commission et le remboursement de ses dépenses s'il agit dans l'int�
 
 Le mandat peut être révoqué ou répudié en tout temps. Celui qui le fait en temps inopportun indemnise l'autre du dommage causé. (CO, art. 404.)
 
+### Le mandat signé après un démarchage
+
+Pour un service à usage personnel ou familial de plus de 100 francs, le client peut révoquer son engagement s'il a été invité à le prendre chez lui, à son travail ou par téléphone. (CO, art. 40a et 40b.) Le délai est de quatorze jours, dès qu'il a accepté et reçu l'information sur ce droit. (CO, art. 40e, al. 2.) Il n'a pas ce droit s'il a demandé expressément les négociations. (CO, art. 40c.) La loi ne nomme pas le courtage : l'équipe tranche.
+
 ### Les cantons
 
-Ils peuvent soumettre les courtiers à des règles propres. (CO, art. 418.) Le Jura le fait : voir `courtage-jura`.
+Ils peuvent soumettre les courtiers à des règles propres. (CO, art. 418.) Le Jura a une ordonnance : voir `courtage-jura`. Aucune règle propre n'a été trouvée à Genève, Vaud, Fribourg, Neuchâtel ni en Valais. Les autres cantons n'ont pas été vérifiés.
 
 ## Ce que l'agent doit faire
 
@@ -42,9 +46,11 @@ Ils peuvent soumettre les courtiers à des règles propres. (CO, art. 418.) Le J
 
 - Refuser de citer un taux de commission légal : le code n'en fixe pas.
 - Refuser d'affirmer qu'un mandat exclusif empêche toute révocation : l'article 404 vaut en tout temps.
+- Signaler un mandat obtenu par démarchage chez le client ou au téléphone, et toute révocation reçue dans les quatorze jours.
 - Signaler toute rémunération des deux côtés, et toute commission réclamée avant la conclusion du contrat.
 
 ## Les cas où la règle change
 
-- Vente annulée ou autorisation refusée : la commission peut être discutée. Transmettre à l'équipe.
+- La vente dépendait d'une condition suspensive, comme une autorisation, et la condition ne s'accomplit pas : la commission n'est pas due. (CO, art. 413, al. 2.)
+- Vente annulée après coup : transmettre à l'équipe.
 - Les règles françaises du mandat (registre, écrit obligatoire, carte professionnelle) ne valent pas pour un bien en Suisse.

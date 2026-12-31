@@ -57,13 +57,15 @@ Chaque canton fixe la forme de l'acte authentique sur son territoire. (CC, titre
 
 ### Le logement de la famille
 
-Un époux ne peut pas vendre le logement de la famille sans le consentement exprès de son conjoint. (CC, art. 169, al. 1.)
+Un époux ne peut pas vendre le logement de la famille, ni restreindre les droits dont il dépend, sans le consentement exprès de son conjoint. (CC, art. 169, al. 1.) Si le conjoint refuse sans motif légitime, l'époux peut saisir le juge. (CC, art. 169, al. 2.)
 
 ### Les droits de préemption
 
-- Les copropriétaires ont un droit de préemption contre un acheteur qui n'est pas copropriétaire. (CC, art. 682, al. 1.)
+- Les copropriétaires ont un droit de préemption contre un acheteur qui n'est pas copropriétaire. (CC, art. 682, al. 1.) Le propriétaire du terrain et le titulaire d'un droit de superficie distinct et permanent en ont un l'un contre l'acheteur de l'autre. (CC, art. 682, al. 2.)
 - En propriété par étages, ce droit n'existe que s'il est prévu par l'acte constitutif ou une convention. Un droit d'opposition des autres copropriétaires peut aussi être prévu. (CC, art. 712c.)
-- Le titulaire d'un droit de préemption l'exerce dans les trois mois dès qu'il connaît la conclusion et le contenu du contrat. (CO, art. 216e.)
+- Le vendeur informe les titulaires de la conclusion et du contenu du contrat. (CC, art. 681a, al. 1 ; CO, art. 216d, al. 1.)
+- Le titulaire a trois mois dès qu'il en a connaissance. (CC, art. 681a, al. 2 ; CO, art. 216e.) Pour un droit prévu par la loi, le délai finit au plus tard deux ans après l'inscription du nouveau propriétaire. (CC, art. 681a, al. 2.)
+- Cette liste n'est pas complète. Les immeubles agricoles suivent en plus le droit foncier rural. (CC, art. 682a ; CO, art. 218.) Des cantons donnent un droit de préemption à l'État ou aux communes, comme Genève en zone de développement et le canton de Vaud : le demander au notaire.
 
 ## Ce que l'agent doit faire
 
@@ -77,7 +79,8 @@ Un époux ne peut pas vendre le logement de la famille sans le consentement expr
 - Refuser de présenter une offre, une réservation ou un échange de messages comme une vente conclue.
 - Refuser de rédiger une promesse de vente à signer sans notaire.
 - Refuser d'annoncer une remise de propriété à la date de signature.
-- Signaler un vendeur marié dont le conjoint n'a pas donné son accord.
+- Signaler un vendeur marié dont le conjoint n'a pas donné son accord à la vente du logement de la famille.
+- Signaler un bien agricole, ou un terrain genevois ou vaudois : un droit de préemption public ou agricole est possible.
 
 ## Les cas où la règle change
 

@@ -29,6 +29,7 @@ Albeuve, Botterens, Broc, Bulle, Cerniat, Charmey, Châtel-Saint-Denis, Châtel-
 - Elle n'est recevable qu'avec le projet d'acte, la promesse ou l'acte définitif, et le motif invoqué. (Loi d'application, art. 16, al. 2.)
 - Personne n'a droit à une unité du contingent. (Loi d'application, art. 16, al. 4.)
 - La Commission demande une avance de frais. L'émolument va de 200 à 3000 francs, et jusqu'à 10 000 francs pour une affaire importante ou difficile. (Loi d'application, art. 23.)
+- Le recours va au Tribunal cantonal. (Loi d'application, art. 3.)
 
 ## Ce que l'agent doit faire
 

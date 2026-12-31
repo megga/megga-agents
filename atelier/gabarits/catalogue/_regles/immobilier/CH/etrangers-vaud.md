@@ -7,7 +7,7 @@ sources:
   - titre: "Vaud, loi d'application de la LFAIE (LVLFAIE), BLV 211.51"
     adresse: https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51?id=bca2e81e-4d59-44c9-bbff-452be83ced15
     version: "état au 01.01.2011"
-  - titre: "Vaud, règlement d'application de la LVLFAIE et liste annexe, BLV 211.51.1"
+  - titre: "Vaud, règlement d'exécution de la LVLFAIE (RLVLFAIE) et liste annexe, BLV 211.51.1"
     adresse: https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51.1?id=96567ddc-4274-4c4b-b845-d49ab915a8f6
     version: "état au 01.12.2021"
   - titre: "Vaud, arrêté sur les restrictions à Chardonne, BLV 211.51.1.1"
@@ -27,7 +27,7 @@ sources:
 
 ### Les deux demandes
 
-Pour un logement de vacances, l'acheteur n'est autorisé que si le vendeur a demandé une autorisation de vendre. Le vendeur l'obtient, dans les limites du contingent, s'il a conclu en la forme authentique une convention avec un acheteur qui remplit les conditions. (LVLFAIE, art. 4.)
+Pour un logement de vacances, un appartement dans un apparthôtel ou un terrain à bâtir destiné à un logement de vacances, l'acheteur n'est autorisé que si le vendeur a demandé une autorisation de vendre. Le vendeur l'obtient, dans les limites du contingent, s'il a conclu en la forme authentique une convention avec un acheteur qui remplit les conditions. Les cas de rigueur sont réservés. (LVLFAIE, art. 4.)
 
 Soixante pour cent au plus du contingent annuel peut être utilisé dans la première moitié de l'année. (LVLFAIE, art. 5, al. 4.)
 
@@ -35,11 +35,11 @@ Soixante pour cent au plus du contingent annuel peut être utilisé dans la prem
 
 - La requête va à la Commission foncière, section II, en six exemplaires. (LVLFAIE, art. 9 ; règlement, art. 5.)
 - Émolument de 100 à 10 000 francs. (LVLFAIE, art. 22.)
-- Recours dans les trente jours, écrit et motivé, en trois exemplaires. (LVLFAIE, art. 14.)
+- Recours dans les trente jours, écrit et motivé, en trois exemplaires, adressé à la Commission foncière, section II, qui le transmet. (LVLFAIE, art. 14.)
 
 ### Les lieux ouverts aux logements de vacances
 
-Aigle, Avenches, Bex (au-dessus de 700 m), Bullet, Chardonne (avec restrictions), Château-d'Oex, Chavannes-près-Renens (quartier Les Cèdres), Chexbres, Corbeyrier, Gryon, L'Abbaye, La Tour-de-Peilz, Lausanne (seulement les appartements dans un apparthôtel), Le Chenit, Le Lieu, Leysin, Montreux, Ollon (Ecovets, Chesières, Villars, Arveyes), Ormont-Dessous, Ormont-Dessus, Puidoux, Rossinière, Rougemont, Saint-Cergue, Sainte-Croix, Vevey (avec restrictions), Veytaux, Villeneuve, Yverdon-les-Bains (secteur du Signal). (Règlement, art. 1 et liste annexe.)
+Aigle, Avenches, Bex (au-dessus de 700 m), Bullet, Chardonne (avec restrictions), Château-d'Oex, Chavannes-près-Renens (quartier Les Cèdres), Chexbres, Corbeyrier, Gryon, L'Abbaye, La Tour-de-Peilz, Lausanne (seulement les appartements dans un apparthôtel), Le Chenit, Le Lieu, Leysin, Montreux, Ollon (Ecovets, Chesières, Villars, Arveyes), Ormont-Dessous, Ormont-Dessus, Puidoux (seulement le secteur du Signal, parcelles 116, 150, 196, 198, 199, 201, 3158, 3229, 3230 et 3251), Rossinière, Rougemont, Saint-Cergue, Sainte-Croix, Vevey (avec restrictions), Veytaux, Villeneuve, Yverdon-les-Bains. (Règlement, art. 1 et liste annexe.)
 
 ## Ce que l'agent doit faire
 

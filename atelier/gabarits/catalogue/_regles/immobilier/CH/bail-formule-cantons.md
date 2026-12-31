@@ -37,7 +37,7 @@ sources:
 
 ## La règle
 
-Le canton du logement compte. État pour 2027, sauf indication.
+Le canton du logement compte. État pour 2027, sauf indication. Hors de ces six cantons, la formule était aussi obligatoire en 2026 à Bâle-Ville, Berne, Lucerne, Zoug et Zurich. (Office fédéral du logement, septembre 2026.)
 
 | Canton | Formule au nouveau bail |
 |---|---|
@@ -62,7 +62,7 @@ Obligatoire dans tout le canton. (Ordonnance, art. 1.) Elle est notifiée au plu
 
 ### Neuchâtel
 
-Obligatoire dans les communes soumises à la loi limitant la vente d'appartements loués. (Arrêté RSN 224.2, art. 2.) En 2026, pour les logements de 2 à 5 pièces : Neuchâtel, Laténa (4 et 5 pièces), Cornaux, Cressier, Le Landeron, Boudry, Cortaillod, Milvignes, Rochefort, La Grande Béroche (3, 4 et 5 pièces), Val-de-Ruz. (Arrêté RSN 846.02, art. 1 et 2.) L'arrêté pour 2027 n'a pas été trouvé le 31.12.2026.
+Obligatoire dans les communes soumises à la loi limitant la vente d'appartements loués. (Arrêté RSN 224.2, art. 2.) En 2026, pour les logements de 2 à 5 pièces : Neuchâtel, Laténa (4 et 5 pièces), Cornaux, Cressier, Le Landeron, Boudry, Cortaillod, Milvignes, Rochefort, La Grande Béroche (3, 4 et 5 pièces), Val-de-Ruz. (Arrêté RSN 846.02, art. 1 et 2.) Les demi-pièces ne comptent pas : un 5 pièces et demie compte pour 5. (Arrêté RSN 846.02, art. 2.) Aucun délai de notification n'a été trouvé dans les textes du canton : remettre la formule avec le bail. L'arrêté pour 2027 n'a pas été trouvé le 31.12.2026.
 
 ### Valais et Jura
 
@@ -78,6 +78,7 @@ En Valais, le Conseil d'État peut imposer la formule en cas de pénurie, mais e
 ## Ce que l'agent doit refuser ou signaler
 
 - Refuser de remettre les clés à Genève ou à Fribourg avant que la formule soit notifiée.
+- Refuser de dire qu'un canton absent du tableau n'impose rien : renvoyer à l'équipe.
 - Refuser d'utiliser la formule d'un canton pour un logement situé dans un autre.
 - Signaler tout nouveau bail neuchâtelois de 2027 : faire vérifier la liste de l'année.
 - Signaler un nouveau bail jurassien ou valaisan : faire confirmer que rien n'a changé.

@@ -34,4 +34,4 @@ Isérables ; Leytron (Ovronnaz, Dugny) ; Martigny-Combe (Ravoire) ; Riddes (La T
 ## Ce que l'agent doit refuser ou signaler
 
 - Refuser de présenter comme logement de vacances, à une personne soumise à autorisation, un bien hors de ces lieux.
-- Signaler une commune qui a fusionné ou un nom absent de la liste, comme Conthey ou Martigny.
+- Signaler une commune qui a fusionné ou un nom absent de la liste, comme Conthey ou Martigny. Verbier est dans la liste sous Bagnes.

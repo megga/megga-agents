@@ -20,14 +20,14 @@ sources:
 - Le seul motif cantonal est l'achat de logements d'utilité publique. (LaLFAIE, art. 2 et 3.) La résidence secondaire et le logement de vacances ne sont pas des motifs d'autorisation à Genève.
 - Le canton n'a pas de contingent pour les logements de vacances. (OAIE, annexe 1.)
 - La résidence principale au domicile légal et effectif reste possible sans autorisation, comme partout. (LFAIE, art. 2, al. 2, let. b.)
-- Celui dont l'assujettissement n'est pas d'emblée exclu demande l'autorisation ou fait constater qu'il n'y est pas soumis. En cas de doute, le registre foncier refuse l'inscription et renvoie l'acheteur devant l'autorité. (LaLFAIE, art. 11.)
-- La requête se dépose en deux exemplaires, sur la formule de l'autorité, avec les pièces. (LaLFAIE, art. 14, al. 1.)
+- Celui dont l'assujettissement n'est pas d'emblée exclu demande l'autorisation ou fait constater qu'il n'y est pas soumis. En cas de doute, le registre foncier refuse l'inscription et renvoie l'acheteur devant l'autorité. (LaLFAIE, art. 11.) La loi fédérale fixe la marche à suivre : inscription suspendue, trente jours pour agir. (LFAIE, art. 18, al. 1.)
+- La requête se dépose en deux exemplaires, sur la formule de l'autorité, avec les pièces. (LaLFAIE, art. 14, al. 1.) L'émolument est de 1,2 ‰ du prix, 500 francs au moins, et la demande n'est examinée qu'une fois l'émolument versé. (LaLFAIE, art. 15, al. 1.)
 - L'autorité est le département désigné par le Conseil d'État. (LaLFAIE, art. 8.) Le recours va à la chambre administrative de la Cour de justice. (LaLFAIE, art. 10.)
 
 ## Ce que l'agent doit faire
 
 - Demander d'abord si le logement sera la résidence principale de l'acheteur et s'il a déjà son domicile légal et effectif à Genève.
-- Si l'acheteur cherche un pied-à-terre ou des vacances, dire que la loi genevoise n'a pas de motif pour cela et passer à l'équipe.
+- Si un acheteur soumis à autorisation cherche un pied-à-terre ou des vacances, dire que la loi genevoise n'a pas de motif pour cela et passer à l'équipe.
 - Lire `etrangers-autorisation` et `etrangers-procedure` pour les règles fédérales.
 
 ## Ce que l'agent doit refuser ou signaler
@@ -38,4 +38,4 @@ sources:
 ## Les cas où la règle change
 
 - Frontalier de l'UE ou de l'AELE : une résidence secondaire dans la région de son lieu de travail ne demande pas d'autorisation. (LFAIE, art. 7, let. j.)
-- Cas de rigueur du vendeur, faute de motif cantonal : voir la LFAIE, art. 8, al. 3. À transmettre à l'équipe.
+- Cas de rigueur du vendeur, faute de motif cantonal : voir `etrangers-logement-vacances`. Il ne vaut pour un logement de vacances que dans un lieu touristique, et la loi genevoise n'en désigne pas. À transmettre à l'équipe.

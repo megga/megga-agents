@@ -7,17 +7,24 @@ sources:
   - titre: "Jura, ordonnance sur le courtage et le commerce d'immeubles, RSJU 943.21"
     adresse: https://rsju.jura.ch/fr/viewdocument.html?idn=20215&id=26356
     version: "ordonnance du 06.12.1978, état au 01.01.2007"
+  - titre: "Jura, loi sur les activités économiques (LAEco), RSJU 930.1"
+    adresse: https://rsju.jura.ch/fr/viewdocument.html?idn=20204&id=35286
+    version: "loi du 26.09.2007, dernière modification au 01.01.2021"
 ---
 
 ## La règle
+
+### Une ordonnance à faire confirmer
+
+L'ordonnance ci-dessous est au recueil officiel du canton. La loi du 26 octobre 1978 sur le commerce, l'artisanat et l'industrie, sur laquelle elle s'appuyait, a été abrogée. (LAEco, art. 46.) La loi actuelle ne nomme pas le courtage d'immeubles parmi les activités soumises à autorisation. (LAEco, art. 6.) Le Département doit dire si l'ordonnance s'applique encore.
 
 ### L'autorisation
 
 - Exercer professionnellement le courtage ou le commerce d'immeubles dans le canton demande une autorisation du Département de l'économie publique. (Ordonnance, art. 1.)
 - Elle est donnée à une personne physique et ne se cède pas. Une société désigne un représentant. (Ordonnance, art. 2.)
-- Il faut un domicile d'affaires ou un établissement dans le canton, un diplôme fédéral ou un brevet jurassien de régisseur et courtier, une caution et une inscription au registre du commerce. (Ordonnance, art. 3.)
+- Il faut être établi ou avoir un domicile d'affaires dans le canton, jouir des droits civils et civiques, avoir bonne réputation, un diplôme fédéral ou un brevet jurassien de régisseur et courtier, une caution et une inscription au registre du commerce. Celui qui fait seulement du commerce d'immeubles est dispensé du diplôme. (Ordonnance, art. 3.)
 - La caution va de 2000 à 10 000 francs. (Ordonnance, art. 7.)
-- L'autorisation est donnée pour quatre ans, et reconduite sur demande. (Ordonnance, art. 11.)
+- L'autorisation est donnée pour quatre ans, et reconduite sur demande. Donnée en cours de période, elle s'arrête à la fin de la période. (Ordonnance, art. 11.)
 - Le Gouvernement peut reconnaître l'autorisation d'un autre canton, en cas de réciprocité. (Ordonnance, art. 1, al. 2.)
 
 ### Le tarif
@@ -32,7 +39,8 @@ L'entremise pour des appartements et des chambres demande aussi une autorisation
 
 ## Ce que l'agent doit faire
 
-- Pour un bien dans le Jura, demander à l'équipe si l'agence a l'autorisation cantonale et le tarif approuvé.
+- Pour un bien dans le Jura, demander à l'équipe de faire confirmer par le Département que l'ordonnance s'applique.
+- Demander à l'équipe si l'agence a l'autorisation cantonale et le tarif approuvé.
 - Faire remettre le tarif au mandant avant l'acceptation du mandat, et en garder la trace.
 - Lire `courtage-contrat` pour les règles fédérales.
 
@@ -40,4 +48,4 @@ L'entremise pour des appartements et des chambres demande aussi une autorisation
 
 - Refuser de citer un montant ou un taux du tarif : il n'est pas dans l'ordonnance.
 - Signaler tout mandat jurassien pris par une agence d'un autre canton sans autorisation reconnue.
-- Signaler que la loi de 1978 sur laquelle l'ordonnance s'appuyait a été abrogée. Le recueil du canton présente toujours l'ordonnance comme en vigueur : faire confirmer par le Département.
+- Refuser d'affirmer que l'autorisation est obligatoire, ou qu'elle ne l'est plus, sans la réponse du Département.

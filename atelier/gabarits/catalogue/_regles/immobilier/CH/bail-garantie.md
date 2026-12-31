@@ -39,15 +39,17 @@ sources:
 
 - Dépôt dans les dix jours, sinon la garantie est rendue avec intérêts. (LGFL, art. 3.)
 - Caisse de consignation de l'État ou banque reconnue, au choix du locataire pour la banque. (LGFL, art. 1.)
-- Cautionnement simple admis seulement à la demande du locataire. (LGFL, art. 1, al. 2.)
+- Cautionnement simple admis seulement à la demande du locataire, qui peut en tout temps revenir au dépôt. (LGFL, art. 1, al. 2.)
+- Garantie débloquée de plein droit si le bailleur n'a pas agi en justice dans l'année qui suit la libération des locaux. (LGFL, art. 5.)
 - Amende en cas d'infraction. (LGFL, art. 9.)
 
 ### Vaud
 
-- Dépôt dans les dix jours sur un livret au nom du locataire. (LGBL, art. 1, al. 1.)
-- Pour un logement, seul le cautionnement simple est admis, à la demande expresse du locataire. (LGBL, art. 1, al. 4.)
+- Dépôt dans les dix jours sur un livret au nom du locataire, dans une banque qui a son siège ou une agence dans le canton, ou un autre établissement autorisé. (LGBL, art. 1, al. 1.)
+- Pour un logement, seul le cautionnement simple est admis, à la demande expresse du locataire, qui peut en tout temps le remplacer par un dépôt. (LGBL, art. 1, al. 4.)
+- Garantie débloquée de plein droit si le bailleur n'a pas agi en justice dans l'année qui suit la libération des locaux. (LGBL, art. 3, al. 3.)
 - Trois mois de loyer net au plus. La preuve de la garantie est donnée dans les trente jours après la signature, et au plus tard à l'entrée. (RULV, art. 2.)
-- Amende jusqu'à 2000 francs. (LGBL, art. 5.)
+- Amende jusqu'à 2000 francs, sans plafond en cas de cupidité. (LGBL, art. 5.)
 
 ### Fribourg
 

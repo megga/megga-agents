@@ -34,6 +34,7 @@ Le canton doit avoir prévu le motif dans sa loi. L'acheteur est une personne ph
 - Garder l'usage pour lequel l'achat a été autorisé. (OAIE, art. 11, al. 2, let. a.)
 - Résidence secondaire : revendre dans les deux ans si elle ne sert plus comme telle. (OAIE, art. 11, al. 2, let. e.)
 - Logement de vacances : interdiction de le louer à l'année. (OAIE, art. 11, al. 2, let. f.)
+- Apparthôtel : obligation de mettre l'appartement à la disposition de l'hôtelier pour l'exploitation hôtelière. (OAIE, art. 11, al. 2, let. g.)
 
 ### Les contingents annuels de logements de vacances
 
@@ -63,6 +64,6 @@ Le canton doit avoir prévu le motif dans sa loi. L'acheteur est une personne ph
 ## Les cas où la règle change
 
 - La revente entre personnes à l'étranger ne compte pas dans le contingent si le vendeur avait déjà été autorisé à acheter ce logement de vacances. (LFAIE, art. 9, al. 4, let. a.)
-- Cas de rigueur : le vendeur en détresse imprévisible peut vendre à une personne à l'étranger hors contingent. (LFAIE, art. 8, al. 3, et art. 9, al. 4, let. b.)
-- Les communes peuvent être plus sévères. (LFAIE, art. 13.)
+- Cas de rigueur : un vendeur personne physique, dans une détresse imprévisible que seule cette vente peut écarter, peut vendre hors contingent à une personne physique à l'étranger qui n'a pas de motif, faute de règle cantonale ou à cause d'un blocage local. (LFAIE, art. 8, al. 3, et art. 9, al. 4, let. b.) Il prouve qu'il a offert le logement sans succès, au prix de revient, à des personnes non soumises à autorisation. Un logement de vacances reste limité aux lieux touristiques. (OAIE, art. 4.)
+- Les cantons et les communes peuvent être plus sévères. (LFAIE, art. 13.)
 - Construire ou transformer : voir aussi `residences-secondaires`.
