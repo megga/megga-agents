@@ -92,10 +92,9 @@ def consigne(cas: dict, m: dict) -> str:
             "Where it calls for software or actions you do not have, you keep to your tools. The rules that follow the role always come before it.",
             f"<role>\n{m['gabarit']}\n</role>", constante("identite.ts", "SAVOIR"), constante("identite.ts", "ECRITURE"), constante("identite.ts", "SOCLE"),
             f"Task data, read by your tools:\n{contexte}" if contexte else ""]).strip()
-    # Une rédaction : le gabarit n'encadre le message que si le spécialiste a un garde-fou (consigneRedaction).
+    # Une rédaction lancée par l'agent : son gabarit entier, encadré (consigneRedaction). Les métiers des workflows joués ici
+    # n'ajoutent aucun garde-fou.
     fin = langue_et_balises(LANGUES[cas["langue"]])
-    if not m["gardes"]:
-        return f"{constante('workflows.ts', 'CONSIGNE_REDACTION')} {fin}"
     return f"{constante('workflows.ts', 'CADRE_REDACTION')}\n<role>\n{m['gabarit']}\n</role>\n{constante('workflows.ts', 'FIN_REDACTION')} {fin}"
 
 
@@ -104,7 +103,7 @@ def demande(cas: dict) -> list[dict]:
     if cas["lecture"] != "redaction":
         return cas["messages"]
     e = cas["etape"]
-    w = next(x for x in json.loads((WORKFLOWS / e["fichier"]).read_text(encoding="utf-8")) if x["nom"] == e["workflow"])
+    w = next(x for x in json.loads((WORKFLOWS / e["fichier"]).read_text(encoding="utf-8"))["workflows"] if x["nom"] == e["workflow"])
     pas = next(x for x in w["workflow"]["graph"] if x["id"] == e["id"])
     t = json.loads(pas["mapConfig"])["prompt"]["template"]
     return [{"role": "user", "content": re.sub(r"\$\{([^}]+)\}", lambda v: e["donnees"][v.group(1)], t)}]
