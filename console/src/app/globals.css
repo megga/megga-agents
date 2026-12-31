@@ -692,6 +692,7 @@
   --c-ambre: #b26a00;
   --c-avis: #d97a0b;
   --c-voile: rgba(1, 7, 20, 0.36);
+  --c-voile-fiche: rgba(1, 7, 20, 0.48);
   --c-ombre: rgba(0, 0, 0, 0.14);
   --c-ombre-2: rgba(0, 0, 0, 0.12);
   /* Les bulles : la base où se mêle la couleur de qui parle, à cette part ; la vôtre, neutre, et le document posé dedans. */
@@ -803,6 +804,7 @@
   --c-ambre: #ffb224;
   --c-avis: #f2a33a;
   --c-voile: rgba(8, 9, 11, 0.56);
+  --c-voile-fiche: rgba(8, 9, 11, 0.68);
   --c-ombre: rgba(0, 0, 0, 0.5);
   --c-ombre-2: rgba(0, 0, 0, 0.45);
   --c-bulle-base: #121416;
@@ -862,6 +864,7 @@
     --c-ambre: #ffb224;
     --c-avis: #f2a33a;
     --c-voile: rgba(8, 9, 11, 0.56);
+    --c-voile-fiche: rgba(8, 9, 11, 0.68);
     --c-ombre: rgba(0, 0, 0, 0.5);
     --c-ombre-2: rgba(0, 0, 0, 0.45);
     --c-bulle-base: #121416;
@@ -1040,6 +1043,11 @@
  * naît de la pastille, s'élargit puis descend, et revient par le chemin inverse) et la fenêtre « Nouvel agent » (Nouveau,
  * .nv-*). Préfixées ag- et nv-, dans la coquille du logiciel seulement. Aucun liseré, aucun point d'état.
  */
+/* Son voile, sur tout le logiciel, les deux barres comprises : sous la fiche et sous l'en-tête du clone (fil.tsx, z 7), sans flou ni animation. */
+.logiciel-clone .ag-voile {
+  position: fixed; inset: 0; z-index: 5; border: 0; padding: 0; background: var(--c-voile-fiche); cursor: default;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+}
 .logiciel-clone .ag-zone {
   position: absolute; z-index: 6; left: 50%; top: var(--by, 12px); bottom: 100px; width: min(440px, calc(100% - 32px));
   transform: translateX(-50%); display: flex; flex-direction: column; pointer-events: none; filter: drop-shadow(0 18px 36px var(--c-ombre-2));

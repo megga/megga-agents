@@ -6,10 +6,10 @@ import { type AgentVu, COULEURS, couleurDe, specialiteDe } from "@/lib/clone-age
 import { MASCOTTES } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
+import { rebrousser, useGardeFiche } from "./garde-fiche";
 import { usePastilleConv } from "./pastille-conv";
 import { visageMascotte } from "./mascotte";
 import { SavoirFaire } from "./savoir-faire";
-import { rebrousser, useToucherACote } from "./toucher-a-cote";
 import { LigneVoix } from "./voix-agent";
 
 // La fiche d'un agent (toile « Logiciel du clone », Main, .fiche ; décisions de Julien du 03.12.2026) : elle naît de la
@@ -88,6 +88,7 @@ export function FicheAgent() {
 function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { agent: AgentVu; depart: { bw: number; bh: number; by: number }; fermer: () => void; pastilleEnTete: boolean; /** Ouverte sur son nom à changer. */ renommer: boolean }) {
   const { modifier, supprimer, versions } = useAgents();
   const [sort, setSort] = useState(false);
+  const [voile, setVoile] = useState(true);
   const [panneau, setPanneau] = useState<Panneau>(surNom ? "nom" : "");
   const [nom, setNom] = useState(agent.prenom);
   const [souci, setSouci] = useState<string | null>(null);
@@ -118,11 +119,14 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
   const fermerDoux = () => {
     if (enSortie.current) return;
     enSortie.current = true;
+    setVoile(false);
     const retour = rebrousser(fiche.current);
     if (retour === null) setSort(true);
     fin.current = setTimeout(fermer, retour ?? 430);
   };
-  useToucherACote(fiche, enSortie, fermerDoux);
+  // Le nom du clone est écrit par la pastille de l'en-tête, posée sur sa fiche.
+  const sousEnTete = agent.premier && pastilleEnTete;
+  useGardeFiche(fiche, voile, sousEnTete, enSortie, fermerDoux);
   const basculer = (p: Panneau) => {
     setSouci(null);
     setPanneau((x) => (x === p ? "" : p));
@@ -150,7 +154,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
   // qui n'a pas de spécialité (`specialiteDe` rend "" pour lui) et que la pastille nomme ainsi.
   const sous = agent.premier ? TC.votreClone : specialiteDe(agent);
 
-  return (
+  const carte = (
     <div className="ag-zone" style={{ "--bw": `${depart.bw}px`, "--bh": `${depart.bh}px`, "--by": `${depart.by}px` } as React.CSSProperties}>
       <aside
         ref={fiche}
@@ -171,7 +175,7 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
           agent, dont la pastille reste sous la fiche (fil.tsx, EnTeteAgent), et pour le clone sur un autre écran, car la
           fiche ne se referme pas quand on change d'écran et qu'aucune pastille ne l'y attend.
         */}
-        {!(agent.premier && pastilleEnTete) && (
+        {!sousEnTete && (
           <div className="ag-qui">
             <span>
               <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
@@ -351,5 +355,26 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
         />
       )}
     </div>
+  );
+  return (
+    <>
+      {/* Le voile (la toile, .c-voile.v-fiche) : un toucher à côté de la fiche la referme, et rien d'autre. Il garde le focus où il
+          est. L'appui long et le clic droit la referment aussi, sans le menu de l'appareil. */}
+      {voile && (
+        <button
+          type="button"
+          className="ag-voile"
+          tabIndex={-1}
+          aria-hidden
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={fermerDoux}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            fermerDoux();
+          }}
+        />
+      )}
+      {carte}
+    </>
   );
 }

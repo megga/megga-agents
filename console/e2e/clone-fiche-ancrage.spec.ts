@@ -49,6 +49,12 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   await page.getByRole("button", { name: "Passer" }).click();
   await passerPremiersPas(page, APP, "Je suis graphiste.");
   await expect(page).toHaveURL(`${APP}/clone`);
+  // Le Journal d'abord, pour que le retour du navigateur y mène, plus bas.
+  const barre = page.getByRole("navigation", { name: "Vos agents", exact: true });
+  await barre.getByRole("link", { name: "Journal", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Journal" })).toBeVisible();
+  await barre.getByRole("link", { name: "Votre clone" }).click();
+  await expect(page).toHaveURL(`${APP}/clone`);
 
   const pastille = page.locator("header button[aria-expanded]");
   const nomDuClone = ((await pastille.innerText()).split("\n")[0] || "").trim();
@@ -110,10 +116,10 @@ test("la pastille reste dans la bande de la fiche quand le bandeau paraît", asy
   expect(apres.ecart).toBeGreaterThanOrEqual(0);
   expect(apres.ecart).toBeLessThan(apres.bandeReservee);
 
-  // Au clavier, un lien de la barre change d'écran sans refermer la fiche (un clic la referme, clone-fiche-a-cote.spec.ts), et
-  // le Journal n'a pas de pastille : la fiche doit alors écrire son nom elle-même, sinon la bande qu'elle réserve en haut reste
-  // vide et la carte n'est plus nommée.
-  await page.getByRole("link", { name: "Journal", exact: true }).first().press("Enter");
+  // Le retour du navigateur change d'écran sans refermer la fiche (la barre, elle, est inerte derrière, clone-fiche-a-cote.spec.ts),
+  // et le Journal n'a pas de pastille : la fiche doit alors écrire son nom elle-même, sinon la bande qu'elle réserve en haut
+  // reste vide et la carte n'est plus nommée.
+  await page.goBack();
   await expect(page).toHaveURL(`${APP}/clone/journal`);
   // L'adresse change avant l'écran : on attend son titre, sinon on mesure encore la conversation.
   await expect(page.getByRole("heading", { level: 1, name: "Journal" })).toBeVisible();
