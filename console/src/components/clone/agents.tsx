@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { type AgentVu, type ChoixVoix, COULEUR_CLONE, couleurDe, type ListeVoix, PREMIER, voixDe } from "@/lib/clone-agents";
 import { type EtatPause, estEtatPause } from "@/lib/clone-pause";
 import type { Mascotte } from "@/lib/clone-premiers-pas";
-import { avecVoixVoulues, remplace } from "@/lib/clone-voix";
+import { avecVoixVoulues, remplace, voixReglee } from "@/lib/clone-voix";
 import { TC } from "@/lib/textes-clone";
 import { enteteCompte, useCompteOnglet } from "./compte-onglet";
 import { cleSaisie, cleTransmis, oublierBrouillonsPartis } from "./etats";
@@ -119,6 +119,7 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
   // Une relecture partie plus tôt, arrivée après une plus récente, ne ramène pas une liste dépassée.
   const demandee = useRef(0);
   const appliquee = useRef(0);
+  const enVol = useRef(0);
   const oublierPartis = useCallback(
     (presents: readonly number[]) => {
       if (!compte) return;
@@ -145,8 +146,10 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
   const relire = useCallback(async () => {
     void lireEtatClone();
     const n = ++demandee.current;
+    enVol.current++;
     const r = await fetch("/api/clone/agents", { cache: "no-store", headers: enteteCompte() }).catch(() => null);
     const l = r?.ok ? ((await r.json().catch(() => null)) as AgentVu[] | null) : null;
+    enVol.current--;
     if (Array.isArray(l) && n > appliquee.current) {
       appliquee.current = n;
       setAgents(l);
@@ -180,8 +183,8 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
     const avant = voixEnRoute.current.get(id);
     return avant ? avant.then(faire) : faire();
   }, []);
-  // La dernière voix que la porte a rendue pour chaque agent : une modification partie avant elle peut porter l'ancienne.
-  const voixRendues = useRef(new Map<number, AgentVu["voix"]>());
+  // Les réglages rendus par la porte, dans l'ordre : une modification partie avant l'un d'eux peut ne pas le porter.
+  const voixRendues = useRef<{ id: number; choix: ChoixVoix; rendue: AgentVu["voix"] }[]>([]);
 
   const [listeVoix, setListeVoix] = useState<ListeVoix | null>(null);
   const lectureVoix = useRef<Promise<boolean> | null>(null);
@@ -220,9 +223,11 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         if (r.statut === 200 && r.corps.id === id) {
           // La voix seule : pendant sa route, l'image ou le prénom ont pu changer, ou l'agent être supprimé.
           const { voix: rendue } = r.corps as unknown as AgentVu;
-          voixRendues.current.set(id, rendue);
+          voixRendues.current.push({ id, choix: voix, rendue });
           appliquee.current = ++demandee.current;
-          setAgents((l) => l?.map((x) => (x.id === id ? { ...x, voix: rendue } : x)) ?? l);
+          setAgents((l) => l?.map((x) => (x.id === id ? { ...x, voix: voixReglee(x.voix, voix, rendue) } : x)) ?? l);
+          // Une relecture en vol vient d'être dépassée.
+          if (enVol.current) void relire();
           return { ok: true };
         }
         void relire();
@@ -288,9 +293,9 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
         return { ok: true, agent: a };
       },
       modifier: async (id, corps) => {
-        let avant: AgentVu["voix"] | undefined;
+        let depart = 0;
         const r = await apresLaVoix(id, () => {
-          avant = voixRendues.current.get(id);
+          depart = voixRendues.current.length;
           return envoyer(`/api/clone/agents/${id}`, "PUT", corps);
         });
         if (r.statut !== 200 || r.corps.id !== id) {
@@ -298,12 +303,9 @@ export function FournirAgents({ children, avantFiche }: { children: React.ReactN
           return echec(r.corps);
         }
         const a = r.corps as unknown as AgentVu;
-        const rendue = voixRendues.current.get(id);
-        // Une voix rendue depuis son départ reste montrée ; la relecture tranche.
-        if (rendue && rendue !== avant) {
-          poser({ ...a, voix: rendue });
-          void relire();
-        } else poser(a);
+        // Sa voix, avec les réglages rendus depuis son départ.
+        for (const v of voixRendues.current.slice(depart)) if (v.id === id) a.voix = voixReglee(a.voix, v.choix, v.rendue);
+        poser(a);
         if (corps && typeof corps === "object" && "image" in corps) setVersions((v) => ({ ...v, [id]: (v[id] ?? 0) + 1 }));
         return { ok: true, agent: a };
       },

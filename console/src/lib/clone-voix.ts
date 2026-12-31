@@ -1,7 +1,7 @@
 // La ligne Voix de la fiche d'un agent (la toile « Logiciel du clone », Main : .f-voix) : le calcul de la jauge, et le choix
 // montré avant que la porte réponde. Des fonctions pures, sans React ; la relecture des voix est dans clone-agents.ts.
 
-import type { AgentVu, BornesVitesse, ChoixVoix, ListeVoix } from "./clone-agents";
+import type { AgentVu, BornesVitesse, ChoixVoix, ListeVoix, VoixAgent } from "./clone-agents";
 import { TC } from "./textes-clone";
 
 /** Un cran de la jauge, au doigt comme au clavier. */
@@ -42,6 +42,16 @@ export function avecVoixVoulues(agents: AgentVu[] | null, voulues: Readonly<Reco
     const nom = (c.cle && liste?.voix.find((v) => v.cle === c.cle)?.nom) || a.voix.nom;
     return { ...a, voix: { ...a.voix, ...c, nom } };
   });
+}
+
+/** Une voix après un réglage : de la rendue, les seuls champs envoyés, une clé avec son nom. Sans voix d'avant, la rendue. */
+export function voixReglee(voix: VoixAgent | null, { cle, vitesse, langue }: ChoixVoix, rendue: VoixAgent | null): VoixAgent | null {
+  if (!voix || !rendue) return rendue;
+  return {
+    ...(cle === undefined ? { cle: voix.cle, nom: voix.nom } : { cle: rendue.cle, nom: rendue.nom }),
+    vitesse: (vitesse === undefined ? voix : rendue).vitesse,
+    langue: (langue === undefined ? voix : rendue).langue,
+  };
 }
 
 /** Tout ce que portait un choix est-il déjà remplacé par un plus récent ? Son refus ne se dit alors pas. */

@@ -118,7 +118,8 @@ function Fiche({ agent, depart, fermer, pastilleEnTete, renommer: surNom }: { ag
     const r = await modifier(agent.id, corps);
     setEnvoi(false);
     if (!r.ok) setSouci(r.erreur);
-    else if (apres !== undefined) setPanneau(apres);
+    // Un autre panneau, ouvert entre-temps, reste ouvert.
+    else if (apres !== undefined) setPanneau((x) => (x === panneau ? apres : x));
   };
   const renommer = () => {
     const t = nom.trim();

@@ -106,8 +106,8 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   let f = await ouvrirFiche(page, pastilleAgent);
   await expect.poll(() => noms.length).toBeGreaterThan(2);
 
-  // Sans voix choisie, une autre mascotte change la voix. Un clic sur la voix montrée la garde : sa clé part, et l'image
-  // suivante ne la change plus.
+  // Sans voix choisie, une autre mascotte change la voix ; la ligne ouverte pendant que l'image part le reste. Un clic sur la
+  // voix montrée la garde : sa clé part, et l'image suivante ne la change plus.
   const autreImage = async () => {
     await f.fiche.getByRole("button", { name: "Image", exact: true }).click();
     await regler(page, () => f.fiche.locator('.ag-images button[aria-pressed="false"]').first().click());
@@ -115,10 +115,24 @@ test("la voix d'un agent et celle du clone, de la fiche à la porte", async ({ p
   };
   const montree = f.ligne.locator(".val");
   const deDepart = await montree.innerText();
-  await autreImage();
+  let relacher = () => {};
+  const retenu = new Promise<void>((ok) => (relacher = ok));
+  await page.route(/\/api\/clone\/agents\/\d+$/, async (route) => {
+    if (route.request().method() === "PUT") await retenu;
+    await route.fallback();
+  });
+  await f.fiche.getByRole("button", { name: "Image", exact: true }).click();
+  await regler(page, async () => {
+    await f.fiche.locator('.ag-images button[aria-pressed="false"]').first().click();
+    await f.ligne.click();
+    await expect(f.ligne).toHaveAttribute("aria-expanded", "true");
+    await expect(montree).toHaveText(deDepart);
+    relacher();
+  });
+  await page.unroute(/\/api\/clone\/agents\/\d+$/);
   await expect(montree).not.toHaveText(deDepart);
+  await expect(f.ligne).toHaveAttribute("aria-expanded", "true");
   const gardee = await montree.innerText();
-  await f.ligne.click();
   partis.length = 0;
   await regler(page, () => nommee(f.voix, gardee).click());
   expect(partis).toEqual([{ voix: { cle: cles[noms.indexOf(gardee)] } }]);

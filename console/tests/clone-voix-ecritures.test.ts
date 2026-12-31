@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentsContexte, FournirAgents } from "@/components/clone/agents";
+import { FicheAgent } from "@/components/clone/fiche-agent";
 import { LigneVoix } from "@/components/clone/voix-agent";
 import type { AgentVu } from "@/lib/clone-agents";
 import { TC } from "@/lib/textes-clone";
@@ -10,6 +11,7 @@ import { boutons, element, remettreReact, rendre } from "./react-simule";
 // écriture attend la réponse que l'essai lui donne.
 
 vi.mock("react", async (vrai) => (await import("./react-simule")).simuler(await vrai<object>()));
+vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/clone" }));
 
 const VOIX = { cle: "douce", nom: "Douce", vitesse: 1, langue: "auto" };
 const GRAVE = { ...VOIX, cle: "grave", nom: "Grave" };
@@ -22,7 +24,7 @@ const LISTE = {
 };
 
 let lus: string[];
-let lectures: Record<string, () => Response>;
+let lectures: Record<string, () => Response | Promise<Response>>;
 let ecritures: { methode: string; chemin: string; corps: unknown; repondre: (corps: unknown, statut?: number) => Promise<void>; couper: () => Promise<void> }[];
 const tour = () => new Promise((f) => setTimeout(f, 0));
 beforeEach(() => {
@@ -68,6 +70,12 @@ const agentVu = (v: Valeur, id = 2) => v.agents?.find((a) => a.id === id) as Age
 const voixDe = (v: Valeur, id = 2) => agentVu(v, id)?.voix;
 const voixLues = () => lus.filter((c) => c === "/api/clone/voix").length;
 const listesLues = () => lus.filter((c) => c === "/api/clone/agents").length;
+/** Les listes d'agents demandées ensuite attendent la réponse que l'essai leur donne. */
+const retenirListes = () => {
+  const listes: ((l: unknown[]) => Promise<void>)[] = [];
+  lectures["/api/clone/agents"] = () => new Promise((f) => listes.push((l) => (f(Response.json(l)), tour() as Promise<void>)));
+  return listes;
+};
 const parties = () => ecritures.map((e) => `${e.methode} ${e.chemin.split("/").at(-1)}`);
 
 describe("la liste des voix", () => {
@@ -202,19 +210,30 @@ describe("la voix et les autres écritures du même agent", () => {
     expect(vue().agents?.map((a) => a.id)).toEqual([1, 3]);
   });
 
-  it("la voix part pendant une modification ; la réponse tardive de celle-ci ne ramène pas l'ancienne, et la liste est relue", async () => {
+  it("la voix part pendant une modification ; la réponse tardive de celle-ci ne ramène pas l'ancienne", async () => {
     const v = await monter();
     void v.modifier(2, { image: MIMO });
     void v.reglerVoix(2, { cle: "grave" });
     expect(parties()).toEqual(["PUT 2", "PUT 2"]);
     await ecritures[1].repondre(agent(2, { voix: GRAVE }));
-    // La relecture en panne : ce qui se voit vient des réponses seules.
-    lectures["/api/clone/agents"] = () => Response.json({}, { status: 503 });
-    const lues = listesLues();
     await ecritures[0].repondre(agent(2, { image: MIMO }));
     expect(agentVu(vue())).toMatchObject({ image: MIMO, voix: GRAVE });
-    expect(listesLues()).toBe(lues + 1);
   });
+
+  // Sans voix choisie, la vitesse et la mascotte croisées ; GRAVE est la voix de départ de la nouvelle.
+  for (const ecrite of ["l'image", "la vitesse"])
+    for (const repondue of ["l'image", "la vitesse"])
+      it(`${ecrite} écrite d'abord, ${repondue} répondue d'abord : la vitesse réglée, sur la voix de la nouvelle mascotte`, async () => {
+        const v = await monter();
+        const lues = listesLues();
+        void v.modifier(2, { image: MIMO });
+        void v.reglerVoix(2, { vitesse: 1.2 });
+        const image = () => ecritures[0].repondre(agent(2, { image: MIMO, voix: ecrite === "l'image" ? GRAVE : { ...GRAVE, vitesse: 1.2 } }));
+        const vitesse = () => ecritures[1].repondre(agent(2, ecrite === "l'image" ? { image: MIMO, voix: { ...GRAVE, vitesse: 1.2 } } : { voix: { ...VOIX, vitesse: 1.2 } }));
+        for (const repondre of repondue === "l'image" ? [image, vitesse] : [vitesse, image]) await repondre();
+        expect(agentVu(vue())).toMatchObject({ image: MIMO, voix: { ...GRAVE, vitesse: 1.2 } });
+        expect(listesLues()).toBe(lues);
+      });
 
   it("la réponse tardive de la voix ne ramène pas l'ancienne image", async () => {
     const v = await monter();
@@ -237,6 +256,42 @@ describe("la voix et les autres écritures du même agent", () => {
   });
 });
 
+describe("une relecture de la liste et la voix", () => {
+  it("la liste d'avant, reçue après la voix, ne ramène pas l'ancienne", async () => {
+    const v = await monter();
+    const listes = retenirListes();
+    void v.relire();
+    void v.reglerVoix(2, { cle: "grave" });
+    await ecritures[0].repondre(agent(2, { voix: GRAVE }));
+    await listes[0]([agent(1), agent(2), agent(3)]);
+    expect(voixDe(vue())).toEqual(GRAVE);
+  });
+
+  it("en vol à la réponse de la voix, elle repart : une pause et une suppression faites ailleurs se voient", async () => {
+    const v = await monter();
+    const listes = retenirListes();
+    void v.relire();
+    void v.reglerVoix(2, { cle: "grave" });
+    await ecritures[0].repondre(agent(2, { voix: GRAVE }));
+    expect(listes).toHaveLength(2);
+    const relue = [agent(1), agent(2, { voix: GRAVE, pause: true })];
+    await listes[0](relue);
+    await listes[1](relue);
+    expect(vue().agents).toEqual(relue);
+  });
+
+  it("aucune en vol : aucune lecture de plus, même après une en panne", async () => {
+    const v = await monter();
+    lectures["/api/clone/agents"] = () => Response.json({}, { status: 503 });
+    await v.relire();
+    const lues = listesLues();
+    void v.reglerVoix(2, { cle: "grave" });
+    await ecritures[0].repondre(agent(2, { voix: GRAVE }));
+    expect(voixDe(vue())).toEqual(GRAVE);
+    expect(listesLues()).toBe(lues);
+  });
+});
+
 describe("un clic sur une voix de la liste", () => {
   it("envoie sa clé, même celle déjà montrée", () => {
     const contexte = AgentsContexte as unknown as { _currentValue: Valeur };
@@ -252,6 +307,31 @@ describe("un clic sur une voix de la liste", () => {
       voix[0].cliquer();
       voix[1].cliquer();
       expect(regles).toEqual([[2, { cle: "douce" }], [2, { cle: "grave" }]]);
+    } finally {
+      contexte._currentValue = avant;
+    }
+  });
+});
+
+describe("la fiche", () => {
+  it("un réglage qui répond ne referme que son panneau, pas celui ouvert entre-temps", async () => {
+    const contexte = AgentsContexte as unknown as { _currentValue: Valeur };
+    const avant = contexte._currentValue;
+    let repondre = () => {};
+    contexte._currentValue = { ...avant, agents: [agent(2) as AgentVu], fiche: { id: 2, depart: { bw: 0, bh: 0, by: 0 }, n: 1 }, modifier: () => new Promise((f) => (repondre = () => f({ ok: true }))) };
+    try {
+      const fiche = rendre(FicheAgent, {});
+      for (const entreTemps of [false, true]) {
+        remettreReact();
+        const vus = () => boutons(rendre(fiche.type as (p: object) => unknown, fiche.props));
+        const ligne = (nom: string) => vus().find((b) => b.texte.startsWith(nom))!;
+        ligne("Image").cliquer();
+        vus().find((b) => b.props["aria-label"] === "Mimo")!.cliquer();
+        if (entreTemps) ligne("Couleur").cliquer();
+        repondre();
+        await tour();
+        expect([ligne("Image"), ligne("Couleur")].map((b) => b.props["aria-expanded"])).toEqual([false, entreTemps]);
+      }
     } finally {
       contexte._currentValue = avant;
     }

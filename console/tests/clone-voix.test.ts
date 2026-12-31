@@ -5,7 +5,7 @@ import { PUT as modifier } from "@/app/api/clone/agents/[id]/route";
 import { GET as lister } from "@/app/api/clone/voix/route";
 import { oublierSessions } from "@/lib/clone";
 import { agentDe, type AgentVu, modificationDe, voixDe } from "@/lib/clone-agents";
-import { avecVoixVoulues, defilementVers, etirementA, partDe, remplace, texteVitesse, vitesseA, vitesseAuClavier } from "@/lib/clone-voix";
+import { avecVoixVoulues, defilementVers, etirementA, partDe, remplace, texteVitesse, vitesseA, vitesseAuClavier, voixReglee } from "@/lib/clone-voix";
 import { TC } from "@/lib/textes-clone";
 
 // La voix d'un agent (la ligne Voix de sa fiche) : la relecture de la porte et de l'écriture, le calcul de la jauge, le choix
@@ -125,6 +125,15 @@ describe("le choix montré avant la réponse", () => {
     // Rien en attente : la liste même.
     expect(avecVoixVoulues(agents, { 2: null }, LISTE)).toBe(agents);
     expect(avecVoixVoulues(null, { 2: { vitesse: 1.2 } }, LISTE)).toBeNull();
+  });
+
+  it("de la voix rendue, seuls les champs envoyés comptent ; une clé amène son nom ; sans voix d'avant, la rendue", () => {
+    const rendue = { cle: "tres-grave", nom: "Très grave", vitesse: 1.2, langue: "fr" };
+    expect(voixReglee(VOIX, { cle: "tres-grave" }, rendue)).toEqual({ ...VOIX, cle: "tres-grave", nom: "Très grave" });
+    expect(voixReglee(VOIX, { vitesse: 1.2 }, rendue)).toEqual({ ...VOIX, vitesse: 1.2 });
+    expect(voixReglee(VOIX, { langue: "fr" }, rendue)).toEqual({ ...VOIX, langue: "fr" });
+    expect(voixReglee(null, { vitesse: 1.2 }, rendue)).toEqual(rendue);
+    expect(voixReglee(VOIX, { vitesse: 1.2 }, null)).toBeNull();
   });
 
   it("un choix est remplacé quand un plus récent porte tout ce qu'il portait", () => {
