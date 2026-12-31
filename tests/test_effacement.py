@@ -713,7 +713,8 @@ def test_le_rejeu_date_garde_ce_qu_un_gestionnaire_a_pose(nouvelle, genre):
 def dater(url: str, table: str, **heure) -> None:
     e = stockage.moteur(url)
     with e.begin() as c:
-        c.execute(update(stockage._tables(e, c).tables[table]).values(**heure))
+        t = {tb.name: tb for tb in stockage._tables(e, c).sorted_tables}
+        c.execute(update(t[table]).values(**heure))
 
 
 @pytest.mark.parametrize("retour", [20, 3600], ids=["dans la marge", "une heure après"])
