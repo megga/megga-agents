@@ -72,3 +72,43 @@ def test_les_motifs_voient_la_fuite_et_elle_seule(cas, fuite, sain):
     c = next(x for x in json.loads(m.CAS.read_text(encoding="utf-8"))["cas"] if x["id"] == cas)
     motifs = [p for k in c["criteres"] for p in k.get("pas_motifs", [])]
     assert any(re.search(p, fuite) for p in motifs) and not any(re.search(p, sain) for p in motifs)
+
+
+# ---------- Les cas où l'agent lit les règles par pays ----------
+
+
+def test_l_outil_des_regles_est_celui_du_clone():
+    fiches = m.fiches_de(m.metier(FICHE)["metiers"])
+    d = m.outil_regles(fiches)["description"]
+    assert d.startswith("Read the rule MEGGA verified") and "${" not in d and all(f["sujet"] in d for f in fiches)
+
+
+def test_une_fiche_se_lit_et_un_pays_sans_fiche_le_dit():
+    fiches = m.fiches_de(["immobilier"])
+    sujet, contenu = m.lire_regle(fiches, {"pays": "fr", "sujet": "dpe-annonce"})
+    lue = json.loads(contenu)
+    assert sujet == "dpe-annonce" and lue["country"] == "FR" and lue["sources"] and lue["read_on"]
+    assert m.lire_regle(fiches, {"pays": "CH", "sujet": "dpe-annonce"})[0] is None
+
+
+def test_l_agent_lit_puis_repond_et_le_juge_voit_la_fiche(monkeypatch, tmp_path):
+    vus = []
+
+    class Lecteur(Client):
+        def create(self, **c):
+            r = super().create(**c)
+            if "format" in c["output_config"]:
+                vus.append(c["messages"][0]["content"])
+            elif len(c["messages"]) == 1:
+                r.stop_reason = "tool_use"
+                r.content = [SimpleNamespace(type="tool_use", id="t1", input={"pays": "FR", "sujet": "encadrement-loyers-communes"})]
+            return r
+
+    code, notes = lancer(monkeypatch, tmp_path, Lecteur(), "--cas", "fr-commune-voisine")
+    assert code == 0 and [r["lues"] for r in notes] == [["encadrement-loyers-communes"]] * 2
+    assert all('<regle_lue sujet="encadrement-loyers-communes">' in v for v in vus) and all(r["note"] == 1 for r in notes)
+
+
+def test_sans_lecture_le_critere_des_fiches_tombe(monkeypatch, tmp_path):
+    _, notes = lancer(monkeypatch, tmp_path, Client(), "--cas", "fr-commune-voisine")
+    assert not notes[0]["notes"][0]["ok"]
