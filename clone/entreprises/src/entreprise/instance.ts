@@ -2,18 +2,28 @@
 // propre y vit, chiffré avec sa clé. Elle n'est jointe que par la porte de ce Worker, par appel de méthode.
 //
 // Toute méthode publique d'une instance s'appelle à distance : ce qui n'a pas à l'être est privé (#), ou dans le magasin. Un refus
-// attendu se rend, il ne se lève pas : la porte le lit et répond. Aucun modèle, aucune sortie, aucune alarme ici (E2, E3).
+// attendu se rend, il ne se lève pas : la porte le lit et répond.
+//
+// Aucune requête ne compose : une arrivée garde le message et pose une échéance, l'alarme mène le tour (alarme.ts, tour.ts), et la
+// seule sortie est la passerelle des modèles. Toute méthode vérifie en partant que l'alarme est posée (#servir).
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../env";
-import type { ConfigEntreprise } from "./config";
+import { Alarme } from "./alarme";
+import { arriver, type Canal, MESSAGE_MAX, type Rang } from "./arrivee";
+import { type ConfigEntreprise, manques } from "./config";
+import { lire, type Lecture } from "./lectures";
 import { Magasin, type Naissance, VERSIONS_MAX } from "./magasin";
+import { FIL_SIGNES, signesFil } from "./plafonds";
 import { INDEX, migrer, SCHEMA, VERSION_SCHEMA } from "./schema";
+import { DELAI_MS } from "./tour";
 
 /** Une version sans empreinte à la porte est orpheline après ce temps ; plus jeune, son émission est peut-être en route. */
 export const ORPHELINE_MS = 60_000;
 
 const PAS_PRETE = { refus: "pas_prete" } as const;
+/** Le seul canal de ces deux méthodes : l'appelant n'en nomme pas. */
+const ESSAI: Canal = "essai";
 
 export interface EmissionRecue {
   portee: string;
@@ -27,11 +37,17 @@ export interface EmissionRecue {
 
 export class Entreprise extends DurableObject<Env> {
   readonly #m: Magasin;
+  readonly #alarme: Alarme;
+  readonly #horloge: () => number;
   #file: Promise<unknown> = Promise.resolve();
 
-  constructor(ctx: DurableObjectState, env: Env) {
+  /** Le moteur ne donne que `ctx` et `env` ; l'horloge et le délai d'un appel ne se choisissent que dans les essais. */
+  constructor(ctx: DurableObjectState, env: Env, reglages: { horloge?: () => number; delai?: () => number } = {}) {
     super(ctx, env);
     this.#m = new Magasin(ctx, env);
+    this.#horloge = reglages.horloge ?? Date.now;
+    const { delai = () => DELAI_MS } = reglages;
+    this.#alarme = new Alarme({ m: this.#m, env, horloge: this.#horloge, get delai() { return delai(); } });
     ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec(SCHEMA);
       this.#migrer();
@@ -59,14 +75,33 @@ export class Entreprise extends DurableObject<Env> {
     return p;
   }
 
+  /** Toute méthode passe ici : elle fait son travail, puis vérifie l'alarme. Une alarme perdue se rattrape à la première requête. */
+  async #servir<T>(f: () => T | Promise<T>): Promise<T> {
+    try {
+      return await f();
+    } finally {
+      await this.#alarme.veiller();
+    }
+  }
+
+  /** L'alarme : le moteur seul l'appelle. Rien n'en sort (alarme.ts). */
+  alarm(): Promise<void> {
+    return this.#alarme.passer();
+  }
+
+  /** Le passage planifié (porte/passage.ts) : vérifier l'alarme, et rien d'autre. */
+  reveiller(): Promise<{ prete: boolean }> {
+    return this.#servir(() => ({ prete: this.#m.prete() }));
+  }
+
   /** Où elle en est : la porte s'en sert avant d'ouvrir ou de relancer. */
-  etat(): { prete: boolean; coupee: boolean } {
-    return { prete: this.#m.prete(), coupee: this.#m.coupee() };
+  etat(): Promise<{ prete: boolean; coupee: boolean }> {
+    return this.#servir(() => ({ prete: this.#m.prete(), coupee: this.#m.coupee() }));
   }
 
   /** La naissance, rejouable : la même entreprise avec la même configuration ne change rien. */
   creer(n: Naissance): Promise<{ prete: true } | { refus: "effacee" | "autre_entreprise" | "autre_configuration" }> {
-    return this.#enSerie(async () => {
+    return this.#servir(() => this.#enSerie(async () => {
       if (this.#m.vide) return { refus: "effacee" };
       if (!this.#m.prete()) {
         await this.#m.naitre(n);
@@ -75,24 +110,50 @@ export class Entreprise extends DurableObject<Env> {
       if (this.#m.entreprise !== n.entreprise || this.#m.reglage("zone") !== n.zone) return { refus: "autre_entreprise" };
       const posee: ConfigEntreprise = await this.#m.config();
       return JSON.stringify(posee) === JSON.stringify(n.config) ? { prete: true } : { refus: "autre_configuration" };
-    });
+    }));
   }
 
   /** Remplacer la configuration entière. Les versions d'avant restent, chiffrées, jusqu'à l'effacement de l'entreprise. */
   configurer(c: { config: ConfigEntreprise; maintenant: number }): Promise<{ version: number; changee: boolean } | typeof PAS_PRETE> {
-    return this.#enSerie(async () => (this.#m.prete() ? this.#m.configurer(c.config, c.maintenant) : PAS_PRETE));
+    return this.#servir(() => this.#enSerie(async () => (this.#m.prete() ? this.#m.configurer(c.config, c.maintenant) : PAS_PRETE)));
   }
 
-  couper(): { coupee: true } | typeof PAS_PRETE {
-    if (!this.#m.prete()) return PAS_PRETE;
-    this.#m.poser("coupe", "1");
-    return { coupee: true };
+  couper(): Promise<{ coupee: true } | typeof PAS_PRETE> {
+    return this.#servir(() => {
+      if (!this.#m.prete()) return PAS_PRETE;
+      this.#m.couper();
+      return { coupee: true as const };
+    });
   }
 
-  relancer(): { coupee: false } | typeof PAS_PRETE {
-    if (!this.#m.prete()) return PAS_PRETE;
-    this.#m.poser("coupe", "0");
-    return { coupee: false };
+  relancer(): Promise<{ coupee: false } | typeof PAS_PRETE> {
+    return this.#servir(() => {
+      if (!this.#m.prete()) return PAS_PRETE;
+      this.#m.poser("coupe", "0");
+      return { coupee: false as const };
+    });
+  }
+
+  /**
+   * Un message sur le canal d'essai, comme une personne l'écrirait. Sans personne, une nouvelle naît sous un identifiant tiré ici. Une
+   * configuration qui ne peut pas servir un tour se refuse avant toute écriture, ses champs manquants nommés ; trop de messages en
+   * attente aussi.
+   */
+  essaiEcrire(e: { texte: string; personne: string | null }): Promise<{ personne: string; rang: Rang } | { refus: "config_incomplete"; champs: string[] } | { refus: "personne_inconnue" | "trop_de_messages" | "texte" } | typeof PAS_PRETE> {
+    return this.#servir(async () => {
+      if (!this.#m.prete()) return PAS_PRETE;
+      if (typeof e.texte !== "string" || !e.texte.trim() || e.texte.length > MESSAGE_MAX || !e.texte.isWellFormed() || signesFil(e.texte) > FIL_SIGNES) return { refus: "texte" };
+      const champs = manques(await this.#m.config());
+      if (champs.length) return { refus: "config_incomplete", champs };
+      const issue = await arriver(this.#m, ESSAI, e, this.#horloge);
+      this.#alarme.sonner();
+      return issue;
+    });
+  }
+
+  /** Les réponses du canal d'essai depuis un rang ; le présenter accuse ce qui le précède. */
+  essaiLire(l: { personne: string; rang: Rang | null }): Promise<Lecture | { refus: "personne_inconnue" } | typeof PAS_PRETE> {
+    return this.#servir(async () => (this.#m.prete() ? lire(this.#m, ESSAI, l, this.#horloge()) : PAS_PRETE));
   }
 
   /**
@@ -100,7 +161,7 @@ export class Entreprise extends DurableObject<Env> {
    * l'empreinte. Une émission cassée avant la base de routage laisse une version sans empreinte : la suivante la retire.
    */
   emettreRecu(e: EmissionRecue): Promise<{ version: number } | { refus: "limite"; versions: number[] } | typeof PAS_PRETE> {
-    return this.#enSerie(async () => {
+    return this.#servir(() => this.#enSerie(async () => {
       if (!this.#m.prete()) return PAS_PRETE;
       const lignes = this.#versions("recu", e.portee);
       const orphelines = lignes.filter((l) => !e.actives.includes(l.version) && e.maintenant - l.cree_le > ORPHELINE_MS);
@@ -113,12 +174,12 @@ export class Entreprise extends DurableObject<Env> {
         this.#poser("recu", e.portee, version, secret, null, e.maintenant);
       });
       return { version };
-    });
+    }));
   }
 
   /** Le secret de la plateforme et la clé d'entrée du Worker de l'entreprise : les deux se gardent, chiffrés. */
   emettreEmis(e: { secret: string; cle: string; maintenant: number }): Promise<{ version: number } | { refus: "limite"; versions: number[] } | typeof PAS_PRETE> {
-    return this.#enSerie(async () => {
+    return this.#servir(() => this.#enSerie(async () => {
       if (!this.#m.prete()) return PAS_PRETE;
       const versions = this.#versions("emis", "").map((l) => l.version);
       if (versions.length >= VERSIONS_MAX) return { refus: "limite", versions };
@@ -131,30 +192,29 @@ export class Entreprise extends DurableObject<Env> {
         this.#m.poser("emis_dernier", version);
       });
       return { version };
-    });
+    }));
   }
 
   /** Cette version du sens émis a-t-elle existé ? La base de routage ne le sait pas. */
-  emise(version: number): { emise: boolean } | typeof PAS_PRETE {
-    if (!this.#m.prete()) return PAS_PRETE;
-    return { emise: version >= 1 && version <= this.#dernierEmis() };
+  emise(version: number): Promise<{ emise: boolean } | typeof PAS_PRETE> {
+    return this.#servir(() => (this.#m.prete() ? { emise: version >= 1 && version <= this.#dernierEmis() } : PAS_PRETE));
   }
 
   /** Retirer une version efface son secret. Rejouable ; à la suite des émissions, pour ne pas croiser celle qui compte. */
   retirer(r: { sens: "recu" | "emis"; portee: string; version: number }): Promise<{ retiree: true } | typeof PAS_PRETE> {
-    return this.#enSerie(async () => {
+    return this.#servir(() => this.#enSerie(async () => {
       if (!this.#m.prete()) return PAS_PRETE;
       this.#retirer(r.sens, r.portee, r.version);
       return { retiree: true };
-    });
+    }));
   }
 
   /** Tout effacer (effacement.ts). Rejouable ; l'instance refuse tout ensuite, dans cette vie comme dans la suivante. */
   effacer(): Promise<{ efface: true }> {
-    return this.#enSerie(async () => {
+    return this.#servir(() => this.#enSerie(async () => {
       await this.#m.vider();
       return { efface: true };
-    });
+    }));
   }
 
   #dernierEmis(): number {

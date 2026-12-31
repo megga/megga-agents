@@ -1,5 +1,6 @@
 // Les purges d'une entreprise et de la base de routage (plan 26.E, section 6, « Les durées et les purges »), par lots de 500,
-// relancés jusqu'au dernier. Rien ne les appelle encore en production : l'alarme naît en E2.
+// relancés jusqu'au dernier. L'alarme de l'instance appelle la sienne une fois par jour (alarme.ts), le passage planifié celle de la
+// base de routage (porte/passage.ts). Les appels vus naissent en E3, et leur purge n'est pas encore appelée.
 // L'état d'une ligne passe avant son âge : rien d'ouvert n'est effacé. Les tours, les passages et les actes partent par leurs
 // 500 rangs les plus anciens, dont seuls ceux qui ont l'âge s'en vont.
 // Chaque purge est à part : la panne de l'une se compte et n'empêche pas les autres. Les requêtes sont celles du tableau des
@@ -25,7 +26,7 @@ export const MARGE_RELIVRAISON = JOUR;
 
 /** Ce que les purges lisent de l'instance : `ctx.storage`. */
 export type Stockage = Pick<DurableObjectStorage, "sql" | "transactionSync">;
-/** Les lignes parties, par table, et le nom des purges tombées en panne. */
+/** Les lignes parties, par table, et le nom des purges tombées en panne : l'appelant les note. */
 export interface Bilan {
   lignes: Record<string, number>;
   pannes: string[];
@@ -36,11 +37,6 @@ const noter = (n: Lignes, table: string, k: number): number => {
   n[table] = (n[table] ?? 0) + k;
   return k;
 };
-
-function enPanne(bilan: Bilan, purge: string): void {
-  bilan.pannes.push(purge);
-  console.log(JSON.stringify({ entreprises: "purge-en-panne", purge }));
-}
 
 /** Efface, et rend le nombre de lignes parties. */
 function effacer(s: Stockage, requete: string, ...p: (string | number)[]): number {
@@ -160,7 +156,7 @@ export function purgerInstance(s: Stockage, maintenant: number, dureeConversatio
     try {
       purge(s, maintenant, bilan.lignes, dureeConversations);
     } catch {
-      enPanne(bilan, nom);
+      bilan.pannes.push(nom);
     }
   return bilan;
 }
@@ -174,7 +170,7 @@ export function purgerAppelsVus(s: Stockage, maintenant: number, fenetre: number
   try {
     while (noter(bilan.lignes, "appels_vus", effacer(s, "DELETE FROM appels_vus WHERE id IN (SELECT id FROM appels_vus WHERE le < ? ORDER BY le LIMIT 500)", maintenant - fenetre)) === LOT_PURGE);
   } catch {
-    enPanne(bilan, "appels_vus");
+    bilan.pannes.push("appels_vus");
   }
   return bilan;
 }
@@ -193,7 +189,7 @@ export async function purgerRoutage(db: D1Database, maintenant: number): Promise
       do k = noter(bilan.lignes, table, (await db.prepare(requete).bind(maintenant - GARDE[table]).run()).meta.changes);
       while (parLots && k === LOT_PURGE);
     } catch {
-      enPanne(bilan, table);
+      bilan.pannes.push(table);
     }
   return bilan;
 }

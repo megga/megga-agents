@@ -24,6 +24,12 @@
   "d1_databases": [
     { "binding": "ROUTAGE", "database_name": "megga-entreprises-annuaire", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
   ],
+  // La passerelle des modèles, la seule sortie de ce Worker : une seule de ses entrées, et un seul appel dans le code
+  // (src/entreprise/tour.ts). Elle se déploie avant lui (workflow « déployer le clone »).
+  "services": [{ "binding": "PASSERELLE", "service": "megga-clone-passerelle", "entrypoint": "Passerelle" }],
+  // Le passage planifié (src/porte/passage.ts) : toutes les cinq minutes, le filet des alarmes ; à 3 h 23 UTC, la purge de la base de
+  // routage.
+  "triggers": { "crons": ["*/5 * * * *", "23 3 * * *"] },
   // Le débit (src/porte/debit.ts), sous des espaces de compte propres à ce Worker : les refus par appelant, les appels d'une
   // clé reconnue par entreprise, l'administration par adresse. Des valeurs de départ, à revoir à la mesure.
   "ratelimits": [

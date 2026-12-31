@@ -9,6 +9,7 @@
 //   POST /interne/admin/emettre     { entreprise, sens: "recu", portee } ou { entreprise, sens: "emis" }
 //   POST /interne/admin/retirer     { entreprise, sens, portee?, version }
 //   POST /interne/admin/empreintes  { entreprise }
+//   POST /interne/admin/essai       { entreprise, texte, personne? } ou { entreprise, personne, rang? }
 //   GET  /interne/admin/effacements
 //
 // Fermées par défaut : ADMINISTRATION vaut « fermee », ou l'heure où elles se referment seules. Fermées, elles répondent comme une
@@ -16,13 +17,16 @@
 // un par étape franchie ; la lecture des effacements, aucun. Une clé refusée se compte dans `refus_porte`, sans adresse.
 //
 // La base de routage et l'instance s'écrivent l'une après l'autre, sans transaction commune : ce qui ouvre s'écrit en dernier, ce
-// qui ferme en premier. Chaque route se rejoue, et finit ce qu'un premier passage a laissé à moitié.
+// qui ferme en premier. Chaque route se rejoue, et finit ce qu'un premier passage a laissé à moitié, sauf `emettre` et `essai ecrire` :
+// rejoués, l'un émet une version de plus, l'autre écrit le message une seconde fois.
 
 import { egal } from "../../../src/titulaire/chiffrement";
+import { ATTENTE_MESSAGES, MESSAGE_MAX, type Rang } from "../entreprise/arrivee";
 import { ConfigInvalide, lireConfig } from "../entreprise/config";
 import { effacements, effacer } from "../entreprise/effacement";
 import { ORPHELINE_MS } from "../entreprise/instance";
 import { cleDeZone, VERSIONS_MAX } from "../entreprise/magasin";
+import { FIL_SIGNES } from "../entreprise/plafonds";
 import type { Env } from "../env";
 import { debitAdmin, type Motif } from "./debit";
 import { clePresentee, CORPS_ADMIN_DELAI_MS, CORPS_ADMIN_MAX, erreur, introuvable, lireObjet, Refus, reponse, tropVite } from "./http";
@@ -80,6 +84,7 @@ const GESTES: Record<string, { champs: string[]; faire: (d: Demande) => Promise<
   emettre: { champs: ["sens", "portee"], faire: emettre },
   retirer: { champs: ["sens", "portee", "version"], faire: retirer },
   empreintes: { champs: [], faire: empreintes },
+  essai: { champs: ["texte", "personne", "rang"], faire: essai },
 };
 
 export async function administrer(env: Env, r: Request, horloge: () => number = Date.now, compter: (motif: Motif) => void = () => {}): Promise<Response> {
@@ -349,4 +354,58 @@ async function empreintes(d: Demande) {
   await connue(d);
   await noter(d, "empreintes").run();
   return empreintesDe(d.env, d.entreprise);
+}
+
+/** Un identifiant que la plateforme a tiré (tirerSecret) : 32 octets. Toute autre forme est refusée sans joindre l'instance. */
+const PERSONNE = /^[A-Za-z0-9_-]{43}$/;
+
+function rangDe(v: unknown): Rang | null {
+  if (v === undefined) return null;
+  const r = v as Partial<Rang> | null;
+  const entier = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  if (!r || typeof r !== "object" || Array.isArray(r) || Object.keys(r).some((k) => k !== "epoque" && k !== "numero") || !entier(r.epoque) || !entier(r.numero)) throw new Refus("rang : { epoque, numero }, deux entiers");
+  return { epoque: r.epoque, numero: r.numero };
+}
+
+/**
+ * Écrire à l'agent d'une entreprise à l'essai comme le ferait une personne, puis lire ses réponses depuis un rang. Le canal est
+ * toujours `essai`, et la personne est tirée par la plateforme : l'opérateur ne choisit pas sous quel identifiant l'agent travaille.
+ * Une entreprise ouverte n'a pas cette route ; son essai passe par une seconde entreprise. L'acte ne garde ni texte ni personne.
+ */
+async function essai(d: Demande) {
+  const { env, entreprise } = d;
+  const aLEssai = async () => {
+    const l = await lireEntreprise(env, entreprise);
+    if (l?.etat !== "essai") throw new Refus("aucune entreprise à l'essai sous cet identifiant", 404);
+    return l;
+  };
+  const { texte, personne } = d.corps;
+  const { zone } = await aLEssai();
+  if (personne !== undefined && (typeof personne !== "string" || !PERSONNE.test(personne))) throw new Refus("personne : l'identifiant rendu au premier message");
+  const i = await instanceDe(env, entreprise, zone);
+  const inconnue = () => new Refus("personne inconnue", 404);
+
+  if (texte !== undefined) {
+    if (d.corps.rang !== undefined) throw new Refus("texte ou rang, pas les deux");
+    if (typeof texte !== "string") throw new Refus(`texte : de 1 à ${MESSAGE_MAX} signes`);
+    const e = await i.essaiEcrire({ texte, personne: personne ?? null });
+    if ("refus" in e) {
+      if (e.refus === "config_incomplete") throw new Refus(`configuration incomplète pour un tour : ${e.champs.join(", ")}`, 409, { champs: e.champs });
+      if (e.refus === "texte") throw new Refus(`texte : de 1 à ${MESSAGE_MAX} signes`);
+      if (e.refus === "trop_de_messages") throw new Refus(`trop de messages en attente dans cette conversation (${ATTENTE_MESSAGES} messages ou ${FIL_SIGNES} signes) : lire, puis écrire de nouveau`, 429);
+      throw e.refus === "pas_prete" ? aFinir() : inconnue();
+    }
+    // Le message est gardé : l'acte s'écrit d'abord, quoi que rende la suite.
+    await noter(d, "essai_ecrire").run();
+    // Ouverte pendant l'écriture, l'entreprise n'a plus cette route.
+    await aLEssai();
+    return { entreprise, personne: e.personne, rang: e.rang };
+  }
+  if (personne === undefined) throw new Refus("texte, ou personne pour lire");
+  const l = await i.essaiLire({ personne, rang: rangDe(d.corps.rang) });
+  if ("refus" in l) throw l.refus === "pas_prete" ? aFinir() : inconnue();
+  // Ouverte pendant la lecture, l'entreprise n'a plus cette route.
+  await aLEssai();
+  await noter(d, "essai_lire").run();
+  return { entreprise, messages: l.messages, rang: l.rang, en_cours: l.en_cours };
 }
