@@ -12,11 +12,12 @@ import type { ApplicationsRpc } from "../commun/applications";
 import {
   FILTRES_REPONSE, FORMES_FERMEES, GESTES, GestesInvalides, LECTURES_DECLAREES, LECTURES_DECLAREES_CLE, lectureDeclaree, lireGeste, lireGestes, TEXTE_LIBRE_PAR_APPLICATION,
 } from "../commun/gestes";
-import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { reserveAuTitulaire, toutesLesEtapes, verifier, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { accepter, auPlancher, empreinte, gardesDe, genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { AVANT, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -102,8 +103,7 @@ async function resultatAuTitulaire(jeton: string, titulaire: string, courriel: s
 
 const W8 = ["brouillon-campagne", "candidatures-poste", "relancer-candidat", "accueil-salarie", "retour-commande", "point-ventes", "ruptures-stock"];
 const LISANTS = ["candidatures-poste", "retour-commande", "point-ventes", "ruptures-stock"];
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 /** Les outils d'un workflow, dans l'ordre du graphe. */
 const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" ? [e.toolId as string] : []));
 
@@ -346,7 +346,7 @@ describe("le rapport des ventes : une lecture déclarée pour la seule applicati
 });
 
 describe("les workflows de W8 : relus au chargement", () => {
-  it("chacun recopié sous ses spécialistes et réservé au titulaire ; les quatre qui lisent sont marqués et lisent en premier", () => {
+  it("chacun offert à ses rattachés d'avant et réservé au titulaire ; les quatre qui lisent sont marqués et lisent en premier", () => {
     const specialistes: Record<string, string[]> = {
       // W9 : deux spécialistes rattachés en fin de liste.
       "brouillon-campagne": ["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"],
@@ -373,12 +373,11 @@ describe("les workflows de W8 : relus au chargement", () => {
     for (const nom of W8) {
       const x = partage(nom);
       const lit = LISANTS.includes(nom);
-      expect(x.specialistes, nom).toEqual(specialistes[nom]);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(specialistes[nom]));
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", ...(lit ? { parLeTitulaire: true } : {}) });
-      for (const [i, s] of (x.specialistes as string[]).entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
+      for (const s of AVANT[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
         expect(reserveAuTitulaire(g), g.id).toBe(reserves.includes(nom));
-        expect(copieDuClone(g), g.id).toBe(i === 0);
         expect(outilsDe(g.id), g.id).toEqual(outils[nom]);
       }
     }
@@ -394,14 +393,14 @@ describe("les workflows de W8 : relus au chargement", () => {
     expect(texte("relancer-candidat")).toContain("Never promise an outcome of the application");
     // Les deux rédactions qui peuvent s'arrêter, et elles seules.
     for (const n of W8) {
-      const arrets = toutesLesEtapes(WORKFLOWS.get(copie(n))!).flatMap((e) => (e.type === "agent" && e.arret ? [`${e.id}:${e.arret}`] : []));
+      const arrets = toutesLesEtapes(WORKFLOWS.get(n)!).flatMap((e) => (e.type === "agent" && e.arret ? [`${e.id}:${e.arret}`] : []));
       expect(arrets, n).toEqual({ "retour-commande": ["reponse:ne_pas_envoyer"], "ruptures-stock": ["liste:ne_pas_envoyer"] }[n] ?? []);
     }
   });
 });
 
 describe("le brouillon d'une campagne", () => {
-  const ID = copie("brouillon-campagne");
+  const ID = "brouillon-campagne";
   const ENTETES = { objet: "Noël à l'atelier", apercu: "Nos pains de fête sont là", titre: "Noël 2026" };
   const ENTREE = { audience: AUDIENCE, campagne: `Nos pains de fête arrivent le 15.\nEXTRAITURI:${extrait(ENTETES)}`, sujet: "Campagne de Noël" };
 
@@ -442,7 +441,7 @@ describe("le brouillon d'une campagne", () => {
 });
 
 describe("les candidatures d'un poste", () => {
-  const ID = copie("candidatures-poste");
+  const ID = "candidatures-poste";
 
   it("la lecture du poste tapé part seule ; le point regroupe par étape, sans avis ; il va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireAvec("w8-candidatures@exemple.fr", "greenhouse");
@@ -475,7 +474,7 @@ describe("les candidatures d'un poste", () => {
 });
 
 describe("la relance d'un candidat", () => {
-  const ID = copie("relancer-candidat");
+  const ID = "relancer-candidat";
   const ENTREE = { courriel: "lea@exemple.ch", candidat: "4401", points: "Merci pour l'entretien ; nous revenons vers vous la semaine prochaine.", sujet: "Votre candidature" };
 
   it("la relance est proposée à l'adresse tapée ; une fois partie, la note privée est proposée sur la fiche du candidat tapé", async () => {
@@ -520,7 +519,7 @@ describe("la relance d'un candidat", () => {
 
 describe("l'arrivée d'un salarié", () => {
   it("le mail de bienvenue est proposé à l'adresse tapée ; puis la liste des tâches au titulaire ; aucune application", async () => {
-    const ID = copie("accueil-salarie");
+    const ID = "accueil-salarie";
     const { jeton, titulaire } = await inscrire("w8-accueil@exemple.fr");
     const r = await lancer(titulaire, ID, { courriel: "noe@exemple.ch", prenom: "Noé", poste: "Boulanger", arrivee: "2027-01-04", sujet: "Bienvenue", sujet_taches: "Arrivée de Noé" });
     const [bienvenue] = await enAttente(titulaire, r.id);
@@ -539,7 +538,7 @@ describe("l'arrivée d'un salarié", () => {
 });
 
 describe("une demande de retour", () => {
-  const ID = copie("retour-commande");
+  const ID = "retour-commande";
   const ENTREE = { courriel: "client@exemple.ch", commande: "1042", demande: "Le panier est arrivé abîmé, je voudrais le retourner.", sujet: "Votre demande de retour" };
 
   it("les commandes du client partent seules ; la réponse ne prend que la commande tapée ; une fois partie, la note est proposée sur cette commande", async () => {
@@ -723,7 +722,7 @@ describe("une demande de retour", () => {
 
 describe("le point des ventes", () => {
   it("le rapport de la semaine part seul, par la lecture déclarée ; le point va au titulaire", async () => {
-    const ID = copie("point-ventes");
+    const ID = "point-ventes";
     const { jeton, titulaire } = await titulaireBoutique("w8-ventes@exemple.fr");
     const r = await lancer(titulaire, ID, { sujet: "Ventes de la semaine" });
     const [lecture, ...autres] = await boutique();
@@ -745,7 +744,7 @@ describe("une boutique branchée avant W8", () => {
       m.sql("UPDATE serveur_outils SET outil = json_set(outil, '$.genre', 'engager') WHERE serveur = 'k-woocommerce' AND json_extract(outil, '$.nom') = ?", RAPPORT);
       m.sql("UPDATE serveurs SET empreinte = ? WHERE id = 'k-woocommerce'", await empreinte(gardesDe(m as never, "k-woocommerce")));
     });
-    const ID = copie("point-ventes");
+    const ID = "point-ventes";
     const r = await lancer(titulaire, ID, { sujet: "Ventes de la semaine" });
     // Gardé comme une action : la lecture est proposée, rien ne part.
     const [p0] = await enAttente(titulaire, r.id);
@@ -766,7 +765,7 @@ describe("une boutique branchée avant W8", () => {
 });
 
 describe("les ruptures de stock", () => {
-  const ID = copie("ruptures-stock");
+  const ID = "ruptures-stock";
 
   it("les produits en rupture partent seuls ; la liste va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireBoutique("w8-ruptures@exemple.fr");
@@ -837,8 +836,8 @@ describe("le pont reste le dernier contrôle : un identifiant qui ne vient pas d
    * le contrôle du lancement ne la voit pas (il ne lit que l'entrée), le pont la refuse en route.
    */
   async function avecConstante<T>(nom: string, etape: string, cle: string, v: string, f: (id: string) => Promise<T>): Promise<T> {
-    const g = structuredClone(WORKFLOWS.get(copie(nom))!) as unknown as Json;
-    g.id = `${g.metadata.specialiste}.${nom}-constante-w8`;
+    const g = structuredClone(WORKFLOWS.get(nom)!) as unknown as Json;
+    g.id = `${nom}-constante-w8`;
     const e = (g.graph as Json[]).find((x) => x.id === etape)!;
     e.mapConfig = JSON.stringify({ ...JSON.parse(e.mapConfig), [cle]: { const: v } });
     WORKFLOWS.set(g.id, verifier(g as never));
@@ -914,8 +913,8 @@ describe("le pont reste le dernier contrôle : un identifiant qui ne vient pas d
       },
     };
     GESTES.set(nom, lireGeste(nom, def));
-    const g = structuredClone(WORKFLOWS.get(copie("brouillon-campagne"))!) as unknown as Json;
-    g.id = `${g.metadata.specialiste}.brouillon-deux-w8`;
+    const g = structuredClone(WORKFLOWS.get("brouillon-campagne")!) as unknown as Json;
+    g.id = "brouillon-deux-w8";
     const prepare = (g.graph as Json[]).find((x) => x.id === "campagne-prepare")!;
     const { application: _, ...sansApplication } = JSON.parse(prepare.mapConfig);
     prepare.mapConfig = JSON.stringify(sansApplication);
@@ -953,13 +952,12 @@ describe("les routines", () => {
       const actions = [];
       for (const n of LISANTS)
         actions.push(...(await workflows.lanceur(v)!.executer(
-          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: copie(n), entree: entrees[n] } }, routine as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: n, entree: entrees[n] } }, routine as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
         )).actions);
       return { offerts, titulaire: enumDe(workflows.lanceur(v)), actions };
     });
-    const toutes = W8.flatMap((n) => (partage(n).specialistes as string[]).map((s) => `${s}.${n}`));
-    expect(r.offerts.filter((x) => toutes.includes(x))).toEqual([]);
-    for (const n of W8) expect(r.titulaire, n).toContain(copie(n));
+    expect(r.offerts.filter((x) => W8.includes(x))).toEqual([]);
+    for (const n of W8) expect(r.titulaire, n).toContain(n);
     expect(r.actions).toEqual(LISANTS.map(() => ({ outil: "lancer_workflow", decision: "refuser", raison: "titulaire" })));
     expect(await executions()).toEqual([]);
     expect(await boutique()).toEqual([]);

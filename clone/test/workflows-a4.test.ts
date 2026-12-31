@@ -14,12 +14,13 @@ import { GESTES } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
 import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
-import { PARTAGES, WORKFLOWS } from "../commun/workflows";
+import { WORKFLOWS } from "../commun/workflows";
 import { contientA } from "../passerelle/src/classes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { texteArguments } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -66,8 +67,7 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   await viderJournaux();
   return t;
 }
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 /** Les workflows qu'offrent le clone et une routine. */
 const offerts = (titulaire: string) =>
   dans(titulaire, async (m) => {
@@ -171,12 +171,12 @@ describe("la table du lot A4 : relue au chargement", () => {
   });
 
   it("les workflows touchés prennent leurs entrées et les passent au geste ; version et consigne inchangées", () => {
-    const pub = WORKFLOWS.get(premier("tableau-publicite-semaine"))! as unknown as Json;
+    const pub = WORKFLOWS.get("tableau-publicite-semaine")! as unknown as Json;
     expect(pub.metadata.version).toBe(2);
     expect(pub.inputSchema.properties.compte).toEqual({ type: "string", description: "Only when the user gave the ad account id of the application: as the user wrote it." });
     expect(pub.inputSchema.required).toEqual(["sujet"]);
     expect(JSON.parse((pub.graph as Json[]).find((s) => s.id === "rapport-prepare")!.mapConfig)).toEqual({ compte: { initData: true, path: "compte" } });
-    const post = WORKFLOWS.get(premier("rediger-post"))! as unknown as Json;
+    const post = WORKFLOWS.get("rediger-post")! as unknown as Json;
     expect(post.metadata.version).toBe(1);
     expect(post.inputSchema.required).toEqual(["sujet"]);
     expect(Object.keys(post.inputSchema.properties)).toEqual(["sujet", "elements", "ton", "langue", "application", "titre", "communaute", "tableau", "image"]);
@@ -190,7 +190,7 @@ describe("la table du lot A4 : relue au chargement", () => {
     // La consigne reste celle de Julien, écrite pour LinkedIn.
     expect(JSON.parse((post.graph as Json[]).find((s) => s.id === "consigne")!.mapConfig).prompt.template).toMatch(/^Write a LinkedIn post for the user/);
     // Les résultats des campagnes ne changent pas : Kit et Omnisend lisent sans entrée.
-    const mails = WORKFLOWS.get(premier("resultats-campagnes"))! as unknown as Json;
+    const mails = WORKFLOWS.get("resultats-campagnes")! as unknown as Json;
     expect(JSON.parse((mails.graph as Json[]).find((s) => s.id === "rapports-prepare")!.mapConfig)).toEqual({});
   });
 });
@@ -283,8 +283,8 @@ describe("les coupes des quatre lectures", () => {
 });
 
 describe("les formes des identifiants tapés : le compte Meta, l'annonceur TikTok, la communauté Reddit, le tableau Pinterest", () => {
-  const RAPPORT = premier("tableau-publicite-semaine");
-  const POST = premier("rediger-post");
+  const RAPPORT = "tableau-publicite-semaine";
+  const POST = "rediger-post";
 
   it("Meta : « act_ » puis des chiffres, tels qu'écrits ; sans « act_ », avec un zéro devant ou des lettres, refusé au lancement", async () => {
     const { titulaire } = await titulaireAvec("a4-meta-forme@exemple.fr", "metaads");
@@ -320,7 +320,7 @@ describe("les formes des identifiants tapés : le compte Meta, l'annonceur TikTo
 });
 
 describe("tableau-publicite-semaine, avec Meta Ads et TikTok Ads", () => {
-  const ID = premier("tableau-publicite-semaine");
+  const ID = "tableau-publicite-semaine";
 
   it("Meta : le compte tapé part à object_id, avec les constantes de la table ; le rapport coupé est résumé et envoyé au titulaire", async () => {
     const { jeton, titulaire } = await titulaireAvec("a4-meta@exemple.fr", "metaads");
@@ -415,7 +415,7 @@ describe("tableau-publicite-semaine, avec Meta Ads et TikTok Ads", () => {
 });
 
 describe("resultats-campagnes, avec Kit et Omnisend", () => {
-  const ID = premier("resultats-campagnes");
+  const ID = "resultats-campagnes";
 
   for (const [a, outil, args, garde] of [
     ["kit", "KIT_LIST_BROADCAST_STATS", { status: "completed", per_page: 5 }, "Nos pains de fête"],
@@ -458,7 +458,7 @@ describe("resultats-campagnes, avec Kit et Omnisend", () => {
 });
 
 describe("rediger-post, avec Reddit et Pinterest", () => {
-  const ID = premier("rediger-post");
+  const ID = "rediger-post";
 
   it("Reddit : le post rédigé, son titre et la communauté tapés sont proposés, puis partent au « oui »", async () => {
     const { jeton, titulaire } = await titulaireAvec("a4-reddit@exemple.fr", "reddit");
@@ -535,15 +535,15 @@ describe("les lanceurs et les pauses", () => {
     const { titulaire } = await titulaireAvec("a4-lanceurs@exemple.fr", "metaads", "kit", "reddit");
     const o = await offerts(titulaire);
     for (const nom of ["tableau-publicite-semaine", "resultats-campagnes", "rediger-post"]) {
-      expect(o.titulaire.filter((x) => x.endsWith(`.${nom}`)), nom).toEqual([premier(nom)]);
-      expect(o.routine.filter((x) => x.endsWith(`.${nom}`)), nom).toEqual([]);
+      expect(o.titulaire.filter((x) => x === nom), nom).toEqual([nom]);
+      expect(o.routine.filter((x) => x === nom), nom).toEqual([]);
     }
-    expect(await dans(titulaire, async (m) => workflows.lancer(vrai(m), premier("rediger-post"), { sujet: "x" }, { parLeTitulaire: false }))).toEqual({ refus: "titulaire" });
+    expect(await dans(titulaire, async (m) => workflows.lancer(vrai(m), "rediger-post", { sujet: "x" }, { parLeTitulaire: false }))).toEqual({ refus: "titulaire" });
   });
 
   it("pause puis reprise : la publication Reddit attend le « oui », une alarme ne la fait pas partir ; au « oui », elle part et le workflow finit", async () => {
     const { jeton, titulaire } = await titulaireAvec("a4-reprise@exemple.fr", "reddit");
-    const r = await lancer(titulaire, premier("rediger-post"), { sujet: "Nos pains", titre: "Nos pains", communaute: "boulangerie_geneve" });
+    const r = await lancer(titulaire, "rediger-post", { sujet: "Nos pains", titre: "Nos pains", communaute: "boulangerie_geneve" });
     expect(await etat(titulaire, r.id)).toBe("en_pause");
     await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
     expect(await executions()).toEqual([]);

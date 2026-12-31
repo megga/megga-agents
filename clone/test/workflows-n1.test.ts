@@ -8,11 +8,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { COUPES_REPONSE, coupeReponseCle, coupeReponseDe } from "../commun/coupes";
 import { DATES_DE_MEGGA, dateDeMegga, GESTES, GestesInvalides, LECTURES_DECLAREES_CLE, lireGeste } from "../commun/gestes";
-import { PARTAGES } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
 
@@ -23,8 +23,7 @@ const reglerApplis = (d: Json) => env.FAUX.fetch("https://x/__applications", { m
 const compteur = async (titulaire: string, nom: string) => ((await lignes(titulaire, "SELECT valeur FROM compteurs WHERE nom = ?", nom))[0]?.valeur as number | undefined) ?? 0;
 const episodes = (titulaire: string, id: string) => lignes(titulaire, "SELECT genre, resultat FROM episodes WHERE tache = ? ORDER BY id", id);
 const propositions = (titulaire: string, id: string) => lignes(titulaire, "SELECT id, outil, etat FROM a_valider WHERE tache = ? ORDER BY id", id);
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 /** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui, exactement. */
 const lancer = (titulaire: string, id: string, entree: Json) =>
   dans(titulaire, async (m) => {
@@ -200,7 +199,7 @@ describe("la table : les correspondances du lot N1", () => {
 describe.each(CAS)("$geste par $application ($workflow)", (c) => {
   it("le geste appelé par le workflow : la bonne action et ses arguments partis, la coupe demandée et faite", async () => {
     const { titulaire } = await titulaireAvec(`n1-${c.coupe}@exemple.fr`, c.application);
-    const r = await lancer(titulaire, copie(c.workflow), c.entree);
+    const r = await lancer(titulaire, c.workflow, c.entree);
     // La lecture faite (la suite du workflow dépend des faux modèles : l'extraction de relancer-impaye n'y est pas jouée).
     expect((await episodes(titulaire, r.id))[0]).toEqual({ genre: "lire", resultat: "fait" });
     if (c.application !== "odoo") expect(r.etat).not.toBe("echec");
@@ -220,7 +219,7 @@ describe.each(CAS)("$geste par $application ($workflow)", (c) => {
     const { titulaire } = await titulaireAvec(`n1-${c.coupe}-forme@exemple.fr`, c.application);
     await reglerApplis({ n1HorsForme: true });
     let r: Json = {};
-    expect(await ecart(titulaire, "tiers_coupes_refusees", async () => (r = await lancer(titulaire, copie(c.workflow), c.entree)))).toBe(1);
+    expect(await ecart(titulaire, "tiers_coupes_refusees", async () => (r = await lancer(titulaire, c.workflow, c.entree)))).toBe(1);
     expect(r).toMatchObject({ etat: "echec" });
     expect((await vers(c.hote)).filter(c.lecture)).toHaveLength(1);
     expect(await appelsModeles()).toEqual([]);
@@ -231,7 +230,7 @@ describe.each(CAS)("$geste par $application ($workflow)", (c) => {
     const { titulaire } = await titulaireAvec(`n1-${c.coupe}-piege@exemple.fr`, c.application);
     await reglerApplis({ n1Piege: true });
     let r: Json = {};
-    expect(await ecart(titulaire, "tiers_coupes_secrets", async () => (r = await lancer(titulaire, copie(c.workflow), c.entree)))).toBe(1);
+    expect(await ecart(titulaire, "tiers_coupes_secrets", async () => (r = await lancer(titulaire, c.workflow, c.entree)))).toBe(1);
     expect(r).toMatchObject({ etat: "echec" });
     expect(await appelsModeles()).toEqual([]);
     expect(await propositions(titulaire, r.id)).toEqual([]);
@@ -245,12 +244,12 @@ describe("deux applications branchées dans la famille : le défaut sert", () =>
   ];
   it.each(DEUX)("$famille : la première branchée lit seule ; après le choix du titulaire, l'autre seule", async ({ famille, premiere, seconde }) => {
     const { jeton, titulaire } = await titulaireAvec(`n1-defaut-${famille}@exemple.fr`, premiere.application, seconde.application);
-    await lancer(titulaire, copie(premiere.workflow), premiere.entree);
+    await lancer(titulaire, premiere.workflow, premiere.entree);
     expect((await vers(premiere.hote)).filter(premiere.lecture)).toHaveLength(1);
     expect(await vers(seconde.hote)).toEqual([]);
     expect((await appel("/applications/defaut", jeton, { famille, application: seconde.application }, "PUT")).statut).toBe(200);
     await viderJournaux();
-    await lancer(titulaire, copie(seconde.workflow), seconde.entree);
+    await lancer(titulaire, seconde.workflow, seconde.entree);
     expect((await vers(seconde.hote)).filter(seconde.lecture)).toHaveLength(1);
     expect(await vers(premiere.hote)).toEqual([]);
   });
@@ -313,7 +312,7 @@ describe("la coupe sur la voie à clé : le relais et l'instance", () => {
 describe("après la lecture", () => {
   it("resultats-campagnes par Brevo : le résumé proposé au titulaire ; son « oui » l'envoie, l'éditeur n'est pas rappelé", async () => {
     const { jeton, titulaire } = await titulaireAvec("n1-apres@exemple.fr", "brevo");
-    const r = await lancer(titulaire, copie("resultats-campagnes"), { sujet: "Les campagnes" });
+    const r = await lancer(titulaire, "resultats-campagnes", { sujet: "Les campagnes" });
     const p = (await propositions(titulaire, r.id)).filter((x) => x.etat === "en_attente");
     expect(p.map((x) => x.outil)).toEqual(["envoyer_mail"]);
     const avant = (await vers("api.brevo.com")).length;

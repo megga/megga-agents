@@ -19,7 +19,7 @@
 import { adresseExpediteur } from "../../commun/expediteur";
 import { AGENDA, MAIL } from "../../commun/relais";
 import { GESTES, gesteDe, nomTiers } from "../../commun/gestes";
-import { nomDuWorkflow, toutesLesEtapes, workflowDe } from "../../commun/workflows";
+import { toutesLesEtapes, workflowDe } from "../../commun/workflows";
 import { TACHES_AU_REPOS } from "./agents";
 import { normaliser } from "./autonomie";
 import { debutDuJour } from "./conversations";
@@ -769,14 +769,13 @@ class Lecteur {
    * Les clés des actions d'un workflow d'avant le schéma 33, une par étape du graphe (« workflow:relance-facture:envoi »),
    * devinées : l'étape dont l'outil mène à celui de l'action (workflows.gesteDeLaProposition) ; deux étapes du même outil se
    * prennent dans l'ordre, la dernière gardant les suivantes (une boucle). Depuis, l'étape est notée sur l'action elle-même
-   * (episodes.etape, a_valider.etape). Le nom du workflow est celui du catalogue, sans le spécialiste qui en a une copie : une
-   * seule clé pour une même étape partagée.
+   * (episodes.etape, a_valider.etape). Le nom du workflow est celui du catalogue.
    */
   private clesDuWorkflow(w: Workflow, actions: { outil: string; t: number; ref: string }[]): { nom: string | null; cles: Map<string, string> } {
     const cles = new Map<string, string>();
     const g = workflowDe(w.workflow);
     if (!g) return { nom: null, cles };
-    const nom = nomDuWorkflow(g);
+    const nom = g.id;
     const outils = toutesLesEtapes(g).flatMap((x) => (x.type === "tool" ? [{ id: x.id, toolId: x.toolId }] : []));
     const rangs = new Map<string, number>();
     for (const a of [...actions].sort((x, y) => x.t - y.t)) {

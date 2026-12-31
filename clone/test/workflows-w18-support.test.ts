@@ -12,16 +12,16 @@ import type { ApplicationsRpc } from "../commun/applications";
 import { couperReponse, COUPES_REPONSE } from "../commun/coupes";
 import { GESTES, gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
-import { besoinDuTitulaire, copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { besoinDuTitulaire, reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, gardeFousDesMetiers, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const ATTENTE = "tickets-en-attente";
 const NOTER = "noter-ticket";
 const DEPUIS_MAIL = "ticket-depuis-mail";
@@ -99,40 +99,39 @@ afterEach(async () => {
 });
 
 describe("W18, le support : les trois graphes relus au chargement", () => {
-  it("à la fin du fichier du support, version 1, de MEGGA ; recopiés sous leurs spécialistes, le premier pour le clone", () => {
-    expect((PARTAGES_PAR_FAMILLE.support_client as Json[]).slice(-3).map((x) => x.nom)).toEqual(W18);
+  it("à la fin du fichier du support, version 1, de MEGGA ; offerts à leurs rattachés d'avant", () => {
+    expect(deFamille("support_client").slice(-3).map((x) => x.nom)).toEqual(W18);
     for (const nom of W18) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(RATTACHES[nom]));
       expect(x.workflow.metadata, nom).toEqual(nom === DEPUIS_MAIL ? { version: 1, source: "MEGGA" } : { version: 1, source: "MEGGA", parLeTitulaire: true });
-      for (const [i, s] of RATTACHES[nom].entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
-        expect(copieDuClone(g), g.id).toBe(i === 0);
-        expect(g.graph).toEqual(WORKFLOWS.get(premier(nom))!.graph);
+      for (const s of RATTACHES[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
+        expect(g.graph).toEqual(WORKFLOWS.get(nom)!.graph);
       }
     }
     expect(Object.keys(partage(ATTENTE).workflow.inputSchema.properties)).toEqual(["sujet", "application"]);
     expect(Object.keys(partage(NOTER).workflow.inputSchema.properties)).toEqual(["ticket", "points", "application"]);
     expect(partage(DEPUIS_MAIL).workflow.inputSchema).toMatchObject({ properties: { objet: { type: "string" }, de: { type: "string" } }, required: ["objet"] });
     // Le spécialiste de la santé n'a pas ticket-depuis-mail : l'extraction n'a pas ses garde-fous (choix de Julien, point 10).
-    expect(WORKFLOWS.get(`healthcare-customer-service.${DEPUIS_MAIL}`)).toBeUndefined();
+    expect(offertA(DEPUIS_MAIL)).not.toContain("healthcare-customer-service");
   });
 
   it("les étapes : tickets-en-attente lit une fois et s'arrête sans ticket ; noter-ticket lit puis propose la note ; ticket-depuis-mail lit l'e-mail entier", () => {
-    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
-    const agents = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "agent" ? [[e.agentId, (e as Json).arret ?? null]] : []));
+    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
+    const agents = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "agent" ? [[e.agentId, (e as Json).arret ?? null]] : []));
     expect(outils(ATTENTE)).toEqual(["geste_support_client__tickets_en_attente", "clone_envoyer_mail"]);
     expect(agents(ATTENTE)).toEqual([["redaction", "ne_pas_envoyer"]]);
     expect(outils(NOTER)).toEqual(["geste_support_client__lire_ticket", "geste_support_client__noter_ticket"]);
     expect(agents(NOTER)).toEqual([["redaction", null]]);
     expect(outils(DEPUIS_MAIL)).toEqual(["clone_chercher_mails", "geste_support_client__creer_ticket"]);
     expect(agents(DEPUIS_MAIL)).toEqual([["extraction", null]]);
-    expect(toutesLesEtapes(WORKFLOWS.get(premier(DEPUIS_MAIL))!).find((e) => e.id === "mail")).toMatchObject({ corps: true });
+    expect(toutesLesEtapes(WORKFLOWS.get(DEPUIS_MAIL)!).find((e) => e.id === "mail")).toMatchObject({ corps: true });
     // Les trois sont réservés au titulaire : ticket-depuis-mail par son graphe (l'expéditeur « de », comme tache-depuis-mail).
-    for (const nom of W18) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
+    for (const nom of W18) expect(reserveAuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(true);
     // Le numéro du ticket noté vient de l'entrée, jamais d'un contenu lu.
-    const note = toutesLesEtapes(WORKFLOWS.get(premier(NOTER))!).find((e) => e.id === "note-prepare") as Json;
+    const note = toutesLesEtapes(WORKFLOWS.get(NOTER)!).find((e) => e.id === "note-prepare") as Json;
     expect(JSON.parse(note.mapConfig).ticket).toEqual({ initData: true, path: "ticket" });
     const consigne = JSON.stringify(partage(ATTENTE).workflow.graph);
     expect(consigne).toContain("separated by commas");
@@ -161,15 +160,15 @@ describe("W18, le support : les rattachements", () => {
       for (const s of specs) {
         expect(specialiste(definition(), s), s).toBeTruthy();
         const siennes = applicationsDe(definition(), s);
-        for (const e of toutesLesEtapes(WORKFLOWS.get(`${s}.${nom}`)!)) {
+        for (const e of toutesLesEtapes(workflowDe(`${s}.${nom}`)!)) {
           const x = e.type === "tool" ? gesteDe(e.toolId) : null;
           if (x) expect(Object.keys(x.geste.applications).some((a) => siennes.includes(a)), `${s}.${nom} : ${x.nom}`).toBe(true);
         }
       }
   });
 
-  it("la copie du clone ne porte aucun garde-fou", () => {
-    for (const nom of W18) expect(gardeFousDe(definition(), RATTACHES[nom][0]), nom).toEqual([]);
+  it("lancés par le clone, aucun garde-fou", () => {
+    for (const nom of W18) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });
 
@@ -197,7 +196,7 @@ describe("W18, le support : les coupes", () => {
 });
 
 describe("tickets-en-attente", () => {
-  const ID = premier(ATTENTE);
+  const ID = ATTENTE;
   const ENTREE = { sujet: "Les tickets en attente" };
 
   it("Zendesk : la recherche constante, coupée ; au « oui », la liste part au titulaire seul", async () => {
@@ -278,7 +277,7 @@ describe("tickets-en-attente", () => {
 });
 
 describe("noter-ticket", () => {
-  const ID = premier(NOTER);
+  const ID = NOTER;
   const POINTS = "Client rappelé le 15 : colis renvoyé, arrivée prévue lundi.";
 
   it("Zendesk : le ticket lu seul, coupé ; la note proposée, non publique, puis posée au « oui »", async () => {
@@ -374,7 +373,7 @@ describe("noter-ticket", () => {
 });
 
 describe("ticket-depuis-mail", () => {
-  const ID = premier(DEPUIS_MAIL);
+  const ID = DEPUIS_MAIL;
   const ENTREE = { objet: "Commande perdue" };
   // Court : le début de l'e-mail (« debut ») le porte entier, avant son corps.
   const TICKET = { titre: "Commande 1042 perdue", description: "Colis 1042 non reçu." };

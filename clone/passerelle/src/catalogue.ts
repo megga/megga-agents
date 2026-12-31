@@ -1,7 +1,8 @@
 // Les gabarits du catalogue dans les consignes d'un agent (src/titulaire/agents.ts, roleCatalogue) : un texte fixe de
 // MEGGA, sans rien du titulaire, encadré par <role> et </role>. Reconnu à l'identique par son empreinte, il passe le sas
 // tel quel : ses titres (« ## Your Core Mission ») ne sont pas des noms, et l'agent reçoit son rôle entier. Tout le reste
-// des consignes, et un gabarit qui ne correspond à aucune empreinte, passe par le sas comme avant.
+// des consignes, et un gabarit qui ne correspond à aucune empreinte, passe par le sas comme avant. De même les garde-fous d'un
+// métier, encadrés seuls dans la rédaction d'un workflow (src/titulaire/workflows.ts, consigneRedaction).
 // Les empreintes : outils/empreintes-catalogue.mjs, comparées au catalogue par un essai (test/sas-agents.test.ts).
 
 import empreintes from "./catalogue.json";
@@ -27,7 +28,10 @@ export async function empreinteSha256(t: string): Promise<string> {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Les consignes en morceaux : `fixe` pour un gabarit du catalogue reconnu, et le nom de son spécialiste, à laisser tels quels. */
+/**
+ * Les consignes en morceaux : `fixe` pour un texte du catalogue reconnu (un gabarit, les garde-fous d'un métier), et le nom de
+ * son spécialiste, à laisser tels quels.
+ */
 export type Morceau = { texte: string; fixe: boolean; exempt?: true };
 
 export async function morceaux(systeme: string): Promise<Morceau[]> {

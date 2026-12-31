@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "resume-canaux",
-    "specialistes": ["specialized-chief-of-staff", "project-management-project-shepherd", "project-management-studio-operations", "engineering-incident-response-commander"],
     "metiers": ["projet"],
     "sauf": [],
     "workflow": {
@@ -34,4 +33,4 @@
       ]
     }
   }
-]
+] }

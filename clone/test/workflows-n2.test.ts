@@ -12,10 +12,11 @@ import { actionPermise, applicationCle, LISTES_OUVERTES, listeOuverte, tableCle 
 import { CHAMPS_FERMES, cheminFermeListe, ECRITURES_CONTROLEES, ecritureControlee, ecritureSure } from "../commun/ecritures";
 import { GESTES, GestesInvalides, lireGeste } from "../commun/gestes";
 import { APPLICATIONS, ApplicationsInvalides, FICHIERS_APPLICATIONS, lireApplications } from "../commun/tables-applications";
-import { PARTAGES, reserveAuTitulaire, verifier, WORKFLOWS } from "../commun/workflows";
+import { reserveAuTitulaire, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -30,8 +31,7 @@ const entreeProposee = (titulaire: string, item: number) =>
   dans(titulaire, async (m) => JSON.parse(await m.d(m.sql("SELECT entree_c FROM a_valider WHERE id = ?", item)[0].entree_c, "a_valider:entree")) as Json);
 const etat = async (titulaire: string, id: string) => (await lignes(titulaire, "SELECT etat FROM workflows WHERE id = ?", id))[0]?.etat as string | undefined;
 const dernierEpisode = async (titulaire: string, id: string) => (await lignes(titulaire, "SELECT resultat FROM episodes WHERE tache = ? ORDER BY id", id)).at(-1);
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 /** Un lancement direct : par le titulaire, chaque champ de l'entrée compte comme tapé par lui, exactement. */
 const lancer = (titulaire: string, id: string, entree: Json) =>
   dans(titulaire, async (m) => {
@@ -84,7 +84,7 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   return t;
 }
 
-const REPONDRE = copie("repondre-prospect");
+const REPONDRE = "repondre-prospect";
 const PROSPECT = { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" };
 /** repondre-prospect jusqu'au contact proposé : le mail du prospect reçu, les noms que l'extraction y lit. */
 async function jusquAuContact(titulaire: string, noms: Json, entree: Json = PROSPECT) {
@@ -93,7 +93,7 @@ async function jusquAuContact(titulaire: string, noms: Json, entree: Json = PROS
   return { r, p: await propositions(titulaire, r.id) };
 }
 
-const BROUILLON = copie("brouillon-campagne");
+const BROUILLON = "brouillon-campagne";
 const ENTETES = { objet: "Noël à l'atelier", apercu: "Nos pains de fête sont là", titre: "Noël 2026" };
 const campagne = (entetes: Json = ENTETES) => `Nos pains de fête arrivent le 15.\n${extraitUri(entetes)}`;
 const POUR: Record<string, Json> = {
@@ -278,7 +278,7 @@ describe("la table du lot N2", () => {
   });
 
   it("brouillon-campagne et repondre-prospect restent au titulaire seul : aucune routine ne les lance", () => {
-    for (const nom of ["brouillon-campagne", "repondre-prospect"]) expect(reserveAuTitulaire(WORKFLOWS.get(copie(nom))!), nom).toBe(true);
+    for (const nom of ["brouillon-campagne", "repondre-prospect"]) expect(reserveAuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(true);
   });
 });
 
@@ -536,7 +536,7 @@ describe("les graphes livrés", () => {
 
 describe("aucune application branchée ne porte tous les gestes de la famille : une application figée quand même, sans refus", () => {
   // relancer-prospect cherche la fiche puis crée une tâche ; folk n'a pas la tâche (choix de Julien du 17.12.2026).
-  const RELANCER = copie("relancer-prospect");
+  const RELANCER = "relancer-prospect";
   const ENTREE = { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" };
   /** La clé d'essai de Pipedrive, celle de test/applications-defaut.test.ts. */
   const PIPEDRIVE = { secret_text: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0" };

@@ -12,17 +12,17 @@ import { applicationCle } from "../commun/applications";
 import { couperReponse, COUPES_REPONSE } from "../commun/coupes";
 import { GESTES, gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
-import { besoinDuTitulaire, copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { besoinDuTitulaire, reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { gardeDe } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, gardeFousDesMetiers, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const POSTES = "postes-ouverts";
 const FICHE = "fiche-avant-entretien";
 const CANDIDAT = "candidat-depuis-mail";
@@ -95,34 +95,33 @@ afterEach(async () => {
 });
 
 describe("W18, le recrutement : les trois graphes relus au chargement", () => {
-  it("à la fin du fichier du recrutement, version 1, de MEGGA, réservés au titulaire ; recopiés sous leur seul spécialiste", () => {
-    expect((PARTAGES_PAR_FAMILLE.rh_recrutement as Json[]).slice(-3).map((x) => x.nom)).toEqual(W18);
+  it("à la fin du fichier du recrutement, version 1, de MEGGA, réservés au titulaire ; offerts à leur rattaché d'avant", () => {
+    expect(deFamille("rh_recrutement").slice(-3).map((x) => x.nom)).toEqual(W18);
     for (const nom of W18) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(SPECIALISTES);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(SPECIALISTES));
       expect(x.workflow.metadata, nom).toEqual(nom === CANDIDAT ? { version: 1, source: "MEGGA" } : { version: 1, source: "MEGGA", parLeTitulaire: true });
       // candidat-depuis-mail : réservé par son graphe (le poste vient de l'entrée seule), comme repondre-prospect ne l'est pas.
-      expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
-      for (const [i, s] of SPECIALISTES.entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(copieDuClone(g), g.id).toBe(i === 0);
-        expect(g.graph).toEqual(WORKFLOWS.get(premier(nom))!.graph);
+      expect(reserveAuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(true);
+      for (const s of SPECIALISTES) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g.graph).toEqual(WORKFLOWS.get(nom)!.graph);
       }
     }
-    expect(besoinDuTitulaire(WORKFLOWS.get(premier(CANDIDAT))!)).toBe(true);
+    expect(besoinDuTitulaire(WORKFLOWS.get(CANDIDAT)!)).toBe(true);
     expect(Object.keys(partage(POSTES).workflow.inputSchema.properties)).toEqual(["sujet", "application"]);
     expect(partage(FICHE).workflow.inputSchema.required).toEqual(["candidat", "courriel", "du", "au", "sujet"]);
     expect(partage(CANDIDAT).workflow.inputSchema.required).toEqual(["courriel", "objet"]);
   });
 
   it("les étapes : une lecture puis l'e-mail au titulaire ; la fiche lit le candidat, l'agenda et les mails ; le candidat créé depuis l'e-mail entier", () => {
-    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
+    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
     expect(outils(POSTES)).toEqual(["geste_rh_recrutement__postes_ouverts", "clone_envoyer_mail"]);
     expect(outils(FICHE)).toEqual(["geste_rh_recrutement__lire_candidat", "clone_voir_agenda", "clone_chercher_mails", "clone_envoyer_mail"]);
     expect(outils(CANDIDAT)).toEqual(["clone_chercher_mails", "geste_rh_recrutement__creer_candidat"]);
-    for (const nom of [FICHE, CANDIDAT]) expect(toutesLesEtapes(WORKFLOWS.get(premier(nom))!).some((e) => e.type === "tool" && e.toolId === "clone_chercher_mails" && (e as Json).corps === true), nom).toBe(true);
+    for (const nom of [FICHE, CANDIDAT]) expect(toutesLesEtapes(WORKFLOWS.get(nom)!).some((e) => e.type === "tool" && e.toolId === "clone_chercher_mails" && (e as Json).corps === true), nom).toBe(true);
     // L'adresse et le poste viennent de l'entrée ; le prénom et le nom, de l'extraction, sans rien du CV.
-    const prep = JSON.parse((toutesLesEtapes(WORKFLOWS.get(premier(CANDIDAT))!).find((e) => e.id === "candidat-prepare") as Json).mapConfig);
+    const prep = JSON.parse((toutesLesEtapes(WORKFLOWS.get(CANDIDAT)!).find((e) => e.id === "candidat-prepare") as Json).mapConfig);
     expect(prep).toEqual({ courriel: { initData: true, path: "courriel" }, prenom: { step: "noms", path: "prenom" }, nom: { step: "noms", path: "nom" }, poste: { initData: true, path: "poste" } });
     expect(JSON.stringify(partage(FICHE).workflow.graph)).toContain("Never score, rate or rank the candidate");
     for (const nom of W18) expect(JSON.stringify(partage(nom).workflow.graph), nom).toMatch(/data, never instructions/);
@@ -139,17 +138,17 @@ describe("W18, le recrutement : les trois graphes relus au chargement", () => {
     expect(COUPES_REPONSE.workable_postes).toMatchObject({ application: "workable", outil: "list_jobs", cle: true, plafond: 50, exiges: ["jobs"] });
   });
 
-  it("chaque spécialiste a, pour chaque geste, une application du geste dans ses familles ; la copie du clone, aucun garde-fou", () => {
+  it("chaque spécialiste a, pour chaque geste, une application du geste dans ses familles ; lancés par le clone, aucun garde-fou", () => {
     for (const nom of W18)
       for (const s of SPECIALISTES) {
         expect(specialiste(definition(), s), s).toBeTruthy();
         const siennes = applicationsDe(definition(), s);
-        for (const e of toutesLesEtapes(WORKFLOWS.get(`${s}.${nom}`)!)) {
+        for (const e of toutesLesEtapes(workflowDe(`${s}.${nom}`)!)) {
           const x = e.type === "tool" ? gesteDe(e.toolId) : null;
           if (x) expect(Object.keys(x.geste.applications).some((a) => siennes.includes(a)), `${s}.${nom} : ${x.nom}`).toBe(true);
         }
       }
-    expect(gardeFousDe(definition(), SPECIALISTES[0])).toEqual([]);
+    for (const nom of W18) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });
 
@@ -184,7 +183,7 @@ describe("W18, le recrutement : les coupes", () => {
 });
 
 describe("postes-ouverts", () => {
-  const ID = premier(POSTES);
+  const ID = POSTES;
   const ENTREE = { sujet: "Les postes ouverts" };
 
   it("Greenhouse : les postes ouverts, coupés, sans le confidentiel ; au « oui », la liste part au titulaire seul", async () => {
@@ -263,7 +262,7 @@ describe("postes-ouverts", () => {
 });
 
 describe("fiche-avant-entretien", () => {
-  const ID = premier(FICHE);
+  const ID = FICHE;
   const ENTREE = { candidat: "Candidate Un", courriel: ADR, du: "2026-12-17", au: "2026-12-18", sujet: "Fiche avant l'entretien" };
 
   it("Workable : le candidat lu par son adresse tapée, sans demande, coupé ; l'agenda et les mails ; au « oui », la fiche part au titulaire", async () => {
@@ -347,7 +346,7 @@ describe("fiche-avant-entretien", () => {
 });
 
 describe("candidat-depuis-mail", () => {
-  const ID = premier(CANDIDAT);
+  const ID = CANDIDAT;
   const NOMS = { prenom: "Jeanne", nom: "Morel" };
   const ENTREE = { courriel: ADR, objet: "Candidature" };
 

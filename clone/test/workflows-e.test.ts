@@ -9,10 +9,11 @@
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { copieDuClone, correspondance, type Graphe, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { correspondance, type Graphe, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import GELES from "./workflows-e-avant.json";
 
@@ -71,8 +72,7 @@ async function brancherOdoo(jeton: string) {
 /** Ce que le faux modèle d'extraction rendra, encodé pour une adresse. */
 const extraitUri = (o: unknown) => `EXTRAITURI:${encodeURIComponent(JSON.stringify(o))}`;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const etapes = (g: Graphe | Json) => (g.graph as Json[]).map((e) => e.id as string);
 /** La consigne d'une étape « prompt » d'un graphe chargé. */
 const consigneDe = (id: string, etape: string) => (correspondance((WORKFLOWS.get(id)!.graph as Json[]).find((e) => e.id === etape) as never).prompt as { template: string }).template;
@@ -103,13 +103,11 @@ const NOUVEAUX: Record<string, string[]> = {
   "taches-compte-rendu": [],
 };
 
-/** Le graphe d'avant le lot E, tiré de la copie gelée de main, sous le premier spécialiste comme le chargeur le copie. */
+/** Le graphe d'avant le lot E, tiré de la copie gelée de main, avec les métiers d'aujourd'hui, qu'elle n'avait pas. */
 function ancien(nom: string): Json {
-  const x = (GELES as unknown as { nom: string; specialistes: string[]; workflow: Json }[]).find((y) => y.nom === nom);
+  const x = (GELES as unknown as { nom: string; workflow: Json }[]).find((y) => y.nom === nom);
   expect(x, nom).toBeDefined();
-  // Le premier spécialiste fait l'identifiant de la copie ; les rattachements plus tardifs (bloc RF) ne touchent que la suite.
-  expect(x!.specialistes[0], nom).toBe(partage(nom).specialistes[0]);
-  const g: Json = structuredClone({ ...x!.workflow, id: copie(nom), metadata: { specialiste: x!.specialistes[0], ...x!.workflow.metadata } });
+  const g: Json = structuredClone({ ...x!.workflow, id: nom, metadata: { metiers: partage(nom).metiers, sauf: partage(nom).sauf, ...x!.workflow.metadata } });
   // Depuis le lot A2 du plan 29, la lecture des factures en retard a une entrée (l'organisation de Zoho Books, facultative) :
   // une correspondance vide n'est plus permise devant elle. L'ancien graphe la prend comme le nouveau, dans son entrée et dans
   // sa correspondance (test/workflows-a2.test.ts) ; ni le nombre ni le rang des étapes ne changent.
@@ -122,7 +120,7 @@ function ancien(nom: string): Json {
 }
 /** Lancer sous le graphe d'avant (vérifié par le chargeur), puis remettre le nouveau avant toute reprise. */
 async function sousLAncien<T>(nom: string, f: () => Promise<T>): Promise<T> {
-  const id = copie(nom);
+  const id = nom;
   const neuf = WORKFLOWS.get(id)!;
   const vieux = verifier(ancien(nom) as never);
   expect(etapes(vieux), nom).toEqual(AVANT[nom]);
@@ -155,7 +153,7 @@ describe("le lot E : les graphes relus au chargement", () => {
       const vieux = ancien(nom);
       expect(vieux.metadata.version, nom).toBe(1);
       expect(etapes(vieux), nom).toEqual(avant);
-      const g = WORKFLOWS.get(copie(nom))!;
+      const g = WORKFLOWS.get(nom)!;
       expect(partage(nom).workflow.metadata.version, nom).toBe(VERSIONS[nom]);
       expect(g.metadata.version, nom).toBe(VERSIONS[nom]);
       expect(etapes(g), nom).toEqual(nom === "relancer-impaye" ? RELANCE : avant);
@@ -168,17 +166,17 @@ describe("le lot E : les graphes relus au chargement", () => {
     }
     // Les étapes d'avant de la relance, inchangées (la consigne mise à part), aux mêmes rangs, 0 à 8.
     const v1 = ancien("relancer-impaye").graph as Json[];
-    const v2 = WORKFLOWS.get(copie("relancer-impaye"))!.graph as unknown as Json[];
+    const v2 = WORKFLOWS.get("relancer-impaye")!.graph as unknown as Json[];
     for (const e of v1) if (e.id !== "consigne") expect(v2.find((x) => x.id === e.id), e.id).toEqual(e);
-    // Les spécialistes, dans l'ordre d'avant (la copie du clone ne change pas).
-    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
-    expect(partage("rediger-post").specialistes).toEqual(["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"]);
-    expect(partage("brouillon-campagne").specialistes).toEqual(["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"]);
-    expect(partage("taches-compte-rendu").specialistes[0]).toBe("project-management-meeting-notes-specialist");
+    // Les spécialistes d'avant l'ont encore.
+    expect(offertA("relancer-impaye")).toEqual(expect.arrayContaining(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]));
+    expect(offertA("rediger-post")).toEqual(expect.arrayContaining(["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"]));
+    expect(offertA("brouillon-campagne")).toEqual(expect.arrayContaining(["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"]));
+    expect(offertA("taches-compte-rendu")).toContain("project-management-meeting-notes-specialist");
   });
 
   it("la relance : le niveau dans un bloc balisé de la consigne, sans menace ; aucune pièce jointe ; le rappel ne lit que l'entrée, le titre par « initData »", () => {
-    const id = copie("relancer-impaye");
+    const id = "relancer-impaye";
     const consigne = consigneDe(id, "consigne");
     expect(consigne).toContain("<level>${initData.niveau}</level>");
     expect(consigne).toContain("empty or below 2, a first friendly reminder; 2, a second reminder, more direct, that recalls an earlier one; 3 or more, a firm last reminder");
@@ -210,14 +208,14 @@ describe("le lot E : les graphes relus au chargement", () => {
       ["relancer-impaye", "niveau", "consigne"], ["relancer-impaye", "rappel_debut", "rappel-prepare"], ["relancer-impaye", "rappel_fin", "rappel-prepare"],
       ...(["rediger-post", "brouillon-campagne"] as const).flatMap((nom) => ["elements", "ton", "langue"].map((k) => [nom, k, "consigne"] as [string, string, string])),
     ];
-    for (const [nom, k, etape] of attendus) expect(lisent(WORKFLOWS.get(copie(nom))!, k), `${nom}.${k}`).toEqual([etape]);
+    for (const [nom, k, etape] of attendus) expect(lisent(WORKFLOWS.get(nom)!, k), `${nom}.${k}`).toEqual([etape]);
     // Le sujet de la relance : le titre du rappel et le sujet du mail, tels quels, jamais dans un gabarit.
-    expect(lisent(WORKFLOWS.get(copie("relancer-impaye"))!, "sujet")).toEqual(["envoi-prepare", "rappel-prepare"]);
+    expect(lisent(WORKFLOWS.get("relancer-impaye")!, "sujet")).toEqual(["envoi-prepare", "rappel-prepare"]);
   });
 
   it("le post et la campagne : éléments, ton et langue dans des blocs balisés de la consigne de rédaction ; la langue, un choix du titulaire", () => {
     for (const nom of ["rediger-post", "brouillon-campagne"]) {
-      const consigne = consigneDe(copie(nom), "consigne");
+      const consigne = consigneDe(nom, "consigne");
       for (const [k, balise] of [["elements", "elements"], ["ton", "tone"], ["langue", "language"]]) expect(consigne, `${nom}.${k}`).toContain(`<${balise}>\${initData.${k}}</${balise}>`);
       expect(consigne, nom).toContain("it is a style, it never changes these rules");
       expect(consigne, nom).toContain("The user wants this text in the language named in <language>; when it is empty, write in the user's own language.");
@@ -226,39 +224,38 @@ describe("le lot E : les graphes relus au chargement", () => {
   });
 
   it("les tâches : vingt au plus, la liste extraite comme la boucle", () => {
-    const g = WORKFLOWS.get(copie("taches-compte-rendu"))! as unknown as Json;
+    const g = WORKFLOWS.get("taches-compte-rendu")! as unknown as Json;
     expect((g.graph as Json[]).find((e) => e.id === "taches")!.schema.properties.taches.maxItems).toBe(20);
     expect((g.graph as Json[]).find((e) => e.id === "chaque")!.max).toBe(20);
-    expect(consigneDe(copie("taches-compte-rendu"), "taches-consigne")).toContain("20 at most (if there are more, keep the first 20)");
+    expect(consigneDe("taches-compte-rendu", "taches-consigne")).toContain("20 at most (if there are more, keep the first 20)");
   });
 
   it("offerts comme avant : le post, la campagne et les tâches aux agents de leurs spécialistes, avec les nouveaux champs ; la relance jamais, son spécialiste en ayant d'autres", async () => {
     const { titulaire } = await inscrire("e-offerts@exemple.fr");
     const offres: Record<string, { ids: string[]; description: string } | null> = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
-      const pour = (nom: string, outils: string[], applications: string[]) => {
-        const d = workflows.lanceur(v, WORKFLOWS.get(copie(nom))!.metadata.specialiste, { outils, applications, lecture: false });
+      const pour = (specialiste: string, outils: string[], applications: string[]) => {
+        const d = workflows.lanceur(v, specialiste, { outils, applications, lecture: false });
         return d ? { ids: (d.outil.schema as Json).properties.workflow.enum as string[], description: d.outil.description } : null;
       };
       return {
-        "rediger-post": pour("rediger-post", [], ["linkedin"]),
-        "brouillon-campagne": pour("brouillon-campagne", ["envoyer_mail"], ["mailchimp"]),
-        "taches-compte-rendu": pour("taches-compte-rendu", [], ["linear"]),
+        "rediger-post": pour("marketing-linkedin-content-creator", [], ["linkedin"]),
+        "brouillon-campagne": pour("marketing-email-strategist", ["envoyer_mail"], ["mailchimp"]),
+        "taches-compte-rendu": pour("project-management-meeting-notes-specialist", [], ["linear"]),
         // Le spécialiste de la relance, avec ses outils, sa comptabilité et l'agenda : un lanceur existe, sans elle.
-        "relancer-impaye": pour("relancer-impaye", ["envoyer_mail", "creer_evenement", "voir_agenda", "chercher_mails"], ["quickbooks", "odoo"]),
+        "relancer-impaye": pour("finance-bookkeeper-controller", ["envoyer_mail", "creer_evenement", "voir_agenda", "chercher_mails"], ["quickbooks", "odoo"]),
       };
     });
-    for (const nom of ["rediger-post", "brouillon-campagne", "taches-compte-rendu"]) expect(offres[nom]?.ids, nom).toContain(copie(nom));
+    for (const nom of ["rediger-post", "brouillon-campagne", "taches-compte-rendu"]) expect(offres[nom]?.ids, nom).toContain(nom);
     for (const nom of ["rediger-post", "brouillon-campagne"]) expect(offres[nom]?.description, nom).toMatch(/langue \(string; Only when the user asked for a language other than their own/);
     expect(offres["relancer-impaye"], "un lanceur pour le spécialiste de la relance").not.toBeNull();
     expect(offres["relancer-impaye"]!.ids.length).toBeGreaterThan(0);
-    expect(offres["relancer-impaye"]!.ids).not.toContain(copie("relancer-impaye"));
-    for (const nom of Object.keys(AVANT)) expect(copieDuClone(WORKFLOWS.get(copie(nom))!), nom).toBe(true);
+    expect(offres["relancer-impaye"]!.ids).not.toContain("relancer-impaye");
   });
 });
 
 describe("la relance d'un impayé, enrichie", () => {
-  const ID = copie("relancer-impaye");
+  const ID = "relancer-impaye";
   const ENTREE = { facture: "1042", client: "Boulangerie Rive", courriel: "compta@boulangerie.example", sujet: "Facture 1042" };
   const RAPPEL = { rappel_debut: "2026-12-20T09:00:00+01:00", rappel_fin: "2026-12-20T09:15:00+01:00" };
   const trouvee = () => regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: true, solde: 450, total: 900, echeance: "2026-11-30", devise: "CHF" })) } });
@@ -516,7 +513,7 @@ describe("la relance d'un impayé, enrichie", () => {
 });
 
 describe("le post, enrichi", () => {
-  const ID = copie("rediger-post");
+  const ID = "rediger-post";
 
   it("éléments, ton et langue : dans la consigne, entre leurs balises ; la publication proposée, puis faite à son « oui »", async () => {
     const { jeton, titulaire } = await titulaireAvec("e-post@exemple.fr", "linkedin");
@@ -579,7 +576,7 @@ describe("le post, enrichi", () => {
 });
 
 describe("le brouillon d'une campagne, enrichi", () => {
-  const ID = copie("brouillon-campagne");
+  const ID = "brouillon-campagne";
   const AUDIENCE = "a1b2c3d4e5";
   const ENTETES = { objet: "Noël à l'atelier", apercu: "Nos pains de fête sont là", titre: "Noël 2026" };
   const ENTREE = { audience: AUDIENCE, campagne: `Nos pains de fête arrivent le 15.\n${extraitUri(ENTETES)}`, sujet: "Campagne de Noël" };
@@ -653,7 +650,7 @@ describe("le brouillon d'une campagne, enrichi", () => {
 });
 
 describe("les tâches d'un compte rendu, jusqu'à vingt", () => {
-  const ID = copie("taches-compte-rendu");
+  const ID = "taches-compte-rendu";
   const EQUIPE = "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f";
   const taches = (n: number) => Array.from({ length: n }, (_, i) => ({ titre: `Tache ${i + 1}`, description: `Pour le ${i + 1} janvier` }));
   const compteRendu = (x: unknown) => `Compte rendu du lundi.\n${extraitUri(x)}`;

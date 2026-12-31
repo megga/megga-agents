@@ -1,13 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "preparer-signature",
-    "specialistes": [
-      "sales-proposal-strategist",
-      "hr-onboarding",
-      "legal-client-intake",
-      "loan-officer-assistant",
-      "real-estate-buyer-seller"
-    ],
     "metiers": ["vente", "rh"],
     "sauf": [],
     "workflow": {
@@ -36,13 +29,6 @@
   },
   {
     "nom": "envoyer-a-signer",
-    "specialistes": [
-      "sales-proposal-strategist",
-      "hr-onboarding",
-      "legal-client-intake",
-      "loan-officer-assistant",
-      "real-estate-buyer-seller"
-    ],
     "metiers": ["vente", "rh"],
     "sauf": [],
     "workflow": {
@@ -86,13 +72,6 @@
   },
   {
     "nom": "relancer-signature",
-    "specialistes": [
-      "sales-proposal-strategist",
-      "hr-onboarding",
-      "legal-client-intake",
-      "loan-officer-assistant",
-      "real-estate-buyer-seller"
-    ],
     "metiers": ["vente", "rh"],
     "sauf": [],
     "workflow": {
@@ -116,4 +95,4 @@
       ]
     }
   }
-]
+] }

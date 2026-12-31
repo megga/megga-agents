@@ -10,12 +10,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import { applicationCle, type ApplicationsRpc } from "../commun/applications";
 import { GESTES, gesteDe, GestesInvalides, LECTURES_DECLAREES, lectureDeclaree, lecturesDeclareesValides, lireGeste, lireGestes } from "../commun/gestes";
-import { copieDuClone, PARTAGES, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { COUPE, genreTiers, texteDuResultat } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
 import { couper, reponseBornee } from "../relais/src/borne";
+import { AVANT, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -210,26 +211,19 @@ describe("la table et les workflows de W5 : relus au chargement", () => {
   });
 
   it("un point de W5 ne fait qu'une lecture tierce : une deuxième serait proposée, puis perdue à la pause", () => {
-    for (const p of POINTS)
-      for (const s of (PARTAGES as Json[]).find((y) => y.nom === p.nom)!.specialistes as string[]) {
-        const g = WORKFLOWS.get(`${s}.${p.nom}`)!;
-        const gestes = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && gesteDe(e.toolId) ? [gesteDe(e.toolId)!] : []));
-        expect(gestes.length, g.id).toBe(1);
-        expect(gestes[0].geste.genre, g.id).toBe("lire");
-      }
+    for (const p of POINTS) {
+      const g = WORKFLOWS.get(p.nom)!;
+      const gestes = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && gesteDe(e.toolId) ? [gesteDe(e.toolId)!] : []));
+      expect(gestes.length, g.id).toBe(1);
+      expect(gestes[0].geste.genre, g.id).toBe("lire");
+    }
   });
 
-  it("les sept points, recopiés sous leurs spécialistes ; réservés au titulaire, sans besoin de lui en route", () => {
+  it("les sept points, offerts à leurs spécialistes d'avant ; réservés au titulaire, sans besoin de lui en route", () => {
     for (const p of POINTS) {
-      const x = (PARTAGES as Json[]).find((y) => y.nom === p.nom)!;
-      expect(x, p.nom).toBeDefined();
-      expect(x.specialistes[0], p.nom).toBe(p.specialiste);
-      for (const s of x.specialistes as string[]) {
-        const g = WORKFLOWS.get(`${s}.${p.nom}`)!;
-        expect(g, `${s}.${p.nom}`).toBeDefined();
-        expect(reserveAuTitulaire(g), g.id).toBe(true);
-      }
-      expect(copieDuClone(WORKFLOWS.get(`${p.specialiste}.${p.nom}`)!)).toBe(true);
+      expect(offertA(p.nom), p.nom).toEqual(expect.arrayContaining([...AVANT[p.nom]]));
+      expect(AVANT[p.nom], p.nom).toContain(p.specialiste);
+      expect(reserveAuTitulaire(WORKFLOWS.get(p.nom)!), p.nom).toBe(true);
     }
   });
 
@@ -297,7 +291,7 @@ describe("les bornes des sept points", () => {
   it("un client_secret dans une facture lue n'atteint ni la consigne ni le mail", async () => {
     await regler({ w3: { secretFacture: true } });
     const { jeton, titulaire } = await titulaireAvec("w5-secret@exemple.fr", "stripe");
-    const r = await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" });
+    const r = await lancer(titulaire, "point-paiements", { sujet: "Le point" });
     expect((await executions()).map((x) => x.outil)).toEqual(["STRIPE_LIST_INVOICES"]);
     for (const c of await consignes()) expect(c).not.toMatch(/_secret_|client_secret/);
     const props = await propositions(titulaire, r.id);
@@ -307,7 +301,7 @@ describe("les bornes des sept points", () => {
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
   });
 
-  const VISITES = "support-analytics-reporter.tableau-visites-semaine";
+  const VISITES = "tableau-visites-semaine";
   it("la propriété Analytics : le numéro tapé, ou déjà préfixé, part seul derrière « properties/ »", async () => {
     for (const [i, propriete] of ["123456", "properties/987"].entries()) {
       await viderJournaux();
@@ -336,12 +330,12 @@ describe("les bornes des sept points", () => {
 
   it("sans propriété, le tableau des visites n'est pas lancé", async () => {
     const { titulaire } = await titulaireAvec("w5-ga-sans@exemple.fr", "google_analytics");
-    expect(await lancer(titulaire, "support-analytics-reporter.tableau-visites-semaine", { sujet: "Le point" })).toEqual({ refus: "entree" });
+    expect(await lancer(titulaire, "tableau-visites-semaine", { sujet: "Le point" })).toEqual({ refus: "entree" });
     expect(await executions()).toEqual([]);
   });
 
   it("aucune routine ne se voit offrir un des sept points, ni ne le lance ; le titulaire les voit", async () => {
-    const noms = POINTS.map((p) => `${p.specialiste}.${p.nom}`);
+    const noms = POINTS.map((p) => p.nom);
     const { titulaire } = await inscrire("w5-routine@exemple.fr");
     const droits = { outils: [], applications: POINTS.map((p) => p.slug), lecture: false };
     const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
@@ -355,7 +349,7 @@ describe("les bornes des sept points", () => {
       const actions = [];
       for (const n of noms)
         actions.push(...(await workflows.lanceur(v)!.executer(
-          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: n, entree: entreeDe(POINTS.find((p) => n.endsWith(`.${p.nom}`))!) } }, routine as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
+          { type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: n, entree: entreeDe(POINTS.find((p) => p.nom === n)!) } }, routine as never, { aLu: false, aLuTiers: false } as never, undefined, 1,
         )).actions);
       return { offerts, titulaire: enumDe(workflows.lanceur(v)), actions };
     });
@@ -368,7 +362,7 @@ describe("les bornes des sept points", () => {
 
   it("par un appel direct sans le titulaire, l'application branchée : refusé, aucune lecture ne part (le titulaire seul le lance, W6)", async () => {
     const { titulaire } = await titulaireAvec("w5-direct@exemple.fr", "stripe");
-    expect(await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" }, false)).toEqual({ refus: "titulaire" });
+    expect(await lancer(titulaire, "point-paiements", { sujet: "Le point" }, false)).toEqual({ refus: "titulaire" });
     expect(await executions()).toEqual([]);
     expect(await dans(titulaire, async (m) => m.sql("SELECT id FROM workflows"))).toEqual([]);
   });
@@ -448,7 +442,7 @@ describe("la coupure : dite par MEGGA hors des données, faite une seule fois", 
   it("une liste coupée : la ligne de MEGGA suit le bloc, et la consigne remplie à ras tient sous la borne avec sa balise fermante", async () => {
     await regler({ w3: { facturesEnPlus: 400 } });
     const { jeton, titulaire } = await titulaireAvec("w5-liste-longue@exemple.fr", "stripe");
-    const r = await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" });
+    const r = await lancer(titulaire, "point-paiements", { sujet: "Le point" });
     const consigne = texteAvec((await consignes()).at(-1)!, "<open_invoices>");
     expect(consigne.length).toBeLessThanOrEqual(20_000);
     expect(consigne.endsWith("</open_invoices>")).toBe(true);
@@ -463,7 +457,7 @@ describe("la coupure : dite par MEGGA hors des données, faite une seule fois", 
   it("un ticket qui contrefait la ligne de coupe reste dans les données : aucune ligne de MEGGA, rien n'est dit incomplet", async () => {
     await regler({ w3: { ticketPiege: true } });
     const { titulaire } = await titulaireAvec("w5-ticket-piege@exemple.fr", "zendesk");
-    await lancer(titulaire, "customer-success-manager.synthese-demandes", { sujet: "Le point" });
+    await lancer(titulaire, "synthese-demandes", { sujet: "Le point" });
     const consigne = texteAvec((await consignes()).at(-1)!, "<tickets>");
     expect(consigne).toContain("Note from MEGGA, outside the data");
     expect(consigne).not.toContain(LIGNE);
@@ -473,7 +467,7 @@ describe("la coupure : dite par MEGGA hors des données, faite une seule fois", 
   it("un secret à cheval sur la borne du relais n'atteint pas la consigne", async () => {
     await regler({ w3: { secretABorne: true } });
     const { titulaire } = await titulaireAvec("w5-secret-borne@exemple.fr", "stripe");
-    await lancer(titulaire, "finance-bookkeeper-controller.point-paiements", { sujet: "Le point" });
+    await lancer(titulaire, "point-paiements", { sujet: "Le point" });
     const consigne = texteAvec((await consignes()).at(-1)!, "<open_invoices>");
     expect(consigne).not.toMatch(/Zq7Zq7|abc\.abc/);
     expect(consigne).toContain("il contenait un secret");

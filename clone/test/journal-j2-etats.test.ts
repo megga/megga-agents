@@ -114,7 +114,7 @@ describe("une tâche qui n'a pas réussi : « echec », et la clé de sa fin (ta
   });
 
   it("un workflow perdu en pleine étape : sa tâche en échec, avec son motif ; une pause trop longue : abandonné, sa tâche en échec et sa clé", async () => {
-    const ID = "finance-bookkeeper-controller.relance-facture";
+    const ID = "relance-facture";
     const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
     const { titulaire } = await inscrire("j2-workflow@exemple.fr");
     await dans(titulaire, async (m) => {

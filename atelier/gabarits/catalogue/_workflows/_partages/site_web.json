@@ -1,11 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "rediger-article",
-    "specialistes": [
-      "marketing-content-creator",
-      "marketing-seo-specialist",
-      "marketing-baidu-seo-specialist"
-    ],
     "metiers": ["marketing"],
     "sauf": [
       "marketing-aeo-foundations",
@@ -44,12 +39,6 @@
   },
   {
     "nom": "creer-page",
-    "specialistes": [
-      "marketing-content-creator",
-      "marketing-seo-specialist",
-      "sales-offer-lead-gen-strategist",
-      "marketing-aeo-foundations"
-    ],
     "metiers": ["marketing"],
     "sauf": [
       "marketing-agentic-search-optimizer",
@@ -87,4 +76,4 @@
       ]
     }
   }
-]
+] }
