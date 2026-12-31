@@ -36,16 +36,16 @@ const RATTACHES: Record<string, string[]> = {
   // retiré des annonces.
   [RAPPEL]: ["hospitality-guest-services", "healthcare-customer-service", "legal-client-intake", "real-estate-buyer-seller", "loan-officer-assistant", "recruitment-specialist"],
   [PIECES]: ["loan-officer-assistant", "legal-client-intake", "real-estate-buyer-seller", "hr-onboarding"],
-  [DECLINER]: ["marketing-content-creator", "paid-media-creative-strategist", "marketing-video-optimization-specialist", "real-estate-buyer-seller", "marketing-social-media-strategist"],
-  [ANNONCES]: ["paid-media-creative-strategist", "paid-media-ppc-strategist", "real-estate-buyer-seller"],
+  [DECLINER]: ["marketing-content-creator", "paid-media-creative-strategist", "marketing-video-optimization-specialist", "marketing-social-media-strategist"],
+  [ANNONCES]: ["paid-media-creative-strategist", "paid-media-ppc-strategist"],
   [ECHEANCES]: ["esg-sustainability-officer", "finance-tax-strategist", "legal-billing-time-tracking", "finance-bookkeeper-controller"],
   [CALENDRIER]: ["paid-media-paid-social-strategist"],
 };
 /** Écartés parce qu'une règle de leurs garde-fous contredit la consigne du workflow (checklist « Un workflow »). */
 const ECARTES: Record<string, string[]> = {
   [PIECES]: ["healthcare-customer-service", "medical-billing-coding-specialist"],
-  [DECLINER]: ["healthcare-marketing-compliance"],
-  [ANNONCES]: ["healthcare-marketing-compliance", "legal-client-intake"],
+  [DECLINER]: ["healthcare-marketing-compliance", "real-estate-buyer-seller"],
+  [ANNONCES]: ["healthcare-marketing-compliance", "legal-client-intake", "real-estate-buyer-seller"],
 };
 
 const BASE = "appR7kQ2mXv9Lt4Wz";
