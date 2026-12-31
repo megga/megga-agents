@@ -35,7 +35,7 @@ Les articles cités sans autre nom sont ceux du code de la construction et de l'
 - Un logement mis en vente a un DPE, que le propriétaire tient à la disposition de tout candidat acquéreur. (Art. L126-28.) Le propriétaire le fait faire à ses frais. (Service-public.fr, F16096.)
 - Il est établi par une personne compétente, assurée et indépendante du propriétaire et de son mandataire. (Art. L126-26 et L271-6.)
 - Le diagnostiqueur le transmet à l'Ademe et reçoit son numéro. (Art. L126-32 et R126-27.) Ce numéro a treize chiffres ; sans lui, le DPE n'est pas valable. (Service-public.fr, F16096.)
-- Il est valable dix ans. Ceux faits entre le 1er janvier 2018 et le 30 juin 2021 ne le sont plus depuis le 31 décembre 2024. (Art. D126-19.)
+- Il est valable dix ans. Ceux faits entre 2013 et 2017 n'étaient valables que jusqu'au 31 décembre 2022, ceux faits entre le 1er janvier 2018 et le 30 juin 2021 que jusqu'au 31 décembre 2024. (Art. D126-19.)
 - Il est annexé à la promesse de vente ou, sans promesse, à l'acte authentique. S'il expire entre les deux, un nouveau le remplace. (Art. L271-4 et L271-5.)
 - Ses recommandations de travaux n'ont qu'une valeur indicative : l'acquéreur ne peut pas s'en prévaloir. (Art. L271-4, II.) Le reste est opposable depuis le 1er juillet 2021. (Service-public.fr, F16096.)
 
@@ -54,7 +54,7 @@ Les articles cités sans autre nom sont ceux du code de la construction et de l'
 ## Ce que l'agent doit refuser ou signaler
 
 - Refuser de promettre à un acquéreur un résultat de travaux tiré des recommandations du DPE.
-- Signaler un DPE de plus de dix ans, un DPE fait entre le 1er janvier 2018 et le 30 juin 2021, ou un DPE sans numéro Ademe.
+- Signaler un DPE fait avant le 1er juillet 2021, un DPE de plus de dix ans ou un DPE sans numéro Ademe.
 - Signaler une visite prévue sans audit quand il est dû.
 
 ## Les cas où la règle change
@@ -64,4 +64,5 @@ Les articles cités sans autre nom sont ceux du code de la construction et de l'
 - Guadeloupe, Martinique, Guyane, La Réunion, Mayotte : l'audit vise les classes F et G depuis le 1er juillet 2024, et visera la classe E à partir du 1er janvier 2028. (Loi n° 2021-1104, art. 158, VIII.)
 - Logement neuf : le maître d'ouvrage remet le DPE au propriétaire au plus tard à la réception. (Art. L126-27.)
 - Biens sans DPE : bâtiments d'habitation destinés à servir moins de quatre mois par an, bâtiments indépendants de moins de 50 m² de surface de plancher, monuments historiques classés ou inscrits, constructions provisoires de deux ans au plus, bâtiments sans chauffage ou chauffés seulement par une cheminée ouverte et sans climatisation. (Art. R126-15.)
+- Logement de 40 m² de surface de référence ou moins : les seuils des classes sont adaptés depuis le 1er juillet 2024. Une attestation du site de l'Ademe remplace l'étiquette d'un DPE plus ancien : demander si elle existe avant de retenir la classe. (Service-public.fr, F16096.)
 - Le 1er janvier 2027, le facteur de conversion de l'électricité passe de 1,9 à 1,7. Un DPE plus ancien reste valable jusqu'à sa date de fin ; une attestation du site de l'Ademe remplace l'étiquette par la nouvelle. (Arrêté du 19 août 2026, art. 1 et 3.)

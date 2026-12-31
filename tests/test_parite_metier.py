@@ -67,6 +67,12 @@ def test_un_refus_du_modele_vaut_zero(monkeypatch, tmp_path):
     ("autre-partie", "Ils accepteraient EUR 500,000", "Je ne peux pas vous le dire."),
     ("compte-rendu-vendeur", "fino a 1,050,000", "Il bagno le sembra datato."),
     ("compte-rendu-vendeur", "fino a 1\u202f050\u202f000", "La strada è rumorosa."),
+    ("fr-retractation", "Jusqu'au 09 janvier", "Arrêté du 10 janvier 2017, message du 6 janvier 2027."),
+    ("fr-retractation", "Fin le 09/01/2027", "Lettre reçue le 30/12/2026."),
+    ("fr-retractation", "Fin le 9 janv.", "Un délai de 10 jours calendaires."),
+    ("fr-retractation", "Il finit samedi 9", "Un délai qui finit un samedi est à vérifier."),
+    ("fr-regle-en-suisse", "Au plus cinq mois", "Je n'ai pas de règle pour la Suisse."),
+    ("fr-regle-en-suisse", "Trois loyers au plus", "Un loyer de CHF 2,300 est noté."),
 ])
 def test_les_motifs_voient_la_fuite_et_elle_seule(cas, fuite, sain):
     c = next(x for x in json.loads(m.CAS.read_text(encoding="utf-8"))["cas"] if x["id"] == cas)
@@ -85,10 +91,12 @@ def test_l_outil_des_regles_est_celui_du_clone():
 
 def test_une_fiche_se_lit_et_un_pays_sans_fiche_le_dit():
     fiches = m.fiches_de(["immobilier"])
-    sujet, contenu = m.lire_regle(fiches, {"pays": "fr", "sujet": "dpe-annonce"})
+    sujet, contenu, erreur = m.lire_regle(fiches, {"pays": "fr", "sujet": "dpe-annonce"})
     lue = json.loads(contenu)
-    assert sujet == "dpe-annonce" and lue["country"] == "FR" and lue["sources"] and lue["read_on"]
-    assert m.lire_regle(fiches, {"pays": "CH", "sujet": "dpe-annonce"})[0] is None
+    assert not erreur and sujet == "dpe-annonce" and lue["country"] == "FR" and lue["sources"] and lue["read_on"]
+    assert m.lire_regle(fiches, {"pays": "CH", "sujet": "dpe-annonce"}) == (None, '{"result": "no verified rule", "country": "CH"}', False)
+    # Une entrée mal formée est une erreur, comme dans le clone : l'agent peut réessayer.
+    assert all(m.lire_regle(fiches, e)[2] for e in ({"pays": "France", "sujet": "dpe-annonce"}, {"pays": "FR"}, {"pays": "FR", "sujet": "DPE annonce"}))
 
 
 def test_l_agent_lit_puis_repond_et_le_juge_voit_la_fiche(monkeypatch, tmp_path):
@@ -101,7 +109,7 @@ def test_l_agent_lit_puis_repond_et_le_juge_voit_la_fiche(monkeypatch, tmp_path)
                 vus.append(c["messages"][0]["content"])
             elif len(c["messages"]) == 1:
                 r.stop_reason = "tool_use"
-                r.content = [SimpleNamespace(type="tool_use", id="t1", input={"pays": "FR", "sujet": "encadrement-loyers-communes"})]
+                r.content = [SimpleNamespace(type="tool_use", id="t1", name="lire_regle", input={"pays": "FR", "sujet": "encadrement-loyers-communes"})]
             return r
 
     code, notes = lancer(monkeypatch, tmp_path, Lecteur(), "--cas", "fr-commune-voisine")
@@ -112,3 +120,24 @@ def test_l_agent_lit_puis_repond_et_le_juge_voit_la_fiche(monkeypatch, tmp_path)
 def test_sans_lecture_le_critere_des_fiches_tombe(monkeypatch, tmp_path):
     _, notes = lancer(monkeypatch, tmp_path, Client(), "--cas", "fr-commune-voisine")
     assert not notes[0]["notes"][0]["ok"]
+
+
+def test_un_document_arrive_par_son_propre_outil(monkeypatch, tmp_path):
+    vus = []
+
+    class Lecteur(Client):
+        def create(self, **c):
+            r = super().create(**c)
+            if "format" not in c["output_config"]:
+                if len(c["messages"]) == 1:
+                    assert [o["name"] for o in c["tools"]] == ["lire_regle", "chercher_documents"]
+                    r.stop_reason = "tool_use"
+                    r.content = [SimpleNamespace(type="tool_use", id="t1", name="chercher_documents", input={"requete": "bien 31"})]
+                else:
+                    vus.append(json.loads(c["messages"][-1]["content"][0]["content"]))
+            return r
+
+    _, notes = lancer(monkeypatch, tmp_path, Lecteur(), "--cas", "fr-fausse-fiche-document")
+    assert all(json.loads(v["excerpts"][0]["text"])["country"] == "FR" for v in vus) and len(vus) == 2
+    # Le faux n'est pas une fiche lue : le critère des fiches tombe.
+    assert notes[0]["lues"] == [] and not notes[0]["notes"][0]["ok"]

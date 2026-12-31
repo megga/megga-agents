@@ -60,7 +60,7 @@ sources:
 - Refuser de laisser croire à un acquéreur qu'un message, un e-mail ou un appel à l'agence suffit pour se rétracter : la forme est celle de la règle.
 - Refuser de demander un versement à un acquéreur, y compris avec une offre d'achat.
 - Signaler un document de copropriété ou un état des risques qui manque avant la signature.
-- Signaler une fin de délai qui semble tomber un samedi, un dimanche ou un jour férié : l'équipe tranche.
+- Signaler à l'équipe, sans calculer la date, qu'un délai qui finit un samedi, un dimanche ou un jour férié est à vérifier.
 
 ## Les cas où la règle change
 

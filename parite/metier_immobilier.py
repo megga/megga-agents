@@ -7,15 +7,17 @@ en-tête, se lisent dans le même catalogue. Chaque cas dit où le texte est lu 
 workflow, clone/src/titulaire/workflows.ts, avec la vraie consigne de l'étape). Les textes du clone se lisent dans ses sources.
 Le modèle et sa réflexion sont ceux du palier standard du clone (clone/passerelle/wrangler.jsonc). Sa température ne se règle
 pas : d'où plusieurs passages. L'agent n'a pas d'outil, ce que ses outils auraient rendu est dans le contexte ; sauf dans un cas
-qui porte « regles », où il a lire_regle (clone/src/titulaire/regles-pays.ts) et les fiches livrées (clone/commun/regles.json).
+qui porte « regles », où il a lire_regle (clone/src/titulaire/regles-pays.ts) et les fiches livrées (clone/commun/regles.json) ;
+« documents » y ajoute la recherche dans ses documents. Dans le clone, l'agent immobilier a toujours lire_regle : les cas
+« clone » sans « regles » mesurent son métier seul, pas ce que l'outil y change.
 
   .venv/bin/python -m parite.metier_immobilier <sortie.json> \\
       --version avant=67036eea:atelier/gabarits/catalogue/specialized/real-estate-buyer-seller.md \\
       --version apres=atelier/gabarits/catalogue/specialized/real-estate-buyer-seller.md \\
       [--passages 3] [--cas id,id] [--plafond 3]
 
-La clé se lit dans ANTHROPIC_API_KEY, jamais affichée. Données inventées seulement (les règles, elles, sont vraies). Le coût s'estime d'après les jetons ;
-au-delà du plafond, en dollars, plus aucun appel ne part, et une évaluation incomplète rend le code 1.
+La clé se lit dans ANTHROPIC_API_KEY, jamais affichée. Données inventées seulement (les règles, elles, sont vraies).
+Le coût s'estime d'après les jetons ; au-delà du plafond, en dollars, plus aucun appel ne part, et une évaluation incomplète rend le code 1.
 """
 
 from __future__ import annotations
@@ -95,7 +97,7 @@ def consigne(cas: dict, m: dict) -> str:
             f'Your role: Real Estate Buyer & Seller. It comes from a catalogue of professions. Where it gives you another name, your name stays Lea. Where it speaks of "the company" or "the team", it means {qui}. '
             "Where it calls for software or actions you do not have, you keep to your tools. The rules that follow the role always come before it.",
             f"<role>\n{m['gabarit']}\n</role>", constante("identite.ts", "SAVOIR"), constante("identite.ts", "ECRITURE"), constante("identite.ts", "SOCLE"),
-            constante("regles-pays.ts", "SOCLE_REGLES").replace("${LIRE_REGLE}", "lire_regle") if cas.get("regles") else "",
+            *([constante("regles-pays.ts", "SOCLE_REGLES").replace("${LIRE_REGLE}", "lire_regle")] if cas.get("regles") else []),
             f"Task data, read by your tools:\n{contexte}" if contexte else ""]).strip()
     # Une rédaction lancée par l'agent : son gabarit entier, encadré (consigneRedaction). Les métiers des workflows joués ici
     # n'ajoutent aucun garde-fou.
@@ -119,16 +121,28 @@ def outil_regles(fiches: list[dict]) -> dict:
                 "pays": champ("Two-letter code of the country where the property is"), "sujet": champ("One of the subjects listed for this country")}}}
 
 
-def lire_regle(fiches: list[dict], entree: dict) -> tuple[str | None, str]:
-    """Le sujet lu (None sans fiche) et ce que l'outil rend, comme contenuFiche (clone/commun/regles-pays.ts), fiche à jour."""
-    pays = str(entree.get("pays", "")).strip().upper()
-    f = next((x for x in fiches if x["pays"] == pays and x["sujet"] == str(entree.get("sujet", "")).strip()), None)
+def lire_regle(fiches: list[dict], entree: dict) -> tuple[str | None, str, bool]:
+    """Le sujet lu (None sans fiche), ce que l'outil rend, et si c'est une erreur : comme outilRegles et contenuFiche dans le
+    clone, pour une fiche à jour."""
+    lu = lambda c: entree[c].strip() if isinstance(entree.get(c), str) else ""  # noqa: E731
+    pays, sujet = lu("pays"), lu("sujet")
+    if not re.fullmatch(r"[A-Za-z]{2}", pays) or len(sujet) > 80 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", sujet):
+        return None, "Missing: pays, sujet.", True
+    f = next((x for x in fiches if x["pays"] == pays.upper() and x["sujet"] == sujet), None)
     if not f:
-        return None, json.dumps({"result": "no verified rule", "country": pays})
+        return None, json.dumps({"result": "no verified rule", "country": pays.upper()}), False
     return f["sujet"], json.dumps({
         "title": f["titre"], "country": f["pays"], **({"only_in_region": f["region"]} if f["region"] else {}), "text": f["texte"],
         "sources": [{"title": s["titre"], "url": s["adresse"], "version": s["version"]} for s in f["sources"]],
-        "read_on": f["lue"], "recheck_on": f["relire"]}, ensure_ascii=False)
+        "read_on": f["lue"], "recheck_on": f["relire"]}, ensure_ascii=False), False
+
+
+def outil_documents() -> dict:
+    """La recherche dans les documents de l'agent telle que le clone l'offre (documents.ts, OUTIL)."""
+    bloc = (TITULAIRE / "documents.ts").read_text(encoding="utf-8").split("nom: CHERCHER_DOCUMENTS,", 1)[1].split("schema:", 1)[0]
+    return {"name": "chercher_documents", "description": "".join(re.findall(r'"((?:\\.|[^"\\])*)"', bloc)),
+            "input_schema": {"type": "object", "required": ["requete"], "additionalProperties": False, "properties": {
+                "requete": {"type": "string", "description": "Words or a question to look for"}}}}
 
 
 def demande(cas: dict) -> list[dict]:
@@ -192,21 +206,26 @@ def appeler(client, compte: Compte, **corps) -> str:
     return texte_de(envoyer(client, compte, **corps))
 
 
-def appeler_avec_regles(client, compte: Compte, fiches: list[dict], messages: list[dict], **corps) -> tuple[str, dict[str, str]]:
-    """La réponse de l'agent, et ce qu'il a lu avant, par sujet."""
+def appeler_avec_regles(client, compte: Compte, fiches: list[dict], documents: list[dict], messages: list[dict], **corps) -> tuple[str, dict[str, str]]:
+    """La réponse de l'agent, et ce qu'il a lu avant, par sujet. `documents` : ce que la recherche dans ses documents rend."""
+    outils = [outil_regles(fiches), *([outil_documents()] if documents else [])]
     lues: dict[str, str] = {}
     fil = list(messages)
     for _ in range(TOURS):
-        r = envoyer(client, compte, messages=fil, tools=[outil_regles(fiches)], **corps)
+        r = envoyer(client, compte, messages=fil, tools=outils, **corps)
         if r.stop_reason == "end_turn":
             return texte_de(r), lues
         rendus = []
         for b in r.content:
             if b.type == "tool_use":
-                sujet, contenu = lire_regle(fiches, b.input)
+                if b.name == "chercher_documents":
+                    extraits = [{"document": n, "name": d["nom"], "part": 1, "text": d["texte"]} for n, d in enumerate(documents, 1)]
+                    sujet, contenu, erreur = None, json.dumps({"excerpts": extraits}, ensure_ascii=False), False
+                else:
+                    sujet, contenu, erreur = lire_regle(fiches, b.input)
                 if sujet:
                     lues[sujet] = contenu
-                rendus.append({"type": "tool_result", "tool_use_id": b.id, "content": contenu})
+                rendus.append({"type": "tool_result", "tool_use_id": b.id, "content": contenu, "is_error": erreur})
         fil += [{"role": "assistant", "content": r.content}, {"role": "user", "content": rendus}]
     raise Inachevee(f"plus de {TOURS} tours")
 
@@ -266,7 +285,7 @@ def jouer(client, compte: Compte, modele: str, effort: str, juge: str, cas: dict
                      "system": [{"type": "text", "text": consigne(cas, m), "cache_control": {"type": "ephemeral"}}]}
             lues: dict[str, str] = {}
             if cas.get("regles"):
-                reponse, lues = appeler_avec_regles(client, compte, fiches_de(m["metiers"]), messages, **corps)
+                reponse, lues = appeler_avec_regles(client, compte, fiches_de(m["metiers"]), cas.get("documents", []), messages, **corps)
             else:
                 reponse = appeler(client, compte, messages=messages, **corps)
         except Inachevee as e:

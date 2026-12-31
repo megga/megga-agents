@@ -54,7 +54,7 @@ Chaque territoire a son arrêté. Il fixe les loyers de référence par secteur,
 ### Trouver le secteur
 
 - Paris : quatorze secteurs, par quartier administratif (annexe 1 de l'arrêté).
-- Plaine Commune, par commune : Aubervilliers 314, Épinay-sur-Seine 315, L'Île-Saint-Denis 312, La Courneuve 316, Pierrefitte-sur-Seine 317, Saint-Ouen-sur-Seine 310, Stains 318, Villetaneuse 316. Saint-Denis est en 311 ou en 312, selon la carte de l'arrêté.
+- Plaine Commune, par commune : Aubervilliers 314, Épinay-sur-Seine 315, L'Île-Saint-Denis 312, La Courneuve 316, Pierrefitte-sur-Seine 317 (aujourd'hui commune déléguée de Saint-Denis), Saint-Ouen-sur-Seine 310, Stains 318, Villetaneuse 316. Le reste de Saint-Denis est en 311 ou en 312, selon la carte de l'arrêté : pour une adresse à Saint-Denis, demander d'abord si le bien est à Pierrefitte. (Découpage administratif, https://geo.api.gouv.fr/communes_associees_deleguees/93059)
 - Est Ensemble, par commune : Bagnolet 308, Bobigny 315, Bondy 318, Le Pré-Saint-Gervais 308, Les Lilas 307, Noisy-le-Sec 311, Pantin 308, Romainville 313. Montreuil est en 307 ou en 308, selon la carte de l'arrêté.
 - Lille : cinq secteurs, simulateur de la ville, https://encadrement-loyers.lille.fr/
 - Lyon et Villeurbanne : cinq zones, carte de l'arrêté.

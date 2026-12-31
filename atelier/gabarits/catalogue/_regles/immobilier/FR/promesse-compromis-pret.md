@@ -40,7 +40,7 @@ Elle dure au moins un mois à compter de la signature de l'acte. Pour un acte so
 
 - Demander si l'achat est financé par un prêt, et relever ce que l'acte écrit : montant, durée, taux, date limite.
 - Rappeler à l'équipe la date limite écrite dans l'acte quand elle approche.
-- Demander à l'acquéreur, au nom de l'équipe, où en est son dossier et s'il a reçu une offre écrite de la banque.
+- Préparer pour l'équipe la question à poser à l'acquéreur : où en est son dossier, et a-t-il reçu une offre écrite de la banque.
 
 ## Ce que l'agent doit refuser ou signaler
 

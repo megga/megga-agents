@@ -18,6 +18,9 @@ sources:
   - titre: "Professionnels de l'immobilier : les règles à connaître (DGCCRF)"
     adresse: https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre
     version: "écrite le 29.10.2025"
+  - titre: "Logement énergivore et location : est-il possible d'augmenter un loyer ? (ANIL)"
+    adresse: https://www.anil.org/parole-expert-logement-energivore-location-loyer/
+    version: "lue le 31.12.2026"
   - titre: "Arrêté du 11 juin 2026 (diagnostic de performance énergétique)"
     adresse: https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054673312
     version: "art. 1, art. 6 et annexe 1, applicables le 01.01.2027"
@@ -42,7 +45,7 @@ L'annonce d'un logement donne le montant des dépenses théoriques annuelles pou
 
 ### Le logement classé F ou G
 
-L'annonce porte la mention « Logement à consommation énergétique excessive : », d'une taille au moins égale à celle du texte. (Art. R126-24 et L173-2 ; les classes F et G sont nommées par la DGCCRF et service-public.fr, F16096.)
+L'annonce porte la mention « Logement à consommation énergétique excessive : classe F », ou « Logement à consommation énergétique excessive : classe G », d'une taille au moins égale à celle du texte. (Art. R126-24 et L173-2 ; la formule avec la classe est donnée par l'ANIL.)
 
 ### Les sanctions
 
@@ -66,5 +69,6 @@ L'annonce porte la mention « Logement à consommation énergétique excessive :
 - Biens sans DPE : bâtiments d'habitation destinés à servir moins de quatre mois par an, bâtiments indépendants de moins de 50 m² de surface de plancher, monuments historiques classés ou inscrits, constructions provisoires de deux ans au plus, bâtiments sans chauffage ou chauffés seulement par une cheminée ouverte et sans climatisation. (Art. R126-15.)
 - Immeuble à construire : l'annonce n'affiche pas le DPE. (Art. R126-25.)
 - À partir du 1er janvier 2027, l'étiquette d'un bâtiment à émissions nulles, déjà classé A ou B, porte la mention « A0 ». (Arrêté du 11 juin 2026.)
+- Logement de 40 m² de surface de référence ou moins : les seuils des classes sont adaptés depuis le 1er juillet 2024. Une attestation du site de l'Ademe remplace l'étiquette d'un DPE plus ancien : demander si elle existe avant de retenir la classe. (Service-public.fr, F16096.)
 - Le 1er janvier 2027, le facteur de conversion de l'électricité passe de 1,9 à 1,7. Un DPE plus ancien reste valable jusqu'à sa date de fin, et une attestation téléchargée sur le site de l'Ademe remplace l'étiquette par la nouvelle. (Arrêté du 19 août 2026, art. 1 et 3.)
 - Au 1er janvier 2028, l'annonce, l'acte de vente et le bail d'un logement F ou G mentionneront que l'obligation de performance n'est pas respectée. (Art. L173-2, III.)
