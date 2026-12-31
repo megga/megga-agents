@@ -1,6 +1,6 @@
 name: règles à relire
 
-# Les règles par pays (atelier/gabarits/catalogue/_regles) dont la date de relecture est passée : la loi a pu changer depuis.
+# Les règles par pays (atelier/gabarits/catalogue/_regles) à relire dans les deux semaines : la loi a pu changer depuis.
 # L'échec prévient MEGGA, son journal nomme les fiches. À part de tests.yml, dont aucun essai ne dépend de la date du jour.
 on:
   # 05:37 UTC le lundi ; pas à l'heure pile, où GitHub retarde les tâches planifiées.

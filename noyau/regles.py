@@ -6,7 +6,7 @@ le pays en deux majuscules. Un en-tête YAML entre deux lignes `---`, puis le te
     titre: ce que la fiche règle
     region: la partie du pays où la règle vaut (facultatif : tout le pays)
     lue: 2026-12-31       # le jour où les sources ont été lues
-    relire: 2027-06-30    # le jour où les relire
+    relire: 2027-06-30    # le jour où les relire, deux ans après au plus
     sources:
       - titre: le texte officiel
         adresse: https://...
@@ -18,20 +18,22 @@ Trois niveaux de dossiers : ni atelier/gabarits, ni scripts/catalogue_agency_age
 Le clone les lit dans leur export (clone/commun/regles.json ; clone/src/titulaire/regles-pays.ts) :
 
     python -m noyau.regles > clone/commun/regles.json
-    python -m noyau.regles --a-relire     les fiches dont la date de relecture est passée ; sort en 1 s'il y en a
+    python -m noyau.regles --a-relire     les fiches à relire dans les deux semaines ; sort en 1 s'il y en a
 """
 
 from __future__ import annotations
 
 import json
 import re
-from datetime import date
+import unicodedata
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from .specialistes import IDENTIFIANT, TABLE, _identifiant, _objet, _refus, _texte, _yaml, table_metiers
+from .specialistes import IDENTIFIANT, TABLE, _identifiant, _objet, _refus, _yaml, table_metiers
+from .specialistes import _texte as _borne
 
 VERSION = 1
 DOSSIER = TABLE.with_name("_regles")
@@ -40,15 +42,39 @@ FACULTATIFS = ("region",)
 CHAMPS_SOURCE = ("titre", "adresse", "version")
 OBLIGATOIRES = ("La règle", "Ce que l'agent doit faire", "Ce que l'agent doit refuser ou signaler")
 TITRES = (*OBLIGATOIRES, "Les cas où la règle change")
-# Les parties d'un brouillon : refusées à tout niveau de titre, et en gras.
+# Les parties d'un brouillon : refusées où qu'elles soient dans le texte.
 BROUILLON = ("Ce qui reste douteux", "État de la lecture")
 # Les longueurs, en caractères, et le nombre de sources d'une fiche, au plus.
 BORNES = {"sujet": 80, "titre": 120, "region": 120, "source": 300, "adresse": 500, "sources": 10, "texte": 6000}
+# Une fiche se relit au plus deux ans après sa lecture (une année mal tapée taisait l'alerte), et l'alerte part deux semaines avant.
+RELIRE_MAX = timedelta(days=731)
+AVANCE = timedelta(days=14)
 PAYS = re.compile(r"[A-Z]{2}")
 ADRESSE = re.compile(r"https://[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:[/?#]\S*)?")
 # Une ligne de titre de niveau 1 ou 2, et la ligne qui souligne un titre (l'autre forme du Markdown).
 TITRE = re.compile(r"\s*#{1,2}(?!#)")
 SOULIGNE = re.compile(r"\s*(?:=+|-{2,})\s*")
+# Ce qu'une fiche ne porte jamais. La passerelle du clone la laisse passer sans la relire (clone/passerelle/src/fiches.ts) : un
+# jeton de son sas (« [ADRESSE_1] ») y prendrait la vraie valeur au retour. « MEGGA : » est réécrit par le moteur (neutraliser.ts).
+INTERDITS = {
+    "un mot en majuscules entre crochets, la forme d'un jeton": re.compile(r"\[[A-Z_]+[0-9]*\]"),
+    "« MEGGA : »": re.compile(r"megga\s*:", re.IGNORECASE),
+    "une adresse en http": re.compile(r"http://", re.IGNORECASE),
+    "un courriel": re.compile(r"\S@\S"),
+    "une note de brouillon": re.compile(r"\bTODO\b|<!--"),
+}
+
+
+def _texte(nom: str, v: Any, maximum: int, lignes: bool = False) -> str:
+    """Un texte d'une fiche, sans INTERDITS ni signe invisible ; sur plusieurs lignes seulement avec `lignes`."""
+    texte = _borne(nom, v, maximum)
+    for c in texte:
+        if unicodedata.category(c) in ("Cc", "Cf", "Co", "Zl", "Zp") and not (lignes and c == "\n"):
+            _refus(f"{nom} : signe invisible ou retour à la ligne (U+{ord(c):04X})")
+    for quoi, forme in INTERDITS.items():
+        if forme.search(texte):
+            _refus(f"{nom} : {quoi}")
+    return texte
 
 
 def _date(nom: str, v: Any) -> date:
@@ -59,11 +85,11 @@ def _date(nom: str, v: Any) -> date:
 
 def _corps(ou: str, brut: str) -> str:
     """Le texte d'une fiche : ses sections, dans l'ordre de TITRES, chacune pleine."""
-    texte = _texte(f"{ou} : texte", brut.strip(), BORNES["texte"])
+    texte = _texte(f"{ou} : texte", brut.strip(), BORNES["texte"], lignes=True)
+    if restes := [b for b in BROUILLON if b.lower() in texte.lower()]:
+        _refus(f"{ou} : une partie de brouillon ({restes[0]})")
     sections: list[tuple[str, list[str]]] = []
     for ligne in texte.split("\n"):
-        if ligne.strip(" #*_:") in BROUILLON:
-            _refus(f"{ou} : une partie de brouillon ({ligne.strip()})")
         if SOULIGNE.fullmatch(ligne):
             _refus(f"{ou} : ni filet, ni titre souligné")
         if TITRE.match(ligne):
@@ -118,8 +144,8 @@ def lire(chemin: Path, dossier: Path, metiers: Any) -> dict:
     if manquants := [k for k in CHAMPS if k not in e]:
         _refus(f"{ou} : {', '.join(manquants)} : manquant")
     lue, relire = _date(f"{ou} : lue", e["lue"]), _date(f"{ou} : relire", e["relire"])
-    if relire <= lue:
-        _refus(f"{ou} : relire : après lue")
+    if not timedelta(0) < relire - lue <= RELIRE_MAX:
+        _refus(f"{ou} : relire : après lue, de deux ans au plus")
     sources = e["sources"]
     if type(sources) is not list or not sources or len(sources) > BORNES["sources"]:
         _refus(f"{ou} : sources : une liste de 1 à {BORNES['sources']}")
@@ -157,8 +183,8 @@ def exporter(dossier: Path | None = None) -> str:
 
 
 def a_relire(jour: date, dossier: Path | None = None) -> list[dict]:
-    """Les fiches dont la date de relecture est passée ce jour-là."""
-    return [f for f in fiches(dossier) if f["relire"] < jour.isoformat()]
+    """Les fiches à relire ce jour-là ou dans les deux semaines, et celles dites lues plus tard : une date fausse."""
+    return [f for f in fiches(dossier) if f["relire"] <= (jour + AVANCE).isoformat() or f["lue"] > jour.isoformat()]
 
 
 def main(arguments: list[str] | None = None, jour: date | None = None, dossier: Path | None = None) -> int:
@@ -166,13 +192,13 @@ def main(arguments: list[str] | None = None, jour: date | None = None, dossier: 
     import sys
 
     p = argparse.ArgumentParser(prog="python -m noyau.regles", description=__doc__.splitlines()[0])
-    p.add_argument("--a-relire", action="store_true", help="les fiches dont la date de relecture est passée")
+    p.add_argument("--a-relire", action="store_true", help="les fiches à relire dans les deux semaines")
     if not p.parse_args(arguments).a_relire:
         sys.stdout.write(exporter(dossier))
         return 0
     l = a_relire(jour or date.today(), dossier)
     for f in l:
-        print(f"{f['metier']}/{f['pays']}/{f['sujet']}.md : à relire depuis le {f['relire']}")
+        print(f"{f['metier']}/{f['pays']}/{f['sujet']}.md : lue le {f['lue']}, à relire le {f['relire']}")
     return 1 if l else 0
 
 

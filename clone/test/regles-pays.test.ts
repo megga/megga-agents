@@ -76,12 +76,12 @@ describe("lire une règle", () => {
     expect(n).toEqual({ regles_lues: 1, regles_a_relire: 1 });
   });
 
-  it("un pays ou un sujet sans fiche : aucune règle vérifiée, et les sujets de ce pays ; pas une erreur", async () => {
+  it("un pays ou un sujet sans fiche : aucune règle vérifiée ; pas une erreur", async () => {
     const sujet = await lire({ pays: "XX", sujet: "honoraires" });
-    expect(sujet.contenu).toEqual({ result: "no verified rule", country: "XX", subjects: ["affichage-prix", "surface"] });
+    expect(sujet.contenu).toEqual({ result: "no verified rule", country: "XX" });
     expect(sujet.r).toMatchObject({ action: { outil: LIRE_REGLE, decision: "lu" } });
     expect(sujet.n).toEqual({ regles_absentes: 1 });
-    expect((await lire({ pays: "ZZ", sujet: "affichage-prix" })).contenu).toEqual({ result: "no verified rule", country: "ZZ", subjects: [] });
+    expect((await lire({ pays: "ZZ", sujet: "affichage-prix" })).contenu).toEqual({ result: "no verified rule", country: "ZZ" });
   });
 
   it("la fiche d'un autre métier reste sans réponse, même nommée", async () => {

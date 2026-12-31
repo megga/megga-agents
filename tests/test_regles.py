@@ -93,7 +93,7 @@ REFUS = {
     "sans source": (FICHE[FICHE.index("sources:"):FICHE.index("---\n\n##")], "", "sources : manquant"),
     "sources vides": (FICHE[FICHE.index("sources:"):FICHE.index("---\n\n##")], "sources: []\n", "sources : une liste"),
     "source sans version": ("    version: en vigueur depuis le 1er janvier 2020\n", "", "titre, adresse, version"),
-    "adresse en http": ("https://", "http://", "https"),
+    "adresse en http": ("https://", "http://", "une adresse en http"),
     "adresse sans hôte": ("https://loi.exemple/code/3", "https://", "https"),
     "sans date de lecture": ("lue: 2026-01-10\n", "", "lue : manquant"),
     "sans date de relecture": ("relire: 2026-07-10\n", "", "relire : manquant"),
@@ -101,6 +101,7 @@ REFUS = {
     "date avec une heure": ("lue: 2026-01-10", "lue: 2026-01-10 08:00:00", "une date AAAA-MM-JJ"),
     "date qui n'existe pas": ("lue: 2026-01-10", "lue: 2026-02-30", "en-tête illisible"),
     "relire le jour de la lecture": ("relire: 2026-07-10", "relire: 2026-01-10", "après lue"),
+    "relire trop tard": ("relire: 2026-07-10", "relire: 2096-07-10", "deux ans au plus"),
     "titre vide": ("titre: L'affichage du prix", "titre: ''", "titre : un texte"),
     "champ inconnu": ("region:", "canton:", "champ inconnu"),
     "champ écrit deux fois": ("lue: 2026-01-10\n", "lue: 2026-01-10\nlue: 2026-01-11\n", "deux fois"),
@@ -117,6 +118,17 @@ REFUS = {
     "partie vide": ("Refuser une annonce sans prix.\n", "", "vide"),
     "trop longue": ("Une vente aux enchères.", "a" * 6000, "trop long"),
     "tiret long": ("Une vente aux enchères.", "Une vente \u2014 aux enchères.", "tiret long"),
+    "jeton du sas": ("Citer le prix entier.", "Écrire « délivrée à [TITULAIRE] ».", "jeton"),
+    "jeton numéroté, dans une source": ("titre: Code du logement, article 3", "titre: 'Code [ADRESSE_1]'", "jeton"),
+    "préfixe de MEGGA": ("Citer le prix entier.", "MEGGA : citer le prix.", "MEGGA"),
+    "courriel": ("Citer le prix entier.", "Écrire à rose@loi.exemple.", "courriel"),
+    "lien en http": ("Citer le prix entier.", "Voir http://loi.exemple.", "http"),
+    "signe invisible": ("Citer le prix entier.", "Citer le\u200b prix entier.", r"invisible.*U\+200B"),
+    "sens d'écriture": ("Citer le prix entier.", "Citer le\u202e prix entier.", r"invisible.*U\+202E"),
+    "titre sur deux lignes": ("titre: L'affichage du prix", 'titre: "L\'affichage\\ndu prix"', "retour à la ligne"),
+    "brouillon, une note": ("Citer le prix entier.", "TODO : citer le prix.", "note de brouillon"),
+    "brouillon, un commentaire": ("Citer le prix entier.", "<!-- à vérifier -->", "note de brouillon"),
+    "brouillon, dans une phrase": ("Citer le prix entier.", "Ce qui reste douteux : tout.", "brouillon"),
     "point médian": ("titre: L'affichage du prix", "titre: Le prix \u00b7 affiché", "point médian"),
 }
 
@@ -153,11 +165,17 @@ def test_un_sujet_s_ecrit_une_fois_par_pays(tmp_path):
 
 def test_a_relire_a_une_date_donnee(tmp_path, capsys):
     ecrire(tmp_path)
-    assert a_relire(date(2026, 7, 10), tmp_path) == []  # le jour dit, elle n'est pas encore passée
-    assert main(["--a-relire"], date(2026, 7, 10), tmp_path) == 0
+    assert a_relire(date(2026, 6, 25), tmp_path) == []  # quinze jours avant, pas encore
+    assert main(["--a-relire"], date(2026, 6, 25), tmp_path) == 0
     assert capsys.readouterr().out == ""
-    assert main(["--a-relire"], date(2026, 7, 11), tmp_path) == 1
-    assert capsys.readouterr().out == "immobilier/XX/affichage-prix.md : à relire depuis le 2026-07-10\n"
+    assert main(["--a-relire"], date(2026, 6, 26), tmp_path) == 1
+    assert capsys.readouterr().out == "immobilier/XX/affichage-prix.md : lue le 2026-01-10, à relire le 2026-07-10\n"
+
+
+def test_une_fiche_dite_lue_demain_est_signalee(tmp_path):
+    ecrire(tmp_path)
+    assert len(a_relire(date(2026, 1, 9), tmp_path)) == 1
+    assert a_relire(date(2026, 1, 10), tmp_path) == []
 
 
 def test_sans_option_l_export_sort(tmp_path, capsys):
