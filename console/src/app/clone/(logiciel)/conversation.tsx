@@ -12,7 +12,8 @@ import { useProfilClone, VisageClone } from "@/components/clone/mascotte";
 import { ApercuPiece, PieceMessage, type PieceChoisie, PlateauPieces } from "@/components/clone/pieces";
 import { eclater, useCible, viser } from "@/lib/clone-cible";
 import { envoisRetrouves, fusionnerBulles, joursDuFil } from "@/lib/clone-fil";
-import type { AgentVu } from "@/lib/clone-agents";
+import { type AgentVu, PREMIER } from "@/lib/clone-agents";
+import { demandeIntacte, ecranDemande, TSF } from "@/lib/clone-savoir-faire";
 import { annonceDesChoix, type CarteChoix, cartesChoix, memeQuestion, RELIRE_SUITE_MS, suiteDuChoix } from "@/lib/clone-choix";
 import { agentConfie, annonceDesConfiees, type CarteConfiee, cartesConfiees, peutConfier } from "@/lib/clone-confiee";
 import { lignesDuMessage, texteTransmis } from "@/lib/clone-menu";
@@ -350,21 +351,43 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   // conversation posée. La recherche ne cherche que la dernière page lue ici, la bulle y est donc ; sinon, rien ne ressort.
   // La cible est gardée dans l'état (un numéro de plus à chaque choix) : un effet démonté puis remonté la reprend.
   const [vise, setVise] = useState<{ id: string; n: number } | null>(null);
-  // La réponse d'un agent remise au clone (menuDe, `remise`) : elle arrive dans la saisie, avant ce qui y était déjà écrit,
-  // et la saisie prend le focus. Seule la conversation du clone la reçoit.
-  useCible(agent ? "transmis-ailleurs" : ECRAN_TRANSMIS, (t) => {
-    transmisRecu.current = true;
-    // Jamais plus que la saisie ne porte (comptée comme à l'envoi, clone-menu.ts) : ce qui y était déjà cède la place qui manque.
-    setSaisie((avant) => ({ ...composer({ texte: t, transmis: [t] }, avant, MESSAGE_MAX), vides: [] }));
-    // La saisie ne prend sa hauteur qu'à la frappe (fil.tsx) : un texte posé d'un coup la lui donne ici, une fois rendu,
-    // pour que tout ce qui partira se lise avant l'envoi.
+  // La saisie ne prend sa hauteur qu'à la frappe (fil.tsx) : un texte posé d'un coup la lui donne ici, une fois rendu,
+  // pour que tout ce qui partira se lise avant l'envoi.
+  const ajusterSaisie = () =>
     requestAnimationFrame(() => {
       const z = zone.current;
       if (!z) return;
       z.style.height = "auto";
       z.style.height = `${Math.min(z.scrollHeight, 200)}px`;
       z.focus({ preventScroll: true });
+      z.setSelectionRange(z.value.length, z.value.length);
     });
+  // La réponse d'un agent remise au clone (menuDe, `remise`) : elle arrive dans la saisie, avant ce qui y était déjà écrit,
+  // et la saisie prend le focus. Seule la conversation du clone la reçoit.
+  useCible(agent ? "transmis-ailleurs" : ECRAN_TRANSMIS, (t) => {
+    transmisRecu.current = true;
+    // Jamais plus que la saisie ne porte (comptée comme à l'envoi, clone-menu.ts) : ce qui y était déjà cède la place qui manque.
+    setSaisie((avant) => ({ ...composer({ texte: t, transmis: [t] }, avant, MESSAGE_MAX), vides: [] }));
+    ajusterSaisie();
+  });
+  // Le début d'une demande, choisi sur la fiche de cet agent (« Ce qu'il sait faire ») : un titre de MEGGA, jamais un contenu
+  // lu, que le titulaire complète. Il se pose dans une saisie vide ou à la place d'une demande restée telle quelle ; un
+  // message en cours, même encore gardé dans l'onglet, reste seul, et l'écran le dit.
+  useCible(ecranDemande(agent?.id ?? PREMIER), (t) => {
+    let encours = saisie.texte;
+    if (!encours && !charge && saisieGardee) {
+      try {
+        encours = sessionStorage.getItem(saisieGardee) ?? "";
+      } catch {
+        // le stockage refusé : aucun brouillon gardé
+      }
+    }
+    if (encours.trim() && !demandeIntacte(encours)) setErreur(TSF.brouillon);
+    else {
+      setErreur((e) => (e === TSF.brouillon ? null : e));
+      setSaisie({ ...SAISIE_VIDE, texte: t });
+    }
+    ajusterSaisie();
   });
   useCible(agent ? "conversation-agent" : "conversation", (id) => setVise((v) => ({ id, n: (v?.n ?? 0) + 1 })));
   useEffect(() => {

@@ -26,7 +26,7 @@ const ANCIEN = {
  * qui ouvre la fenêtre est gris ; plein pour le geste principal d'une ligne ou d'un formulaire ; son texte en rouge pour un
  * geste qui coupe ou retire (rouge, comme « Révoquer » sur la toile).
  */
-export function Confirmation({ titre, effet, bouton, onConfirmer, desactive = false, plein = false, rouge = false, champ, children }: {
+export function Confirmation({ titre, effet, bouton, onConfirmer, desactive = false, plein = false, rouge = false, champ, nom, children }: {
   titre: string;
   effet?: string;
   bouton: string;
@@ -36,6 +36,8 @@ export function Confirmation({ titre, effet, bouton, onConfirmer, desactive = fa
   rouge?: boolean;
   /** Une saisie du geste, sous son effet. */
   champ?: React.ReactNode;
+  /** Le nom du bouton qui ouvre, quand plusieurs se ressemblent sur la page. */
+  nom?: string;
   children: React.ReactNode;
 }) {
   const [ouvert, setOuvert] = useState(false);
@@ -78,7 +80,7 @@ export function Confirmation({ titre, effet, bouton, onConfirmer, desactive = fa
         if (o) setErreur(null);
       }}
     >
-      <DialogTrigger disabled={desactive} className={s.petit}>
+      <DialogTrigger disabled={desactive} aria-label={nom} className={s.petit}>
         {children}
       </DialogTrigger>
       <DialogContent showCloseButton={false} className={s.fenetre}>

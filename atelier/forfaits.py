@@ -38,6 +38,7 @@ from noyau.stockage import SCHEMA, _table, ecriture
 from .devises import DEVISES
 
 CLE = "forfaits"
+CLE_PROPOSES = "forfaits_proposes"  # les identifiants montrés aux entreprises
 STATUTS = ("essai", "actif", "retard", "parti")
 # Les statuts qui paient leur forfait : un client en retard doit encore son mois.
 PAYANTS = ("actif", "retard")
@@ -175,6 +176,14 @@ def lire_catalogue(reglages) -> Catalogue:
     return Catalogue.model_validate(reglages.lire(CLE) or {})
 
 
+def lire_proposes(reglages) -> list[str]:
+    """Les forfaits que les entreprises voient dans leur espace, ceux que MEGGA a cochés. Aucun par défaut : un ancien tarif ou
+    un forfait taillé pour une entreprise ne se montre jamais aux autres sans que quelqu'un l'ait voulu. À part du catalogue :
+    un atelier d'avant, qui refuse un champ inconnu, le lit encore."""
+    lus = reglages.lire(CLE_PROPOSES)
+    return [x for x in lus if isinstance(x, str)] if isinstance(lus, list) else []
+
+
 def debut_du_mois(debut: date, jour: date) -> date:
     """Le début du mois d'abonnement qui contient `jour` : la dernière date anniversaire de `debut` (le 31 tombe au dernier
     jour d'un mois plus court). Avant le début, le début."""
@@ -298,6 +307,42 @@ class Abonnements:
             Column("reglement_essaye", Float, nullable=True),
         )
 
+        # Le forfait qu'une entreprise demande depuis son espace : une demande au plus par entreprise, qui ne change ni son
+        # abonnement ni son paiement. MEGGA y répond.
+        _, self._d = _table(
+            url,
+            "megga_demandes_forfait",
+            Column("client", String(63), primary_key=True),
+            Column("forfait", String(40), nullable=False),
+            Column("rythme", String(10), nullable=False),
+            Column("quand", Float, nullable=False),
+        )
+
+    def demandes(self) -> dict[str, dict]:
+        """Les demandes sans réponse : {client: {forfait, rythme, quand}}."""
+        with self._e.connect() as c:
+            return {l.client: {"forfait": l.forfait, "rythme": l.rythme, "quand": l.quand} for l in c.execute(select(self._d)).all()}
+
+    def demander(self, client: str, forfait: str, rythme: str) -> bool:
+        """Remplace la demande de l'entreprise. La même demande refaite garde sa date : son attente ne repart pas de zéro.
+        Faux si le forfait est déjà le sien ou si un contrat vient d'être établi : relu sous le verrou que `regler` prend aussi."""
+        d, t = self._d, self._a
+        with ecriture(self._e, verrou=f"demande:{client}") as c:
+            ligne = c.execute(select(t.c.valeur).where(t.c.client == client)).scalar()
+            a = json.loads(ligne) if ligne else {}
+            if a.get("forfait") == SUR_CONTRAT or (a.get("statut") != "parti" and (a.get("forfait"), a.get("rythme")) == (forfait, rythme)):
+                return False
+            avant = c.execute(select(d).where(d.c.client == client)).first()
+            if avant is not None and (avant.forfait, avant.rythme) == (forfait, rythme):
+                return True
+            c.execute(delete(d).where(d.c.client == client))
+            c.execute(insert(d).values(client=client, forfait=forfait, rythme=rythme, quand=time.time()))
+        return True
+
+    def oublier_demande(self, client: str) -> bool:
+        with ecriture(self._e) as c:
+            return c.execute(delete(self._d).where(self._d.c.client == client)).rowcount > 0
+
     def tous(self) -> dict[str, Abonnement]:
         with self._e.connect() as c:
             lignes = c.execute(select(self._a.c.client, self._a.c.valeur)).all()
@@ -322,7 +367,11 @@ class Abonnements:
         lit chez Stripe), et si l'abonnement que Stripe encaissait au début du geste (`encaisse`) a été résilié entre-temps."""
         t = self._a
         en_plus = {"contrat": json.dumps(contrat.model_dump(), ensure_ascii=False)} if contrat else {}
-        with ecriture(self._e) as c:
+        d = self._d
+        with ecriture(self._e, verrou=f"demande:{client}") as c:
+            # Sa demande a sa réponse : le forfait demandé, ou un contrat.
+            voulue = d.c.client == client
+            c.execute(delete(d).where(voulue if a.forfait == SUR_CONTRAT else voulue & (d.c.forfait == a.forfait) & (d.c.rythme == a.rythme)))
             ligne = c.execute(select(t.c.valeur, t.c.stripe).where(t.c.client == client).with_for_update()).first()
             quand = int(time.time())
             etat = json.loads(ligne.stripe) if ligne is not None and ligne.stripe else {}

@@ -1046,6 +1046,11 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = await moi.supprimerAgent(id);
       return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // Ce que cet agent sait faire (les workflows que son lanceur offre), avec le prix de chacun en crédits.
+    case "GET /agents/:id/workflows": {
+      const l = await moi.savoirFaire(id);
+      return l ? reponse(l) : erreur("introuvable", 404);
+    }
     case "GET /agents/:id/image": {
       const a = await moi.imageAgent(id);
       if (!a) return erreur("introuvable", 404);

@@ -2,6 +2,7 @@
 // phrase de chaque action, faite ici à partir de ses éléments. Les textes sont dans textes-clone.ts.
 
 import { applicationDe } from "./clone-cle";
+import { motsDe } from "./clone-savoir-faire";
 import { logoAdmis } from "./clone-outils";
 import { LOGOS } from "./clone-utilisation";
 import { TC } from "./textes-clone";
@@ -30,7 +31,11 @@ export type ApercuTiers = { outil: string; serveur: string; nom: string; argumen
 export type ApercuQuestion = { outil: "repondre_question"; question: string; de: string | null; sujet: string | null; corps: string };
 export type Apercu = ApercuQuestion | ApercuMail | ApercuArchive | ApercuEvenement | ApercuEtiquette | ApercuModification | ApercuReponse | ApercuTiers | { outil: string };
 
-export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string } | { genre: "regle" } | { genre: "entreprise" } | null;
+export type Cause = { genre: "demande"; texte: string } | { genre: "mail"; de?: Contact; sujet?: string } | { genre: "mission" } | { genre: "routine"; titre?: string; relais?: number } | { genre: "regle" } | { genre: "entreprise" } | null;
+
+/** Un signal inconnu, d'un moteur plus récent, n'est pas montré. */
+const SIGNAUX = ["inconnu", "non_verifie", "lien"] as const;
+export type Signal = (typeof SIGNAUX)[number];
 
 export type Carte = {
   id: number;
@@ -42,16 +47,29 @@ export type Carte = {
   apercu: Apercu;
   cause: Cause;
   motif: string;
+  /** Ce qu'il faut vérifier : un destinataire nouveau pour le clone, ou qu'il n'a pas pu lire, un lien nouveau. */
+  signaux?: Signal[];
   lot: boolean;
   /** Au plancher, la porte exigeant la preuve (PLANCHER_PREUVE) : le cadenas, et la preuve tient lieu de confirmation. */
   plancher?: boolean;
   cree: string;
   expire: string;
+  /** Le lancement d'où vient la carte, quand ses cartes peuvent se valider ensemble : son numéro et son titre. */
+  lancement?: { id: string; titre: string };
   /** Les pièces jointes de ce mail qui n'existent plus : le moteur ne les met pas dans l'aperçu, et refuse l'envoi. */
   piecesDisparues?: number;
 };
 /** La carte telle que la porte la rend : `entree`, l'action brute, ne va jamais au navigateur. */
-export type CarteLue = Carte & { entree?: unknown };
+export type CarteLue = Omit<Carte, "lancement" | "signaux"> & { entree?: unknown; lancement?: unknown; signaux?: unknown };
+
+/** Le numéro d'un lancement, tel que la porte l'accepte. */
+export const estLancement = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,100}$/.test(v);
+
+function lancementLu(v: unknown): Carte["lancement"] {
+  const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  const mots = typeof o?.nom === "string" ? motsDe(o.nom) : null;
+  return mots && estLancement(o?.id) ? { id: o.id, titre: mots.titre } : undefined;
+}
 
 /** Ce que Google dit d'une action (lot C4.2) : en_attente (un mail dans sa fenêtre d'annulation), parti, annule, echec. */
 export type Sortie = { etat: string; lien: string | null; part?: string; signature?: string } | null;
@@ -176,11 +194,12 @@ export function causeEnMots(c: Cause, a: Apercu): string | null {
   return qui(c.de) ? TC.causes.mail(qui(c.de), c.sujet ?? "") : TC.causes.mailRecu;
 }
 
-/** La cause d'une routine relue : son titre, une ligne de 80 signes au plus, et rien d'autre ; les autres causes, telles quelles. */
+/** La cause d'une routine relue : son titre, une ligne de 80 signes au plus, l'agent d'un relais, et rien d'autre ; les autres causes, telles quelles. */
 function causeLue(c: Cause): Cause {
   if (!c || c.genre !== "routine") return c;
   const titre = typeof c.titre === "string" ? c.titre.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80) : "";
-  return titre ? { genre: "routine", titre } : { genre: "routine" };
+  const relais = Number.isSafeInteger(c.relais) && (c.relais as number) > 0 ? { relais: c.relais } : {};
+  return { genre: "routine", ...(titre ? { titre } : {}), ...relais };
 }
 
 /** Combien de pièces l'action demande, moins celles que l'aperçu montre encore. */
@@ -197,7 +216,9 @@ function piecesDisparues(x: CarteLue): number {
 export function carte(x: CarteLue): Carte {
   const agent = Number.isInteger(x.agent) && (x.agent as number) > 0 ? { agent: x.agent as number } : {};
   const disparues = piecesDisparues(x);
-  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question", plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(disparues ? { piecesDisparues: disparues } : {}) };
+  const signaux = SIGNAUX.filter((s) => Array.isArray(x.signaux) && x.signaux.includes(s));
+  const lancement = lancementLu(x.lancement);
+  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question", plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(lancement ? { lancement } : {}), ...(signaux.length ? { signaux } : {}), ...(disparues ? { piecesDisparues: disparues } : {}) };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */

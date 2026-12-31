@@ -3,7 +3,7 @@ import { GET as lireFile, POST as file } from "@/app/api/clone/a-valider/route";
 import { POST as lienCompte } from "@/app/api/clone/comptes/lien/route";
 import { GET as lireJournal, POST as journal } from "@/app/api/clone/journal/route";
 import { oublierSessions } from "@/lib/clone";
-import { type Apercu, causeEnMots, etatLigne, heuresRestantes, type LigneJournal, lienSur, phrase, plage, serviceDe, textePartie, texteParti, verbe } from "@/lib/clone-validation";
+import { type Apercu, carte, causeEnMots, etatLigne, heuresRestantes, type LigneJournal, lienSur, phrase, plage, serviceDe, textePartie, texteParti, verbe } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 
 // La file « À valider » et le journal (lot C4.1) : des routes qui parlent à la porte au nom du titulaire seul, depuis la
@@ -322,4 +322,25 @@ describe("la ligne d'une carte (la toile, À valider)", () => {
     expect(heuresRestantes("pas une date", t0)).toBeNull();
     expect(TC.plusQue(3)).toBe("Plus que 3 h");
   });
+});
+
+describe("la carte d'une routine à relais", () => {
+  const lue = { id: 1, agent: 1, domaine: "mails", genre: "envoyer", outil: "archiver_mail", apercu: { outil: "archiver_mail" } as Apercu, motif: "routine", lot: false, cree: "", expire: "" };
+  const cause = (c: unknown) => carte({ ...lue, cause: c } as Parameters<typeof carte>[0]).cause;
+
+  it("garde l'agent dont le clone a repris le travail, et rien d'illisible", () => {
+    expect(cause({ genre: "routine", titre: "Relances", relais: 2, autre: "x" })).toEqual({ genre: "routine", titre: "Relances", relais: 2 });
+    for (const faux of ["2", 0, -1, 1.5, null]) expect(cause({ genre: "routine", relais: faux })).toEqual({ genre: "routine" });
+  });
+
+  it("nomme le clone et l'agent, ou un agent supprimé", () => {
+    expect(TC.prepareDApres("Nilo", "Margaux")).toBe("Préparé par Nilo, d'après le travail de\u00A0Margaux");
+    expect(TC.prepareDApres("Nilo", null)).toBe("Préparé par Nilo, d'après le travail d'un de vos agents");
+  });
+});
+
+it("les signaux d'une carte : ceux que l'écran connaît, et rien d'autre", () => {
+  const lue = { id: 1, domaine: "mails", genre: "envoyer", outil: "archiver_mail", apercu: { outil: "archiver_mail" } as Apercu, cause: null, motif: "routine", lot: false, cree: "", expire: "" };
+  expect(carte({ ...lue, signaux: ["lien", "autre", "non_verifie", "inconnu"] }).signaux).toEqual(["inconnu", "non_verifie", "lien"]);
+  for (const signaux of [undefined, [], ["autre"], "lien", null]) expect(carte({ ...lue, signaux })).not.toHaveProperty("signaux");
 });

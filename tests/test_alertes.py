@@ -41,6 +41,23 @@ def test_les_proposees_sont_valides():
     assert regles_de([]) == []
 
 
+def test_une_proposee_nouvelle_rejoint_une_liste_deja_enregistree():
+    retard = {"id": "retard", "nom": "Paiement en retard", "mesure": "retard_paiement", "alerte": 1, "destinations": ["d1"]}
+    # Enregistrée avant la marque : ce qui est né après les premières proposées s'ajoute, vers les destinations du retard.
+    ajoutees = regles_de([retard])
+    assert [r.id for r in ajoutees] == ["retard", "fil", "credit", "demande"]
+    assert all(r.destinations == ["d1"] for r in ajoutees)
+    # Une règle de retard d'un seul client, ou en pause, ne prête pas ses destinations.
+    for limite in ({"clients": ["exemple"]}, {"en_pause": True}):
+        assert all(r.destinations == [] for r in regles_de([{**retard, **limite}])[1:])
+    # Une mesure déjà suivie par une règle à soi n'en reçoit pas une deuxième.
+    assert "demande" not in [r.id for r in regles_de([{**retard, "id": "a-moi", "mesure": "demande_forfait"}])]
+    assert "demande" in [r.id for r in regles_de([{**retard, "id": "a-moi", "mesure": "demande_forfait", "clients": ["exemple"]}])]
+    # Vue puis retirée : elle ne revient pas. Une liste pleine n'en prend pas de plus.
+    assert [r.id for r in regles_de([retard], [p["id"] for p in PROPOSEES])] == ["retard"]
+    assert len(regles_de([{**retard, "id": f"r{i}"} for i in range(20)])) == 20
+
+
 def test_les_seuils_vont_dans_le_bon_sens():
     Regle(id="a1", nom="x", mesure="taux_echec", comparaison=">", alerte=10, avertissement=5)
     Regle(id="a2", nom="x", mesure="tours", comparaison="<", alerte=1, avertissement=5)
@@ -355,3 +372,41 @@ def test_mesures_des_temps_et_des_outils():
     assert mesurer(client(), "reponse_p95", 1, MAINTENANT) is None  # un relevé d'avant les centiles : sans données
     r = Regle(id="lent", nom="Réponses lentes", mesure="reponse_p95", comparaison=">", alerte=30)
     assert "40 s" in message(r, "nouveau", "alerte", c, 40.0, "USD")["texte"]
+
+
+def test_une_demande_de_forfait_previent_megga_sans_attendre_l_agent(atelier):
+    """Un forfait demandé alerte dès le premier passage, agent en service ou non ; répondue, la demande se tait."""
+    t = atelier
+    t.post("/atelier/alertes/destinations", headers=MEGGA, json={"id": "slack", "genre": "slack", "adresse": SLACK})
+    t.put("/atelier/alertes/regles", headers=MEGGA, json=[
+        {"id": "demande", "nom": "Forfait demandé", "mesure": "demande_forfait", "alerte": 1, "destinations": ["slack"]},
+        {"id": "retard", "nom": "Paiement en retard", "mesure": "retard_paiement", "alerte": 1, "destinations": ["slack"]}])
+    t.put("/atelier/forfaits", headers=MEGGA, json={"devise": "USD", "forfaits": [{"id": "pro", "nom": "Pro", "prix_mensuel": 790, "conversations": 800}],
+                                                       "proposes": ["pro"]})
+    actif = PorteAlertes.releves
+    demande = lambda: [e["etat"] for e in t.get("/atelier/alertes", headers=MEGGA).json()["etats"] if e["regle"] == "demande"]  # noqa: E731
+
+    async def absent(self, jours):
+        return {**await actif(self, jours), "clients": []}
+
+    PorteAlertes.releves = absent
+    try:
+        t.post("/atelier/alertes/evaluer", headers=MEGGA)
+        assert t.envoyes == []
+        assert t.put("/atelier/clients/exemple/demande-forfait", headers=MEGGA, json={"forfait": "pro", "rythme": "mensuel"}).status_code == 200
+        t.post("/atelier/alertes/evaluer", headers=MEGGA)
+        t.post("/atelier/alertes/evaluer", headers=MEGGA)
+        assert len(t.envoyes) == 1 and "Forfait demandé" in json.dumps(t.envoyes[0][1], ensure_ascii=False)
+        assert demande() == ["alerte"]
+        t.delete("/atelier/clients/exemple/demande-forfait", headers=MEGGA)
+        t.post("/atelier/alertes/evaluer", headers=MEGGA)
+        assert demande() == [] and len(t.envoyes) == 1
+    finally:
+        PorteAlertes.releves = actif
+    # Agent en service : elle alerte aussi, puis se dit rétablie.
+    t.put("/atelier/clients/exemple/demande-forfait", headers=MEGGA, json={"forfait": "pro", "rythme": "mensuel"})
+    t.post("/atelier/alertes/evaluer", headers=MEGGA)
+    assert demande() == ["alerte"] and len(t.envoyes) == 2
+    t.delete("/atelier/clients/exemple/demande-forfait", headers=MEGGA)
+    t.post("/atelier/alertes/evaluer", headers=MEGGA)
+    assert demande() == ["ok"] and len(t.envoyes) == 3

@@ -48,7 +48,11 @@ MESURES: dict[str, tuple[str, str]] = {
     "credit_epuise": ("Fournisseurs de modèles sans crédit", "nombre"),
     # Un abonnement en retard (atelier/forfaits.py, retard_depuis) : le premier jour compte pour un. Rien ne se coupe tout seul.
     "retard_paiement": ("Jours de retard de paiement", "nombre"),
+    # Un forfait demandé depuis l'espace de l'entreprise (atelier/forfaits.py, demandes) : le premier jour compte pour un.
+    "demande_forfait": ("Jours d'attente d'une demande de forfait", "nombre"),
 }
+# Ce qui se juge même sans agent en service, et la date qui le dit dans le client rassemblé.
+SANS_AGENT = {"retard_paiement": "retard_depuis", "demande_forfait": "demande_depuis"}
 JOURNAL = {"plafond": ("plafond",), "envois_en_echec": ("envoi_refuse", "envoi_echec"),
            "secrets_masques": ("secret_masque",), "debit_depasse": ("debit_depasse",),
            "fil_echec": ("fil_echec",), "credit_epuise": ("credit_epuise",)}
@@ -91,12 +95,29 @@ PROPOSEES = [
     {"id": "fil", "nom": "Message non gardé au fil", "mesure": "fil_echec", "alerte": 1},
     {"id": "credit", "nom": "Crédit d'un modèle épuisé", "mesure": "credit_epuise", "alerte": 1},
     {"id": "retard", "nom": "Paiement en retard", "mesure": "retard_paiement", "alerte": 1, "rappel_heures": 168},
+    {"id": "demande", "nom": "Forfait demandé", "mesure": "demande_forfait", "alerte": 1, "rappel_heures": 24},
 ]
 
 
-def regles_de(brut) -> list[Regle]:
-    """Les règles enregistrées, ou les proposées tant qu'il n'y en a pas."""
-    return [Regle.model_validate(r) for r in (PROPOSEES if brut is None else brut)]
+# Les proposées du 20.11.2026, que toute liste enregistrée sans la marque « vues » connaissait. Écrites en dur : une règle
+# proposée plus tard n'y entre pas.
+VUES_AVANT = ("silencieux", "pannes", "echecs", "ecart", "plafond", "secrets")
+
+
+def regles_de(brut, vues=None) -> list[Regle]:
+    """Les règles enregistrées, ou les proposées tant qu'il n'y en a pas. `vues` : les proposées qui existaient au dernier
+    enregistrement. Une proposée née depuis s'ajoute, sauf si une règle suit déjà sa mesure chez tous les clients ; une règle retirée après l'avoir
+    vue ne revient pas, et une liste vidée le reste. Elle part vers les destinations du retard de paiement si cette règle vise
+    tous les clients et n'est pas en pause : l'adresse d'un seul client ne reçoit jamais les alertes des autres."""
+    if brut is None:
+        return [Regle.model_validate(r) for r in PROPOSEES]
+    regles = [Regle.model_validate(r) for r in brut]
+    if not regles:
+        return regles
+    ids, suivies = {r.id for r in regles} | set(VUES_AVANT if vues is None else vues), {r.mesure for r in regles if not r.clients}
+    vers = next((r.destinations for r in regles if r.mesure == "retard_paiement" and not r.clients and not r.en_pause), [])
+    nees = [Regle.model_validate({**p, "destinations": vers}) for p in PROPOSEES if p["id"] not in ids and p["mesure"] not in suivies]
+    return regles + nees[:max(0, REGLES_MAX - len(regles))]
 
 
 def valider_regles(brut) -> list[Regle]:
@@ -119,8 +140,8 @@ def mesurer(client: dict, mesure: str, fenetre: int, maintenant: float) -> float
         return float(bool(client.get("silencieux")))
     if mesure == "ecart":
         return float(bool(client.get("ecart")))
-    if mesure == "retard_paiement":
-        depuis = client.get("retard_depuis")
+    if mesure in SANS_AGENT:
+        depuis = client.get(SANS_AGENT[mesure])
         return float(max(0, int((maintenant - depuis) // 86400)) + 1) if depuis else 0.0
     if not client.get("releve_le"):
         return None  # aucun relevé : seul le silence se juge

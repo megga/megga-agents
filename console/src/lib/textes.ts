@@ -16,6 +16,9 @@ export const T = {
   connecte: "Connecté",
   ou: "ou",
   pasDeCompte: "Pas encore de compte ?",
+  // Les deux entrées, nommées (docs/clones-et-agents.md, « L'entrée » ; 30.12.2026, à relire par Julien)
+  creerClone: "Créer votre clone",
+  agentPourClients: "Un agent pour vos clients",
   // Un client de plusieurs entreprises (25.12.2026), à relire par Julien
   choisirEntreprise: "Choisissez une entreprise",
   changerEntreprise: "Changer d'entreprise",
@@ -119,6 +122,12 @@ export const T = {
   applicationsUsage: "Connectez votre compte, puis demandez dans l'accueil que votre agent utilise l'application, ou cesse de l'utiliser.",
   ouvrirAccueil: "Ouvrir l'accueil",
   aucuneApplicationProposee: "Aucune application n'est proposée pour le moment.",
+  // Déconnecter une application (29.12.2026, nouveau, à valider par Julien)
+  debrancher: "Déconnecter",
+  debrancherNommee: (nom: string) => `Déconnecter ${nom}`,
+  debrancherTitre: (nom: string) => `Déconnecter ${nom}\u00a0?`,
+  debranchee: (nom: string) => `${nom}\u00a0: déconnecté.`,
+  debrancherEffet: "Votre agent ne pourra plus s'en servir dès maintenant. Une autre application du même service peut se déconnecter avec elle. Vous pourrez les reconnecter. L'autorisation donnée à MEGGA se retire aussi dans les réglages de votre compte, chez ce service.",
   brancherNommee: (nom: string) => `Connecter ${nom}`,
   // Les clés d'API du client (à relire par Julien)
   menuCles: "Clés d'API",
@@ -221,6 +230,19 @@ export const T = {
   conversationsSur: (n: string, total: string) => `${n} sur ${total}`,
   statuts: { essai: "Essai", actif: "Actif", retard: "Paiement en retard", parti: "Résilié" } as Record<string, string>,
   rythmes: { mensuel: "mensuel", annuel: "annuel" } as Record<string, string>,
+  // Les forfaits à demander (29.12.2026, nouveau, à valider par Julien)
+  offresTitre: "Changer de forfait",
+  offresDetail: "Demandez un forfait\u00a0: MEGGA vous répond et règle le changement avec vous. D'ici là, rien ne change. Prix par mois, hors taxes.",
+  offresRythme: "Paiement",
+  offresRythmes: { mensuel: "Payé au mois", annuel: "Payé à l'année" } as Record<string, string>,
+  offreConversations: (n: string) => `${n} conversations par mois`,
+  offreActuelle: "Votre forfait",
+  offreDemandee: "Demandé",
+  demander: "Demander",
+  demanderForfait: (nom: string) => `Demander le forfait ${nom}`,
+  demandeEnvoyee: (nom: string, rythme: string, le: string | null) => `Vous avez demandé le forfait ${nom}, ${rythme}${le ? `, le ${le}` : ""}.`,
+  retirerDemande: "Retirer ma demande",
+  demandeRetiree: "Votre demande est retirée.",
   payerCarte: "Payer par carte",
   gererPaiement: "Gérer mon paiement",
   gererPaiementDetail: "Votre carte, vos factures, la résiliation : chez Stripe.",

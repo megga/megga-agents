@@ -118,6 +118,34 @@ describe("Un workflow, deux applications dans la famille (checklist de la sectio
     expect((await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows"))[0].n).toBe(avant);
   });
 
+  it("(b bis) le nom écrit comme le titulaire l'écrit (« Zoho Invoice ») vaut le nom court (« zoho_invoice ») ; jamais un nom absent de sa demande", async () => {
+    const { titulaire } = await titulaireAvec("defaut-b-bis@exemple.fr", { pipedrive: false, slugs: ["stripe", "zoho_invoice"] });
+    const POINT = "finance-bookkeeper-controller.point-paiements";
+    const demander = (texte: string, application: string) =>
+      dans(titulaire, async (m) => {
+        const lance = workflows.lanceur(m as unknown as VraiMagasin)!;
+        const nouveaux = [{ role: "titulaire", blocs: [{ type: "texte", texte }] }];
+        const tache = { id: crypto.randomUUID(), origine: "titulaire" as const, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux, demande: nouveaux, workflow: lance };
+        const entree = { sujet: "Point", organisation: "60064402512", application };
+        const r = await lance.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: POINT, entree } }, tache as never, { aLu: false, aLuTiers: false, aLuDocuments: false });
+        return JSON.parse(r.contenu) as Json;
+      });
+    const retenues = async () => (await journal()).filter((x) => x.chemin.includes("/tools/execute/")).map((x) => x.chemin.split("/").at(-1)!.split("_")[0]);
+    // Ce que le modèle rend, dans les mots du titulaire ou en nom court, avec ou sans le préfixe de son outil : Zoho Invoice.
+    for (const application of ["Zoho Invoice", "zoho invoice", "zoho_invoice", "ZohoInvoice", "c-zoho_invoice"]) {
+      await viderJournaux();
+      expect(await demander("Fais-moi le point « Point » des paiements dans Zoho Invoice, organisation 60064402512.", application), application).toMatchObject({ status: "started" });
+      expect(await retenues(), application).toEqual(["ZOHO"]);
+    }
+    await viderJournaux();
+    // Pas dans la demande, ou un morceau d'un autre mot : refusé, rien n'est lu.
+    for (const texte of ["Fais-moi le point « Point » des paiements, organisation 60064402512.", "Fais le point « Point » de zohoinvoicey, organisation 60064402512."])
+      expect(await demander(texte, "zoho_invoice"), texte).toMatchObject({ status: "refused", reason: expect.stringContaining("the user did not name this application") });
+    // Nommée, mais pas branchée.
+    expect(await demander("Fais-moi le point « Point » dans Zoho Books, organisation 60064402512.", "Zoho Books")).toMatchObject({ status: "refused", reason: expect.stringContaining("not connected") });
+    expect(await retenues()).toEqual([]);
+  });
+
   it("(c) une routine (sans le titulaire) passe, et prend le défaut ; un nom que la routine tire d'un contenu est refusé", async () => {
     const { jeton, titulaire } = await deuxCrm("defaut-c@exemple.fr");
     // Un workflow d'essai qui ne demande rien au titulaire : une lecture du CRM branché, rien d'envoyé.
@@ -320,7 +348,7 @@ describe("la migration 28 → 29", () => {
     });
 
   it("une instance d'avant (schéma 28, table absente) passe à 29 sans perdre ses applications, et prend la première branchée pour défaut", async () => {
-    expect(VERSION_SCHEMA).toBe(39);
+    expect(VERSION_SCHEMA).toBe(41);
     const { jeton, titulaire } = await deuxCrm("defaut-migration@exemple.fr");
     const serveurs = await lignes(titulaire, "SELECT id, etat FROM serveurs ORDER BY cree_le");
     expect(serveurs).toHaveLength(2);
@@ -329,7 +357,7 @@ describe("la migration 28 → 29", () => {
       m.sql("UPDATE reglages SET valeur = '28' WHERE cle = 'schema'");
     });
     await reveiller(titulaire);
-    expect(await dans(titulaire, async (m: any) => m.reglage("schema"))).toBe("39");
+    expect(await dans(titulaire, async (m: any) => m.reglage("schema"))).toBe("41");
     expect(await lignes(titulaire, "SELECT id, etat FROM serveurs ORDER BY cree_le")).toEqual(serveurs);
     // Une instance d'avant n'a aucune ligne : la première branchée sert, avant même qu'on la lise.
     expect(await table(titulaire)).toEqual([]);
@@ -351,9 +379,9 @@ describe("le catalogue : aucun workflow partagé ne nomme une application", () =
   const correspondances = (g: { graph: unknown[] }) => toutesLesEtapes(g as unknown as Graphe).filter((e) => e.type === "mapping").map((e) => correspondance(e as never));
 
   // Les workflows partagés qui posaient `application` en constante dans une correspondance avant le lot S1, avec leur version d'alors.
-  // relancer-impaye passe à la version 2 au lot E du plan 29 (le rappel avant le mail décale les rangs) : sa version y est celle d'après.
+  // relancer-impaye passe à la version 2 au lot E du plan 29, puis 3 (le rappel après le mail) : sa version y est celle d'après.
   const MIGRES: [string, number][] = [
-    ["tableau-visites-semaine", 1], ["point-mensuel", 1], ["relancer-impaye", 2], ["trier-ticket", 1], ["commenter-ticket", 1], ["resume-pr", 1],
+    ["tableau-visites-semaine", 1], ["point-mensuel", 1], ["relancer-impaye", 3], ["trier-ticket", 1], ["commenter-ticket", 1], ["resume-pr", 1],
     ["resume-page", 1], ["retour-commande", 1], ["point-ventes", 1], ["ruptures-stock", 1], ["resultats-campagnes", 1], ["brouillon-campagne", 1],
     ["point-paiements", 1], ["synthese-enquete", 1], ["point-avancement", 1], ["resume-canaux", 1], ["tableau-publicite-semaine", 2], ["alerte-budget-publicite", 1],
     ["rapport-positions", 1], ["candidatures-poste", 1], ["relancer-candidat", 1], ["synthese-demandes", 1], ["rapport-table", 1],

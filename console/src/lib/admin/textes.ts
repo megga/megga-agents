@@ -260,11 +260,15 @@ export const TA = {
     "accueil.activer": "Mettre en service, depuis l'espace du client",
     "accueil.regler": "Régler l'agent, depuis l'espace du client",
     "accueil.brancher": "Connecter un outil, depuis l'espace du client",
+    "accueil.debrancher": "Déconnecter un outil, depuis l'espace du client", // nouveau, à valider par Julien
     "accueil.cle_creee": "Créer une clé d'API, depuis l'espace du client", // nouveau, à relire par Julien
     "accueil.cle_retiree": "Retirer une clé d'API, depuis l'espace du client", // nouveau, à relire par Julien
     "accueil.depassement": "Choisir quoi faire des conversations épuisées, depuis l'espace du client", // nouveau, à valider par Julien
     "depassement.choisir": "Noter le choix d'un client pour ses conversations épuisées", // nouveau, à valider par Julien
     "depassement.regler": "Changer la marge et les taux du paiement à l'usage", // nouveau, à valider par Julien
+    "accueil.demande_forfait": "Demander un forfait, depuis l'espace du client", // nouveau, à valider par Julien
+    "accueil.demande_retiree": "Retirer sa demande de forfait, depuis l'espace du client", // nouveau, à valider par Julien
+    "demande_forfait.ecarter": "Écarter la demande de forfait d'un client", // nouveau, à valider par Julien
     "accueil.stripe": "Ouvrir le paiement, depuis l'espace du client",
     "clients.pays": "Changer le pays d'un client",
     "clients.fiche": "Changer l'identité d'un client", // nouveau, à valider par Julien
@@ -419,6 +423,7 @@ export const TA = {
   multiplicateur: "Multiple visé",
   nomForfait: "Nom",
   remiseAnnuelle: "Remise à l'année, en %",
+  forfaitPropose: "Visible des entreprises", // 29.12.2026, nouveau, à valider par Julien
   rechargeConversations: "Recharge, conversations",
   rechargePrix: "Recharge, prix",
   ajouterForfait: "Ajouter un forfait",

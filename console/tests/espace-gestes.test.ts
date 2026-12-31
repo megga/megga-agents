@@ -41,8 +41,8 @@ beforeEach(() => {
   envois.length = 0;
   relire.mockReset();
   repondre.mockReset();
-  vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
-    envois.push({ url, methode: init.method, corps: init.body ? JSON.parse(String(init.body)) : undefined });
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    envois.push({ url, methode: init?.method, corps: init?.body ? JSON.parse(String(init.body)) : undefined });
     return repondre();
   }));
 });
@@ -133,6 +133,23 @@ describe("connecter une application", () => {
   it("depuis l'accueil, rien de plus ne part", async () => {
     await useBranchements({ outils, client: "agence-essai", active: true }).brancher("agenda");
     expect(envois).toEqual([{ url: "/api/accueil/agence-essai/outils/agenda", methode: "POST", corps: undefined }]);
+  });
+});
+
+describe("déconnecter une application", () => {
+  const outils = [{ id: "agenda", branche: true }];
+  const ecran = { outils, client: "agence-essai", active: true, ecran: "applications" } as const;
+
+  it("le compte part, puis la liste se relit (une autre application du même service a pu partir avec)", async () => {
+    repondre.mockImplementation(() => Promise.resolve(Response.json({ branche: false })));
+    await useBranchements(ecran).debrancher("agenda");
+    expect(envois.map((e) => [e.url, e.methode ?? "GET"])).toEqual([["/api/accueil/agence-essai/outils/agenda", "DELETE"], ["/api/accueil/agence-essai/outils", "GET"]]);
+  });
+
+  it("un refus garde sa phrase dans la fenêtre, et la liste se relit aussi", async () => {
+    repondre.mockImplementation(refus(502, "réessayez"));
+    await expect(useBranchements(ecran).debrancher("agenda")).rejects.toThrow("réessayez");
+    expect(envois).toHaveLength(2);
   });
 });
 

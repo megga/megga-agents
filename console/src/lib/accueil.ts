@@ -1,4 +1,5 @@
 import "server-only";
+import type { Rythme } from "@/lib/offres";
 import type { ChoixDepassement, Depassement } from "./depassement";
 import { notFound } from "next/navigation";
 import { cache } from "react";
@@ -7,7 +8,7 @@ import { codeMailAttendu, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
 import { exiger, peut, voitClient, type Acces } from "./admin/acces";
 import type { FactureEntreprise } from "./admin/facturation";
-import { ATTENTE_ACTIVER_MS, ATTENTE_CLES_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, RefusChamps } from "./admin/atelier";
+import { ATTENTE_ACTIVER_MS, ATTENTE_CLES_MS, ATTENTE_ESSAI_MS, ATTENTE_MS, entetesClient, lireErreur, oublier, RefusChamps } from "./admin/atelier";
 import type { Alerte, ClientAtelier, Corps, Jours, Version } from "./admin/atelier";
 
 export { entetesClient };
@@ -129,6 +130,7 @@ export const accueil = {
     appel<{ reponse: string }>(client, `/versions/${version}/essai`, "POST", { message, conversation }, ATTENTE_ESSAI_MS),
   extrait,
   outils: (client: string) => appel<{ outils: { id: string; titre: string; description: string; branche: boolean }[] }>(client, "/outils", "GET"),
+  debrancherOutil: (client: string, outil: string) => appel<unknown>(client, `/outils/${encodeURIComponent(outil)}/compte`, "DELETE", undefined, ATTENTE_ACTIVER_MS),
   lienOutil: (client: string, outil: string, retour: string | null) =>
     appel<{ lien: string }>(client, `/outils/${encodeURIComponent(outil)}/lien`, "POST", retour ? { retour } : {}),
   // pilotage : hors Cloudflare, un ordre signé part à l'installation, qui l'applique à son prochain relevé.
@@ -150,6 +152,11 @@ export const accueil = {
   abonnement: (client: string) => appel<Abonnement>(client, "/abonnement", "GET"),
   /** Le paiement à l'usage ou l'arrêt, une fois ses conversations épuisées (atelier/depassement.py). */
   choisirDepassement: (client: string, corps: { choix: ChoixDepassement; plafond?: number | null }) => appel<{ choix: ChoixDepassement }>(client, "/depassement", "PUT", corps),
+  /** Les forfaits qu'il peut demander, et sa demande : lus avec offresLues (lib/offres.ts). */
+  offres: (client: string) => appel<unknown>(client, "/offres", "GET"),
+  /** Demander, ou retirer : l'équipe MEGGA le lit aussitôt, sa liste des abonnements gardée en mémoire (admin/atelier.ts) est oubliée. */
+  demanderForfait: (client: string, corps: { forfait: string; rythme: Rythme }) => appel<unknown>(client, "/demande-forfait", "PUT", corps).finally(oublier),
+  retirerDemandeForfait: (client: string) => appel<unknown>(client, "/demande-forfait", "DELETE").finally(oublier),
   /** Ses factures, lues chez Stripe : jamais un brouillon ni une facture à zéro (25.12.2026). */
   factures: (client: string) => appel<{ client: string; factures: FactureEntreprise[] }>(client, "/factures", "GET"),
   lienStripe: (client: string, quoi: "lien" | "portail", retour: string | null) =>

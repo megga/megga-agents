@@ -8,6 +8,7 @@ import { type Depart, Fournisseurs } from "@/components/clone/onboarding/fournis
 import { authClient } from "@/lib/auth-client";
 import { purgerPerimees } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
+import { DEMANDE_ENTREPRISE } from "@/lib/liens-legaux";
 import { T } from "@/lib/textes";
 import { TC } from "@/lib/textes-clone";
 
@@ -222,11 +223,12 @@ export function Connexion({ fournisseurs, retour, erreur: erreurInitiale = null,
             <Pied
               gauche={
                 clone ? (
-                  <LienDiscret href="/clone/inscription">{T.pasDeCompte}</LienDiscret>
+                  <LienDiscret href="/clone/inscription">{T.creerClone}</LienDiscret>
                 ) : inscriptionIci ? (
                   <LienDiscret onClick={() => aller("inscription")}>{T.pasDeCompte}</LienDiscret>
                 ) : undefined
               }
+              passer={clone ? <LienDiscret href={DEMANDE_ENTREPRISE}>{T.agentPourClients}</LienDiscret> : undefined}
             />
           }
         >
