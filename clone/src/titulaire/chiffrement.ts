@@ -97,7 +97,8 @@ export function clesDeZone(brut: string | undefined): { courante: string; cles: 
       valide = false;
     }
     if (!valide) {
-      console.log(JSON.stringify({ porte: "cle-de-zone-ecartee", version: v }));
+      // Saisie à l'envers (« <clé>:v2 »), la version serait la clé : seule une vraie version va au journal.
+      console.log(JSON.stringify({ porte: "cle-de-zone-ecartee", version: /^v\d+$/.test(v) ? v : "illisible" }));
       continue;
     }
     cles[v] = cle;
