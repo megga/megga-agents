@@ -69,7 +69,7 @@ export function outilRegles(m: Magasin, metiers: readonly string[], fiches: read
       const f = siennes.find((x) => x.pays === code && x.sujet === sujet);
       if (!f) {
         m.compter("regles_absentes");
-        return { contenu: JSON.stringify({ result: "no verified rule", country: code, subjects: sujetsDe(siennes, code) }), action };
+        return { contenu: JSON.stringify({ result: "no verified rule", country: code }), action };
       }
       m.compter("regles_lues");
       const perimee = f.relire < (jour ?? jourDe(m, Date.now()));
