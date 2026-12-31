@@ -4,6 +4,7 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { readdirSync, readFileSync } from "node:fs";
 import { configDefaults, defineConfig } from "vitest/config";
+import { ENTREPRISES_ESSAI } from "./test/entreprises/reglages.ts";
 import { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications } from "./commun/familles-applications.ts";
 
 // Les outils épinglés des applications du fournisseur de connexions, un fichier par application (test/outils/, lot S3), que
@@ -67,6 +68,8 @@ export default defineConfig(async () => ({
           CLE_CONSOLE: "jeton-de-la-console-des-essais-32-caracteres-au-moins",
           CLE_PONT: "cle-du-pont-des-essais-32-caracteres-au-moins",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
+          // La base de routage des entreprises (entreprises/, plan 26.E), un second jeu de migrations pour un Worker joint.
+          TEST_MIGRATIONS_ENTREPRISES: await readD1Migrations("./entreprises/migrations"),
           ...(CHARGE ? { CHARGE_N: process.env.CHARGE_N ?? "1000", CHARGE_PARALLELE: process.env.CHARGE_PARALLELE ?? "100", CHARGE_ECHANTILLON: process.env.CHARGE_ECHANTILLON ?? "200" } : {}),
           // L'expéditeur des courriels du parrainage ; la liaison COURRIEL est le faux envoi (test/faux-modeles.js, FauxCourriel).
           COURRIEL_DE: "parrainage@notifications.megga.ai",
@@ -89,11 +92,19 @@ export default defineConfig(async () => ({
           ...(PAIEMENT ? { STRIPE_API: "faux-stripe" } : {}),
           // Le faux service de la dictée (src/porte/dictee.ts) : la porte n'appelle jamais le vrai en essai.
           DICTEE_API: "faux-dictee",
+          // Pour les essais seulement : la porte des entreprises (entreprises/), jointe en direct.
+          ENTREPRISES_ESSAI: "megga-clone-entreprises",
         },
+        // Pour les essais seulement : la base de routage des entreprises, la même que celle de leur Worker.
+        d1Databases: { ROUTAGE_ESSAI: "routage-entreprises" },
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
         email: { send_email: [] },
-        // Pour les essais seulement : la trésorerie de la passerelle, lue et réglée depuis les essais.
-        durableObjects: { TRESORERIE_ESSAI: { className: "Tresorerie", scriptName: "megga-clone-passerelle" } },
+        // Pour les essais seulement : la trésorerie de la passerelle, lue et réglée depuis les essais, et les instances des
+        // entreprises.
+        durableObjects: {
+          TRESORERIE_ESSAI: { className: "Tresorerie", scriptName: "megga-clone-passerelle" },
+          INSTANCES_ENTREPRISES_ESSAI: { className: "Entreprise", scriptName: "megga-clone-entreprises", useSQLite: true },
+        },
         outboundService: "garde-sortie",
         workers: [
           {
@@ -186,6 +197,22 @@ export default defineConfig(async () => ({
             scriptPath: "./.essai/applications-sortie/index.js",
             ...COMPAT,
             outboundService: "faux-modeles",
+          },
+          {
+            // Les entreprises (entreprises/, plan 26.E), construit d'avance dans .essai/ (test/entreprises/worker-essai.ts).
+            name: "megga-clone-entreprises",
+            modules: true,
+            scriptPath: "./.essai/entreprises/index.js",
+            ...COMPAT,
+            bindings: ENTREPRISES_ESSAI,
+            durableObjects: { ENTREPRISES: { className: "Entreprise", useSQLite: true } },
+            d1Databases: { ROUTAGE: "routage-entreprises" },
+            ratelimits: {
+              DEBIT_REFUS: { namespace_id: "2001", simple: { limit: 20, period: 60 } },
+              DEBIT_ENTREPRISE: { namespace_id: "2002", simple: { limit: 600, period: 60 } },
+              DEBIT_ADMIN: { namespace_id: "2003", simple: { limit: 20, period: 60 } },
+            },
+            outboundService: "garde-sortie",
           },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie", OUTILS_EPINGLES } },

@@ -1,0 +1,866 @@
+[
+ {
+  "base": "routage",
+  "usage": "Le routage des webhooks : tous les canaux, chargés une fois par durée de garde",
+  "requete": "SELECT c.canal, c.identifiant, e.id, e.zone, e.etat FROM canaux c JOIN entreprises e ON e.id = c.entreprise",
+  "plan": "SCAN c USING COVERING INDEX canaux_entreprise ; SEARCH e USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Le routage des appels : toutes les clés actives et leur portée, chargées une fois par durée de garde",
+  "requete": "SELECT k.empreinte, k.portee, e.id, e.zone, e.etat FROM cles k JOIN entreprises e ON e.id = k.entreprise WHERE k.retiree_le IS NULL",
+  "plan": "SCAN k ; SEARCH e USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "L'administration, l'étape d'un effacement, et l'époque d'un rang",
+  "requete": "SELECT zone, etat, avant, epoque, efface_le, efface_etape FROM entreprises WHERE id = ?",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Créer une entreprise, à l'état `essai`, rejouable",
+  "requete": "INSERT INTO entreprises (id, zone, cree_le) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "routage",
+  "usage": "Ouvrir, rejouable",
+  "requete": "UPDATE entreprises SET etat = 'ouvert' WHERE id = ? AND etat = 'essai'",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Couper, rejouable",
+  "requete": "UPDATE entreprises SET avant = etat, etat = 'coupe' WHERE id = ? AND etat IN ('essai', 'ouvert')",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Relancer, rejouable",
+  "requete": "UPDATE entreprises SET etat = avant, avant = NULL WHERE id = ? AND etat = 'coupe'",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "L'effacement d'une entreprise coupée, dernière écriture du lot",
+  "requete": "UPDATE entreprises SET etat = 'efface', avant = NULL, efface_le = ?, efface_etape = 'garde' WHERE id = ? AND etat = 'coupe'",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "L'étape `instance`, notée une durée de garde après l'effacement, avant de vider l'instance",
+  "requete": "UPDATE entreprises SET efface_etape = 'instance' WHERE id = ? AND etat = 'efface' AND efface_etape = 'garde' AND efface_le <= ?",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "L'étape `listes`, notée une fois l'instance vidée",
+  "requete": "UPDATE entreprises SET efface_etape = 'listes' WHERE id = ? AND etat = 'efface' AND efface_etape = 'instance'",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "La fin de l'effacement, dans le lot de l'acte qui dit les deux listes de MEGGA vidées",
+  "requete": "UPDATE entreprises SET efface_etape = NULL WHERE id = ? AND etat = 'efface' AND efface_etape = 'listes'",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Les effacements à finir, pour les reprendre et pour l'alerte",
+  "requete": "SELECT id, zone, efface_le, efface_etape FROM entreprises WHERE efface_etape IS NOT NULL",
+  "plan": "SCAN entreprises"
+ },
+ {
+  "base": "routage",
+  "usage": "Le passage planifié, qui réveille chaque entreprise",
+  "requete": "SELECT id, zone FROM entreprises WHERE etat <> 'efface'",
+  "plan": "SCAN entreprises"
+ },
+ {
+  "base": "routage",
+  "usage": "Ajouter un canal, rejouable",
+  "requete": "INSERT INTO canaux (canal, identifiant, entreprise, cree_le) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "routage",
+  "usage": "Retirer un canal de son entreprise, rejouable",
+  "requete": "DELETE FROM canaux WHERE canal = ? AND identifiant = ? AND entreprise = ?",
+  "plan": "SEARCH canaux USING PRIMARY KEY (canal=? AND identifiant=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Les canaux d'une entreprise, pour l'administration",
+  "requete": "SELECT canal, identifiant FROM canaux WHERE entreprise = ?",
+  "plan": "SEARCH canaux USING COVERING INDEX canaux_entreprise (entreprise=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "L'effacement d'une entreprise coupée, dans son lot",
+  "requete": "DELETE FROM canaux WHERE entreprise = ?1 AND (SELECT etat FROM entreprises WHERE id = ?1) = 'coupe'",
+  "plan": "SEARCH canaux USING INDEX canaux_entreprise (entreprise=?) ; SCALAR SUBQUERY 1 ; SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "L'émission d'une version, qui compte les clés actives de sa portée",
+  "requete": "INSERT INTO cles (empreinte, entreprise, portee, version, cree_le) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM cles WHERE entreprise = ?2 AND portee = ?3 AND retiree_le IS NULL) < 2 AND (SELECT etat FROM entreprises WHERE id = ?2) <> 'efface' ON CONFLICT DO NOTHING",
+  "plan": "SCAN CONSTANT ROW ; SCALAR SUBQUERY 1 ; SEARCH cles USING INDEX cles_version (entreprise=? AND portee=?) ; SCALAR SUBQUERY 2 ; SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Les versions actives d'une entreprise, par portée, pour l'administration et pour le lot du retour",
+  "requete": "SELECT portee, version, cree_le FROM cles WHERE entreprise = ? AND retiree_le IS NULL",
+  "plan": "SEARCH cles USING INDEX cles_version (entreprise=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Le retrait d'une version d'une portée",
+  "requete": "UPDATE cles SET retiree_le = ? WHERE entreprise = ? AND portee = ? AND version = ? AND retiree_le IS NULL",
+  "plan": "SEARCH cles USING INDEX cles_version (entreprise=? AND portee=? AND version=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "L'effacement d'une entreprise coupée, dans son lot",
+  "requete": "DELETE FROM cles WHERE entreprise = ?1 AND (SELECT etat FROM entreprises WHERE id = ?1) = 'coupe'",
+  "plan": "SEARCH cles USING INDEX cles_version (entreprise=?) ; SCALAR SUBQUERY 1 ; SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "La poussée de nuit, qui ne fait que monter",
+  "requete": "INSERT INTO mesures (jour, entreprise, canal, issue, n) VALUES (?, ?, ?, ?, ?) ON CONFLICT (jour, entreprise, canal, issue) DO UPDATE SET n = MAX(n, excluded.n)",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "routage",
+  "usage": "Le relevé d'un jour, l'alerte",
+  "requete": "SELECT entreprise, canal, issue, n FROM mesures WHERE jour = ?",
+  "plan": "SEARCH mesures USING PRIMARY KEY (jour=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Le jour d'une entreprise",
+  "requete": "SELECT canal, issue, n FROM mesures WHERE jour = ? AND entreprise = ?",
+  "plan": "SEARCH mesures USING PRIMARY KEY (jour=? AND entreprise=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "La purge",
+  "requete": "DELETE FROM mesures WHERE (jour, entreprise, canal, issue) IN (SELECT jour, entreprise, canal, issue FROM mesures WHERE jour < ? ORDER BY jour LIMIT 500)",
+  "plan": "SEARCH mesures USING PRIMARY KEY (jour=? AND entreprise=? AND canal=? AND issue=?) ; LIST SUBQUERY 2 ; SEARCH mesures USING PRIMARY KEY (jour<?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Le compte des refus, écrit par lots",
+  "requete": "INSERT INTO refus_porte (jour, motif, n) VALUES (?, ?, ?) ON CONFLICT (jour, motif) DO UPDATE SET n = n + excluded.n",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "routage",
+  "usage": "L'alerte",
+  "requete": "SELECT motif, n FROM refus_porte WHERE jour = ?",
+  "plan": "SEARCH refus_porte USING PRIMARY KEY (jour=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "La purge",
+  "requete": "DELETE FROM refus_porte WHERE jour < ?",
+  "plan": "SEARCH refus_porte USING PRIMARY KEY (jour<?)"
+ },
+ {
+  "base": "routage",
+  "usage": "Le journal d'une entreprise",
+  "requete": "SELECT acte, operateur, portee, le FROM actes WHERE entreprise = ? ORDER BY id DESC LIMIT ?",
+  "plan": "SEARCH actes USING INDEX actes_entreprise (entreprise=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "L'acte d'une route d'administration, dans son lot, avec son opérateur et, pour une clé, sa portée",
+  "requete": "INSERT INTO actes (entreprise, acte, operateur, portee, le) VALUES (?, ?, ?, ?, ?)",
+  "plan": "aucune lecture"
+ },
+ {
+  "base": "routage",
+  "usage": "L'acte d'une étape de l'effacement, écrit seulement à l'état et à l'étape que son lot exige",
+  "requete": "INSERT INTO actes (entreprise, acte, operateur, le) SELECT id, ?2, ?3, ?4 FROM entreprises WHERE id = ?1 AND etat = ?5 AND efface_etape IS ?6",
+  "plan": "SEARCH entreprises USING PRIMARY KEY (id=?)"
+ },
+ {
+  "base": "routage",
+  "usage": "La purge, par les 500 rangs les plus anciens",
+  "requete": "DELETE FROM actes WHERE id IN (SELECT id FROM actes ORDER BY id LIMIT 500) AND le < ?",
+  "plan": "SEARCH actes USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SCAN actes"
+ },
+ {
+  "base": "instance",
+  "usage": "La marque de coupure, l'époque, relues à l'entrée de l'alarme et de chaque route",
+  "requete": "SELECT valeur FROM reglages WHERE cle = ?",
+  "plan": "SEARCH reglages USING PRIMARY KEY (cle=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La configuration en service",
+  "requete": "SELECT version, contenu_c FROM config WHERE version = (SELECT MAX(version) FROM config)",
+  "plan": "SEARCH config USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH config"
+ },
+ {
+  "base": "instance",
+  "usage": "Les secrets d'un sens et d'une portée",
+  "requete": "SELECT version, secret_c, cle_c FROM cles_echange WHERE sens = ? AND portee = ? ORDER BY version DESC",
+  "plan": "SEARCH cles_echange USING PRIMARY KEY (sens=? AND portee=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le compte d'un webhook, son jeton",
+  "requete": "SELECT jeton_c, jeton_expire_le, etat FROM comptes_canal WHERE canal = ? AND compte = ?",
+  "plan": "SEARCH comptes_canal USING PRIMARY KEY (canal=? AND compte=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les jetons à renouveler, les états à relire, la nuit",
+  "requete": "SELECT canal, compte, jeton_expire_le, etat, lu_le FROM comptes_canal",
+  "plan": "SCAN comptes_canal"
+ },
+ {
+  "base": "instance",
+  "usage": "L'état d'un modèle, dans le contrôle d'un envoi programmé",
+  "requete": "SELECT etat, lu_le FROM modeles_canal WHERE canal = ? AND compte = ? AND nom = ? AND langue = ?",
+  "plan": "SEARCH modeles_canal USING PRIMARY KEY (canal=? AND compte=? AND nom=? AND langue=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un modèle lu chez Meta",
+  "requete": "INSERT INTO modeles_canal (canal, compte, nom, langue, categorie, etat, lu_le) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (canal, compte, nom, langue) DO UPDATE SET categorie = excluded.categorie, etat = excluded.etat, lu_le = excluded.lu_le",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Les modèles que la dernière lecture complète n'a pas revus",
+  "requete": "DELETE FROM modeles_canal WHERE canal = ? AND compte = ? AND lu_le < ?",
+  "plan": "SEARCH modeles_canal USING PRIMARY KEY (canal=? AND compte=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'accord de MEGGA, qui nomme l'empreinte vue : dernière écriture de sa transaction",
+  "requete": "UPDATE serveurs SET empreinte = attente, attente = NULL, ajouts = 0, etat = 'actif', maj_le = ? WHERE role = ? AND attente = ?",
+  "plan": "SEARCH serveurs USING PRIMARY KEY (role=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'état d'un serveur, relu avant chaque appel de geste",
+  "requete": "SELECT etat, empreinte, attente, ajouts, echecs, repos_jusqu_a FROM serveurs WHERE role = ?",
+  "plan": "SEARCH serveurs USING PRIMARY KEY (role=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La liste figée d'un rôle, à comparer à celle que le serveur annonce",
+  "requete": "SELECT geste, outil_c FROM serveur_outils WHERE role = ? AND liste = 'gardee'",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les gestes servis d'un rôle : les lectures que MEGGA a nommées",
+  "requete": "SELECT geste, outil_c FROM serveur_outils WHERE role = ? AND liste = 'gardee' AND lecture = 1",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le geste que le modèle appelle, retrouvé par le rôle et le nom que porte son outil, s'il est une lecture nommée",
+  "requete": "SELECT outil_c FROM serveur_outils WHERE role = ? AND liste = 'gardee' AND geste = ? AND lecture = 1",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=? AND geste=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'accord retire la liste figée d'avant, sous l'empreinte vue",
+  "requete": "DELETE FROM serveur_outils WHERE role = ?1 AND liste = 'gardee' AND (SELECT attente FROM serveurs WHERE role = ?1) = ?2",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=?) ; SCALAR SUBQUERY 1 ; SEARCH serveurs USING PRIMARY KEY (role=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'accord fige la liste annoncée, sous l'empreinte vue",
+  "requete": "UPDATE serveur_outils SET liste = 'gardee' WHERE role = ?1 AND liste = 'attente' AND (SELECT attente FROM serveurs WHERE role = ?1) = ?2",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=?) ; SCALAR SUBQUERY 1 ; SEARCH serveurs USING PRIMARY KEY (role=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'accord nomme une lecture, geste par geste, sous l'empreinte vue",
+  "requete": "UPDATE serveur_outils SET lecture = 1 WHERE role = ?1 AND liste = 'gardee' AND geste = ?2 AND (SELECT attente FROM serveurs WHERE role = ?1) = ?3",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=? AND geste=?) ; SCALAR SUBQUERY 1 ; SEARCH serveurs USING PRIMARY KEY (role=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La personne d'un message, à chaque arrivée ; sous la portée `site` et sur la route d'essai, le canal est celui de la route",
+  "requete": "SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?",
+  "plan": "SEARCH personnes USING INDEX personnes_identifiant (canal=? AND identifiant_e=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le nom de profil d'une personne, déclaré valeur connue à l'ouverture du tour",
+  "requete": "SELECT nom_c FROM personnes WHERE id = ?",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La personne d'un premier message ou d'un envoi programmé reçu, au rôle `visiteur`, rejouable",
+  "requete": "INSERT INTO personnes (canal, identifiant_e, identifiant_c, cree_le) VALUES (?, ?, ?, ?) ON CONFLICT (canal, identifiant_e) DO NOTHING",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "La déclaration d'un numéro d'équipe, avant son premier message ; elle laisse un numéro bloqué",
+  "requete": "INSERT INTO personnes (canal, identifiant_e, identifiant_c, role, cree_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT (canal, identifiant_e) DO UPDATE SET role = excluded.role WHERE personnes.role <> 'bloque'",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Le retrait d'un rôle d'équipe",
+  "requete": "UPDATE personnes SET role = 'visiteur' WHERE canal = ? AND identifiant_e = ? AND role NOT IN ('visiteur', 'bloque')",
+  "plan": "SEARCH personnes USING INDEX personnes_identifiant (canal=? AND identifiant_e=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Bloquer une personne, rejouable",
+  "requete": "UPDATE personnes SET role = 'bloque' WHERE id = ? AND role = 'visiteur'",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Débloquer une personne, rejouable",
+  "requete": "UPDATE personnes SET role = 'visiteur' WHERE id = ? AND role = 'bloque'",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La trace d'un effacement, première écriture de sa transaction",
+  "requete": "INSERT INTO effacements (canal, identifiant_e, le) SELECT canal, identifiant_e, ?2 FROM personnes WHERE id = ?1 ON CONFLICT (canal, identifiant_e) DO UPDATE SET le = MAX(le, excluded.le)",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La trace d'un effacement, lue à l'arrivée d'un événement avant toute écriture : une ligne, et l'événement est refusé",
+  "requete": "SELECT le FROM effacements WHERE canal = ? AND identifiant_e = ? AND le >= ?",
+  "plan": "SEARCH effacements USING PRIMARY KEY (canal=? AND identifiant_e=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge des traces d'un canal, comptée depuis l'heure de l'effacement",
+  "requete": "DELETE FROM effacements WHERE (canal, identifiant_e) IN (SELECT canal, identifiant_e FROM effacements WHERE canal = ?1 AND le < ?2 ORDER BY le LIMIT 500)",
+  "plan": "SEARCH effacements USING PRIMARY KEY (canal=? AND identifiant_e=?) ; LIST SUBQUERY 2 ; SEARCH effacements USING COVERING INDEX effacements_age (canal=? AND le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne, dernière écriture",
+  "requete": "DELETE FROM personnes WHERE id = ?",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La conversation ouverte d'une personne sur un compte",
+  "requete": "SELECT id, etat FROM conversations WHERE personne = ? AND compte = ? AND etat <> 'close'",
+  "plan": "SEARCH conversations USING INDEX conversations_ouverte (personne=? AND compte=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La prise de main, sous condition ; chaque changement d'état a cette forme",
+  "requete": "UPDATE conversations SET etat = 'humain', main_raison = ?, main_par = ?, main_le = ?, reprise_le = ? WHERE id = ? AND etat IN ('agent', 'a_repondre')",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un message arrivé pendant une coupure passe la main, dans l'écriture d'arrivée",
+  "requete": "UPDATE conversations SET etat = 'a_repondre', main_raison = 'coupure', main_le = ? WHERE id = ? AND etat = 'agent'",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'historique d'une personne",
+  "requete": "SELECT id, etat, ouverte_le, close_le FROM conversations WHERE personne = ? ORDER BY id DESC LIMIT ?",
+  "plan": "SEARCH conversations USING INDEX conversations_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne, avant sa ligne",
+  "requete": "DELETE FROM conversations WHERE personne = ?",
+  "plan": "SEARCH conversations USING INDEX conversations_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La file « à répondre », et celle des conversations qu'un humain tient",
+  "requete": "SELECT id, personne, main_raison, dernier_le FROM conversations WHERE etat = ? ORDER BY dernier_le DESC LIMIT ?",
+  "plan": "SEARCH conversations USING INDEX conversations_file (etat=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La fermeture, par lots",
+  "requete": "SELECT id, etat FROM conversations WHERE etat IN ('agent', 'humain') AND dernier_le < ? LIMIT 500",
+  "plan": "SEARCH conversations USING COVERING INDEX conversations_file (etat=? AND dernier_le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La fermeture d'une conversation du lot, qui vide ses valeurs détectées",
+  "requete": "UPDATE conversations SET etat = 'close', close_le = ?, main_raison = NULL, main_par = NULL, main_le = NULL, reprise_le = NULL, detectes_c = NULL WHERE id = ? AND etat = ? AND dernier_le < ?",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les valeurs détectées d'une conversation, lues à l'ouverture du tour",
+  "requete": "SELECT detectes_c FROM conversations WHERE id = ?",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les valeurs détectées, gardées à la clôture du tour si aucun message n'a été supprimé depuis son ouverture",
+  "requete": "UPDATE conversations SET detectes_c = ?1 WHERE id = ?2 AND etat <> 'close' AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = ?2 AND genre = 'supprime' AND maj_le >= ?3)",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH messages USING COVERING INDEX messages_supprimes (conversation=? AND maj_le>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un message supprimé vide les valeurs détectées de sa conversation, dans la même transaction",
+  "requete": "UPDATE conversations SET detectes_c = NULL WHERE id = ?",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les mains à reprendre, par l'alarme",
+  "requete": "SELECT id FROM conversations WHERE reprise_le <= ? ORDER BY reprise_le LIMIT ?",
+  "plan": "SEARCH conversations USING COVERING INDEX conversations_reprise (reprise_le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le prochain réveil",
+  "requete": "SELECT MIN(reprise_le) FROM conversations WHERE reprise_le IS NOT NULL",
+  "plan": "SEARCH conversations USING COVERING INDEX conversations_reprise (reprise_le>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge des conversations",
+  "requete": "SELECT id, personne FROM conversations WHERE close_le < ? ORDER BY close_le LIMIT ?",
+  "plan": "SEARCH conversations USING INDEX conversations_closes (close_le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge d'une conversation close, après ses messages",
+  "requete": "DELETE FROM conversations WHERE id = ? AND etat = 'close'",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge d'une personne sans conversation ni envoi, rejouable",
+  "requete": "DELETE FROM personnes WHERE id = ? AND role = 'visiteur' AND NOT EXISTS (SELECT 1 FROM conversations WHERE personne = personnes.id) AND NOT EXISTS (SELECT 1 FROM envois_programmes WHERE personne = personnes.id)",
+  "plan": "SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?) ; CORRELATED SCALAR SUBQUERY 2 ; SEARCH envois_programmes USING COVERING INDEX envois_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le journal d'une conversation",
+  "requete": "SELECT de, vers, raison, par, le FROM passages WHERE conversation = ? ORDER BY id",
+  "plan": "SEARCH passages USING INDEX passages_conversation (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne",
+  "requete": "DELETE FROM passages WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?)",
+  "plan": "SEARCH passages USING COVERING INDEX passages_conversation (conversation=?) ; LIST SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge, par les 500 rangs les plus anciens",
+  "requete": "DELETE FROM passages WHERE id IN (SELECT id FROM passages ORDER BY id LIMIT 500) AND le < ?",
+  "plan": "SEARCH passages USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SCAN passages"
+ },
+ {
+  "base": "instance",
+  "usage": "Le fil d'une conversation depuis un rang",
+  "requete": "SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id > ? ORDER BY id LIMIT ?",
+  "plan": "SEARCH messages USING INDEX messages_fil (conversation=? AND rowid>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le fil en remontant",
+  "requete": "SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id < ? ORDER BY id DESC LIMIT ?",
+  "plan": "SEARCH messages USING INDEX messages_fil (conversation=? AND rowid<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La lecture du site depuis un rang",
+  "requete": "SELECT m.id, m.auteur, m.genre, m.texte_c, m.le FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu') ORDER BY m.id LIMIT ?",
+  "plan": "SEARCH c USING COVERING INDEX conversations_personne (personne=?) ; SEARCH m USING INDEX messages_fil (conversation=? AND rowid>?) ; USE TEMP B-TREE FOR ORDER BY"
+ },
+ {
+  "base": "instance",
+  "usage": "L'accusé par le rang, entre le rang gardé et le rang présenté",
+  "requete": "UPDATE messages SET etat = 'remis', maj_le = ? WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?) AND id > ? AND id <= ? AND sens = 'sortant' AND etat = 'envoye'",
+  "plan": "SEARCH messages USING INDEX messages_fil (conversation=? AND rowid>? AND rowid<?) ; LIST SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La fin du tour, sous condition",
+  "requete": "INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, texte_c, etat, tour, le) SELECT ?1, ?2, ?3, 'sortant', 'agent', 'texte', ?4, 'a_envoyer', ?5, ?6 WHERE (SELECT etat FROM conversations WHERE id = ?1) = 'agent' AND EXISTS (SELECT 1 FROM tours WHERE id = ?5 AND clos_le IS NULL) AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND sens = 'entrant' AND id > ?7) RETURNING id",
+  "plan": "SEARCH tours EXISTS USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 3 ; SEARCH messages USING INDEX messages_fil (conversation=? AND rowid>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge des messages d'une conversation close",
+  "requete": "DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE conversation = ? LIMIT 500)",
+  "plan": "SEARCH messages USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH messages USING COVERING INDEX messages_fil (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne",
+  "requete": "DELETE FROM messages WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?)",
+  "plan": "SEARCH messages USING COVERING INDEX messages_fil (conversation=?) ; LIST SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'arrivée d'un message, qu'une relivraison ne double pas",
+  "requete": "INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, externe, texte_c, etat, marque, le, canal_le) VALUES (?, ?, ?, 'entrant', 'personne', ?, ?, ?, 'recu', ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Un message supprimé par la personne perd son texte, une seule fois, et rend sa conversation",
+  "requete": "UPDATE messages SET texte_c = NULL, genre = 'supprime', maj_le = ? WHERE canal = ? AND externe = ? AND personne = ? AND sens = 'entrant' AND genre <> 'supprime' RETURNING conversation",
+  "plan": "SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'accusé d'un canal de Meta",
+  "requete": "UPDATE messages SET etat = ?1, maj_le = ?2 WHERE canal = ?3 AND externe = ?4 AND ((?1 = 'remis' AND etat = 'envoye') OR (?1 = 'lu' AND etat IN ('envoye', 'remis')))",
+  "plan": "SEARCH messages USING INDEX messages_externe (canal=? AND externe=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'identifiant d'un écho est-il déjà celui d'un message",
+  "requete": "SELECT id, etat, auteur FROM messages WHERE canal = ? AND externe = ? AND personne = ?",
+  "plan": "SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les entrants qui attendent un tour",
+  "requete": "SELECT id FROM messages WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL",
+  "plan": "SEARCH messages USING INDEX messages_attente (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Leur rattachement au tour",
+  "requete": "UPDATE messages SET tour = ? WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL",
+  "plan": "SEARCH messages USING INDEX messages_attente (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les réponses à envoyer",
+  "requete": "SELECT id, conversation FROM messages WHERE etat = 'a_envoyer' ORDER BY conversation, id LIMIT ?",
+  "plan": "SCAN messages USING COVERING INDEX messages_a_envoyer"
+ },
+ {
+  "base": "instance",
+  "usage": "La prise de main retient les réponses de l'agent",
+  "requete": "UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'agent' AND etat = 'a_envoyer'",
+  "plan": "SEARCH messages USING INDEX messages_a_envoyer (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La mise en route d'un envoi, avant l'appel au canal",
+  "requete": "UPDATE messages SET etat = 'en_cours', maj_le = ?1 WHERE id = ?2 AND etat = 'a_envoyer' AND (auteur <> 'agent' OR (SELECT etat FROM conversations WHERE id = messages.conversation) = 'agent') AND (SELECT entrant_le FROM conversations WHERE id = messages.conversation) >= ?3 AND NOT EXISTS (SELECT 1 FROM messages e WHERE e.conversation = messages.conversation AND e.etat = 'en_cours')",
+  "plan": "SEARCH messages USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 2 ; SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 3 ; SEARCH e USING COVERING INDEX messages_en_cours (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'envoi en route d'une conversation, pour un écho",
+  "requete": "SELECT id FROM messages WHERE conversation = ? AND etat = 'en_cours'",
+  "plan": "SEARCH messages USING COVERING INDEX messages_en_cours (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les envois coupés en route",
+  "requete": "SELECT id, conversation FROM messages WHERE etat = 'en_cours' AND maj_le < ?",
+  "plan": "SCAN messages USING INDEX messages_en_cours"
+ },
+ {
+  "base": "instance",
+  "usage": "L'export, page par page ; de même pour chaque table à rang",
+  "requete": "SELECT id, conversation, sens, auteur, genre, texte_c, etat, le FROM messages WHERE id > ? ORDER BY id LIMIT ?",
+  "plan": "SEARCH messages USING INTEGER PRIMARY KEY (rowid>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'export des conversations, sans leurs valeurs détectées",
+  "requete": "SELECT id, personne, compte, etat, main_raison, main_par, main_le, ouverte_le, entrant_le, dernier_le, close_le FROM conversations WHERE id > ? ORDER BY id LIMIT ?",
+  "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le tour ouvert d'une conversation",
+  "requete": "SELECT id, ouvert_le, reprises FROM tours WHERE conversation = ? AND clos_le IS NULL",
+  "plan": "SEARCH tours USING INDEX tours_ouvert (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'ouverture d'un tour, refusée si un autre est ouvert",
+  "requete": "INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "La clôture d'un tour, dans la transaction de sa fin",
+  "requete": "UPDATE tours SET clos_le = ?, issue = ?, route = ?, cout = ? WHERE id = ? AND clos_le IS NULL",
+  "plan": "SEARCH tours USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les tours restés ouverts",
+  "requete": "SELECT id, conversation FROM tours WHERE clos_le IS NULL AND ouvert_le < ?",
+  "plan": "SCAN tours USING INDEX tours_ouvert"
+ },
+ {
+  "base": "instance",
+  "usage": "Le plafond de tours d'une personne",
+  "requete": "SELECT COUNT(*) FROM tours WHERE personne = ? AND ouvert_le > ?",
+  "plan": "SEARCH tours USING COVERING INDEX tours_personne (personne=? AND ouvert_le>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne",
+  "requete": "DELETE FROM tours WHERE personne = ?",
+  "plan": "SEARCH tours USING INDEX tours_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge, par les 500 rangs les plus anciens",
+  "requete": "DELETE FROM tours WHERE id IN (SELECT id FROM tours ORDER BY id LIMIT 500) AND ouvert_le < ? AND clos_le IS NOT NULL",
+  "plan": "SEARCH tours USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SCAN tours"
+ },
+ {
+  "base": "instance",
+  "usage": "Les appels de gestes d'un tour",
+  "requete": "SELECT geste, le, duree_ms, issue FROM appels_gestes WHERE tour = ? ORDER BY id",
+  "plan": "SEARCH appels_gestes USING INDEX appels_gestes_tour (tour=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne",
+  "requete": "DELETE FROM appels_gestes WHERE tour IN (SELECT id FROM tours WHERE personne = ?)",
+  "plan": "SEARCH appels_gestes USING COVERING INDEX appels_gestes_tour (tour=?) ; LIST SUBQUERY 1 ; SEARCH tours USING COVERING INDEX tours_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge des appels de gestes, avant celle de leurs tours",
+  "requete": "DELETE FROM appels_gestes WHERE tour IN (SELECT id FROM tours WHERE id IN (SELECT id FROM tours ORDER BY id LIMIT 500) AND ouvert_le < ?1 AND clos_le IS NOT NULL)",
+  "plan": "SEARCH appels_gestes USING COVERING INDEX appels_gestes_tour (tour=?) ; LIST SUBQUERY 2 ; SEARCH tours USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SCAN tours"
+ },
+ {
+  "base": "instance",
+  "usage": "La pose d'un « stop », rejouable",
+  "requete": "INSERT INTO stops (canal, identifiant_e, source, le) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "La levée d'un « stop »",
+  "requete": "UPDATE stops SET leve_le = ?, leve_par = ? WHERE canal = ? AND identifiant_e = ? AND leve_le IS NULL",
+  "plan": "SEARCH stops USING INDEX stops_actif (canal=? AND identifiant_e=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La mise en route d'un envoi programmé, sous le « stop » et sous le plafond du jour",
+  "requete": "UPDATE envois_programmes SET etat = 'en_cours', essais = essais + 1, essai_le = ?1 WHERE id = ?2 AND etat = 'attend' AND quand <= ?1 AND jusqu_a >= ?1 AND NOT EXISTS (SELECT 1 FROM personnes p JOIN stops s ON s.canal = p.canal AND s.identifiant_e = p.identifiant_e WHERE p.id = envois_programmes.personne AND s.leve_le IS NULL) AND COALESCE((SELECT n FROM compteurs WHERE jour = ?1 - ?1 % 86400000 AND issue = 'envoi_programme' AND canal = ''), 0) < ?3",
+  "plan": "SEARCH envois_programmes USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 2 ; SEARCH compteurs USING PRIMARY KEY (jour=? AND issue=? AND canal=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH p USING INTEGER PRIMARY KEY (rowid=?) ; SEARCH s USING INDEX stops_actif (canal=? AND identifiant_e=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un envoi dû au plafond du jour est refusé, sous son motif",
+  "requete": "UPDATE envois_programmes SET etat = 'refuse', motif = 'plafond', clos_le = ?1 WHERE id = ?2 AND etat = 'attend' AND COALESCE((SELECT n FROM compteurs WHERE jour = ?1 - ?1 % 86400000 AND issue = 'envoi_programme' AND canal = ''), 0) >= ?3",
+  "plan": "SEARCH envois_programmes USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH compteurs USING PRIMARY KEY (jour=? AND issue=? AND canal=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'état gardé sous une clé",
+  "requete": "SELECT etat, empreinte FROM envois_programmes WHERE cle = ?",
+  "plan": "SEARCH envois_programmes USING INDEX envois_cle (cle=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La réception d'un envoi programmé, qu'une clé rejouée ne double pas",
+  "requete": "INSERT INTO envois_programmes (cle, empreinte, personne, compte, modele, langue, variables_c, quand, jusqu_a, recu_le) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (cle) DO NOTHING RETURNING id",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "L'annulation, rejouable",
+  "requete": "UPDATE envois_programmes SET etat = 'annule', clos_le = ? WHERE cle = ? AND etat = 'attend'",
+  "plan": "SEARCH envois_programmes USING INDEX envois_cle (cle=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les envois dus",
+  "requete": "SELECT id, jusqu_a FROM envois_programmes WHERE etat = 'attend' AND quand <= ? ORDER BY quand LIMIT ?",
+  "plan": "SEARCH envois_programmes USING INDEX envois_dus (quand<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les envois périmés, au réveil et à la relance",
+  "requete": "UPDATE envois_programmes SET etat = 'refuse', motif = 'perime', clos_le = ?1 WHERE etat = 'attend' AND quand < ?1 AND jusqu_a < ?1",
+  "plan": "SEARCH envois_programmes USING INDEX envois_dus (quand<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le prochain réveil",
+  "requete": "SELECT MIN(quand) FROM envois_programmes WHERE etat = 'attend'",
+  "plan": "SEARCH envois_programmes USING COVERING INDEX envois_dus"
+ },
+ {
+  "base": "instance",
+  "usage": "Les envois programmés coupés en route",
+  "requete": "SELECT id FROM envois_programmes WHERE etat = 'en_cours' AND essai_le < ?",
+  "plan": "SEARCH envois_programmes USING COVERING INDEX envois_en_cours (essai_le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge des envois clos et périmés, qui rend leur personne",
+  "requete": "DELETE FROM envois_programmes WHERE id IN (SELECT id FROM envois_programmes WHERE clos_le < ?1 AND jusqu_a < ?1 ORDER BY clos_le LIMIT 500) RETURNING personne",
+  "plan": "SEARCH envois_programmes USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH envois_programmes USING INDEX envois_clos (clos_le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne",
+  "requete": "DELETE FROM envois_programmes WHERE personne = ?",
+  "plan": "SEARCH envois_programmes USING INDEX envois_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'envoi programmé d'un message accusé",
+  "requete": "SELECT id, cle FROM envois_programmes WHERE message = ?",
+  "plan": "SEARCH envois_programmes USING INDEX envois_message (message=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Les signaux dus",
+  "requete": "SELECT id, genre, personne, conversation, message, donnees_c, essais FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY prochain_le, id LIMIT ?",
+  "plan": "SEARCH signaux USING INDEX signaux_dus (prochain_le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un signal remis ; un essai manqué repousse `prochain_le` de la même façon",
+  "requete": "UPDATE signaux SET etat = 'remis', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre'",
+  "plan": "SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le prochain réveil",
+  "requete": "SELECT MIN(prochain_le) FROM signaux WHERE etat = 'a_remettre'",
+  "plan": "SEARCH signaux USING COVERING INDEX signaux_dus"
+ },
+ {
+  "base": "instance",
+  "usage": "La lecture depuis un rang clôt les signaux lus",
+  "requete": "UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ?",
+  "plan": "SCAN signaux USING INDEX signaux_dus"
+ },
+ {
+  "base": "instance",
+  "usage": "Les mains à prendre ni remises ni lues",
+  "requete": "SELECT id, conversation FROM signaux WHERE etat = 'a_remettre' AND genre = 'main_a_prendre' AND alerte_le IS NULL AND cree_le < ?",
+  "plan": "SCAN signaux USING INDEX signaux_dus"
+ },
+ {
+  "base": "instance",
+  "usage": "La marque de l'alerte, posée une seule fois",
+  "requete": "UPDATE signaux SET alerte_le = ? WHERE id = ? AND alerte_le IS NULL AND etat = 'a_remettre'",
+  "plan": "SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un `message_a_lire` déjà lu est clos à son heure, sans partir",
+  "requete": "UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre' AND message <= (SELECT lu_rang FROM personnes WHERE id = signaux.personne)",
+  "plan": "SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un seul `message_recu` en attente par conversation",
+  "requete": "INSERT INTO signaux (genre, personne, conversation, message, prochain_le, cree_le) VALUES ('message_recu', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge des signaux clos",
+  "requete": "DELETE FROM signaux WHERE id IN (SELECT id FROM signaux WHERE clos_le < ? ORDER BY clos_le LIMIT 500)",
+  "plan": "SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH signaux USING COVERING INDEX signaux_clos (clos_le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne",
+  "requete": "DELETE FROM signaux WHERE personne = ?",
+  "plan": "SEARCH signaux USING INDEX signaux_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La lecture des signaux depuis un rang, l'export",
+  "requete": "SELECT id, genre, etat, donnees_c, cree_le FROM signaux WHERE id > ? ORDER BY id LIMIT ?",
+  "plan": "SEARCH signaux USING INTEGER PRIMARY KEY (rowid>?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un appel signé ne passe qu'une fois ; `le` est l'heure de son enveloppe",
+  "requete": "INSERT INTO appels_vus (id, le) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge des appels vus, comptée depuis l'heure de l'enveloppe",
+  "requete": "DELETE FROM appels_vus WHERE id IN (SELECT id FROM appels_vus WHERE le < ? ORDER BY le LIMIT 500)",
+  "plan": "SEARCH appels_vus USING PRIMARY KEY (id=?) ; LIST SUBQUERY 1 ; SEARCH appels_vus USING COVERING INDEX appels_vus_age (le<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'attente d'un regroupement, repoussée à chaque message et plafonnée",
+  "requete": "INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (?1, 'tour', ?2, ?3) ON CONFLICT (conversation, genre) DO UPDATE SET quand = MIN(excluded.quand, depuis + ?4)",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Les échéances dues, par l'alarme",
+  "requete": "SELECT conversation, genre, quand, depuis, essais FROM echeances WHERE quand <= ? ORDER BY quand LIMIT ?",
+  "plan": "SEARCH echeances USING INDEX echeances_dues (quand<?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Une échéance traitée",
+  "requete": "DELETE FROM echeances WHERE conversation = ? AND genre = ?",
+  "plan": "SEARCH echeances USING PRIMARY KEY (conversation=? AND genre=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Une conversation purgée ou effacée perd ses échéances",
+  "requete": "DELETE FROM echeances WHERE conversation = ?",
+  "plan": "SEARCH echeances USING PRIMARY KEY (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'effacement d'une personne",
+  "requete": "DELETE FROM echeances WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?)",
+  "plan": "SEARCH echeances USING PRIMARY KEY (conversation=?) ; LIST SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le prochain réveil",
+  "requete": "SELECT MIN(quand) FROM echeances",
+  "plan": "SEARCH echeances USING COVERING INDEX echeances_dues"
+ },
+ {
+  "base": "instance",
+  "usage": "Un compteur du jour, dans la transaction du fait compté",
+  "requete": "INSERT INTO compteurs (jour, issue, canal, n) VALUES (?, ?, ?, ?) ON CONFLICT (jour, issue, canal) DO UPDATE SET n = n + excluded.n",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Les plafonds du jour de l'entreprise, la poussée de nuit",
+  "requete": "SELECT issue, canal, n FROM compteurs WHERE jour = ?",
+  "plan": "SEARCH compteurs USING PRIMARY KEY (jour=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La purge",
+  "requete": "DELETE FROM compteurs WHERE jour < ?",
+  "plan": "SEARCH compteurs USING PRIMARY KEY (jour<?)"
+ }
+]

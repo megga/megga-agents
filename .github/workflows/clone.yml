@@ -48,5 +48,6 @@ jobs:
       - run: npx wrangler deploy --dry-run --outdir /tmp/clone
       - run: npx wrangler deploy --dry-run -c passerelle/wrangler.jsonc --outdir /tmp/clone-passerelle
       - run: npx wrangler deploy --dry-run -c relais/wrangler.jsonc --outdir /tmp/clone-relais
+      - run: npx wrangler deploy --dry-run -c entreprises/wrangler.jsonc --outdir /tmp/clone-entreprises
       # Un Worker d'applications à clé par famille : applications/<famille>.jsonc (test/familles-applications.test.ts).
       - run: for c in applications/*.jsonc; do npx wrangler deploy --dry-run -c "$c" --outdir "/tmp/clone-applications-$(basename "$c" .jsonc)"; done

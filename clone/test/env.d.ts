@@ -5,6 +5,11 @@ declare global {
   namespace Cloudflare {
     interface Env extends EnvClone {
       TEST_MIGRATIONS: D1Migration[];
+      TEST_MIGRATIONS_ENTREPRISES: D1Migration[];
+      /** Le Worker des entreprises, sa base de routage et ses instances (entreprises/, plan 26.E). */
+      ENTREPRISES_ESSAI: Fetcher;
+      ROUTAGE_ESSAI: D1Database;
+      INSTANCES_ENTREPRISES_ESSAI: DurableObjectNamespace<import("./entreprises/worker-essai").Entreprise>;
       FAUX: Fetcher;
       GARDE: Fetcher;
       STRIPE_API?: Fetcher;
