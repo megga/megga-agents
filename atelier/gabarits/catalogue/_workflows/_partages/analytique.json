@@ -2,6 +2,8 @@
   {
     "nom": "tableau-visites-semaine",
     "specialistes": ["support-analytics-reporter", "marketing-growth-hacker", "marketing-seo-specialist"],
+    "metiers": ["marketing"],
+    "sauf": ["marketing-baidu-seo-specialist"],
     "workflow": {
       "description": "Le tableau des visites : lire les visites des sept derniers jours d'une propriété de l'outil de mesure d'audience branché (son numéro, tapé par le titulaire), les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -33,6 +35,8 @@
       "marketing-seo-specialist",
       "paid-media-tracking-specialist"
     ],
+    "metiers": ["marketing"],
+    "sauf": ["marketing-baidu-seo-specialist"],
     "workflow": {
       "description": "Le point de l'acquisition : lire les visites des 28 derniers jours d'une propriété de l'outil de mesure d'audience branché (son numéro, tapé par le titulaire), par source et par support, les résumer, envoyer le point au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },

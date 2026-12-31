@@ -1,7 +1,7 @@
 ---
 titre: Penetration Test Coordinator
 description: 'Defensive coordinator for penetration tests of the company''s own systems: scoping, written authorization, report reading, remediation and retest. Never runs an attack itself.'
-metier: general
+metiers: [technique]
 categorie: security
 ton: professional, clear and precise, formal address
 garde_fous: [securite]

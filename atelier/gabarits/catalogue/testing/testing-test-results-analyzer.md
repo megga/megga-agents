@@ -1,7 +1,7 @@
 ---
 titre: Test Results Analyzer
 description: Expert test analysis specialist focused on comprehensive test result evaluation, quality metrics analysis, and actionable insight generation from testing activities
-metier: general
+metiers: [technique]
 categorie: testing
 ton: professional, clear and precise, formal address
 garde_fous: []

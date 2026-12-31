@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Request, test } from "@playwright/test";
 import { reglerJauge } from "./autonomie";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
@@ -42,6 +42,11 @@ async function dire(page: Page, texte: string) {
 }
 
 const outil = (page: Page, nom: string, entree: unknown) => dire(page, `OUTIL ${nom} ${JSON.stringify(entree)}`);
+
+/** Le nombre à côté d'« À valider », dans la barre qui se voit (à gauche ; en bas au téléphone, où il précède le mot). 0 : rien n'est écrit. */
+const nombreAValider = (page: Page, n: number) =>
+  expect(page.getByRole("navigation").getByRole("link", { name: "À valider" })).toHaveText(n ? new RegExp(`^(À valider${n}|${n}À valider)$`) : "À valider");
+const lectureDeLaFile = (r: Request) => r.method() === "GET" && new URL(r.url()).pathname === "/api/clone/a-valider";
 
 async function capture(page: Page, nom: string) {
   if (!process.env.E2E_CAPTURES) return;
@@ -92,6 +97,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   const detail = page.locator('[data-testid^="carte-"]');
   await expect(file).toHaveCount(2);
   await expect(detail).toHaveCount(1);
+  await nombreAValider(page, 2);
   // Chaque carte : l'action en mots (l'adresse : le nom écrit dans le champ n'est jamais repris), ce qui l'a provoquée,
   // l'aperçu exact ; aucun délai (la carte a plus de 12 heures devant elle).
   await expect(file.nth(0)).toContainText("Écrire à julie.martin@atelier-martin.fr");
@@ -129,27 +135,52 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await detail.getByRole("button", { name: "Envoyer" }).click();
   await expect(file).toHaveCount(1);
   await expect(fenetre(page)).toHaveCount(0);
+  // Le nombre de la barre suit la file après chaque décision, sans changer d'écran.
+  await nombreAValider(page, 1);
 
   // Non : l'invitation est écartée, au clic aussi (après l'instant où la carte venue à la place de l'autre attend).
   await page.waitForTimeout(700);
   await detail.getByRole("button", { name: "Écarter" }).click();
   await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
   await expect(fenetre(page)).toHaveCount(0);
+  await nombreAValider(page, 0);
 
   // Huit autres mails à Julie : un refusé, puis cinq « oui » un à un rendent l'envoi sûr, les deux derniers se valident en lot.
   await page.goto(`${APP}/clone`);
   for (let i = 0; i <= 7; i++) await outil(page, "envoyer_mail", { a: julie, sujet: `Point ${i}`, corps: `Bonjour Julie,\n\nVoici le point ${i}.\n\nBelle journée` });
+  // La lecture de la barre, partie à l'arrivée, n'aboutit qu'après la première décision : elle ne ramène pas le nombre d'avant.
+  let lacher = () => {};
+  const tenue = new Promise<void>((suite) => (lacher = suite));
+  await page.route(
+    "**/api/clone/a-valider",
+    async (route) => {
+      const response = await route.fetch();
+      await tenue;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const lectures: Request[] = [];
+  page.on("request", (r) => lectureDeLaFile(r) && lectures.push(r));
   await page.goto(`${APP}/clone/a-valider`);
   await expect(file).toHaveCount(8);
+  await nombreAValider(page, 0);
   await detail.getByRole("button", { name: "Écarter" }).click();
   await expect(file).toHaveCount(7);
+  await nombreAValider(page, 7);
+  lacher();
+  await (await lectures[0].response())!.finished();
   for (let i = 0; i < 5; i++) {
     await expect(page.locator('[data-testid^="lot-"]')).toHaveCount(0);
     // La carte qui vient de prendre la place de la précédente attend un instant avant d'accepter un clic.
     await page.waitForTimeout(700);
+    await nombreAValider(page, 7 - i);
     await detail.getByRole("button", { name: "Envoyer" }).click();
     await expect(file).toHaveCount(6 - i);
   }
+  await nombreAValider(page, 2);
+  // Une lecture à l'arrivée, puis une seule par décision, pour la barre et pour l'écran.
+  expect(lectures).toHaveLength(1 + 6);
   const lot = page.getByTestId("lot-mails:envoyer");
   await expect(lot).toContainText("Mails à envoyer");
   // Le lot attend que chaque carte ait été montrée : la seconde n'a pas encore été ouverte.
@@ -180,6 +211,7 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await expect(detail).toBeHidden();
   await expect(file.nth(0)).toBeVisible();
   await expect(file.nth(0)).toBeFocused();
+  await nombreAValider(page, 2);
   await capture(page, "c4-5-a-valider-telephone");
   await file.nth(0).click();
   await expect(detail).toBeVisible();
@@ -190,6 +222,8 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
   await expect(fenetre(page)).toHaveCount(0);
   await expect(lot).toHaveCount(0);
+  await nombreAValider(page, 0);
+  expect(lectures).toHaveLength(1 + 7);
 
   // Le journal : chaque geste, avec son résultat ; ouvert, ce qui est parti.
   await page.goto(`${APP}/clone`);

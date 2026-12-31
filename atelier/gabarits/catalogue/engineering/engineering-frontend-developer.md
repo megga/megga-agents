@@ -1,7 +1,7 @@
 ---
 titre: Frontend Developer
 description: Expert frontend developer specializing in modern web technologies, React/Vue/Angular frameworks, UI implementation, and performance optimization
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

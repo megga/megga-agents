@@ -19,7 +19,6 @@
 // Les journaux ne portent que des codes et des nombres : jamais le métier, ni un texte du modèle.
 
 import type { Bloc, ReponseModele } from "../../../commun/modele";
-import { VERSION as VERSION_CATALOGUE } from "../../../commun/specialistes";
 import noms from "../../../commun/specialistes-fr.json";
 import { contientAMetier } from "../../../passerelle/src/classes";
 import { rendreLivrable } from "../../porte/quota-portrait";
@@ -41,6 +40,12 @@ export const OUBLI = "oubli_metier";
 export const OUBLI_MS = 30 * 86_400_000;
 /** La version du calcul, dans la clé : une consigne ou une relecture changée ne rend jamais un Portrait d'avant. */
 export const VERSION_CALCUL = 4;
+/**
+ * La version du catalogue dans la clé. Restée à 2 : la version 3 (commun/specialistes.ts) n'ajoute que les métiers, que le
+ * Portrait ne lit pas, et la suivre recalculerait chaque Portrait en cours. À changer quand un nom, une description, une
+ * catégorie ou une famille change la lecture ; un essai le demande à chaque nouvelle version (portrait-vecteurs.test.ts).
+ */
+export const VERSION_CATALOGUE = 2;
 /** Le budget du Portrait d'un compte, en millionièmes de dollar (l'unité de la passerelle) : 0,05 $. */
 export const BUDGET_MICRO = 50_000;
 /** Les lectures d'un compte au plus : la première, puis deux après un métier changé. */

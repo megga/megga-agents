@@ -17,6 +17,8 @@
       "loan-officer-assistant",
       "healthcare-aging-parent-care-companion"
     ],
+    "metiers": ["artisans_services", "vente", "support", "rh", "projet"],
+    "sauf": ["data-consolidation-agent", "report-distribution-agent", "sales-data-extraction-agent"],
     "workflow": {
       "description": "Fixer un rendez-vous demandé par e-mail : lire la demande, vérifier que le créneau de l'entrée est libre dans l'agenda, le proposer par e-mail, le revérifier, créer l'événement à ce créneau.",
       "metadata": { "version": 3, "source": "MEGGA" },
@@ -117,6 +119,13 @@
       "government-digital-presales-consultant",
       "specialized-french-consulting-market"
     ],
+    "metiers": ["vente", "projet"],
+    "sauf": [
+      "legal-client-intake",
+      "data-consolidation-agent",
+      "report-distribution-agent",
+      "sales-data-extraction-agent"
+    ],
     "workflow": {
       "description": "Préparer un rendez-vous client : voir l'agenda, chercher les échanges avec la personne, rédiger une fiche et l'envoyer par e-mail au titulaire.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -163,6 +172,8 @@
   {
     "nom": "compte-rendu",
     "specialistes": ["project-management-meeting-notes-specialist", "specialized-chief-of-staff", "project-manager-senior", "product-manager", "project-management-studio-producer", "ma-integration-manager", "change-management-consultant", "engineering-incident-response-commander"],
+    "metiers": ["projet"],
+    "sauf": [],
     "workflow": {
       "description": "Le compte rendu d'une réunion : voir la réunion dans l'agenda, rédiger le compte rendu d'après les notes données, le proposer par e-mail à l'adresse donnée.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -199,6 +210,8 @@
   {
     "nom": "accueil-salarie",
     "specialistes": ["hr-onboarding", "corporate-training-designer"],
+    "metiers": ["rh"],
+    "sauf": ["organizational-psychologist"],
     "workflow": {
       "description": "L'arrivée d'un salarié : rédiger le mail de bienvenue et le proposer à l'adresse donnée, puis envoyer au titulaire par e-mail la liste des tâches à préparer pour son arrivée.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -253,6 +266,8 @@
       "loan-officer-assistant",
       "recruitment-specialist"
     ],
+    "metiers": ["vente", "support", "rh"],
+    "sauf": ["data-consolidation-agent", "report-distribution-agent", "sales-data-extraction-agent"],
     "workflow": {
       "description": "Rappeler les rendez-vous de demain : lire l'agenda du jour suivant, puis proposer à la personne de chaque rendez-vous, dix au plus, un e-mail de rappel qui ne donne que la date et l'heure. Si une seule adresse n'est pas confirmée, le workflow s'arrête sans rien rédiger ni proposer.",
       "metadata": {
@@ -441,6 +456,8 @@
       "real-estate-buyer-seller",
       "hr-onboarding"
     ],
+    "metiers": ["vente", "rh"],
+    "sauf": ["data-consolidation-agent", "report-distribution-agent", "sales-data-extraction-agent"],
     "workflow": {
       "description": "Relancer pour des pièces manquantes : chercher les e-mails reçus de la personne, puis lui proposer une relance qui nomme les pièces de la liste donnée qu'aucun objet de ses e-mails ne montre envoyées ; rien n'est proposé s'il ne manque rien.",
       "metadata": {
@@ -516,6 +533,18 @@
       "real-estate-buyer-seller",
       "marketing-social-media-strategist"
     ],
+    "metiers": ["immobilier", "marketing"],
+    "sauf": [
+      "design-image-prompt-engineer",
+      "design-inclusive-visuals-specialist",
+      "design-persona-walkthrough",
+      "marketing-agentic-search-optimizer",
+      "marketing-short-video-editing-coach",
+      "marketing-x-twitter-intelligence-analyst",
+      "paid-media-search-query-analyst",
+      "paid-media-tracking-specialist",
+      "support-analytics-reporter"
+    ],
     "workflow": {
       "description": "Décliner un texte : en rédiger une version pour chaque format demandé, sans rien ajouter au texte donné, et l'envoyer au titulaire par e-mail.",
       "metadata": {
@@ -577,6 +606,49 @@
       "paid-media-creative-strategist",
       "paid-media-ppc-strategist",
       "real-estate-buyer-seller"
+    ],
+    "metiers": ["immobilier", "marketing"],
+    "sauf": [
+      "paid-media-paid-social-strategist",
+      "design-image-prompt-engineer",
+      "design-inclusive-visuals-specialist",
+      "design-persona-walkthrough",
+      "design-visual-storyteller",
+      "design-whimsy-injector",
+      "marketing-aeo-foundations",
+      "marketing-agentic-search-optimizer",
+      "marketing-ai-citation-strategist",
+      "marketing-bilibili-content-strategist",
+      "marketing-book-co-author",
+      "marketing-carousel-growth-engine",
+      "marketing-china-market-localization-strategist",
+      "marketing-developer-community-builder",
+      "marketing-email-strategist",
+      "marketing-global-podcast-strategist",
+      "marketing-instagram-curator",
+      "marketing-kuaishou-strategist",
+      "marketing-linkedin-content-creator",
+      "marketing-livestream-commerce-coach",
+      "marketing-multi-platform-publisher",
+      "marketing-podcast-strategist",
+      "marketing-pr-communications-manager",
+      "marketing-private-domain-operator",
+      "marketing-reddit-community-builder",
+      "marketing-short-video-editing-coach",
+      "marketing-social-media-strategist",
+      "marketing-tiktok-strategist",
+      "marketing-twitter-engager",
+      "marketing-video-optimization-specialist",
+      "marketing-wechat-official-account",
+      "marketing-weibo-strategist",
+      "marketing-x-twitter-intelligence-analyst",
+      "marketing-xiaohongshu-specialist",
+      "marketing-zhihu-strategist",
+      "paid-media-programmatic-buyer",
+      "paid-media-tracking-specialist",
+      "product-trend-researcher",
+      "specialized-developer-advocate",
+      "support-analytics-reporter"
     ],
     "workflow": {
       "description": "Rédiger des annonces de recherche : quinze titres de 30 signes et quatre descriptions de 90 signes au plus, d'après l'offre donnée, envoyés au titulaire par e-mail.",

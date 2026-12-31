@@ -301,7 +301,8 @@
 @keyframes flotte {
   50% { transform: translateY(-8px); }
 }
-.flotte { animation: flotte 3.4s ease-in-out infinite; }
+/* Là où une mascotte vit (components/clone/visages/visage.tsx), elle ne monte ni ne descend. */
+.flotte:not([data-visage]) { animation: flotte 3.4s ease-in-out infinite; }
 /* La fenêtre « Confirmez votre identité » (la toile, .c-etape et .c-meth.attente) : une étape arrive de la droite ; la clé
    attendue bat doucement. */
 @keyframes etape-preuve {
@@ -664,6 +665,7 @@
   --c-champ-2: #dcdcdc;
   --c-champ-5: #e1e1e1;
   --c-trait: #dcdcdc;
+  --c-plein-neutre: #c9c9c9;
   --c-separateur: #e6e6e6;
   --c-gris-4: #9d9d9d;
   --c-texte-3: #646363;
@@ -691,6 +693,7 @@
   --c-ambre: #b26a00;
   --c-avis: #d97a0b;
   --c-voile: rgba(1, 7, 20, 0.36);
+  --c-voile-fiche: rgba(1, 7, 20, 0.48);
   --c-ombre: rgba(0, 0, 0, 0.14);
   --c-ombre-2: rgba(0, 0, 0, 0.12);
   /* Les bulles : la base où se mêle la couleur de qui parle, à cette part ; la vôtre, neutre, et le document posé dedans. */
@@ -778,6 +781,7 @@
   --c-champ-2: #292b2f;
   --c-champ-5: #2f3135;
   --c-trait: #37393e;
+  --c-plein-neutre: #44474d;
   --c-separateur: #2b2d31;
   --c-gris-4: #5c5f66;
   --c-texte-3: #8c8f97;
@@ -801,6 +805,7 @@
   --c-ambre: #ffb224;
   --c-avis: #f2a33a;
   --c-voile: rgba(8, 9, 11, 0.56);
+  --c-voile-fiche: rgba(8, 9, 11, 0.68);
   --c-ombre: rgba(0, 0, 0, 0.5);
   --c-ombre-2: rgba(0, 0, 0, 0.45);
   --c-bulle-base: #121416;
@@ -836,6 +841,7 @@
     --c-champ-2: #292b2f;
     --c-champ-5: #2f3135;
     --c-trait: #37393e;
+    --c-plein-neutre: #44474d;
     --c-separateur: #2b2d31;
     --c-gris-4: #5c5f66;
     --c-texte-3: #8c8f97;
@@ -859,6 +865,7 @@
     --c-ambre: #ffb224;
     --c-avis: #f2a33a;
     --c-voile: rgba(8, 9, 11, 0.56);
+    --c-voile-fiche: rgba(8, 9, 11, 0.68);
     --c-ombre: rgba(0, 0, 0, 0.5);
     --c-ombre-2: rgba(0, 0, 0, 0.45);
     --c-bulle-base: #121416;
@@ -1037,6 +1044,11 @@
  * naît de la pastille, s'élargit puis descend, et revient par le chemin inverse) et la fenêtre « Nouvel agent » (Nouveau,
  * .nv-*). Préfixées ag- et nv-, dans la coquille du logiciel seulement. Aucun liseré, aucun point d'état.
  */
+/* Son voile, sur tout le logiciel, les deux barres comprises : sous la fiche et sous l'en-tête du clone (fil.tsx, z 7), sans flou ni animation. */
+.logiciel-clone .ag-voile {
+  position: fixed; inset: 0; z-index: 5; border: 0; padding: 0; background: var(--c-voile-fiche); cursor: default;
+  -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none;
+}
 .logiciel-clone .ag-zone {
   position: absolute; z-index: 6; left: 50%; top: var(--by, 12px); bottom: 100px; width: min(440px, calc(100% - 32px));
   transform: translateX(-50%); display: flex; flex-direction: column; pointer-events: none; filter: drop-shadow(0 18px 36px var(--c-ombre-2));
@@ -1050,6 +1062,9 @@
 .logiciel-clone .ag-fiche > * { animation: ag-contenu 0.42s 0.36s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .logiciel-clone .ag-fiche.sort { animation: ag-fiche-ferme 0.42s both; }
 .logiciel-clone .ag-fiche.sort > * { animation: ag-contenu-sort 0.14s both; }
+/* Le nom et le visage restent là du début à la fin, à la place de la pastille (la toile) ; la fiche défilée les reprend en se refermant. */
+.logiciel-clone .ag-fiche > .ag-qui { animation: none; }
+.logiciel-clone .ag-fiche.sort > .ag-qui { z-index: 1; top: var(--defile, 0); background: var(--c-carte); }
 @keyframes ag-fiche-ouvre {
   0% { clip-path: inset(0 calc(50% - var(--bw, 160px) / 2) calc(100% - var(--bh, 48px)) calc(50% - var(--bw, 160px) / 2) round calc(var(--bh, 48px) / 2)); animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
   34% { clip-path: inset(0 0 calc(100% - var(--bh, 48px)) 0 round calc(var(--bh, 48px) / 2)); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
@@ -1077,7 +1092,9 @@
 /* align-items et min-height : .ag-act et .ag-liste d'Argent (admin.css, sans portée) ne débordent pas dans la fiche. */
 .logiciel-clone .ag-act { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
 .logiciel-clone .ag-act button { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; cursor: pointer; text-align: left; }
-.logiciel-clone .ag-act button:hover { background: var(--c-survol); }
+@media (hover: hover) and (pointer: fine) {
+  .logiciel-clone .ag-act button:hover, .logiciel-clone .ag-liste button:hover { background: var(--c-survol); }
+}
 .logiciel-clone .ag-act svg { color: var(--c-texte-2); }
 .logiciel-clone .ag-act .libelle { flex: 1; }
 .logiciel-clone .ag-act .val { color: var(--c-texte-2); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
@@ -1086,7 +1103,6 @@
 .logiciel-clone .ag-pastille { display: block; width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--t); }
 .logiciel-clone .ag-liste { display: flex; flex-direction: column; gap: 2px; min-height: 0; margin: 2px 0 8px; padding: 6px; border-radius: 14px; background: var(--c-creux); }
 .logiciel-clone .ag-liste button { height: 40px; padding: 0 10px; gap: 10px; font-weight: 400; }
-.logiciel-clone .ag-liste button:hover { background: var(--c-survol); }
 .logiciel-clone .ag-nouveau { display: flex; gap: 6px; align-items: center; padding-top: 4px; }
 .logiciel-clone .ag-nouveau input { flex: 1; min-width: 0; height: 38px; border: 0; border-radius: 10px; background: var(--c-carte); padding: 0 12px; color: var(--c-texte); font: 400 14px var(--font-poppins), sans-serif; outline: none; }
 .logiciel-clone .ag-act .ag-nouveau button { width: auto; height: 36px; padding: 0 12px; border-radius: 10px; background: var(--c-accent); color: #ffffff; font-weight: 500; flex: none; }
@@ -1102,7 +1118,40 @@
 .logiciel-clone .ag-act .ag-couleurs button:hover, .logiciel-clone .ag-act .ag-couleurs button[aria-checked="true"] { background: var(--t); transform: scale(1.08); }
 .logiciel-clone .ag-act .ag-couleurs button svg { color: #ffffff; opacity: 0; }
 .logiciel-clone .ag-act .ag-couleurs button[aria-checked="true"] svg { opacity: 1; }
-.logiciel-clone .ag-souci { margin: 4px 12px 0; font-size: 13.5px; line-height: 20px; color: var(--c-rouge-texte); }
+/* La voix (la toile, .f-voix) : les voix, la vitesse, la langue. Un seul aplat de couleur, la voix choisie ; la jauge et la
+   langue choisie sont en gris plein. La fiche reste le seul défilement. */
+/* La fiche du clone, sous la pastille de l'en-tête : quand les voix la font défiler, ses lignes passent derrière une bande. */
+.logiciel-clone .ag-fiche:has(.ag-voix):not(:has(> .ag-qui)) { --h: calc(var(--bh, 48px) + 12px); scroll-padding-top: var(--h); }
+.logiciel-clone .ag-fiche:has(.ag-voix):not(:has(> .ag-qui))::before {
+  content: ""; position: sticky; z-index: 1; top: calc(-1 * var(--h)); flex: none; height: var(--h); margin: calc(-1 * var(--h)) -12px -2px; background: var(--c-carte);
+}
+.logiciel-clone .ag-voix { gap: 4px; }
+.logiciel-clone .ag-voix > * { flex: none; }
+.logiciel-clone .ag-voix :is(button, .ag-vitesse) { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.logiciel-clone .ag-voix button { border-radius: 10px; touch-action: manipulation; transition: transform 0.16s cubic-bezier(0.23, 1, 0.32, 1), background-color 0.16s cubic-bezier(0.23, 1, 0.32, 1); }
+.logiciel-clone .ag-voix button:active { transform: scale(0.97); }
+.logiciel-clone .ag-voix > button { font-weight: 500; }
+.logiciel-clone .ag-voix-liste { display: flex; flex-direction: column; }
+.logiciel-clone .ag-act .ag-voix-liste button { height: auto; min-height: 42px; padding: 4px 10px; }
+.logiciel-clone .ag-act .ag-voix-liste button[aria-checked="true"] { background: var(--c-choisi); }
+.logiciel-clone .ag-voix-liste .t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 17px; overflow-wrap: anywhere; }
+.logiciel-clone .ag-voix-liste b { font-weight: 500; }
+.logiciel-clone .ag-voix-liste button[aria-checked="true"] b { font-weight: 600; }
+.logiciel-clone .ag-voix-liste .t > span { font-size: 12px; color: var(--c-texte-2); }
+.logiciel-clone .ag-langues { display: flex; flex-direction: column; gap: 2px; }
+.logiciel-clone .ag-act .ag-langues button[aria-checked="true"] { background: var(--c-plein-neutre); font-weight: 500; }
+/* Sa transformation, et celle de son plein, sont écrites par le ressort (voix-agent.tsx). pan-y : la fiche défile sous un doigt
+   qui monte ou descend. */
+.logiciel-clone .ag-vitesse { position: relative; display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 14px; border-radius: 14px; background: var(--c-carte); color: var(--c-texte); font: 500 14px var(--font-poppins), sans-serif; overflow: hidden; cursor: grab; touch-action: pan-y; }
+.logiciel-clone .ag-vitesse:active { cursor: grabbing; }
+.logiciel-clone .ag-vitesse:focus-visible { outline: 1px solid var(--c-accent); outline-offset: 2px; }
+.logiciel-clone .ag-vitesse .plein { position: absolute; inset: 0; border-radius: 14px; background: var(--c-plein-neutre); }
+.logiciel-clone .ag-vitesse span { position: relative; pointer-events: none; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  .logiciel-clone .ag-act .ag-voix button { min-height: 44px; }
+}
+/* Collé au bas visible de la fiche. sticky compte dans son padding : le bas et les marges le reprennent, l'aplat va à ses bords. */
+.logiciel-clone .ag-souci { position: sticky; z-index: 1; bottom: -16px; margin: 1px -12px -16px; padding: 3px 24px 16px; background: var(--c-carte); font-size: 13.5px; line-height: 20px; color: var(--c-rouge-texte); }
 .logiciel-clone .ag-fiche :is(button, input, label):focus-visible { outline: 1px solid var(--c-accent); outline-offset: 2px; }
 .logiciel-clone .ag-fiche .ag-nouveau input:focus-visible { outline: none; }
 @container (width < 700px) {
@@ -1203,6 +1252,8 @@
 @media (prefers-reduced-motion: reduce) {
   .logiciel-clone :is(.ag-fiche, .ag-fiche > *, .ag-fiche.sort, .ag-fiche.sort > *, .nv-voile, .nv-fen, .nv-voile.sort, .nv-voile.sort .nv-fen, .nv-av > img, .nv-liste) { animation: none; }
   .logiciel-clone .nv-src::before { transition: none; }
+  .logiciel-clone .ag-voix button { transition: background-color 0.16s ease; }
+  .logiciel-clone .ag-voix button:active { transform: none; }
 }
 
 /*

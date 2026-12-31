@@ -8,6 +8,8 @@
       "operations-manager",
       "specialized-french-consulting-market"
     ],
+    "metiers": ["artisans_services", "comptabilite_finance", "projet"],
+    "sauf": [],
     "workflow": {
       "description": "Le temps à facturer : lire le temps passé par client sur les sept derniers jours dans le suivi du temps branché, le résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": {

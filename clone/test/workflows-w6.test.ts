@@ -275,7 +275,7 @@ describe("les workflows de W6 : relus au chargement", () => {
     expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
     // W9 : deux spécialistes rattachés en fin de liste ; le bloc RF retire chief-financial-officer et ajoute engineering-payments-billing-engineer.
     expect(partage("repondre-litige").specialistes).toEqual([
-      "finance-bookkeeper-controller", "support-finance-tracker", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer",
+      "finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer",
     ]);
     // La fiche avant un rendez-vous : des spécialistes de la famille CRM seulement.
     const fiche = ["sales-account-strategist", "customer-success-manager", "sales-engineer", "sales-outreach", "real-estate-buyer-seller", "sales-deal-strategist"];
@@ -287,8 +287,8 @@ describe("les workflows de W6 : relus au chargement", () => {
 
   it("une seule lecture d'application par workflow, en premier ; les outils de MEGGA après", () => {
     const attendus: Record<string, string[]> = {
-      // Le lot E du plan 29 (version 2) : le rappel facultatif dans l'agenda, entre la relance rédigée et son mail (test/workflows-e.test.ts).
-      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_creer_evenement", "clone_envoyer_mail"],
+      // Le lot E du plan 29 : le rappel facultatif dans l'agenda, après le mail depuis la version 3 (test/workflows-e.test.ts).
+      "finance-bookkeeper-controller.relancer-impaye": ["geste_comptabilite__factures_en_retard", "clone_envoyer_mail", "clone_creer_evenement"],
       "customer-service.relancer-ticket": ["geste_support_client__lire_ticket", "geste_support_client__repondre"],
       "specialized-chief-of-staff.resume-canaux": ["geste_messagerie_equipe__messages_veille", "clone_envoyer_mail"],
       "project-management-meeting-notes-specialist.taches-compte-rendu": ["geste_gestion_projet__creer_tache"],

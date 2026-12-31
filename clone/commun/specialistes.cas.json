@@ -4,7 +4,7 @@
       "nom": "la plus petite définition",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -21,11 +21,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -39,7 +53,7 @@
       "nom": "deux spécialistes",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -56,11 +70,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -70,7 +98,9 @@
           {
             "id": "finance-fiscaliste",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -84,7 +114,7 @@
       "nom": "un garde-fou connu et des familles d'applications",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -104,11 +134,25 @@
             "notion"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [
@@ -127,7 +171,7 @@
       "nom": "la version écrite 2.0",
       "valide": true,
       "definition": {
-        "version": 2.0,
+        "version": 3.0,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -144,11 +188,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -179,11 +237,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -194,10 +266,10 @@
       }
     },
     {
-      "nom": "la version en texte",
+      "nom": "la version 2",
       "valide": false,
       "definition": {
-        "version": "2",
+        "version": 2,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -214,11 +286,74 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "la version en texte",
+      "valide": false,
+      "definition": {
+        "version": "3",
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -249,11 +384,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -267,7 +416,7 @@
       "nom": "un champ inconnu en haut",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -284,11 +433,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -306,11 +469,25 @@
         "garde_fous": {
           "sante": "Health rule."
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -324,7 +501,7 @@
       "nom": "un champ inconnu dans un spécialiste",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -341,11 +518,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -360,7 +551,7 @@
       "nom": "les familles d'applications absentes",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -377,11 +568,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -394,7 +599,7 @@
       "nom": "le rôle absent",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -411,11 +616,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -428,7 +647,7 @@
       "nom": "un identifiant avec une majuscule",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -445,11 +664,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "Finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -463,7 +696,7 @@
       "nom": "un identifiant avec un tiret bas",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -480,11 +713,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance_comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -498,7 +745,7 @@
       "nom": "un identifiant fini par un trait d'union",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -515,11 +762,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -533,7 +794,7 @@
       "nom": "un identifiant suivi d'un retour à la ligne",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -550,11 +811,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable\n",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -568,7 +843,7 @@
       "nom": "un identifiant de 80 caractères",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -585,11 +860,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -603,7 +892,7 @@
       "nom": "un identifiant de 81 caractères",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -620,11 +909,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -638,7 +941,7 @@
       "nom": "un identifiant en nombre",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -655,11 +958,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": 12,
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -673,7 +990,7 @@
       "nom": "deux fois le même identifiant",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -690,11 +1007,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -704,7 +1035,9 @@
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -718,7 +1051,7 @@
       "nom": "un métier inconnu",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -735,11 +1068,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "clone",
+            "metiers": [
+              "clone"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -750,10 +1097,395 @@
       }
     },
     {
-      "nom": "le métier immobilier",
+      "nom": "un métier",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "immobilier"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "deux métiers",
+      "valide": true,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "immobilier",
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "aucun métier",
+      "valide": true,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier en double",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente",
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "les métiers en texte",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": "vente",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier en nombre",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              1
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "les métiers absents d'un spécialiste",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "l'ancien champ metier",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books.",
+            "metier": "general"
+          }
+        ]
+      }
+    },
+    {
+      "nom": "la table des métiers absente",
+      "valide": false,
+      "definition": {
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -774,7 +1506,1080 @@
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "immobilier",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "la table des métiers en liste",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": [
+          "vente"
+        ],
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "la table des métiers vide",
+      "valide": true,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {},
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "quarante métiers",
+      "valide": true,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m0": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m1": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m2": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m3": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m4": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m5": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m6": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m7": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m8": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m9": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m10": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m11": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m12": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m13": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m14": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m15": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m16": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m17": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m18": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m19": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m20": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m21": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m22": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m23": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m24": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m25": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m26": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m27": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m28": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m29": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m30": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m31": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m32": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m33": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m34": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m35": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m36": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m37": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "quarante et un métiers",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m0": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m1": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m2": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m3": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m4": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m5": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m6": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m7": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m8": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m9": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m10": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m11": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m12": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m13": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m14": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m15": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m16": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m17": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m18": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m19": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m20": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m21": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m22": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m23": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m24": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m25": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m26": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m27": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m28": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m29": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m30": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m31": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m32": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m33": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m34": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m35": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m36": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m37": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "m38": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier de la table avec un trait d'union",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          },
+          "vente-directe": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier de la table avec ses familles et ses garde-fous",
+      "valide": true,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [
+              "comptabilite",
+              "tableurs_bases"
+            ],
+            "garde_fous": [
+              "sante"
+            ]
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un genre inconnu",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "metier",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un genre en liste",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": [
+              "secteur"
+            ],
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier de la table sans genre",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un champ inconnu dans un métier",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": [],
+            "nom": "Vente"
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier de la table avec une famille inconnue",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [
+              "banque"
+            ],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier de la table avec une famille en double",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [
+              "comptabilite",
+              "comptabilite"
+            ],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier de la table avec un garde-fou inconnu",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": [
+              "magie"
+            ]
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
+            "description": "Tient les comptes.",
+            "categorie": "finance",
+            "garde_fous": [],
+            "familles_applications": [],
+            "role": "You keep the books."
+          }
+        ]
+      }
+    },
+    {
+      "nom": "un métier de la table avec un garde-fou en double",
+      "valide": false,
+      "definition": {
+        "version": 3,
+        "garde_fous": {
+          "sante": "Health rule."
+        },
+        "familles": {
+          "comptabilite": [
+            "quickbooks",
+            "xero"
+          ],
+          "facturation_paiement": [
+            "stripe"
+          ],
+          "tableurs_bases": [
+            "airtable",
+            "google_sheets"
+          ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": [
+              "sante",
+              "sante"
+            ]
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
+        "specialistes": [
+          {
+            "id": "finance-comptable",
+            "nom": "Comptable",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -788,7 +2593,7 @@
       "nom": "une catégorie avec une espace",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -805,11 +2610,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "game development",
             "garde_fous": [],
@@ -823,7 +2642,7 @@
       "nom": "un garde-fou inconnu",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -840,11 +2659,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [
@@ -860,7 +2693,7 @@
       "nom": "un garde-fou en double",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -877,11 +2710,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [
@@ -898,7 +2745,7 @@
       "nom": "des garde-fous en texte",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -915,11 +2762,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": "sante",
@@ -933,7 +2794,7 @@
       "nom": "un nom de garde-fou avec une majuscule",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "Sante": "Health rule."
         },
@@ -950,11 +2811,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -968,7 +2843,7 @@
       "nom": "un garde-fou vide",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "  "
         },
@@ -985,11 +2860,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1003,7 +2892,7 @@
       "nom": "les garde-fous en liste",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": [
           "sante"
         ],
@@ -1020,11 +2909,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1038,7 +2941,7 @@
       "nom": "aucun garde-fou",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {},
         "familles": {
           "comptabilite": [
@@ -1053,11 +2956,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1071,7 +2988,7 @@
       "nom": "une famille avec un trait d'union",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1088,11 +3005,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1108,7 +3039,7 @@
       "nom": "une famille avec une majuscule",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1125,11 +3056,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1145,7 +3090,7 @@
       "nom": "une famille en nombre",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1162,11 +3107,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1182,7 +3141,7 @@
       "nom": "une famille en double",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1202,11 +3161,25 @@
             "notion"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1223,7 +3196,7 @@
       "nom": "une famille de 41 caractères",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1240,11 +3213,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1260,7 +3247,7 @@
       "nom": "vingt familles",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1337,11 +3324,25 @@
             "notion"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1376,7 +3377,7 @@
       "nom": "vingt et une familles",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1456,11 +3457,25 @@
             "notion"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1496,15 +3511,29 @@
       "nom": "les familles absentes",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
         },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1518,7 +3547,7 @@
       "nom": "les familles en liste",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1530,11 +3559,25 @@
             ]
           ]
         ],
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1548,16 +3591,30 @@
       "nom": "aucune famille",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
         "familles": {},
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1571,7 +3628,7 @@
       "nom": "une famille que personne n'a",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1588,11 +3645,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1606,7 +3677,7 @@
       "nom": "une famille inconnue du vocabulaire",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1623,11 +3694,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1644,7 +3729,7 @@
       "nom": "une famille connue",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1661,11 +3746,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1681,7 +3780,7 @@
       "nom": "une famille du vocabulaire avec un trait d'union",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1701,11 +3800,25 @@
             "linear"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1719,7 +3832,7 @@
       "nom": "une famille du vocabulaire avec une majuscule",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1739,11 +3852,25 @@
             "hubspot"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1757,7 +3884,7 @@
       "nom": "une famille du vocabulaire de 41 caractères",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1777,11 +3904,25 @@
             "hubspot"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1795,7 +3936,7 @@
       "nom": "une famille du vocabulaire de 40 caractères",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1815,11 +3956,25 @@
             "hubspot"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1833,7 +3988,7 @@
       "nom": "une famille sans application",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1851,11 +4006,25 @@
           ],
           "crm": []
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1869,7 +4038,7 @@
       "nom": "des applications en texte",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1887,11 +4056,25 @@
           ],
           "crm": "hubspot"
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1905,7 +4088,7 @@
       "nom": "une application en double",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1926,11 +4109,25 @@
             "hubspot"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1944,7 +4141,7 @@
       "nom": "une application dans deux familles",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -1965,11 +4162,25 @@
             "xero"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -1983,7 +4194,7 @@
       "nom": "une application avec une majuscule",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2003,11 +4214,25 @@
             "HubSpot"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2021,7 +4246,7 @@
       "nom": "une application avec un trait d'union",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2041,11 +4266,25 @@
             "hub-spot"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2059,7 +4298,7 @@
       "nom": "une application préfixée",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2079,11 +4318,25 @@
             "c-hubspot"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2097,7 +4350,7 @@
       "nom": "une application en nombre",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2117,11 +4370,25 @@
             3
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2135,7 +4402,7 @@
       "nom": "une application vide",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2155,11 +4422,25 @@
             ""
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2173,7 +4454,7 @@
       "nom": "une application de 40 caractères",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2193,11 +4474,25 @@
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2211,7 +4506,7 @@
       "nom": "une application de 41 caractères",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2231,11 +4526,25 @@
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2249,7 +4558,7 @@
       "nom": "cinquante applications",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2318,11 +4627,25 @@
             "app_49"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2336,7 +4659,7 @@
       "nom": "cinquante et une applications",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2406,11 +4729,25 @@
             "app_50"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2424,7 +4761,7 @@
       "nom": "quarante familles",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2550,11 +4887,25 @@
             "xero"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2568,7 +4919,7 @@
       "nom": "quarante et une familles",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2697,11 +5048,25 @@
             "xero"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2715,7 +5080,7 @@
       "nom": "un rôle fait d'espaces et de retours à la ligne",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2732,11 +5097,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2750,7 +5129,7 @@
       "nom": "un rôle fait d'une espace insécable",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2767,11 +5146,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2785,7 +5178,7 @@
       "nom": "un rôle de 8000 caractères",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2802,11 +5195,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2820,7 +5227,7 @@
       "nom": "un rôle de 8001 caractères",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2837,11 +5244,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2855,7 +5276,7 @@
       "nom": "un rôle nul",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2872,11 +5293,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2890,7 +5325,7 @@
       "nom": "un nom avec un tiret long",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2907,11 +5342,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable — contrôleur",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2925,7 +5374,7 @@
       "nom": "une description avec un point médian",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2942,11 +5391,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes·",
             "categorie": "finance",
             "garde_fous": [],
@@ -2960,7 +5423,7 @@
       "nom": "un nom de 120 caractères dont un hors du plan de base",
       "valide": true,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -2977,11 +5440,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -2995,7 +5472,7 @@
       "nom": "un nom de 121 caractères dont un hors du plan de base",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -3012,11 +5489,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "Tient les comptes.",
             "categorie": "finance",
             "garde_fous": [],
@@ -3030,7 +5521,7 @@
       "nom": "une description de 1001 caractères",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -3047,11 +5538,25 @@
             "google_sheets"
           ]
         },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
+        },
         "specialistes": [
           {
             "id": "finance-comptable",
             "nom": "Comptable",
-            "metier": "general",
+            "metiers": [
+              "vente"
+            ],
             "description": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "categorie": "finance",
             "garde_fous": [],
@@ -3065,7 +5570,7 @@
       "nom": "aucun spécialiste",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -3081,6 +5586,18 @@
             "airtable",
             "google_sheets"
           ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
         },
         "specialistes": []
       }
@@ -3089,7 +5606,7 @@
       "nom": "les spécialistes en objet",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -3105,6 +5622,18 @@
             "airtable",
             "google_sheets"
           ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
         },
         "specialistes": {}
       }
@@ -3113,7 +5642,7 @@
       "nom": "un spécialiste en liste",
       "valide": false,
       "definition": {
-        "version": 2,
+        "version": 3,
         "garde_fous": {
           "sante": "Health rule."
         },
@@ -3129,6 +5658,18 @@
             "airtable",
             "google_sheets"
           ]
+        },
+        "metiers": {
+          "vente": {
+            "genre": "fonction",
+            "familles": [],
+            "garde_fous": []
+          },
+          "immobilier": {
+            "genre": "secteur",
+            "familles": [],
+            "garde_fous": []
+          }
         },
         "specialistes": [
           []
@@ -3147,7 +5688,9 @@
       "id": "finance-bookkeeper-controller",
       "attendu": {
         "nom": "Bookkeeper & Controller",
-        "metier": "general",
+        "metiers": [
+          "comptabilite_finance"
+        ],
         "categorie": "finance",
         "garde_fous": [],
         "familles_applications": [
@@ -3164,7 +5707,10 @@
       "id": "healthcare-marketing-compliance",
       "attendu": {
         "nom": "Healthcare Marketing Compliance Specialist",
-        "metier": "general",
+        "metiers": [
+          "sante",
+          "juridique_fiduciaire"
+        ],
         "categorie": "specialized",
         "garde_fous": [
           "sante",
@@ -3182,7 +5728,9 @@
       "id": "security-architect",
       "attendu": {
         "nom": "Security Architect",
-        "metier": "general",
+        "metiers": [
+          "technique"
+        ],
         "categorie": "security",
         "garde_fous": [
           "securite"
@@ -3200,7 +5748,7 @@
       "id": "academic-anthropologist",
       "attendu": {
         "nom": "Anthropologist",
-        "metier": "general",
+        "metiers": [],
         "categorie": "academic",
         "garde_fous": [],
         "familles_applications": [],
@@ -3213,7 +5761,9 @@
       "id": "testing-workflow-optimizer",
       "attendu": {
         "nom": "Workflow Optimizer",
-        "metier": "general",
+        "metiers": [
+          "projet"
+        ],
         "categorie": "testing",
         "garde_fous": [],
         "familles_applications": [

@@ -18,6 +18,7 @@ On dit « gabarit » dans le code pour ne pas confondre avec les modèles de lan
 from __future__ import annotations
 
 import copy
+import hashlib
 import re
 from pathlib import Path
 from typing import Any
@@ -75,8 +76,8 @@ CATEGORIES = ("academic", "design", "engineering", "finance", "game-development"
               "paid-media", "product", "project-management", "research", "sales", "security", "spatial-computing",
               "specialized", "support", "testing")
 GARDE_FOUS = ("securite", "sante", "juridique")
-CHAMPS = ("titre", "description", "metier", "categorie", "ton", "garde_fous", "source")
-FACULTATIFS = ("adapte",)  # ce qui a été changé dans le texte de la source, pour la règle de sécurité
+CHAMPS = ("titre", "description", "metiers", "categorie", "ton", "garde_fous", "source")
+FACULTATIFS = ("adapte",)  # ce qui a été changé dans le texte de la source (règle de sécurité, réécriture)
 CHAMPS_SOURCE = ("depot", "chemins", "commit", "licence")
 
 
@@ -128,7 +129,6 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
     socle = _texte("_catalogue.md", "socle", (dossier / "_catalogue.md").read_text(encoding="utf-8").strip())
     blocs = {g: _texte(f"_{g}.md", "garde-fou", (dossier / f"_{g}.md").read_text(encoding="utf-8").strip())
              for g in GARDE_FOUS}
-    metiers = ("general", "immobilier")
     modeles: dict[str, dict] = {}
     for chemin in sorted(dossier.glob("*/*.md"), key=lambda c: (CATEGORIES.index(c.parent.name)
                                                                 if c.parent.name in CATEGORIES else -1, c.stem)):
@@ -141,8 +141,10 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
         categorie = entete["categorie"]
         if categorie not in CATEGORIES or categorie != chemin.parent.name:
             raise ValueError(f"{f} : categorie : {categorie!r}, celle de son dossier et l'une de : {', '.join(CATEGORIES)}")
-        if entete["metier"] not in metiers:
-            raise ValueError(f"{f} : metier : {entete['metier']!r} n'est pas un métier ({', '.join(metiers)})")
+        # Pris dans _metiers.yaml : noyau/specialistes.py (lire) refuse un métier inconnu.
+        metiers = entete["metiers"]
+        if not isinstance(metiers, list) or not all(isinstance(m, str) for m in metiers) or len(set(metiers)) != len(metiers):
+            raise ValueError(f"{f} : metiers : une liste sans doublon")
         garde = entete["garde_fous"]
         if not isinstance(garde, list) or len(set(garde)) != len(garde) or any(g not in GARDE_FOUS for g in garde):
             raise ValueError(f"{f} : garde_fous : une liste prise dans {', '.join(GARDE_FOUS)}")
@@ -160,9 +162,10 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
             "description": _texte(f, "description", entete["description"]),
             "source": source,
             "categorie": categorie,
+            "metiers": list(metiers),
             "garde_fous": list(garde),
             "reglages": {
-                "metier": entete["metier"],
+                "metier": "general",  # celui de Config, sans rapport avec `metiers`
                 "outils": [],
                 "ton": _texte(f, "ton", entete["ton"], TON_MAX),
                 "consignes": consignes,
@@ -176,6 +179,21 @@ CATALOGUE: dict[str, dict[str, Any]] = charger_catalogue(pris=GABARITS)
 # Tous les modèles qu'on peut choisir : ceux écrits ici, puis le catalogue.
 MODELES: dict[str, dict[str, Any]] = {**GABARITS, **CATALOGUE}
 CONSIGNES_CONNUES: frozenset[str] = frozenset(g["reglages"]["consignes"] for g in MODELES.values())
+# Les consignes d'un modèle réécrit depuis : un client créé avant les garde dans sa configuration, et ce ne sont pas des
+# consignes sur mesure. L'empreinte SHA-256 du texte entier : à compléter dès que le rôle, le socle ou un
+# garde-fou change (tests/test_lot11.py le vérifie).
+ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
+    "60ebfe7c09d3390360b3132687cf846afdcf9cf09414622591fe913f60f0f0a0",  # project-manager-senior, avant le 29.12.2026
+    "cb86958883dcc4a782b19cb1bc780dd214e99564ea786329496f51cac0db2ba5",  # project-manager-senior, première réécriture (PR 788)
+})
+
+
+def consignes_d_un_modele(consignes: str) -> bool:
+    """Vrai pour les consignes d'un modèle, d'aujourd'hui ou d'avant sa réécriture."""
+    return (consignes in CONSIGNES_CONNUES
+            or hashlib.sha256(consignes.encode("utf-8")).hexdigest() in ANCIENNES_CONSIGNES)
+
+
 # Les numéros d'urgence du garde-fou santé (le 144, le 145) sont suisses : pas encore pour la zone États-Unis.
 PAS_AUX_ETATS_UNIS = tuple(k for k, g in CATALOGUE.items() if "sante" in g["garde_fous"])
 

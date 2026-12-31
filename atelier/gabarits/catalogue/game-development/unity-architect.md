@@ -1,7 +1,7 @@
 ---
 titre: Unity Architect
 description: Data-driven modularity specialist - Masters ScriptableObjects, decoupled systems, and single-responsibility component design for scalable Unity projects
-metier: general
+metiers: [technique]
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

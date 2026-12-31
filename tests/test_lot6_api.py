@@ -6,11 +6,14 @@ import json
 import os
 import time
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
+from atelier import routes_cles
 from atelier.app import creer as creer_atelier
+from atelier.porte import ATTENTE_CLES, Porte, PorteErreur
 from noyau import api, cles, config as configuration, pilotage, stockage, suivi
 from noyau.app import creer
 from noyau.garde import Debit
@@ -119,6 +122,34 @@ def test_les_refus(sqlite):
     assert t.post("/api/messages", headers=entete, json=bon).status_code == 401
 
 
+def test_un_json_trop_imbrique_est_refuse(sqlite, tmp_path):
+    from test_lot7_4 import CLE_SITE, Monde, serveur
+
+    t, agent, *_ = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite)
+    imbrique = b"[" * api.CORPS_MAX  # autant de niveaux que le corps le plus gros accepté
+    with pytest.raises(RecursionError):  # plus que le lecteur de Python n'en descend
+        json.loads(imbrique)
+    r = t.post("/api/messages", headers=entete, content=imbrique)
+    assert r.status_code == 400 and r.json() == {"erreur": "corps : du JSON"}
+    assert agent.appels == []
+    app, *_ = serveur(tmp_path, relations=Monde(f"sqlite:///{tmp_path}/fsp.db").relations)
+    r = TestClient(app).post("/site/demande", headers={"authorization": f"Bearer {CLE_SITE}"}, content=imbrique)
+    assert r.status_code == 400 and r.json() == {"erreur": "corps : du JSON"}
+
+
+def test_les_reponses_de_l_api_ne_se_gardent_pas(sqlite):
+    t, *_ = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite, par_minute=1)
+    bon = {"personne": "p1", "texte": "Bonjour"}
+    reponses = [t.post("/api/messages", headers=entete, json=bon), t.post("/api/messages", headers=entete, content=b"pas du json"),
+                t.post("/api/messages", json=bon), t.post("/api/messages", headers=entete, json=bon)]
+    entetes = {r.status_code: (r.headers.get("cache-control"), r.headers.get("x-content-type-options")) for r in reponses}
+    assert entetes == {statut: ("no-store", "nosniff") for statut in (200, 400, 401, 429)}
+    # L'attente d'un refus reste dite
+    assert reponses[3].headers["retry-after"] == str(reponses[3].json()["attente"])
+
+
 def test_le_debit_par_cle(sqlite):
     t, agent, *_ = agent_api(sqlite)
     _, entete = nouvelle_cle(sqlite, par_minute=2)
@@ -198,6 +229,42 @@ def test_un_tour_en_echec(sqlite):
     assert r.json() == {"erreur": "l'agent n'a pas pu répondre", "reponse": "Je rencontre un petit souci technique. Je reviens vers vous dès que possible."}
     asyncio.run(attendre(app)())
     assert stockage.Journal(sqlite).totaux(0)["tour_echec"]["nombre"] == 1
+
+
+def test_une_panne_interne_se_dit_en_json(sqlite):
+    class ClesEnPanne:
+        def par_empreinte(self, empreinte):
+            raise OSError("base injoignable")
+
+    async def tour_en_panne(*_, **__):
+        raise RuntimeError("tour interrompu")
+
+    _, entete = nouvelle_cle(sqlite)
+    *_, avant_la_cle = agent_api(sqlite, cles_api=ClesEnPanne())
+    *_, pendant_le_tour = agent_api(sqlite)
+    pendant_le_tour.state.conversations.repondre_api = tour_en_panne
+    for app in (avant_la_cle, pendant_le_tour):
+        # La réponse telle qu'un logiciel la reçoit
+        t = TestClient(app, raise_server_exceptions=False)
+        r = t.post("/api/messages", headers=entete, json={"personne": "p1", "texte": "x"})
+        assert (r.status_code, r.headers["content-type"]) == (500, "application/json")
+        assert r.json() == {"erreur": "l'agent n'a pas pu répondre"}
+        assert (r.headers["cache-control"], r.headers["x-content-type-options"]) == ("no-store", "nosniff")
+
+
+def test_une_panne_interne_dit_son_type_et_son_lieu(sqlite, caplog):
+    async def tour_en_panne(*_, **__):
+        raise TimeoutError  # une erreur sans texte
+
+    _, entete = nouvelle_cle(sqlite)
+    *_, app = agent_api(sqlite)
+    app.state.conversations.repondre_api = tour_en_panne
+    r = TestClient(app).post("/api/messages", headers=entete, json={"personne": "p1", "texte": "Mon dossier médical"})
+    assert r.status_code == 500
+    [ligne] = [x.getMessage() for x in caplog.records if "message par API en échec" in x.getMessage()]
+    lieu = tour_en_panne.__code__.co_firstlineno + 1
+    assert "TimeoutError" in ligne and f"test_lot6_api.py:{lieu}" in ligne and "app.py:" in ligne
+    assert "médical" not in ligne and "p1" not in ligne
 
 
 def test_avec_whatsapp_aussi(sqlite):
@@ -370,6 +437,89 @@ def test_le_debit_et_le_nombre_de_cles_du_client_sont_bornes(atelier):
     atelier.delete(f"/atelier/clients/exemple/cles/{ids[0]}", headers=client)
     assert atelier.post("/atelier/clients/exemple/cles", headers=client, json={"logiciel": "site"}).status_code == 201
     assert atelier.post("/atelier/clients/exemple/cles", headers=MEGGA, json={"logiciel": "site", "par_minute": 600}).status_code == 201
+
+
+def ensemble(atelier, *demandes):
+    """Des demandes parties ensemble, dans une même boucle, comme dans le processus de l'atelier : leurs réponses, dans l'ordre."""
+    async def partir():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=atelier.app), base_url="http://atelier") as c:
+            return await asyncio.gather(*(c.post(f"/atelier/clients/{ident}/cles", headers=entetes, json={"logiciel": "site"})
+                                          for ident, entetes in demandes))
+    return asyncio.run(partir())
+
+
+def ralentir(atelier, monkeypatch, delai):
+    """La porte répond après `delai` secondes, comme un conteneur qui se réveille."""
+    cles = atelier.porte.cles
+
+    async def lentes(*a, **k):
+        await asyncio.sleep(delai)
+        return await cles(*a, **k)
+
+    monkeypatch.setattr(atelier.porte, "cles", lentes)
+
+
+def test_des_creations_simultanees_ne_passent_pas_la_borne(atelier, monkeypatch):
+    en_service(atelier)
+    en_service(atelier, "voisin", whatsapp={"numero_id": "100000000000077"})
+    ralentir(atelier, monkeypatch, 0.01)
+    r = ensemble(atelier, *[("exemple", jeton_client(atelier))] * 12, *[("voisin", jeton_client(atelier, "voisin"))] * 2)
+    assert sorted(x.status_code for x in r[:12]) == [201] * api.CLES_CLIENT_MAX + [409] * (12 - api.CLES_CLIENT_MAX)
+    assert len(atelier.porte.gardees["exemple"]) == api.CLES_CLIENT_MAX
+    assert [x.status_code for x in r[12:]] == [201, 201]
+
+
+def test_un_agent_qui_se_reveille_ne_retient_pas_les_autres(atelier, monkeypatch):
+    en_service(atelier)
+    en_service(atelier, "voisin", whatsapp={"numero_id": "100000000000077"})
+    cles = atelier.porte.cles
+
+    async def lentes(ident, *a, **k):
+        await asyncio.sleep(0.3 if ident == "exemple" else 0.01)
+        return await cles(ident, *a, **k)
+
+    monkeypatch.setattr(atelier.porte, "cles", lentes)
+    ensemble(atelier, ("exemple", jeton_client(atelier)), ("voisin", jeton_client(atelier, "voisin")))
+    assert [ident for ident, methode, *_ in atelier.porte.cles_recues if methode == "POST"] == ["voisin", "exemple"]
+
+
+def test_une_creation_ne_se_fait_pas_apres_son_delai(atelier, monkeypatch):
+    """La console cesse d'écouter après l'atelier : une demande restée derrière une autre s'arrête, sans laisser de clé."""
+    en_service(atelier)
+    ralentir(atelier, monkeypatch, 0.4)  # deux appels par création : la seconde finirait en 1,6 s
+    monkeypatch.setattr(routes_cles, "ATTENTE_CLES", 1.2)
+    r = ensemble(atelier, *[("exemple", jeton_client(atelier))] * 2)
+    assert sorted(x.status_code for x in r) == [201, 504]
+    assert len(atelier.porte.gardees["exemple"]) == 1
+
+
+def test_les_cles_attendent_le_reveil_du_conteneur():
+    """Un conteneur endormi répond en 20 à 60 s (porte/src/index.js) ; les autres appels à la porte gardent leur délai."""
+    delais = {}
+
+    def repondre(requete: httpx.Request) -> httpx.Response:
+        delais[requete.url.path] = requete.extensions["timeout"]["read"]
+        return httpx.Response(200, json={"clients": []})
+
+    async def appeler():
+        porte = Porte("https://porte.test", ADMIN, transport=httpx.MockTransport(repondre))
+        await porte.cles("exemple")
+        await porte.etats()
+
+    asyncio.run(appeler())
+    assert ATTENTE_CLES > 60
+    assert delais == {"/admin/clients/exemple/cles": ATTENTE_CLES, "/admin/clients": 30}
+
+
+def test_un_refus_du_conteneur_se_dit_simplement(atelier, monkeypatch):
+    en_service(atelier)
+
+    async def refuser(*a, **k):
+        raise PorteErreur(409, '{"erreur":"clé déjà enregistrée"}')
+
+    monkeypatch.setattr(atelier.porte, "cles", refuser)
+    r = atelier.post("/atelier/clients/exemple/cles", headers=jeton_client(atelier), json={"logiciel": "site"})
+    assert r.status_code == 409 and "écrivez à MEGGA" in r.json()["erreur"] and "conteneur" not in r.json()["erreur"]
 
 
 def test_pas_de_cle_avant_la_mise_en_service(atelier):

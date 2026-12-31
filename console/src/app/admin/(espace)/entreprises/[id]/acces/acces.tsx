@@ -6,12 +6,13 @@ import { CaseLigne, HautBloc, LigneBloc, Visage } from "@/components/admin/dossi
 import { envoyer, refusDe } from "@/components/admin/envoyer";
 import { ErreursChamps } from "@/components/admin/erreurs";
 import { MenuCompte, type GestesSurCompte } from "@/components/admin/gestes-compte";
-import { Bas, CHAMP, Fenetre, MenuPlus, PETIT_PLEIN, useGeste } from "@/components/admin/gestes-dossier";
+import { Bas, CHAMP, Fenetre, MenuPlus, PETIT_PLEIN, SOUS_TITRE, useGeste } from "@/components/admin/gestes-dossier";
 import { SecretUnique } from "@/components/admin/secret";
+import { DialogDescription } from "@/components/ui/dialog";
 import { TA } from "@/lib/admin/textes";
 
 // Les gestes de l'onglet Accès d'un client (toile Console MEGGA, C-Clients, lot D5) : ses comptes (comptes.gerer, et la main
-// sur chacun : peutSuspendre, peutRetirerDoubleAuthentification), ses jetons et les clés de ses logiciels (acces.gerer). Ce qui
+// sur chacun : peutSuspendre, peutRetirerDoubleAuthentification ; en inviter un, au superadmin), ses jetons et les clés de ses logiciels (acces.gerer). Ce qui
 // coupe ou retire passe par le « … » de sa ligne et se confirme ; suspendre demande son motif. Un jeton ou une clé n'est tenu
 // que par SecretUnique, le temps de le copier : fermé, il est oublié.
 
@@ -37,6 +38,68 @@ export function ComptesClient({ comptes, gerer }: { comptes: CompteLigne[]; gere
           {gerer && <MenuCompte c={c} />}
         </LigneBloc>
       ))}
+    </>
+  );
+}
+
+/**
+ * « Inviter l'entreprise », en haut des comptes : un e-mail suffit ; le périmètre est cette entreprise et le rôle celui qui lui
+ * ouvre son espace (page.tsx). Aucun e-mail ne part : le lien est montré une fois, à envoyer soi-même. role null : aucun rôle
+ * n'ouvre l'espace, la fenêtre le dit et n'envoie rien.
+ */
+export function InviterEntreprise({ id, nom, role, jours }: { id: string; nom: string; role: string | null; jours: number }) {
+  const { erreur, setErreur, router } = useGeste();
+  const [ouvert, setOuvert] = useState(false);
+  const [courriel, setCourriel] = useState("");
+  const [envoi, setEnvoi] = useState(false);
+  const [lien, setLien] = useState<string | null>(null);
+  const pret = role !== null && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(courriel.trim());
+
+  async function inviter(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pret) return;
+    setEnvoi(true);
+    setErreur(null);
+    try {
+      const r = await envoyer<{ lien: string }>("/api/admin/equipe/invitations", "POST", { courriel: courriel.trim(), role, externe: true, perimetre: [id], finAcces: null });
+      setOuvert(false);
+      // Le lien d'un client est déjà complet (l'adresse de l'espace client) ; sans elle, en local, il est relatif.
+      // Relu à la fermeture de la fenêtre du lien : une relecture en panne remplacerait l'écran, et le lien serait perdu.
+      if (r) setLien(new URL(r.lien, window.location.origin).href);
+      else router.refresh();
+    } catch (x) {
+      setErreur(refusDe(x).erreur);
+    } finally {
+      setEnvoi(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setCourriel("");
+          setErreur(null);
+          setOuvert(true);
+        }}
+        className={PETIT_PLEIN}
+      >
+        {TA.inviterEntreprise}
+      </button>
+      <Fenetre ouvert={ouvert} onFermer={() => setOuvert(false)} titre={TA.inviterEntreprise}>
+        <DialogDescription className={SOUS_TITRE}>{role === null ? TA.aucunRoleExterne : TA.inviterEntrepriseSous(nom)}</DialogDescription>
+        <form onSubmit={inviter} className="flex flex-col gap-[22px]">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-[500] text-muted-ink">{TA.courriel}</span>
+            <input type="email" autoComplete="off" value={courriel} disabled={role === null} onChange={(e) => setCourriel(e.target.value)} className={CHAMP} />
+          </label>
+          {role !== null && <p className="m-0 text-[13.5px] text-muted-ink">{TA.lienAEnvoyer(jours)}</p>}
+          <ErreursChamps erreur={erreur} />
+          <Bas onAnnuler={() => setOuvert(false)} bouton={TA.inviter} pret={pret} envoi={envoi} />
+        </form>
+      </Fenetre>
+      <SecretUnique valeur={lien} onFermer={() => (setLien(null), router.refresh())} />
     </>
   );
 }
@@ -130,10 +193,12 @@ export function CreerCle({ id }: { id: string }) {
       const debit = parMinute.trim() === "" ? {} : { par_minute: Number(parMinute) };
       const r = await envoyer<{ cle: string }>(`${client(id)}/cles`, "POST", { logiciel: logiciel.trim(), ...debit });
       setOuvert(false);
-      setSecret(r?.cle ?? null);
-      router.refresh();
+      // Relu à la fermeture de la fenêtre de la clé : une relecture en panne remplacerait l'écran, et la clé serait perdue.
+      if (r?.cle) setSecret(r.cle);
+      else router.refresh();
     } catch (x) {
       setErreur(refusDe(x).erreur);
+      router.refresh(); // même après un échec : une réponse perdue a pu suivre une clé créée
     } finally {
       setEnvoi(false);
     }
@@ -167,7 +232,7 @@ export function CreerCle({ id }: { id: string }) {
           <Bas onAnnuler={() => setOuvert(false)} bouton={TA.creer} pret={!!logiciel.trim()} envoi={envoi} />
         </form>
       </Fenetre>
-      <SecretUnique valeur={secret} onFermer={() => setSecret(null)} />
+      <SecretUnique valeur={secret} onFermer={() => (setSecret(null), router.refresh())} />
     </>
   );
 }

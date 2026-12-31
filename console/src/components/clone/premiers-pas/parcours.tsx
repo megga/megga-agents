@@ -38,9 +38,10 @@ import { Construire, type Envoi, type EtatConstruction } from "./construction";
 import { appeler, ecrire, effacer, lire, prevenir, quitter, sortir, suivre } from "./garde";
 import { Outils } from "./outils";
 import { Portrait } from "./portrait";
+import { Presentation } from "./presentation";
 import { Avatar, ChoixClone, Regles, Travail } from "./questions";
 
-// Le parcours de l'onboarding K après l'inscription (pré-production du 20.12.2026) : votre métier, vos outils, votre clone (et
+// Le parcours de l'onboarding K après l'inscription (pré-production du 20.12.2026) : la présentation du clone, votre métier, vos outils, votre clone (et
 // son avatar), ses limites, puis le portrait et la construction ; finie, l'onboarding se termine et mène à « Votre essai » ou
 // au logiciel (lot O6). Chaque écran a son adresse (/clone/premiers-pas/metier…) et sa place dans l'historique : le bouton
 // Précédent du navigateur revient à l'écran d'avant, avec ses réponses. Elles sont gardées dans le navigateur à chaque geste
@@ -61,8 +62,9 @@ function garderPour(utilisateur: string, n: Reponses, e: Etape) {
   ecrire(cleReponses(utilisateur), aGarder({ ...n, etape: e }, Date.now()));
 }
 
-/** La place d'un écran dans la liste des étapes, et son dégradé (la pré-production). */
-const PLACE: Record<Etape, { ici: number; panneau: Panneau }> = {
+/** La place d'un écran dans la liste des étapes, et son dégradé (la pré-production) ; la liste est celle de K, même pour un
+ * compte du repli par e-mail. */
+const PLACE: Record<Exclude<Etape, "presentation">, { ici: number; panneau: Panneau }> = {
   metier: { ici: 2, panneau: "eau" },
   outils: { ici: 3, panneau: "lilas" },
   clone: { ici: 4, panneau: "lilas" },
@@ -72,6 +74,9 @@ const PLACE: Record<Etape, { ici: number; panneau: Panneau }> = {
 };
 /** La scène de Nilo porte le nom de l'écran ; le portrait en a deux, ses choix puis la construction. */
 const sceneDe = (e: Etape, enConstruction: boolean): NomScene => (e === "portrait" && enConstruction ? "construction" : e);
+/** Ce que la coquille dit d'un écran : sa place dans la liste des étapes ; la présentation n'y est pas, son onglet a son nom. */
+const placeDe = (e: Etape) =>
+  e === "presentation" ? ({ onglet: TC.premiersPas.presentation.onglet, panneau: "lilas" } as const) : { liste: TC.onboarding.listeK, ...PLACE[e] };
 
 export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   utilisateur: string;
@@ -146,12 +151,10 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
     if (pret && estMascotte && etape !== "clone" && etape !== "avatar" && image !== null && image !== undefined) effacer(cleAvatar(utilisateur));
   }, [pret, estMascotte, etape, image, utilisateur]);
 
-  // La liste de K sur tous les écrans d'après l'inscription, même pour un compte du repli par e-mail (la pré-production).
-  const liste = TC.onboarding.listeK;
   // Rien n'est dessiné avant la lecture du navigateur : la coquille de l'écran que l'adresse nomme, sans son contenu.
   if (!pret) {
     return adresse ? (
-      <Coquille liste={liste} ici={PLACE[adresse].ici} panneau={PLACE[adresse].panneau} scene={sceneDe(adresse, !!construction)} />
+      <Coquille {...placeDe(adresse)} scene={sceneDe(adresse, !!construction)} />
     ) : (
       <div className="onboarding" />
     );
@@ -160,8 +163,9 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   // Un avatar sans son image n'est pas un clone : à son écran, rien n'est choisi.
   const r: Reponses = { ...stocke, etape, clone: stocke.clone && "avatar" in stocke.clone && !avatar ? null : stocke.clone };
   const enregistrer = (n: Reponses, e: Etape) => garderPour(utilisateur, n, e);
-  /** Garder une réponse : à chaque geste, sans changer d'écran. */
-  const garder = (n: Reponses) => enregistrer(n, stocke.etape);
+  /** Garder une réponse : à chaque geste, sans changer d'écran. Une question ouverte par son adresse, sans la présentation :
+   * c'est elle qu'on reprend. */
+  const garder = (n: Reponses) => enregistrer(n, stocke.etape === "presentation" ? etape : stocke.etape);
   /** Avancer : l'écran d'après devient celui où reprendre, et a sa place dans l'historique. */
   const avancer = (n: Reponses, e: Etape) => {
     enregistrer(n, e);
@@ -197,6 +201,9 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
   const enConstruction = !!(verrou || choix);
   let ecran: React.ReactNode;
   switch (etape) {
+    case "presentation":
+      ecran = <Presentation commencer={() => avancer(r, "metier")} />;
+      break;
     case "metier":
       ecran = (
         <Travail
@@ -331,7 +338,6 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
       break;
   }
 
-  const place = PLACE[etape];
   // Les écrans passés sans réponse, à leur place dans la liste (métier, outils, limites).
   const passees = [
     [2, NUMEROS.metier],
@@ -341,7 +347,7 @@ export function PremiersPas({ utilisateur, construction, profil, adresse }: {
     .filter(([, q]) => r.passees.includes(q))
     .map(([k]) => k);
   return (
-    <Coquille liste={liste} ici={place.ici} passees={passees} panneau={place.panneau} scene={sceneDe(etape, enConstruction)} mascotte={mascotte}>
+    <Coquille {...placeDe(etape)} passees={passees} scene={sceneDe(etape, enConstruction)} mascotte={mascotte}>
       {/* Une clé par écran : chaque écran part de son propre état (le champ, l'image, l'erreur), et entre par sa colonne. */}
       <div key={etape} className="contents">
         {ecran}

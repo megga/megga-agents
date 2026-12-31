@@ -113,8 +113,20 @@ export function useGestesEquipe() {
   };
 }
 
-/** « Inviter » au-dessus du tableau : l'e-mail, le rôle en pilules (Lecture d'abord) ; le lien n'est montré qu'une fois. */
-export function Inviter({ roles, defaut, tousPermis, externePermis }: { roles: { id: string; nom: string }[]; defaut: string | undefined; tousPermis: boolean; externePermis: boolean }) {
+type RoleChoisi = { id: string; nom: string };
+
+/**
+ * « Inviter » au-dessus du tableau : l'e-mail, le rôle en pilules (Lecture d'abord) ; le lien n'est montré qu'une fois. Pour un
+ * externe, seulement les rôles qui lui ouvrent son espace (la route refuse les autres), le plus étroit d'abord.
+ */
+export function Inviter({ roles, defaut, pourExterne, defautExterne, tousPermis, externePermis }: {
+  roles: RoleChoisi[];
+  defaut: string | undefined;
+  pourExterne: RoleChoisi[];
+  defautExterne: string | undefined;
+  tousPermis: boolean;
+  externePermis: boolean;
+}) {
   const { erreur, setErreur, router } = useGeste();
   const depart = roles.some((r) => r.id === "lecture") ? "lecture" : (defaut ?? roles[0]?.id ?? "");
   const [ouvert, setOuvert] = useState(false);
@@ -126,8 +138,8 @@ export function Inviter({ roles, defaut, tousPermis, externePermis }: { roles: {
   const [liste, setListe] = useState("");
   const [fin, setFin] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
-  const proposes = externe ? roles.filter((r) => r.id !== SUPERADMIN) : roles;
-  const roleChoisi = proposes.some((r) => r.id === role) ? role : (proposes.find((r) => r.id === depart)?.id ?? proposes[0]?.id ?? "");
+  const proposes = externe ? pourExterne : roles;
+  const roleChoisi = proposes.some((r) => r.id === role) ? role : ((externe ? defautExterne : depart) ?? proposes[0]?.id ?? "");
   const superadmin = roleChoisi === SUPERADMIN;
   const tous = tousPossible(externe, tousPermis);
   // Ce qui borne l'accès ne paraît que lorsqu'il y a un choix à faire : un externe, ou un membre limité à une liste.
@@ -179,14 +191,18 @@ export function Inviter({ roles, defaut, tousPermis, externePermis }: { roles: {
           </div>
           <div className="flex flex-col gap-1.5">
             <span className={ETIQUETTE}>{TA.role}</span>
-            <Pilules nom={TA.role} valeurs={proposes.map((r) => ({ id: r.id, nom: r.nom }))} valeur={roleChoisi} onChoix={setRole} />
+            {proposes.length > 0 ? (
+              <Pilules nom={TA.role} valeurs={proposes.map((r) => ({ id: r.id, nom: r.nom }))} valeur={roleChoisi} onChoix={setRole} />
+            ) : (
+              <p className="m-0 text-[13.5px] text-muted-ink">{TA.aucunRoleExterne}</p>
+            )}
           </div>
           {externePermis && (
             <Case coche={externe} onChange={setExterne}>
               {TA.externeCase}
             </Case>
           )}
-          {externe && (
+          {externe && proposes.length > 0 && (
             <p className="m-0 text-[13.5px] text-muted-ink">
               {TA.externeGarde} {DROITS_EXTERNE.map((d) => TA.nomsDroits[d]).join(", ")}
             </p>

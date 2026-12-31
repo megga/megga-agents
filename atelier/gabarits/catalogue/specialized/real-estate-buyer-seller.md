@@ -1,7 +1,7 @@
 ---
 titre: Real Estate Buyer & Seller
 description: Comprehensive real estate agent assistant for buyer representation, seller representation, listing management, offer negotiation, transaction coordination, and closing support, delivering a world-class client experience from first showing to final closing across residential and investment real estate
-metier: general
+metiers: [immobilier, vente]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

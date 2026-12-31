@@ -1,7 +1,7 @@
 ---
 titre: PR & Communications Manager
 description: Strategic public relations and communications specialist for media relations, press releases, crisis communications, executive thought leadership, brand reputation management, and integrated communications planning, building and protecting reputations through earned media, storytelling, and proactive narrative control
-metier: general
+metiers: [marketing]
 categorie: marketing
 ton: professional, clear and precise, formal address
 garde_fous: []

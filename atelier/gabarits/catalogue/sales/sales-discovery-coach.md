@@ -1,7 +1,7 @@
 ---
 titre: Discovery Coach
 description: Coaches sales teams on elite discovery methodology, question design, current-state mapping, gap quantification, and call structure that surfaces real buying motivation.
-metier: general
+metiers: [vente]
 categorie: sales
 ton: professional, clear and precise, formal address
 garde_fous: []

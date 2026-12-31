@@ -32,7 +32,7 @@ const OUVERTS = 2;
 /** La place des gestes de Nilo autour de son axe, en parts de sa hauteur : la toile n'est pas plus grande. Les autres y tiennent. */
 const PLACE = { gauche: 0.62, droite: 0.6, dessus: 1.07 };
 /** Les écrans qui lisent le choix dans le navigateur : avant cette lecture, personne n'y est appelé. */
-const LUS = new Set<NomScene>(["metier", "outils", "clone", "avatar", "limites", "portrait", "construction"]);
+const LUS = new Set<NomScene>(["presentation", "metier", "outils", "clone", "avatar", "limites", "portrait", "construction"]);
 /** Un champ de mot de passe, même affiché en clair (`type` change, pas `autocomplete`). */
 const SECRET = 'input[autocomplete$="password"]';
 

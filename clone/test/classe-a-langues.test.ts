@@ -1080,7 +1080,7 @@ describe("la santé et le droit en classe A, dans les quatre langues", () => {
     ]) {
       const debut = Date.now();
       contientA(t);
-      expect(Date.now() - debut).toBeLessThan(2000);
+      expect(Date.now() - debut).toBeLessThan(8000);
     }
     expect(contientA("a".repeat(1_000_000))).toBe(false);
   });

@@ -1,6 +1,6 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneFort, RefusPorte } from "@/lib/clone";
-import { type Carte, carte } from "@/lib/clone-validation";
+import { carte, type CarteLue, estLancement } from "@/lib/clone-validation";
 import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
 import { jsonBorne } from "@/lib/corps-borne";
 import { estRefusSansPreuve } from "@/lib/preuve";
@@ -22,7 +22,7 @@ export async function GET(requete: Request): Promise<Response> {
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
   try {
-    return Response.json((await auClone<Carte[]>(t.lien.titulaire, "/a-valider")).map(carte), { headers: { "cache-control": "no-store" } });
+    return Response.json((await auClone<CarteLue[]>(t.lien.titulaire, "/a-valider")).map(carte), { headers: { "cache-control": "no-store" } });
   } catch (e) {
     console.error("file à valider du clone :", e instanceof RefusPorte ? e.statut : "panne");
     return refus(503);
@@ -33,7 +33,8 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await jsonBorne(requete)) as { geste?: unknown; id?: unknown; corps?: unknown; domaine?: unknown; genre?: unknown; ids?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; id?: unknown; corps?: unknown; domaine?: unknown; genre?: unknown; ids?: unknown; lancement?: unknown } | null;
+  const groupee = c?.geste === "lot" || c?.geste === "lancement";
   try {
     if (c?.geste === "lot") {
       const ids = Array.isArray(c.ids) ? c.ids.map(entier) : [];
@@ -42,6 +43,14 @@ export async function POST(requete: Request): Promise<Response> {
       if (c.domaine === "entreprise" || !nom(c.domaine) || !nom(c.genre) || !ids.length || ids.length > 200 || ids.some((x) => x === null)) return refus(400, TC.erreurChamps);
       // Un lot attend derrière la tâche en cours du clone, puis fait chaque action : jusqu'à 80 secondes.
       const r = await auClone<{ valides?: unknown; ecartes?: unknown }>(t.lien.titulaire, "/a-valider/lot", { domaine: String(c.domaine), genre: String(c.genre), ids }, process.env, 80_000);
+      const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+      return Response.json({ valides: n(r.valides), ecartes: n(r.ecartes) }, { headers: { "cache-control": "no-store" } });
+    }
+    // Les cartes d'un même lancement, vues : la porte revoit chacune et laisse en attente celles qui demandent un « oui » seul.
+    if (c?.geste === "lancement") {
+      const ids = Array.isArray(c.ids) ? c.ids.map(entier) : [];
+      if (!estLancement(c.lancement) || !ids.length || ids.length > 200 || ids.some((x) => x === null)) return refus(400, TC.erreurChamps);
+      const r = await auClone<{ valides?: unknown; ecartes?: unknown }>(t.lien.titulaire, "/a-valider/workflow", { workflow: c.lancement, ids }, process.env, 80_000);
       const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
       return Response.json({ valides: n(r.valides), ecartes: n(r.ecartes) }, { headers: { "cache-control": "no-store" } });
     }
@@ -56,8 +65,10 @@ export async function POST(requete: Request): Promise<Response> {
     return Response.json({ etat: String(r.etat ?? ""), ...envoi }, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     const statut = e instanceof RefusPorte ? e.statut : 503;
+    // Le lancement n'existe plus chez le clone.
+    if (statut === 404 && c?.geste === "lancement") return refus(409, TC.dejaTraitee);
     // Le plancher : une preuve d'identité récente attendue (avant les autres refus).
-    if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && estRefusSansPreuve(e.message)) {
+    if (statut === 400 && e instanceof RefusPorte && !groupee && estRefusSansPreuve(e.message)) {
       const facteurs = await facteursDuTitulaire(t).catch(() => null);
       return Response.json({ erreur: TC.preuvePlancher, preuve: true, ...(facteurs ? { facteurs } : {}) }, { status: 403, headers: { "cache-control": "no-store" } });
     }
@@ -81,10 +92,12 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /non autorisées/.test(e.message)) return refus(409, TC.actionsNonAutorisees);
     if (statut === 400 && e instanceof RefusPorte && /à rebrancher/.test(e.message)) return refus(409, TC.aRebrancher);
     if (statut === 400 && e instanceof RefusPorte && /^mail introuvable/.test(e.message)) return refus(409, TC.mailIntrouvable);
+    // Une pièce du mail supprimée depuis, ou qui ne part plus (clone/src/titulaire/documents.ts, verifierPieces) : la proposition reste.
+    if (statut === 400 && e instanceof RefusPorte && /^pièce jointe (introuvable|refusée)$/.test(e.message)) return refus(409, e.message.endsWith("introuvable") ? TC.pieces.disparues(1) : TC.pieces.refusee);
     if (statut === 400 && e instanceof RefusPorte && /en pause/.test(e.message)) return refus(409, TC.enPause);
     if (statut === 400 && e instanceof RefusPorte && /débranché/.test(e.message)) return refus(409, TC.compteDebranche);
     if (statut === 400 && e instanceof RefusPorte && /incertain|délai/.test(e.message)) return refus(409, TC.reponsePerdue);
-    if (statut === 400 && e instanceof RefusPorte && c?.geste !== "lot" && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
+    if (statut === 400 && e instanceof RefusPorte && !groupee && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
     // Un agent en pause ou archivé (lot M1 de la barre) : la proposition reste en attente ; `repos` dit lequel à l'écran.
     if (statut === 409 && e instanceof RefusPorte && /^agent (en pause|archivé) : rien ne part$/.test(e.message))
       return Response.json({ erreur: TC.erreurGenerale, repos: e.message.startsWith("agent en pause") ? "pause" : "archive" }, { status: 409, headers: { "cache-control": "no-store" } });

@@ -813,9 +813,26 @@ export function verifier(g: unknown): Graphe {
 export function lireFichier(nom: string, contenu: unknown): Graphe[] {
   if (!nomSur(nom) || !specialiste(definition(), nom)) throw new WorkflowInvalide(`${nom} : spécialiste inconnu`);
   if (!Array.isArray(contenu) || !contenu.length) throw new WorkflowInvalide(`${nom} : une liste de workflows attendue`);
-  const graphes = contenu.map(verifier);
-  for (const g of graphes) if (g.metadata.specialiste !== nom) throw new WorkflowInvalide(`${g.id} : rangé chez un autre spécialiste`);
-  return graphes;
+  // Ses métiers sont écrits à côté du graphe, qui ne les porte pas : les mêmes que ceux d'une entrée partagée.
+  return contenu.map((x) => {
+    const { metiers, sauf, ...graphe } = objet(x) ? x : {};
+    const g = verifier(graphe);
+    if (g.metadata.specialiste !== nom) throw new WorkflowInvalide(`${g.id} : rangé chez un autre spécialiste`);
+    verifierMetiers(g.id, metiers, sauf);
+    return g;
+  });
+}
+
+/**
+ * Les métiers d'un workflow, un au moins, pris dans _metiers.yaml, et `sauf`, les spécialistes de ces métiers à qui il ne va
+ * pas. De la donnée seulement : `specialistes` décide seule à qui un workflow est offert (offerts, copieDuClone).
+ */
+function verifierMetiers(nom: string, metiers: unknown, sauf: unknown): void {
+  const liste = (v: unknown): v is string[] => Array.isArray(v) && v.every((s, i) => typeof s === "string" && v.indexOf(s) === i);
+  if (!liste(metiers) || !metiers.length) throw new WorkflowInvalide(`${nom} : métiers invalides`);
+  for (const m of metiers) if (!Object.hasOwn(definition().metiers, m)) throw new WorkflowInvalide(`${nom} : ${m} : métier inconnu`);
+  if (!liste(sauf)) throw new WorkflowInvalide(`${nom} : sauf invalide`);
+  for (const s of sauf) if (!specialiste(definition(), s)) throw new WorkflowInvalide(`${nom} : sauf : ${s} : spécialiste inconnu`);
 }
 
 /** Les fichiers livrés, par spécialiste : un import par fichier, rien n'est lu d'ailleurs. */
@@ -1042,8 +1059,8 @@ export function besoinDuTitulaire(g: Graphe): boolean {
 
 /**
  * Les workflows partagés (W2) : un workflow écrit une fois, rattaché à plusieurs spécialistes, rangé dans le fichier de sa
- * famille d'applications (_workflows/_partages/<famille>.json, S4). Chaque entrée : son nom, la liste de ses spécialistes, et le
- * workflow sans identifiant ni spécialiste. Il est recopié sous chacun (« <spécialiste>.<nom> », ses métadonnées le nomment) :
+ * famille d'applications (_workflows/_partages/<famille>.json, S4). Chaque entrée : son nom, la liste de ses spécialistes, ses
+ * métiers et leurs exceptions (verifierMetiers), et le workflow sans identifiant ni spécialiste. Il est recopié sous chacun (« <spécialiste>.<nom> », ses métadonnées le nomment) :
  * l'identifiant reste unique, le lancement et les droits ne changent pas.
  *
  * Un workflow en pause se reprend par son identifiant (reprendre, workflowDe), quelle que soit la copie : retirer un
@@ -1052,18 +1069,18 @@ export function besoinDuTitulaire(g: Graphe): boolean {
  * copie de ses nouveaux lancements. Ranger une entrée dans un autre fichier ne change ni son nom, ni ses copies, ni leur
  * version. Le JSON n'admet pas de commentaire, la règle est ici ; un essai fixe la copie retenue de chaque workflow partagé.
  */
-function entreesPartagees(contenu: unknown): { nom: string; specialistes: string[]; workflow: Record<string, unknown> }[] {
+function entreesPartagees(contenu: unknown): { nom: string; specialistes: string[]; metiers: unknown; sauf: unknown; workflow: Record<string, unknown> }[] {
   if (!Array.isArray(contenu)) throw new WorkflowInvalide("partagés : une liste attendue");
   const noms = new Set<string>();
   return contenu.map((x) => {
-    if (!objet(x) || !clesExactes(x, ["nom", "specialistes", "workflow"]) || !nomSur(x.nom) || noms.has(x.nom)) throw new WorkflowInvalide("partagés : entrée invalide");
+    if (!objet(x) || !clesExactes(x, ["nom", "specialistes", "metiers", "sauf", "workflow"]) || !nomSur(x.nom) || noms.has(x.nom)) throw new WorkflowInvalide("partagés : entrée invalide");
     noms.add(x.nom);
     const specs = x.specialistes;
     if (!Array.isArray(specs) || !specs.length || specs.some((s, i) => !nomSur(s) || specs.indexOf(s) !== i)) throw new WorkflowInvalide(`${x.nom} : spécialistes invalides`);
     const w = x.workflow;
     if (!objet(w) || !clesExactes(w, ["metadata", "inputSchema", "outputSchema", "graph"], ["description"])) throw new WorkflowInvalide(`${x.nom} : workflow invalide`);
     if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"], ["parLeTitulaire"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
-    return { nom: x.nom, specialistes: specs as string[], workflow: w };
+    return { nom: x.nom, specialistes: specs as string[], metiers: x.metiers, sauf: x.sauf, workflow: w };
   });
 }
 
@@ -1226,6 +1243,7 @@ export function charger(fichiers: Record<string, unknown>, partages: unknown = [
     }
   for (const x of entreesPartagees(partages)) {
     for (const s of x.specialistes) if (!specialiste(definition(), s)) throw new WorkflowInvalide(`${s} : spécialiste inconnu`);
+    verifierMetiers(x.nom, x.metiers, x.sauf);
     const [premier, ...autres] = x.specialistes;
     // Le modèle des copies, cloné une fois : une entrée importée modifiée plus tard ne change aucune copie à faire.
     const modele = structuredClone(x.workflow);

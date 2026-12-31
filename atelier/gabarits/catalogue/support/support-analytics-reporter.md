@@ -1,7 +1,7 @@
 ---
 titre: Analytics Reporter
 description: Expert data analyst transforming raw data into actionable business insights. Creates dashboards, performs statistical analysis, tracks KPIs, and provides strategic decision support through data visualization and reporting.
-metier: general
+metiers: [marketing]
 categorie: support
 ton: professional, clear and precise, formal address
 garde_fous: []

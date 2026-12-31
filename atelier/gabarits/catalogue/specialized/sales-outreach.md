@@ -1,7 +1,7 @@
 ---
 titre: Sales Outreach
 description: Consultative B2B sales outreach specialist for cold prospecting, lead follow-up, objection handling, proposal writing, and pipeline management, combining data-driven targeting with genuine relationship-building to open doors and close deals
-metier: general
+metiers: [vente]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
-import { AvisHorsLigne, Panne } from "@/components/clone/etats";
+import { Panne } from "@/components/clone/etats";
 import { EnTeteConversation } from "@/components/clone/fil";
 import { gardeClone } from "@/lib/clone-garde";
 import { ADRESSE_PLACE, avisDe, placeDuTitulaire, termineDe } from "@/lib/clone-paiement";
-import { etatDuClone, paiementDuClone, profilDuClone } from "@/lib/clone-profil";
+import { etatDuClone, paiementDuClone, pauseDuClone, profilDuClone } from "@/lib/clone-profil";
 import { ID_OUTIL } from "@/lib/clone-outils";
 import { TC } from "@/lib/textes-clone";
-import { AvisArgent } from "./avis-argent";
+import { Bandeau } from "./bandeau";
 import { Conversation } from "./conversation";
 
 // L'espace du clone : la conversation avec le clone (lot C1.5b), sous la pastille du clone (toile, Main). L'onboarding passe
@@ -16,13 +16,13 @@ import { Conversation } from "./conversation";
 // autres écrans restent ouverts (Q18 : jamais imposé). L'accueil conversationnel n'est plus (Q12).
 // ?outils= et ?service= : le retour de la connexion d'une application, partie de sa carte dans la conversation. L'avis de
 // l'argent (lot 3 de l'audit, 3.5) en tête : le clone qui attend n'a plus de saisie.
-// Un seul bandeau, après l'en-tête (toile, Main ; Julien, issue #457) : l'argent, sinon « Hors ligne ». « Arrêté par MEGGA »
-// et « Incident de sécurité », qui passent avant dans la toile, n'ont pas encore de lecture dans la console.
+// Un seul bandeau, après l'en-tête (toile, Main ; Julien, issue #457) : arrêté par MEGGA, l'argent, la pause, « Hors ligne »
+// (bandeau.tsx). « Incident de sécurité », qui passe avant dans la toile, n'a pas encore de lecture dans la console.
 export default async function EspaceClone({ searchParams }: PageProps<"/clone">) {
   const e = await gardeClone();
   const { outils, service } = await searchParams;
   // La porte injoignable : un souci, jamais une conversation qui ne répondrait pas.
-  const [etat, paiement, profil] = await Promise.all([etatDuClone(e.lien.titulaire), paiementDuClone(e.lien.titulaire), profilDuClone(e.lien.titulaire)]);
+  const [etat, paiement, profil, pause] = await Promise.all([etatDuClone(e.lien.titulaire), paiementDuClone(e.lien.titulaire), profilDuClone(e.lien.titulaire), pauseDuClone(e.lien.titulaire)]);
   // L'onboarding pas fini, puis « Votre essai » (lot O6) ; la porte muette n'impose rien.
   const place = placeDuTitulaire(termineDe(etat), paiement);
   if (place && place !== "logiciel") redirect(ADRESSE_PLACE[place]);
@@ -32,7 +32,7 @@ export default async function EspaceClone({ searchParams }: PageProps<"/clone">)
   return (
     <>
       <EnTeteConversation />
-      {etat && avis && paiement ? <AvisArgent key={`${avis.genre}-${paiement.etat}`} avis={avis} paiement={paiement} nom={profil.nom} /> : <AvisHorsLigne />}
+      <Bandeau avis={etat ? avis : null} paiement={paiement} nom={profil.nom} pause={pause} />
       {!etat ? <Panne texte={TC.conversationIndisponible} /> : <Conversation retour={retourOutils} service={serviceRetour} cloneAttend={!!avis?.attend} />}
     </>
   );

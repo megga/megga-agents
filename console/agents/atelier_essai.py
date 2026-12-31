@@ -67,7 +67,8 @@ FORFAITS = {"devise": "USD", "multiplicateur": 3, "forfaits": [
     {"id": "essentiel", "nom": "Essentiel", "prix_mensuel": 290, "conversations": 200, "remise_annuelle": 20,
      "recharge": {"conversations": 100, "prix": 120}},
     {"id": "pro", "nom": "Pro", "prix_mensuel": 790, "conversations": 600, "remise_annuelle": 20,
-     "recharge": {"conversations": 250, "prix": 290}}]}
+     "recharge": {"conversations": 250, "prix": 290}}],
+    "proposes": ["essentiel", "pro"]}
 ABONNEMENTS = {
     "boulangerie-essai": {"forfait": "essentiel", "statut": "actif", "seuil_recharge": 60},
     "garage-essai": {"forfait": "pro", "statut": "retard"},
@@ -307,11 +308,11 @@ class PorteEssai:
             self.disque.garder()
             return {"id": corps["id"], "logiciel": corps["logiciel"], "par_minute": corps["par_minute"]}
         if methode == "DELETE":
-            for c in liste:
-                if c["id"] == chemin[1:] and c["retiree"] is None:
-                    c["retiree"] = time.time()
+            en_service = [c for c in liste if c["id"] == chemin[1:] and c["retiree"] is None]
+            for c in en_service:
+                c["retiree"] = time.time()
             self.disque.garder()
-            return {"id": chemin[1:], "retiree": True}
+            return {"id": chemin[1:], "retiree": bool(en_service)}
         return {"cles": [dict(c) for c in liste]}
 
 

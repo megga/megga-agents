@@ -2,6 +2,8 @@
   {
     "nom": "repondre-ticket",
     "specialistes": ["customer-service", "support-support-responder", "customer-success-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager"],
+    "metiers": ["support"],
+    "sauf": [],
     "workflow": {
       "description": "Répondre à un ticket du service client : lire ses échanges dans l'outil de support branché, rédiger la réponse, la proposer sur le ticket.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -28,6 +30,8 @@
   {
     "nom": "synthese-demandes",
     "specialistes": ["customer-success-manager", "product-feedback-synthesizer", "customer-service", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager", "support-support-responder"],
+    "metiers": ["support", "projet"],
+    "sauf": [],
     "workflow": {
       "description": "La synthèse des demandes : lire les tickets des sept derniers jours dans l'outil de support branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -54,6 +58,8 @@
   {
     "nom": "relancer-ticket",
     "specialistes": ["customer-service", "support-support-responder", "customer-success-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager"],
+    "metiers": ["support"],
+    "sauf": [],
     "workflow": {
       "description": "Relancer un client sur un ticket du service client : lire ses échanges dans l'outil de support branché, rédiger la relance, la proposer sur le ticket.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -86,6 +92,8 @@
   {
     "nom": "retours-vers-backlog",
     "specialistes": ["engineering-it-service-manager"],
+    "metiers": ["support"],
+    "sauf": [],
     "workflow": {
       "description": "Les retours vers le backlog : lire les demandes des sept derniers jours dans l'outil de support branché, en tirer les thèmes qui reviennent, proposer une tâche par thème dans l'outil de gestion de projet branché, dans l'équipe donnée.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -169,6 +177,8 @@
   {
     "nom": "tickets-en-attente",
     "specialistes": ["customer-service", "support-support-responder", "customer-success-manager", "engineering-it-service-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns"],
+    "metiers": ["support"],
+    "sauf": [],
     "workflow": {
       "description": "Les tickets en attente : lire les tickets qui attendent l'équipe dans l'outil de support branché, les lister au titulaire par e-mail, rien s'il n'y en a aucun.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -202,6 +212,8 @@
   {
     "nom": "noter-ticket",
     "specialistes": ["support-support-responder", "customer-service", "engineering-it-service-manager", "customer-success-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns"],
+    "metiers": ["support"],
+    "sauf": [],
     "workflow": {
       "description": "Noter un ticket : lire ses échanges dans l'outil de support branché, mettre en forme les points donnés en une note interne, la proposer sur le ticket.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -236,6 +248,8 @@
   {
     "nom": "ticket-depuis-mail",
     "specialistes": ["customer-service", "support-support-responder", "engineering-it-service-manager", "customer-success-manager", "hospitality-guest-services", "retail-customer-returns"],
+    "metiers": ["support"],
+    "sauf": ["healthcare-customer-service"],
     "workflow": {
       "description": "Un ticket depuis un e-mail : lire l'e-mail reçu, en tirer le titre et la demande, proposer le ticket dans l'outil de support branché.",
       "metadata": { "version": 1, "source": "MEGGA" },

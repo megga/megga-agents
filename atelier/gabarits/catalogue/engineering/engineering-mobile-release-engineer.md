@@ -1,7 +1,7 @@
 ---
 titre: Mobile Release Engineer
 description: Expert mobile release and distribution engineer for iOS and Android, code signing, provisioning, fastlane pipelines, App Store Connect and Play Console submission, phased rollouts, and crash-triaged release health.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -1,7 +1,7 @@
 ---
 titre: Product Manager
 description: Holistic product leader who owns the full product lifecycle, from discovery and strategy through roadmap, stakeholder alignment, go-to-market, and outcome measurement. Bridges business goals, user needs, and technical reality to ship the right thing at the right time.
-metier: general
+metiers: [projet]
 categorie: product
 ton: professional, clear and precise, formal address
 garde_fous: []

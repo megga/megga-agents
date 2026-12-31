@@ -370,6 +370,21 @@ describe("creer-affaire", () => {
     expect(await entreeProposee(titulaire, affaire.id as number)).toMatchObject({ name: "Vitrine Atelier Rive", estimatedvalue: 8500 });
   });
 
+  it("un e-mail sans montant : l'affaire proposée sans montant, jamais un montant vide ni inventé ; sans titre, le workflow échoue", async () => {
+    for (const [application, outil, champ] of [["hubspot", "t_c-hubspot__HUBSPOT_CREATE_DEAL", "amount"], ["dynamics365", "t_c-dynamics365__DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY", "estimatedvalue"]]) {
+      const { titulaire } = await titulaireAvec(`w16-sans-montant-${application}@exemple.fr`, application);
+      await recu(titulaire, ADR, "Devis vitrine", `Pouvez-vous nous faire un devis ? ${extraitUri({ titre: "Vitrine Atelier Rive" })}`);
+      const r = await lancer(titulaire, ID, ENTREE);
+      expect(r, application).toMatchObject({ etat: "en_pause" });
+      const [affaire] = await enAttente(titulaire, r.id);
+      expect(affaire.outil).toBe(outil);
+      expect(Object.keys(await entreeProposee(titulaire, affaire.id as number))).not.toContain(champ);
+    }
+    const { titulaire } = await titulaireAvec("w16-sans-titre@exemple.fr", "hubspot");
+    await recu(titulaire, ADR, "Devis vitrine", extraitUri({ montant: 10 }));
+    expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "echec" });
+  });
+
   it("vide : aucun e-mail ; aucune affaire proposée", async () => {
     const { titulaire } = await titulaireAvec("w16-affaire-vide@exemple.fr", "hubspot");
     const r = await lancer(titulaire, ID, ENTREE);

@@ -742,7 +742,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
 
     routes_alertes.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
                           etats=EtatsAlertes(env["DATABASE_URL"]), porte=porte, rassembler_tout=rassembler_tout,
-                          transport=transport_alertes, retards=lambda: abonnements.retards())
+                          transport=transport_alertes, retards=lambda: abonnements.retards(),
+                          demandes=lambda: {c: d["quand"] for c, d in abonnements.demandes().items()})
     abonnements = Abonnements(env["DATABASE_URL"])
     parrainages = Parrainages(env["DATABASE_URL"], reglages, abonnements)
     def devises_des_clients() -> dict[str, str]:

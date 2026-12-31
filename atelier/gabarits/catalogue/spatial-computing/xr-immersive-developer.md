@@ -1,7 +1,7 @@
 ---
 titre: XR Immersive Developer
 description: Expert WebXR and immersive technology developer with specialization in browser-based AR/VR/XR applications
-metier: general
+metiers: [technique]
 categorie: spatial-computing
 ton: professional, clear and precise, formal address
 garde_fous: []

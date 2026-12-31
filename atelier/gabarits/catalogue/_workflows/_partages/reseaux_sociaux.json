@@ -2,6 +2,27 @@
   {
     "nom": "rediger-post",
     "specialistes": ["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"],
+    "metiers": ["marketing"],
+    "sauf": [
+      "marketing-multi-platform-publisher",
+      "marketing-bilibili-content-strategist",
+      "marketing-carousel-growth-engine",
+      "marketing-china-market-localization-strategist",
+      "marketing-douyin-strategist",
+      "marketing-instagram-curator",
+      "marketing-kuaishou-strategist",
+      "marketing-livestream-commerce-coach",
+      "marketing-podcast-strategist",
+      "marketing-short-video-editing-coach",
+      "marketing-tiktok-strategist",
+      "marketing-twitter-engager",
+      "marketing-video-optimization-specialist",
+      "marketing-wechat-official-account",
+      "marketing-weibo-strategist",
+      "marketing-x-twitter-intelligence-analyst",
+      "marketing-xiaohongshu-specialist",
+      "marketing-zhihu-strategist"
+    ],
     "workflow": {
       "description": "Rédiger un post sur le sujet donné, avec les éléments, le ton et la langue donnés, et proposer sa publication sur le réseau social branché, au nom du compte connecté.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -43,6 +64,23 @@
       "marketing-carousel-growth-engine",
       "marketing-growth-hacker",
       "marketing-global-podcast-strategist"
+    ],
+    "metiers": ["marketing"],
+    "sauf": [
+      "marketing-bilibili-content-strategist",
+      "marketing-douyin-strategist",
+      "marketing-kuaishou-strategist",
+      "marketing-linkedin-content-creator",
+      "marketing-livestream-commerce-coach",
+      "marketing-multi-platform-publisher",
+      "marketing-podcast-strategist",
+      "marketing-reddit-community-builder",
+      "marketing-twitter-engager",
+      "marketing-wechat-official-account",
+      "marketing-weibo-strategist",
+      "marketing-x-twitter-intelligence-analyst",
+      "marketing-xiaohongshu-specialist",
+      "marketing-zhihu-strategist"
     ],
     "workflow": {
       "description": "Les résultats des publications : lire les statistiques du compte du jour − 30 au jour − 3 sur le réseau social branché, en totaux de la période, les résumer, envoyer le résumé au titulaire par e-mail.",

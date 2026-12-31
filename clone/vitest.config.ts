@@ -24,6 +24,11 @@ const CHARGE = process.env.CHARGE === "1";
 // Les essais du paiement (lot 3 de l'audit, test/paiement/) : la porte en paiement ouvert, face à un faux Stripe
 // (test/faux-stripe.js). Ils tournent à part (`PAIEMENT_ESSAI=1 vitest run`), le reste garde le paiement coupé d'avant.
 const PAIEMENT = process.env.PAIEMENT_ESSAI === "1";
+// Les simulations (simulations/, à la main, hors de la CI) : la passerelle et le relais sortent par l'aiguillage, qui donne les
+// modèles à DeepSeek et tient des boîtes inventées (simulations/README.md). Sans SIMULATION, rien n'en est chargé.
+const SIMULATION = process.env.SIMULATION === "1";
+const DEHORS = SIMULATION ? "aiguillage" : "faux-modeles";
+const SIMULES = SIMULATION ? await import("./simulations/modele.ts") : undefined;
 // Les Workers d'applications à clé, un par famille de FAMILLES (commun/familles-applications.ts), construits d'avance par
 // wrangler dans .essai/applications-<famille>/ (`npm run construire-applications`). Les essais les joignent aussi en direct
 // (leurs avis de licence), sous APPLICATIONS_ESSAI pour la famille « a » et APPLICATIONS_ESSAI_<FAMILLE> pour les autres.
@@ -44,7 +49,7 @@ export default defineConfig(async () => ({
           APPLICATIONS_FERMEES: "",
           // Rien en essai : applications-en-essai.test.ts la pose lui-même.
           APPLICATIONS_EN_ESSAI: "",
-          PLACES_GRATUITES: CHARGE ? "10000000" : "50",
+          PLACES_GRATUITES: CHARGE || SIMULATION ? "10000000" : "50",
           CLE_SESSION: "cle-de-session-essai",
           // Le plancher exige une preuve d'identité récente au « oui » d'un engagement (l'inscription d'essai en vaut une).
           PLANCHER_PREUVE: "1",
@@ -73,6 +78,7 @@ export default defineConfig(async () => ({
         serviceBindings: {
           FAUX: "faux-modeles",
           GARDE: "garde-sortie",
+          ...(SIMULES ? { SIMULATION: "aiguillage" } : {}),
           COURRIEL: { name: "faux-modeles", entrypoint: "FauxCourriel" },
           // Pour les essais seulement : les Workers d'applications à clé, joints en direct (liaisonEssai).
           ...versFamilles(liaisonEssai),
@@ -131,7 +137,7 @@ export default defineConfig(async () => ({
               PLAFOND_JOUR_MAISON: "20",
             },
             durableObjects: { TRESORERIE: "Tresorerie" },
-            outboundService: "faux-modeles",
+            outboundService: DEHORS,
           },
           {
             // Le relais des connecteurs (lot C2.2), construit d'avance dans .essai/ ; Google est le faux fournisseur.
@@ -161,7 +167,7 @@ export default defineConfig(async () => ({
             },
             // Les applications à clé (sous-lot 26.4) : le Worker de chaque famille, joint par le relais seul (APPLICATIONS_<FAMILLE>).
             serviceBindings: versFamilles(liaisonApplications),
-            outboundService: "faux-modeles",
+            outboundService: DEHORS,
           },
           // Le Worker d'applications à clé de chaque famille (wrangler nomme le fichier construit d'après familles/<famille>.ts).
           // Les éditeurs de la famille « a » (Stripe, Notion et les autres) et les serveurs des titulaires d'essai de la famille
@@ -183,6 +189,12 @@ export default defineConfig(async () => ({
           },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie", OUTILS_EPINGLES } },
+          ...(SIMULES
+            ? [{
+                name: "aiguillage", modules: true, scriptPath: "./simulations/aiguillage.js", ...COMPAT,
+                serviceBindings: { FAUX: "faux-modeles", MODELE: SIMULES.modele, DIRECT: SIMULES.direct, RELEVE: SIMULES.relever },
+              }]
+            : []),
           { name: "faux-stripe", modules: true, scriptPath: "./test/faux-stripe.js", ...COMPAT },
           { name: "faux-dictee", modules: true, scriptPath: "./test/faux-dictee.js", ...COMPAT },
         ],
@@ -201,8 +213,8 @@ export default defineConfig(async () => ({
     // d'ici appellent le réseau.
     testTimeout: 15_000,
     hookTimeout: 15_000,
-    include: CHARGE ? ["charge/**/*.test.ts"] : PAIEMENT ? ["test/paiement/**/*.test.ts"] : ["test/**/*.test.ts"],
+    include: SIMULATION ? ["simulations/**/*.sim.ts"] : CHARGE ? ["charge/**/*.test.ts"] : PAIEMENT ? ["test/paiement/**/*.test.ts"] : ["test/**/*.test.ts"],
     exclude: [...configDefaults.exclude, ...(PAIEMENT || CHARGE ? [] : ["test/paiement/**"])],
-    ...(CHARGE ? { testTimeout: 0, hookTimeout: 0 } : {}),
+    ...(CHARGE || SIMULATION ? { testTimeout: 0, hookTimeout: 0 } : {}),
   },
 }));

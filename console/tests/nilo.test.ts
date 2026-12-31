@@ -7,7 +7,7 @@ import { cadrer, type Cote, detourne, gesteDe, type NomGeste, type NomScene, sce
 // et ne demandent à chaque bras que ce qui est dessiné pour lui. Une mascotte de plus dans FICHES passe par les mêmes essais ;
 // il ne lui manque qu'une ligne dans BRAS_DE.
 
-const SCENES: NomScene[] = ["compte", "accords", "code", "securite", "secret", "metier", "outils", "clone", "avatar", "limites", "portrait", "construction", "essai"];
+const SCENES: NomScene[] = ["compte", "accords", "code", "securite", "secret", "presentation", "metier", "outils", "clone", "avatar", "limites", "portrait", "construction", "essai"];
 /** Avant le choix du clone, seul Nilo est là : l'inscription et la sécurité. */
 const AVANT: NomScene[] = ["compte", "accords", "code", "securite", "secret"];
 /** Après le choix du clone : elle y joue à sa façon. */

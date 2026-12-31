@@ -18,7 +18,7 @@ import { etatDuPont, interrupteurDe } from "@/lib/clone-entreprise";
 import { courrielDe, type gardeClone } from "@/lib/clone-garde";
 import { ID_OUTIL, serveur, type ServeurOutils } from "@/lib/clone-outils";
 import { sansForfait } from "@/lib/clone-paiement";
-import { borne, paiementDuClone } from "@/lib/clone-profil";
+import { borne, paiementDuClone, pauseDuClone } from "@/lib/clone-profil";
 import { identifiantSupportDe } from "@/lib/clone-support";
 import { utilisationDe } from "@/lib/clone-utilisation";
 import { contactSecurite } from "@/lib/courriel";
@@ -182,8 +182,8 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
     case "aide":
       return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} /> };
     default: {
-      const [courriel, questions] = await Promise.all([courrielDe(db, e.utilisateur), questionsEntreprise(db)]);
-      return { contenu: <ReglagesGeneral prenom={e.prenom} courriel={courriel} questions={questions} /> };
+      const [courriel, pause, questions] = await Promise.all([courrielDe(db, e.utilisateur), pauseDuClone(e.lien.titulaire), questionsEntreprise(db)]);
+      return { contenu: <ReglagesGeneral prenom={e.prenom} courriel={courriel} pause={pause} questions={questions} /> };
     }
   }
 }

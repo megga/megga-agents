@@ -59,6 +59,8 @@ async function decider(jeton: string, titulaire: string, item: number, decision:
 
 /** Un graphe d'essai : celui livré, avec d'autres étapes ou d'autres champs. */
 const base = () => structuredClone(WORKFLOWS.get(ID)!) as unknown as Json;
+/** Le même, comme son fichier l'écrit : ses métiers à côté du graphe. */
+const livre = () => ({ ...base(), metiers: ["comptabilite_finance"], sauf: [] });
 const avec = (changer: (g: Json) => void) => () => {
   const g = base();
   changer(g);
@@ -123,7 +125,7 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
     ).toThrow(/30 étapes/);
     expect(avec((g) => g.graph.push({ type: "tool", id: "envoi", toolId: "clone_voir_agenda" }))).toThrow(/repris/);
     expect(avec((g) => (g.graph[7].steps[0].id = "si-envoyee"))).toThrow(/repris/);
-    expect(() => charger({ "finance-bookkeeper-controller": [base(), base()] })).toThrow(/identifiant repris/);
+    expect(() => charger({ "finance-bookkeeper-controller": [livre(), livre()] })).toThrow(/identifiant repris/);
   });
 
   it("un fichier rangé chez un autre spécialiste, ou pour un spécialiste inconnu, est refusé", () => {

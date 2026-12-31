@@ -6,7 +6,7 @@ import { POST as route } from "@/app/api/clone/mot-de-passe-oublie/route";
 import { TA } from "@/lib/admin/textes";
 import { optionsAuth } from "@/lib/auth";
 import { oublierSessions } from "@/lib/clone";
-import { cleDeCode, demandePermise, nouveauCode } from "@/lib/clone-code";
+import { cleDeCode, demandePermise, nouveauCode, sujetDeDemande } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai, membre } from "./admin/aides";
@@ -130,12 +130,61 @@ describe("demander un code", () => {
     expect(etat.courriels).toHaveLength(1);
   });
 
+  it("un inconnu qui se trompe dix fois ne ferme pas le compte : le code suivant a douze chiffres, et lui seul passe", async () => {
+    await inscrire();
+    // L'inconnu : deux codes demandés pour l'adresse de la victime, cinq codes faux pour chacun.
+    for (let n = 0; n < 2; n++) {
+      expect((await demander()).status).toBe(204);
+      await codeRecu();
+      for (let i = 0; i < 5; i++) expect((await changer("000000")).status).toBe(400);
+    }
+    // La victime demande son code : douze chiffres. Six chiffres devinés ne valent plus rien ; le sien change le mot de passe.
+    expect((await demander()).status).toBe(204);
+    await codeRecu();
+    const long = etat.courriels.filter((c) => c.a === COURRIEL && c.sujet === sujetDe("c-oubli")).at(-1)!.texte.match(/\d{12}/)?.[0];
+    expect(long).toBeDefined();
+    for (let i = 0; i < 8; i++) expect((await changer(String(100000 + i))).status).toBe(400);
+    expect((await changer(long!)).status).toBe(204);
+    expect((await seConnecter(NOUVEAU)).status).toBe(200);
+  });
+
+  it("le budget de l'oubli est le sien : cinq demandes pour une adresse ne prennent rien aux codes de son compte connecté", async () => {
+    const { id } = await inscrire();
+    for (let i = 0; i < 5; i++) expect((await demander()).status).toBe(204);
+    expect((await demander()).status).toBe(429);
+    const maintenant = new Date();
+    expect(await demandePermise(etat.db, "198.51.100.7", sujetDeDemande("oubli", COURRIEL), "ailleurs@exemple.fr", process.env, maintenant)).toBe(false);
+    expect(await demandePermise(etat.db, "198.51.100.8", sujetDeDemande("preuve", id), null, process.env, maintenant)).toBe(true);
+  });
+
+  it("vingt vérifications par heure et par adresse IP, même avec le bon code ensuite", async () => {
+    await inscrire();
+    expect((await demander()).status).toBe(204);
+    const code = await codeRecu();
+    const depuis = (corps: Record<string, unknown>) =>
+      route(new Request("http://localhost/api/clone/mot-de-passe-oublie", { method: "POST", headers: { origin: "http://localhost", "content-type": "application/json", "x-forwarded-for": "198.51.100.77" }, body: JSON.stringify(corps) }));
+    // Vingt codes faux pour un compte qui n'existe pas, depuis la même adresse IP : chacun est jugé ; le suivant ne l'est plus.
+    for (let i = 0; i < 20; i++) expect((await depuis({ geste: "changer", courriel: "personne@exemple.fr", code: "000000", nouveau: NOUVEAU })).status).toBe(400);
+    expect((await depuis({ geste: "changer", courriel: COURRIEL, code, nouveau: NOUVEAU })).status).toBe(429);
+    // D'une autre adresse IP, le code de la victime vaut toujours : rien ne lui a été pris.
+    expect((await changer(code)).status).toBe(204);
+  });
+
+  it("un corps de plus de 64 Kio n'est pas lu en entier : refusé comme un corps illisible, aucun e-mail", async () => {
+    const r = await geste({ geste: "demander", courriel: COURRIEL, bourrage: "x".repeat(70_000) });
+    expect(r.status).toBe(400);
+    expect(etat.courriels).toHaveLength(0);
+  });
+
   it("5 demandes par heure et par courriel, inscrit ou non ; un courriel mal formé, une autre origine : refusé", async () => {
     for (let i = 0; i < 5; i++) expect((await demander("personne@exemple.fr")).status).toBe(204);
     expect(await (await demander("personne@exemple.fr")).json()).toEqual({ erreur: TC.erreurTropDeDemandes });
     // Comptées à part : la même adresse reçoit encore son code de connexion ou de preuve, et celui de l'inscription.
-    expect(await demandePermise(etat.db, "192.0.2.1", "personne@exemple.fr")).toBe(true);
-    expect(await demandePermise(etat.db, "192.0.2.2", "personne@exemple.fr", "inscription")).toBe(true);
+    // Le code de l'inscription part à la même adresse : il partage avec l'oubli le seul budget du destinataire, dix par heure.
+    expect(await demandePermise(etat.db, "192.0.2.1", sujetDeDemande("preuve", "compte-de-personne"), null)).toBe(true);
+    for (let i = 0; i < 5; i++) expect(await demandePermise(etat.db, `192.0.2.${10 + i}`, sujetDeDemande("inscription", "personne@exemple.fr"), "personne@exemple.fr"), `inscription ${i}`).toBe(true);
+    expect(await demandePermise(etat.db, "192.0.2.20", sujetDeDemande("connexion", "autre-compte"), "personne@exemple.fr")).toBe(false);
+    expect(await demandePermise(etat.db, "192.0.2.21", sujetDeDemande("preuve", "compte-de-personne"), null)).toBe(true);
     expect((await demander("pas-un-courriel")).status).toBe(400);
     expect((await geste({ geste: "demander", courriel: COURRIEL }, "https://pirate.test")).status).toBe(403);
     expect((await geste({ geste: "inconnu", courriel: COURRIEL })).status).toBe(400);
