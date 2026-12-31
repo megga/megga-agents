@@ -450,6 +450,109 @@ def test_la_phrase_et_le_journal_une_fois_par_jour_reveils_compris(etats, plafon
     assert len(agent.appels) == (plafond == "personne")
 
 
+@pytest.mark.parametrize("relance", [False, True], ids=["éveillé", "relancé"])
+def test_un_avis_en_echec_se_reprend_au_message_suivant(etats, relance):
+    """Le premier envoi de la phrase et la première ligne du journal échouent, les suivants passent."""
+    lignes, rates = [], ["journal", "envoi"]
+
+    class Refuse(Exp):
+        async def texte(self, vers, texte, apercu=False):
+            if "envoi" in rates:
+                rates.remove("envoi")
+                raise RuntimeError("envoi refusé")
+            return await super().texte(vers, texte)
+
+    def noter(genre, quantite=1, detail="", quand=None):
+        if genre == "plafond" and "journal" in rates:
+            rates.remove("journal")
+            raise OSError("base muette")
+        lignes.append((genre, detail))
+
+    c, exp = None, Refuse()
+    for i in range(4):
+        if c is None or relance:
+            c = Conversations(conf(), Agent(), exp, contacts=Contacts(time.time()), etats=etats, journal=SimpleNamespace(noter=noter), attente=0.01)
+            c.plafond.par_personne = 0
+            c.plafond.charger()
+        asyncio.run(tourner(c, entrant("x", f"w{i}")))
+        gardes = (etats.lire(MOI, "tours_jour"), etats.lire("", "plafond:client"))
+        assert (gardes == (None, None)) == (i == 0)
+    assert rates == [] and [e[2] for e in exp.journal] == [TROP_JOUR] and lignes.count(("plafond", "personne")) == 1
+
+
+def test_un_envoi_coupe_ne_laisse_pas_d_avis(etats):
+    """Le conteneur s'arrête pendant l'envoi : la base ne dit pas la phrase envoyée, et le réveil l'envoie."""
+    exp = Exp()
+
+    def conversations(expediteur):
+        c = Conversations(conf(), Agent(), expediteur, contacts=Contacts(time.time()), etats=etats, attente=0.01)
+        c.plafond.par_personne = 0
+        c.plafond.charger()
+        return c
+
+    async def coupe():
+        en_route = asyncio.Event()
+
+        class Lent(Exp):
+            async def texte(self, vers, texte, apercu=False):
+                en_route.set()
+                await asyncio.Event().wait()
+
+        c = conversations(Lent())
+        c.recevoir(entrant("x", "w1"))
+        await en_route.wait()
+        while len(c.taches) > 1:  # tout ce qui s'écrit à côté de l'envoi est écrit
+            await asyncio.sleep(0.01)
+        assert etats.lire(MOI, "tours_jour") is None and etats.lire("", "plafond:client")["avis"] == ["personne"]
+
+    asyncio.run(asyncio.wait_for(coupe(), 20))
+    asyncio.run(tourner(conversations(exp), entrant("x", "w1")))
+    assert [e[2] for e in exp.journal] == [TROP_JOUR]
+
+
+@pytest.mark.parametrize("relance", [False, True], ids=["éveillé", "relancé"])
+def test_chaque_phrase_une_fois_par_jour(etats, relance):
+    c, exp = None, Exp()
+    for i, etat in enumerate(("suspendu", "repris", "suspendu", "plafond", "suspendu", "plafond")):
+        if c is None or relance:
+            c = Conversations(conf(), Agent(), exp, contacts=Contacts(time.time()), etats=etats, attente=0.01)
+            c.plafond.charger()
+        c.plafond.suspendu, c.plafond.par_personne = etat == "suspendu", 1 if etat == "plafond" else 9
+        asyncio.run(tourner(c, entrant("x", f"w{i}")))
+    assert [e[2] for e in exp.journal] == [SUSPENDU, "Bien reçu.", TROP_JOUR]
+
+
+def donne(p, avis):
+    """L'avis réservé part et réussit ; faux s'il n'y en avait pas à donner."""
+    if avis is not None:
+        p.clore(avis, True)
+    return avis is not None
+
+
+@pytest.mark.parametrize("personne", [MOI, ""], ids=["phrase", "journal"])
+def test_un_avis_ne_vaut_qu_une_fois_donne(etats, personne):
+    """Pendant qu'un avis part, personne d'autre ne le donne ; en échec, il est de nouveau à donner. Fini après minuit, il
+    reste au jour où il a été donné."""
+    minuit, ligne = 1_800_057_600.0, "tours_jour" if personne else "plafond:client"
+    p = Plafond(etats=etats)
+
+    def demander():
+        return p.prevenir(personne, "plafond") if personne else p.signaler("client")
+
+    p.charger(minuit - 1)
+    avis = demander()
+    assert avis is not None and demander() is None
+    p.clore(avis, False)
+    p.ecrire()
+    assert etats.lire(personne, ligne) is None
+    avis = demander()
+    assert avis is not None and p.libre(AUTRE, "visiteur", minuit) is None  # minuit passe pendant l'envoi
+    p.clore(avis, True)
+    p.ecrire()
+    assert etats.lire(personne, ligne) == {"jour": "2027-01-15", "n": 0, "avis": ["plafond" if personne else "client"]}
+    assert donne(p, demander()) and demander() is None  # celui du lendemain
+
+
 def test_un_avis_suit_les_comptes_et_repart_le_lendemain(etats):
     minuit = 1_800_057_600.0
 
@@ -459,17 +562,18 @@ def test_un_avis_suit_les_comptes_et_repart_le_lendemain(etats):
         return p
 
     p = relance(minuit - 2)
-    assert p.prevenir(MOI) and p.signaler("personne")
+    assert donne(p, p.prevenir(MOI, "plafond")) and donne(p, p.signaler("personne"))
     p.ecrire()
     un_tour(p, MOI, maintenant=minuit - 1)
     p = relance(minuit - 1)
-    assert p._personnes == {MOI: 1} and not p.prevenir(MOI) and not p.signaler("personne") and p.signaler("client")
+    assert p._personnes == {MOI: 1} and p.prevenir(MOI, "plafond") is p.signaler("personne") is None
+    assert donne(p, p.prevenir(MOI, "enveloppe")) and donne(p, p.signaler("client"))
     p.ecrire()
     p = relance(minuit - 1)
-    assert not p.prevenir(MOI) and not p.signaler("personne") and not p.signaler("client")
+    assert p.prevenir(MOI, "plafond") is p.prevenir(MOI, "enveloppe") is p.signaler("personne") is p.signaler("client") is None
     un_tour(p, MOI, maintenant=minuit)
     for lendemain in (p, relance(minuit)):  # l'agent en marche, ou relancé
-        assert lendemain.prevenir(MOI) and lendemain.signaler("personne")
+        assert lendemain.prevenir(MOI, "plafond") and lendemain.signaler("personne")
 
 
 def test_la_phrase_n_attend_pas_la_base(etats, monkeypatch):
@@ -496,7 +600,7 @@ def test_la_phrase_n_attend_pas_la_base(etats, monkeypatch):
     c.plafond.ecrire()
     p = Plafond(etats=etats)
     p.charger()
-    assert not p.prevenir(MOI) and not p.signaler("personne")
+    assert p.prevenir(MOI, "plafond") is p.signaler("personne") is None
 
 
 def test_une_ligne_recrite_pendant_la_purge_reste(etats):
@@ -531,7 +635,7 @@ def test_les_comptes_de_la_veille_s_effacent(etats):
     c = Conversations(conf(), Agent(), Exp(), etats=etats)
     c.plafond.charger()
     un_tour(c.plafond, MOI, cle={"id": "0123456789ab"})
-    assert c.plafond.prevenir(AUTRE)  # prévenue sans un tour
+    assert donne(c.plafond, c.plafond.prevenir(AUTRE, "plafond"))  # prévenue sans un tour
     c.plafond.ecrire()
     asyncio.run(c.envoyer_rappels_echus(time.time()))
     assert {personne for personne, _, _ in etats.par_prefixe("tours_jour")} == {MOI, AUTRE}
@@ -561,7 +665,38 @@ def test_la_purge_suit_le_jour_compte(etats, monkeypatch):
     p.garder(AUTRE, "visiteur", maintenant=minuit - 1)
     assert etats.lire(AUTRE, "tours_jour")["jour"] == "2027-01-15"
     p.purger(minuit)
-    assert etats.lire(AUTRE, "tours_jour") is None and p._personnes == {MOI: 1}
+    assert etats.lire(AUTRE, "tours_jour") is None and p._personnes == {MOI: 1} and p._perimes == set()
+
+
+@pytest.mark.parametrize("compte, purge", [(-1, -1), (0, -1), (-1, 0)], ids=["même jour", "mémoire du lendemain", "mémoire de la veille"])
+def test_la_purge_rejoue_la_lecture_que_le_demarrage_a_ratee(etats, monkeypatch, compte, purge):
+    """Une fois, sans jamais revenir à un jour passé : le tour compté depuis le démarrage reste, à côté des comptes de la base."""
+    minuit, lectures, origine = 1_800_057_600.0, [], etats.par_prefixe
+    etats.ecrire(AUTRE, "tours_jour", {"jour": "2027-01-14", "n": 1})
+    etats.ecrire(MOI, "tours_jour", {"jour": "2027-01-15", "n": 3})
+    p = Plafond(par_personne=3, etats=etats)
+
+    def lire(prefixe):
+        lectures.append(prefixe)
+        if len(lectures) <= 2:
+            raise OSError("base muette")
+        return origine(prefixe)
+
+    monkeypatch.setattr(etats, "par_prefixe", lire)
+    with pytest.raises(OSError):
+        p.charger(minuit - 2)
+    p.compter("+41790000002", "visiteur", minuit + compte)
+    with pytest.raises(OSError):
+        p.purger(minuit + purge)
+    p.purger(minuit + purge)
+    lues = len(lectures)
+    p.purger(minuit + purge)
+    assert len(lectures) == lues  # lue : plus jamais relue
+    veille = compte == purge
+    assert p._jour == ("2027-01-15" if veille else "2027-01-16")
+    assert origine("tours_jour") == ([(MOI, "tours_jour", {"jour": "2027-01-15", "n": 3})] if veille else [])
+    assert p.libre(MOI, "visiteur", minuit - veille) == ("personne" if veille else None)
+    assert p._personnes.get("+41790000002", 0) == (0 if purge > compte else 1)
 
 
 def test_une_plaquette_piegee_est_refusee():

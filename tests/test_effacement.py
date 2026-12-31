@@ -83,18 +83,19 @@ def test_le_compte_du_jour_part_avec_la_personne(nouvelle, genre):
     for personne in (P1, P2):
         p.compter(personne, "visiteur")
         p.garder(personne, "visiteur")
-        assert p.prevenir(personne)
+        p.clore(p.prevenir(personne, "plafond"), True)
     p.ecrire()
     # Les comptes de tous ne sont à personne
     assert effacement.personnes(url) == {P1, P2} and effacement.effacer(url, P1) == {"megga_etats": 1}
     assert etats.lire(P1, "tours_jour") is None and etats.lire(P2, "tours_jour")["n"] == 1 and etats.lire("", "plafond:client")["n"] == 2
     p = Plafond(etats=etats)
     p.charger()
-    assert p.prevenir(P1) and not p.prevenir(P2)  # l'avis donné est parti avec elle
+    assert p.prevenir(P1, "plafond") and p.prevenir(P2, "plafond") is None  # l'avis donné est parti avec elle
 
 
 def test_apres_l_effacement_la_memoire_ne_garde_pas_le_compte(tmp_path, monkeypatch):
-    """La base n'a pas pris le tour de la personne : une fois effacée, elle n'y revient pas avec le tour d'une autre."""
+    """La base n'a pas pris le tour de la personne : une fois effacée, elle n'y revient pas avec le tour d'une autre. Ni son
+    avis ni sa ligne d'un jour passé ne restent non plus en mémoire."""
     app, _, _, url = serveur(tmp_path)
     p, etats = app.state.conversations.plafond, stockage.Etats(url)
 
@@ -106,21 +107,31 @@ def test_apres_l_effacement_la_memoire_ne_garde_pas_le_compte(tmp_path, monkeypa
         m.setattr(p.etats, "ensemble", muette)
         with pytest.raises(OSError):
             p.garder(CLIENT, "visiteur")
+    p.clore(p.prevenir(CLIENT, "plafond"), True)
+    for personne in (CLIENT, P1):
+        etats.ecrire(personne, "tours_jour", {"jour": "2026-01-01", "n": 1})
     with TestClient(app) as t:
+        assert p._perimes == {CLIENT, P1} and p.prevenir(CLIENT, "plafond") is None
         assert "tables" in t.post("/interne/effacer", headers={"x-megga-interne": "interne"}, json={"personne": CLIENT}).json()
         p.compter(P2, "visiteur")
         p.garder(P2, "visiteur")
     assert etats.lire(CLIENT, "tours_jour") is None and etats.lire(P2, "tours_jour")["n"] == 1
-    assert CLIENT not in p._personnes
+    assert CLIENT not in p._personnes and p._perimes == {P1} and p.prevenir(CLIENT, "plafond") is not None
 
 
 def test_les_passages_d_apres_oublient_aussi_les_comptes(tmp_path, monkeypatch):
     """Le tour d'une autre personne emporte dans la base celui de la personne effacée, et finit après l'effacement : le passage
     suivant ôte son compte de la mémoire."""
-    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", (1.0,))
+    monkeypatch.setattr(module_app, "EFFACEMENT_REPASSE_S", (0.0,))
     app, _, _, url = serveur(tmp_path)
-    p, ecrit, suite = app.state.conversations.plafond, threading.Event(), threading.Event()
-    origine = p.etats.ensemble
+    p, ecrit, suite, fini = app.state.conversations.plafond, threading.Event(), threading.Event(), threading.Event()
+    origine, effacer, effaces = p.etats.ensemble, effacement.effacer, []
+
+    def en_deux_fois(*a):
+        effaces.append(a)
+        if len(effaces) > 1:  # le passage d'après attend la fin du tour en vol
+            fini.wait(10)
+        return effacer(*a)
 
     def muette(*_, **__):
         raise OSError("base muette")
@@ -137,6 +148,7 @@ def test_les_passages_d_apres_oublient_aussi_les_comptes(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         p.garder(CLIENT, "visiteur")
     monkeypatch.setattr(p.etats, "ensemble", en_vol)
+    monkeypatch.setattr(effacement, "effacer", en_deux_fois)
     with TestClient(app) as t, ThreadPoolExecutor(1) as fil:
         p.compter(P2, "visiteur")
         vol = fil.submit(p.garder, P2, "visiteur")
@@ -145,6 +157,7 @@ def test_les_passages_d_apres_oublient_aussi_les_comptes(tmp_path, monkeypatch):
         suite.set()
         vol.result(10)
         assert CLIENT in p._personnes
+        fini.set()
         fin = time.monotonic() + 10
         while CLIENT in p._personnes and time.monotonic() < fin:
             time.sleep(0.02)

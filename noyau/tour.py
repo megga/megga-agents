@@ -392,9 +392,14 @@ class Conversations(Envois, Autour):
             for m in messages:
                 self._noter_fil(personne, "recu", "vocal" if m.vocal else (m.media.genre if m.media else "texte"), m.texte)
             self.noter_plafond(atteint)
-            if self.plafond.prevenir(personne):
+            phrase, texte = ("enveloppe", SUSPENDU) if atteint == "enveloppe" else ("plafond", TROP_JOUR)
+            if (avis := self.plafond.prevenir(personne, phrase)) is not None:
+                envoyee = False
+                try:
+                    envoyee = await self._ecrire(personne, texte)
+                finally:
+                    self.plafond.clore(avis, envoyee)
                 self._plus_tard(self.plafond.ecrire)
-                await self._ecrire(personne, SUSPENDU if atteint == "enveloppe" else TROP_JOUR)
             return
         self._compter_tour(personne, role)
         etat = {"pose": False, "humeur": False, "fini": False, "id": dernier.id}
@@ -691,10 +696,20 @@ class Conversations(Envois, Autour):
         partir."""
         if atteint == "enveloppe":
             return
-        if self.plafond.signaler(atteint):
+        if (avis := self.plafond.signaler(atteint)) is not None:
             log.warning("plafond du jour atteint (%s, %s)", atteint, self.conf.id)
-            self.noter_journal("plafond", detail=atteint)
-            self._plus_tard(self.plafond.ecrire)
+            self._plus_tard(self._noter_signal, avis, atteint, time.time())
+
+    def _noter_signal(self, avis: tuple[str, str, str], atteint: str, quand: float) -> None:
+        """La ligne du journal, en arrière-plan ; l'avis n'est gardé qu'une fois la ligne écrite."""
+        ecrite = False
+        try:
+            if self.journal is not None:
+                self.journal.noter("plafond", 1, atteint, quand)
+            ecrite = True
+        finally:
+            self.plafond.clore(avis, ecrite)
+        self.plafond.ecrire()
 
     def entendu(self, personne: str) -> str:
         """Le dernier message de cette personne, tel qu'elle l'a écrit ou dit."""
@@ -837,14 +852,17 @@ class Conversations(Envois, Autour):
             self.noter_journal("secret_masque")
         return masque
 
-    async def _ecrire(self, personne: str, texte: str) -> None:
+    async def _ecrire(self, personne: str, texte: str) -> bool:
+        """Rend vrai si le message est parti."""
         envoye = self.remplaceur.texte(nettoyer(self._masquer(texte)))
         try:
             await self.exp.texte(personne, envoye)
             self._noter_fil(personne, "envoye", "texte", envoye)
+            return True
         except Exception as e:
             log.error("envoi en échec (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("envoi_echec", detail=type(e).__name__)
+            return False
 
     def _plus_tard(self, f, *args) -> asyncio.Task:
         """Une écriture de suivi, en arrière-plan : jamais sur le chemin d'une réponse, jamais en échec visible."""
