@@ -5,7 +5,7 @@
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { charger, ETAPES_MAX, FICHIERS, LECTURES_WORKFLOW, lireFichier, OUTILS_WORKFLOW, PARTAGES, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { ETAPES_MAX, LECTURES_WORKFLOW, offerts, OUTILS_WORKFLOW, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { POIDS } from "../commun/offres";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -13,11 +13,10 @@ import { LECTURES_EXTERNES } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
 import * as workflows from "../src/titulaire/workflows";
 import { appel, brancherBoite, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
-import { copiesAttendues, copiesDe, verifierCopies } from "./invariants";
 
 type Json = Record<string, any>;
 
-const ID = "finance-bookkeeper-controller.relance-facture";
+const ID = "relance-facture";
 const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
 /** Le mail reçu de Julie : une phrase qu'on cherche ensuite en clair dans la base. */
 const MOT = "je regarde la facture ce soir";
@@ -59,8 +58,6 @@ async function decider(jeton: string, titulaire: string, item: number, decision:
 
 /** Un graphe d'essai : celui livré, avec d'autres étapes ou d'autres champs. */
 const base = () => structuredClone(WORKFLOWS.get(ID)!) as unknown as Json;
-/** Le même, comme son fichier l'écrit : ses métiers à côté du graphe. */
-const livre = () => ({ ...base(), metiers: ["comptabilite_finance"], sauf: [] });
 const avec = (changer: (g: Json) => void) => () => {
   const g = base();
   changer(g);
@@ -70,23 +67,10 @@ const avec = (changer: (g: Json) => void) => () => {
 beforeEach(viderJournaux);
 
 describe("le format : de la donnée relue par MEGGA, refusée plutôt que réparée", () => {
-  it("chaque fichier du dossier est livré, accepté et rangé sous son spécialiste", () => {
-    // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
-    const dossier = import.meta.glob("../../atelier/gabarits/catalogue/_workflows/*.json", { eager: true, import: "default" }) as Record<string, unknown>;
-    // Les fichiers des workflows partagés (W2), un par famille dans _workflows/_partages/ (S4), sont lus à part
-    // (commun/workflows.ts, lirePartages) : workflows-s4.test.ts.
-    const fichiers = Object.entries(dossier);
-    const noms = fichiers.map(([c]) => c.split("/").at(-1)!.replace(/\.json$/, ""));
-    expect(noms.sort()).toEqual(Object.keys(FICHIERS).sort());
-    for (const [chemin, contenu] of fichiers) expect(lireFichier(chemin.split("/").at(-1)!.replace(/\.json$/, ""), contenu).length).toBeGreaterThan(0);
-    // Ses copies des workflows partagés (W5 : les points des paiements et du mois ; W6 : la relance d'un impayé, la réponse à
-    // un litige ; puis la saisie d'une facture fournisseur, rattachée le 13.12.2026) viennent de _workflows/_partages/. S3 :
-    // celles que les fichiers lui donnent, ni plus ni moins, dont celles-là.
-    const COMPTABLE = "finance-bookkeeper-controller";
-    const siennes = copiesDe(COMPTABLE, copiesAttendues(FICHIERS, PARTAGES as Record<string, any>[]));
-    expect(() => verifierCopies(siennes, [...WORKFLOWS.keys()].filter((k) => k.startsWith(`${COMPTABLE}.`)))).not.toThrow();
-    const avant = ["point-paiements", "point-mensuel", "relancer-impaye", "repondre-litige", "saisir-facture-fournisseur"].map((n) => `${COMPTABLE}.${n}`);
-    for (const id of [ID, ...avant]) expect(siennes, id).toContain(id);
+  it("le comptable garde ses workflows d'avant ; un ancien identifiant n'est jamais une clé de la table", () => {
+    const siens = offerts("finance-bookkeeper-controller").map((g) => g.id);
+    for (const id of [ID, "point-paiements", "point-mensuel", "relancer-impaye", "repondre-litige", "saisir-facture-fournisseur"]) expect(siens, id).toContain(id);
+    expect([...WORKFLOWS.keys()].filter((k) => k.includes("."))).toEqual([]);
   });
 
   it("un outil hors de la liste, un agent inconnu, une entrée non permise, un champ de plus ou une source autre que MEGGA sont refusés", () => {
@@ -111,7 +95,7 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
     expect(avec((g) => (g.graph[7].predicates[0] = { op: "match", value: { path: "inputData.issue" }, set: ["fait"] }))).toThrow(/prédicat/);
   });
 
-  it("au-delà de 30 étapes, ou un identifiant repris (d'étape ou de workflow), c'est refusé", () => {
+  it("au-delà de 30 étapes, ou un identifiant d'étape repris, c'est refusé", () => {
     // Le graphe livré : huit entrées, plus l'étape de sa condition ; on le remplit jusqu'à 30, puis 31.
     expect(
       avec((g) => {
@@ -125,14 +109,6 @@ describe("le format : de la donnée relue par MEGGA, refusée plutôt que répar
     ).toThrow(/30 étapes/);
     expect(avec((g) => g.graph.push({ type: "tool", id: "envoi", toolId: "clone_voir_agenda" }))).toThrow(/repris/);
     expect(avec((g) => (g.graph[7].steps[0].id = "si-envoyee"))).toThrow(/repris/);
-    expect(() => charger({ "finance-bookkeeper-controller": [livre(), livre()] })).toThrow(/identifiant repris/);
-  });
-
-  it("un fichier rangé chez un autre spécialiste, ou pour un spécialiste inconnu, est refusé", () => {
-    expect(() => lireFichier("finance-bookkeeper-controller", [])).toThrow(WorkflowInvalide);
-    expect(() => lireFichier("specialiste-inconnu", [base()])).toThrow(/inconnu/);
-    // Le graphe livré, tel quel, dans le fichier d'un autre spécialiste connu.
-    expect(() => lireFichier("finance-financial-analyst", [base()])).toThrow(/rangé chez un autre spécialiste/);
   });
 });
 
@@ -253,7 +229,7 @@ describe("l'exécution dans l'instance", () => {
     expect(await lancer(titulaire, { ...ENTREE, facture: "" })).toEqual({ refus: "entree" });
     expect(await lancer(titulaire, { ...ENTREE, facture: 12 })).toEqual({ refus: "entree" });
     expect(await lancer(titulaire, { ...ENTREE, facture: "x".repeat(workflows.ENTREE_MAX + 1) })).toEqual({ refus: "entree" });
-    expect(await lancer(titulaire, ENTREE, "finance-bookkeeper-controller.inconnu")).toEqual({ refus: "inconnu" });
+    expect(await lancer(titulaire, ENTREE, "inconnu")).toEqual({ refus: "inconnu" });
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
   });
 });
@@ -344,7 +320,7 @@ describe("les bornes", () => {
 /** Un graphe d'essai mené tel quel, sans passer par la vérification du chargement : ce que l'interprète refuse seul. */
 async function injecte<T>(etapes: Json[], f: (id: string) => Promise<T>): Promise<T> {
   const g = base();
-  g.id = "finance-bookkeeper-controller.essai";
+  g.id = "essai";
   g.graph = etapes;
   WORKFLOWS.set(g.id, g as never);
   try {
@@ -514,7 +490,7 @@ describe("la relecture : lancement et reprise", () => {
     const { titulaire } = await preparer("wf-export@exemple.fr");
     const r = (await lancer(titulaire)) as Json;
     const exporte = (await (await instanceDe(env, titulaire, "europe")).exporter()) as unknown as Json;
-    expect(exporte.workflows).toEqual([{ id: r.id, workflow: ID, etape: 5, etat: "en_pause", cree: expect.any(String), maj: expect.any(String) }]);
+    expect(exporte.workflows).toEqual([{ id: r.id, workflow: ID, specialiste: null, etape: 5, etat: "en_pause", cree: expect.any(String), maj: expect.any(String) }]);
     expect(JSON.stringify(exporte.workflows)).not.toContain("etat_c");
   });
 });

@@ -211,6 +211,11 @@
 .ob-contenu::-webkit-scrollbar {
   display: none;
 }
+/* Une carte sans pied (la construction, tant que rien n'échoue) : le même espace sous la dernière ligne qu'au-dessus de la
+   première. */
+.ob-contenu:has(+ .ob-pouce:last-child) {
+  padding-bottom: 32px;
+}
 .ob-pied {
   flex: none;
   display: flex;
@@ -680,11 +685,21 @@ div.ob-vx-texte {
   overflow: hidden;
   transition: background-color 0.18s var(--ob-ease-out);
 }
-.ob-place img {
+/* L'image fixe porte déjà son cadre : elle remplit la vignette, et la toile vivante (vignettes.ts) prend sa place, au point près. */
+.ob-place img,
+.ob-place canvas {
+  position: absolute;
+  inset: 0;
   display: block;
-  width: 80%;
-  height: 80%;
-  object-fit: contain;
+  width: 100%;
+  height: 100%;
+}
+.ob-place canvas,
+.ob-place[data-vivante] img {
+  visibility: hidden;
+}
+.ob-place[data-vivante] canvas {
+  visibility: visible;
 }
 .ob-masc button:hover .ob-place {
   background: var(--ob-survol);
@@ -801,6 +816,22 @@ div.ob-vx-texte {
 .ob-lignes > *:first-child {
   border-top: 0;
   padding-top: 0;
+}
+/* La présentation du clone : un fait par ligne, son nom puis sa phrase. */
+.ob-presentation {
+  margin: 0;
+}
+.ob-presentation dt {
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ob-encre);
+}
+.ob-presentation dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ob-texte-2);
 }
 
 /* La liste dessinée (Pays) : sous son bouton, dans la carte, la recherche en haut. */
@@ -1352,6 +1383,9 @@ div.ob-vx-texte {
     flex: 1;
     padding: 24px 16px 12px;
     gap: 16px;
+  }
+  .ob-contenu:has(+ .ob-pouce:last-child) {
+    padding-bottom: 24px;
   }
   .ob-pouce {
     right: 2px;

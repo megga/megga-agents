@@ -12,11 +12,12 @@ import { cleEtoile, COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse
 import { CELLULES, type CellulesDef, cellulesDefValides, GESTES, GestesInvalides, lireGeste, lireGestes } from "../commun/gestes";
 import { contientSecret, contientSecretEnLigne } from "../commun/secrets";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { litUneApplication, reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { cellulesJointes } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, ENTREES, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 import { litUneTableCommeW13, verifierChacun, verifierOrdre } from "./invariants";
 import { commeLInstance } from "./coupe-comme-instance";
@@ -86,9 +87,9 @@ const outilEchappe = async (jeton: string, nom: string, entree: unknown) => {
   return ((await appel("/messages", jeton, { texte })).corps as Json).actions as Json[];
 };
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+const partage = entreeDe;
 const NOM = "rapport-table";
-const ID = `${partage(NOM).specialistes[0]}.${NOM}`;
+const ID = NOM;
 const BASE = "appR7kQ2mXv9Lt4Wz";
 const TABLE = "tblH3pN8sDf2Jc6Yb";
 const ENTREE = { base: BASE, table: TABLE, sujet: "Rapport de la table des clients" };
@@ -495,11 +496,11 @@ describe("le rapport d'une table", () => {
   it("jamais lancé par un agent spécialisé, même avec l'application dans ses droits ; jamais offert à un agent ni à une routine", async () => {
     const { jeton, titulaire } = await titulaireAvec("w13-rapport-agent@exemple.fr", "airtable");
     expect((await appel("/agents", jeton, { prenom: "Noé", specialite: { catalogue: "sales-data-extraction-agent" }, outils: ["envoyer_mail"] })).statut).toBe(201);
-    const id = `sales-data-extraction-agent.${NOM}`;
+    const id = NOM;
     const cles = Object.keys(ENTREE);
     const droits = { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false };
     for (const d of [droits, { ...droits, lecture: true }]) {
-      const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits: d, tapes: cles, exacts: cles }))) as Json;
+      const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, specialiste: "sales-data-extraction-agent", droits: d, tapes: cles, exacts: cles }))) as Json;
       expect(r.refus, JSON.stringify(d)).toBeDefined();
     }
     // Ni sans le titulaire (une routine, un mail).
@@ -515,25 +516,24 @@ describe("le rapport d'une table", () => {
         titulaire: enumDe(workflows.lanceur(v)),
       };
     });
-    expect(offerts.routine.filter((x) => x.endsWith(`.${NOM}`))).toEqual([]);
-    expect(offerts.agents.filter((x) => x.endsWith(`.${NOM}`))).toEqual([]);
-    expect(offerts.titulaire.filter((x) => x.endsWith(`.${NOM}`))).toEqual([ID]);
+    expect(offerts.routine.filter((x) => x === NOM)).toEqual([]);
+    expect(offerts.agents.filter((x) => x === NOM)).toEqual([]);
+    expect(offerts.titulaire.filter((x) => x === NOM)).toEqual([ID]);
   });
 });
 
 describe("le workflow de W13 : relu au chargement", () => {
-  it("en dernier, recopié sous ses spécialistes, une seule lecture en premier, pour le titulaire seul", () => {
+  it("en dernier, offert à ses rattachés d'avant, une seule lecture en premier, pour le titulaire seul", () => {
     // S3 : juste après l'ajout d'une ligne (W12) ; d'autres peuvent suivre.
-    expect(() => verifierOrdre((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom), ["ajouter-ligne", NOM], { suivis: true })).not.toThrow();
+    expect(() => verifierOrdre(deFamille("tableurs_bases").map((y) => y.nom), ["ajouter-ligne", NOM], { suivis: true })).not.toThrow();
     const x = partage(NOM);
-    expect(x.specialistes).toEqual(LECTEURS);
+    expect(offertA(NOM)).toEqual(expect.arrayContaining(LECTEURS));
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
     expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["base", "table", "sujet", "application"]);
     expect(x.workflow.inputSchema.required).toEqual(["base", "table", "sujet"]);
     for (const s of LECTEURS) expect(applicationsDe(definition(), s), s).toContain("airtable");
-    for (const [i, s] of LECTEURS.entries()) {
-      const g = WORKFLOWS.get(`${s}.${NOM}`)!;
-      expect(copieDuClone(g), g.id).toBe(i === 0);
+    for (const s of LECTEURS) {
+      const g = workflowDe(`${s}.${NOM}`)!;
       expect(toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : [])), g.id).toEqual(["geste_tableurs_bases__lire_table", "clone_envoyer_mail"]);
       expect(toutesLesEtapes(g)[1], g.id).toMatchObject({ type: "tool", toolId: "geste_tableurs_bases__lire_table" });
       expect(litUneApplication(g), g.id).toBe(true);
@@ -542,7 +542,7 @@ describe("le workflow de W13 : relu au chargement", () => {
     }
     // Un autre workflow livré peut lire une table (les échéances d'une table, W14) : S3, chacun est au titulaire seul et la lit
     // en premier (test/invariants.ts, litUneTableCommeW13).
-    expect((PARTAGES as Json[]).filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__lire_table")).map((y) => y.nom)[0]).toBe(NOM);
+    expect(ENTREES.filter((y) => JSON.stringify(y.workflow.graph).includes("geste_tableurs_bases__lire_table")).map((y) => y.nom)[0]).toBe(NOM);
     expect(() => verifierChacun(WORKFLOWS.values(), "lecture d'une table comme W13", litUneTableCommeW13)).not.toThrow();
     // La consigne, en anglais, dit ce que la synthèse ne voit pas, sans nom de fichier ni domaine.
     const w = JSON.stringify(x.workflow.graph);
@@ -562,7 +562,7 @@ describe("la ligne Airtable par l'outil vivant (W13)", () => {
     await regler({ w3: { deprecies: ["AIRTABLE_CREATE_RECORDS", "AIRTABLE_LIST_RECORDS"] } });
     const autre = await titulaireAvec("w13-deprecie-2@exemple.fr", "airtable");
     expect(await gardes(autre.titulaire, "airtable")).toEqual(["t_c-airtable__AIRTABLE_UPDATE_RECORD"]);
-    const ajout = await lancer(autre.titulaire, `${partage("ajouter-ligne").specialistes[0]}.ajouter-ligne`, { base: BASE, table: TABLE, colonne_1: "Nom", valeur_1: "Boulangerie Rive" });
+    const ajout = await lancer(autre.titulaire, "ajouter-ligne", { base: BASE, table: TABLE, colonne_1: "Nom", valeur_1: "Boulangerie Rive" });
     const rapport = await lancer(autre.titulaire, ID, ENTREE);
     for (const r of [ajout, rapport]) {
       if (r.etat !== undefined) expect(r.etat).toBe("echec");
@@ -646,7 +646,7 @@ describe("la ligne Airtable par l'outil vivant (W13)", () => {
 
   it("dans le workflow, un IBAN coupé entre deux cellules reste refusé par le sas ; la ligne part seule dans la liste", async () => {
     const { titulaire } = await titulaireAvec("w13-ligne-coupe@exemple.fr", "airtable");
-    const id = `${partage("ajouter-ligne").specialistes[0]}.ajouter-ligne`;
+    const id = "ajouter-ligne";
     const entree = { base: BASE, table: TABLE, colonne_1: "Nom", valeur_1: "CH93 0076 2011", colonne_2: "Ville", valeur_2: "6238 5295 7" };
     const r = await lancer(titulaire, id, entree);
     expect(r).toMatchObject({ etat: "echec" });

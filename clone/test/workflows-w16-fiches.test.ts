@@ -112,7 +112,7 @@ describe("les identifiants à leur vraie longueur", () => {
 
 describe("le champ « fiche », au chargement", () => {
   const graphe = (de: Json) => {
-    const g = structuredClone(WORKFLOWS.get("sales-outreach.noter-echange")!) as Json;
+    const g = structuredClone(WORKFLOWS.get("noter-echange")!) as Json;
     const prep = g.graph.find((e: Json) => e.id === "note-prepare");
     prep.mapConfig = JSON.stringify({ ...JSON.parse(prep.mapConfig), fiche: de });
     return g;
@@ -128,7 +128,7 @@ describe("le champ « fiche », au chargement", () => {
   });
 
   it("le calcul relit la recherche de fiche seule, contre une adresse de l'entrée", () => {
-    const g = structuredClone(WORKFLOWS.get("sales-outreach.noter-echange")!) as Json;
+    const g = structuredClone(WORKFLOWS.get("noter-echange")!) as Json;
     const calcul = g.graph.find((e: Json) => e.id === "fiche-lue");
     for (const [args, motif] of [
       [{ reponse: { step: "fiche-prepare", path: "courriel" }, courriel: { initData: true, path: "courriel" } }, "la fiche lue ne relit pas une recherche de fiches"],
@@ -161,7 +161,7 @@ describe("après les deux relectures du 14.12.2026", () => {
   it("le résultat de la fiche lue ne se lit qu'au champ « fiche », et n'est suivi que d'une correspondance", () => {
     const motif = "le résultat d'une fiche lue ne va qu'au champ « fiche »";
     const avec = (f: (g: Json) => void) => {
-      const g = structuredClone(WORKFLOWS.get("sales-outreach.noter-echange")!) as Json;
+      const g = structuredClone(WORKFLOWS.get("noter-echange")!) as Json;
       f(g);
       return () => verifier(g);
     };

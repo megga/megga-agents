@@ -1078,6 +1078,17 @@ export const TC = {
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {
+    // Le premier écran, avant les questions : ce qu'est un clone, et ce qui le distingue d'un agent (docs/clones-et-agents.md).
+    presentation: {
+      onglet: "Présentation",
+      titre: "Votre clone",
+      points: [
+        { nom: "Il apprend de vous", texte: "Il part de vos réponses\u00A0: votre métier, vos outils et ce qu'il ne doit pas faire seul." },
+        { nom: "Il attend votre accord", texte: "Il ne paie et ne supprime jamais rien sans vous demander. Au départ, il n'envoie rien non plus sans votre accord." },
+        { nom: "Il confie aux agents", texte: "Un agent a appris un métier, comptable par exemple. Votre clone lui confie une tâche et vous donne le résultat." },
+      ],
+      commencer: "Commencer",
+    },
     choisirClone: "Choisissez votre clone",
     importerAvatar: "Importer un avatar",
     avatarTitre: "Votre avatar",

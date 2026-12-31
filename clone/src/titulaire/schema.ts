@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 43;
+export const VERSION_SCHEMA = 44;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -236,23 +236,26 @@ export const MIGRATIONS: Record<number, string[]> = {
   // La voix d'un agent (agents.ts) : sa clé, sa vitesse, sa langue, en clair comme la couleur. NULL, pas choisi : la voix de
   // départ se lit de la mascotte du moment. Rien à recopier.
   42: ["ALTER TABLE agents ADD COLUMN voix TEXT", "ALTER TABLE agents ADD COLUMN voix_vitesse REAL", "ALTER TABLE agents ADD COLUMN voix_langue TEXT"],
+  // Le spécialiste de l'agent qui a lancé un workflow (workflows.ts, specialisteDe) : l'identifiant du workflow ne le porte plus.
+  // NULL pour les lignes d'avant, dont l'ancien identifiant le nomme encore : rien à recopier.
+  43: ["ALTER TABLE workflows ADD COLUMN specialiste TEXT"],
   // Un numéro de brouillon ne ressert plus : arrêter une source efface ses brouillons, et l'exemple tiré d'une correction garde le
   // numéro du sien (exemples.ref, négatif). La table est refaite avec AUTOINCREMENT, chaque ligne sous son numéro. La suite part du
   // plus grand numéro que la base connaît encore : celui d'un exemple, le compteur des brouillons préparés (un de plus par numéro
   // donné), la suite d'avant si la migration est rejouée. Elle est posée avant la copie, qui la relève si une ligne la dépasse :
   // posée après, elle ferait une seconde ligne dans sqlite_sequence, que SQLite ne lit pas.
-  43: [
-    `CREATE TABLE brouillons_43 (
+  44: [
+    `CREATE TABLE brouillons_44 (
       id INTEGER PRIMARY KEY AUTOINCREMENT, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose',
       cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL)`,
-    `INSERT INTO sqlite_sequence (name, seq) SELECT 'brouillons_43', IFNULL(MAX(n), 0) FROM (
+    `INSERT INTO sqlite_sequence (name, seq) SELECT 'brouillons_44', IFNULL(MAX(n), 0) FROM (
       SELECT -ref AS n FROM exemples WHERE ref < 0
       UNION ALL SELECT valeur FROM compteurs WHERE nom = 'brouillons_prepares'
       UNION ALL SELECT seq FROM sqlite_sequence WHERE name = 'brouillons')`,
-    `INSERT INTO brouillons_43 (id, mail, texte_c, etat, cree_le, maj_le)
+    `INSERT INTO brouillons_44 (id, mail, texte_c, etat, cree_le, maj_le)
       SELECT id, mail, texte_c, etat, cree_le, maj_le FROM brouillons`,
     "DROP TABLE brouillons",
-    "ALTER TABLE brouillons_43 RENAME TO brouillons",
+    "ALTER TABLE brouillons_44 RENAME TO brouillons",
   ],
 };
 
@@ -352,7 +355,8 @@ export const PREUVES: [number, string, string][] = [
   [40, "a_valider", "signaux"],
   [40, "routines", "proposee"],
   [41, "agents", "voix"],
-  [42, "brouillons", "AUTOINCREMENT"],
+  [42, "workflows", "specialiste"],
+  [43, "brouillons", "AUTOINCREMENT"],
 ];
 
 export const SCHEMA = `
@@ -446,10 +450,10 @@ CREATE TABLE IF NOT EXISTS reprises (
 -- Les workflows des spécialistes (plan 26, sous-lot W0, workflows.ts), une ligne par workflow lancé, du même identifiant que
 -- sa tâche. etape : le rang de la prochaine étape ; attend : la proposition de « À valider » qui le tient en pause ; etat_c,
 -- chiffré et lié à la ligne : l'entrée, les résultats des étapes, ce qui a été lu (vidé à la fin). etat : en_cours,
--- en_pause, prete, finie, echec, abandonnee. Une table neuve, posée ici sans migration : le SCHEMA est rejoué à chaque réveil.
+-- en_pause, prete, finie, echec, abandonnee. specialiste : celui de l'agent du catalogue qui l'a lancé, NULL pour le clone.
 CREATE TABLE IF NOT EXISTS workflows (
   id TEXT PRIMARY KEY, workflow TEXT NOT NULL, etape INTEGER NOT NULL DEFAULT 0, attend INTEGER, etat TEXT NOT NULL, etat_c TEXT NOT NULL,
-  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, specialiste TEXT);
 -- Les étapes d'une trace (lot C, trace.ts) : la structure seule (le genre, le nom d'un outil de MEGGA ou, pour un outil tiers,
 -- son service et son genre, un palier, la décision, les heures), jamais un texte, un argument ni un résultat. 30 jours, dans
 -- l'export du titulaire.
@@ -569,8 +573,8 @@ CREATE TABLE IF NOT EXISTS applications_defaut (famille TEXT PRIMARY KEY, applic
 -- événement. Treize mois, puis effacées par jour (la clé commence par jour) ; dans l'export du titulaire. Les jours clos partent
 -- vers l'annuaire la nuit (0007_mesures.sql) : le réglage « mesures_poussees » garde le dernier jour poussé, et une panne entre
 -- la poussée et le réglage peut compter un jour deux fois (limite acceptée).
--- mesures_workflows, à chaque clôture d'un workflow : specialiste, '' hors catalogue ; lanceur : titulaire, agent ou routine ;
--- issue, motif : comment il s'est clos ; credits, cout (en millionièmes de dollar, comme taches.cout), duree_ms : des sommes.
+-- mesures_workflows, à chaque clôture d'un workflow : specialiste, celui de l'agent qui l'a lancé, '' pour le clone ;
+-- lanceur : titulaire, agent ou routine ; issue, motif : comment il s'est clos ; credits, cout (en millionièmes de dollar, comme taches.cout), duree_ms : des sommes.
 CREATE TABLE IF NOT EXISTS mesures_workflows (
   jour INTEGER NOT NULL, ${IDENTIFIANT("workflow")}, ${IDENTIFIANT("specialiste", true)}, ${IDENTIFIANT("lanceur")},
   ${IDENTIFIANT("issue")}, ${IDENTIFIANT("motif", true)},

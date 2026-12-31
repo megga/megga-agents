@@ -19,11 +19,12 @@ import {
   valeurRechercheValide,
 } from "../commun/gestes";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { choixAuLancement, copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { choixAuLancement, litUneApplication, reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { auPlancher, cellulesJointes, gardeDe, lectureComposio } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 import { chercheUneLigneCommeW15, modifieUneLigneCommeW15, verifierChacun, verifierOrdre } from "./invariants";
 
@@ -88,8 +89,7 @@ const offerts = (titulaire: string, specialiste: string, droits: Json) =>
     };
   });
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const CHERCHER = "chercher-ligne";
 const MAJ = "mettre-a-jour-ligne";
 const RATTACHES: Record<string, string[]> = {
@@ -327,18 +327,17 @@ describe("le Worker d'applications, Coda", () => {
 });
 
 describe("les workflows de W15 : relus au chargement", () => {
-  it("à la suite du fichier des bases, version 1, de MEGGA, recopiés sous leurs spécialistes ; le clone ne voit que la copie du premier", () => {
-    expect(() => verifierOrdre((PARTAGES_PAR_FAMILLE.tableurs_bases as Json[]).map((y) => y.nom), ["calendrier-editorial", CHERCHER, MAJ], { suivis: true })).not.toThrow();
+  it("à la suite du fichier des bases, version 1, de MEGGA, offerts à leurs rattachés d'avant", () => {
+    expect(() => verifierOrdre(deFamille("tableurs_bases").map((y) => y.nom), ["calendrier-editorial", CHERCHER, MAJ], { suivis: true })).not.toThrow();
     for (const nom of [CHERCHER, MAJ]) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(RATTACHES[nom]));
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", ...(nom === CHERCHER ? { parLeTitulaire: true } : {}) });
       expect(x.workflow.description.length, nom).toBeLessThanOrEqual(500);
-      for (const [i, s] of RATTACHES[nom].entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
-        expect(copieDuClone(g), g.id).toBe(i === 0);
-        expect(g.graph).toEqual(WORKFLOWS.get(premier(nom))!.graph);
+      for (const s of RATTACHES[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
+        expect(g.graph).toEqual(WORKFLOWS.get(nom)!.graph);
         // Chaque rattaché a l'outil de bases dans ses familles, Airtable et Coda.
         expect(applicationsDe(definition(), s), s).toEqual(expect.arrayContaining(["airtable", "coda"]));
       }
@@ -347,11 +346,11 @@ describe("les workflows de W15 : relus au chargement", () => {
   });
 
   it("les étapes : la recherche en premier, la rédaction, le mail au titulaire ; la modification seule, sans lecture ; le choix de l'application au lancement", () => {
-    const c = WORKFLOWS.get(premier(CHERCHER))!;
+    const c = WORKFLOWS.get(CHERCHER)!;
     expect(toutesLesEtapes(c).map((e) => e.type)).toEqual(["mapping", "tool", "mapping", "agent", "mapping", "tool"]);
     expect(toutesLesEtapes(c).flatMap((e) => (e.type === "tool" ? [e.toolId] : []))).toEqual(["geste_tableurs_bases__chercher_ligne", "clone_envoyer_mail"]);
     expect(litUneApplication(c)).toBe(true);
-    const m = WORKFLOWS.get(premier(MAJ))!;
+    const m = WORKFLOWS.get(MAJ)!;
     expect(toutesLesEtapes(m).map((e) => e.type)).toEqual(["mapping", "tool"]);
     expect(litUneApplication(m)).toBe(false);
     for (const g of [c, m]) {
@@ -373,7 +372,7 @@ describe("les workflows de W15 : relus au chargement", () => {
 });
 
 describe("chercher-ligne", () => {
-  const ID = premier(CHERCHER);
+  const ID = CHERCHER;
   const ENTREE = { base: BASE, table: TABLE, colonne: "Ville", valeur: "Genève", sujet: "Les clients de Genève" };
   const RECHERCHE = { baseId: BASE, tableIdOrName: TABLE, filterByFormula: '{Ville} = "Genève"', pageSize: 20, maxRecords: 20, cellFormat: "json" };
 
@@ -440,11 +439,11 @@ describe("chercher-ligne", () => {
     expect(await lancer(titulaire, ID, ENTREE, { exacts: ["table", "colonne", "valeur", "sujet"] })).toEqual({ refus: "identifiant" });
     expect(await lancer(titulaire, ID, { ...ENTREE, base: DOC })).toEqual({ refus: "identifiant" });
     const droits = { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false };
-    expect(await lancer(titulaire, ID, ENTREE, { agent: 2, droits })).toEqual({ refus: "titulaire" });
+    expect(await lancer(titulaire, ID, ENTREE, { agent: 2, specialiste: "gis-analyst", droits })).toEqual({ refus: "titulaire" });
     const o = await offerts(titulaire, "gis-analyst", droits);
-    expect(o.titulaire.filter((x) => x.endsWith(`.${CHERCHER}`))).toEqual([ID]);
-    expect(o.routine.filter((x) => x.endsWith(`.${CHERCHER}`))).toEqual([]);
-    expect(o.agent.filter((x) => x.endsWith(`.${CHERCHER}`))).toEqual([]);
+    expect(o.titulaire.filter((x) => x === CHERCHER)).toEqual([ID]);
+    expect(o.routine.filter((x) => x === CHERCHER)).toEqual([]);
+    expect(o.agent.filter((x) => x === CHERCHER)).toEqual([]);
     expect(await executions()).toEqual([]);
   });
 
@@ -494,7 +493,7 @@ describe("chercher-ligne", () => {
 });
 
 describe("mettre-a-jour-ligne", () => {
-  const ID = premier(MAJ);
+  const ID = MAJ;
   const ENTREE = { base: BASE, table: TABLE, ligne: LIGNE, colonne_1: "Ville", valeur_1: "Genève", colonne_2: "Montant", valeur_2: "1300" };
   const OUTIL = "t_c-airtable__AIRTABLE_UPDATE_RECORD";
 
@@ -593,12 +592,12 @@ describe("mettre-a-jour-ligne", () => {
     const { jeton, titulaire } = await titulaireAvec("w15-maj-agent@exemple.fr", "airtable");
     const droits = { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false };
     const o = await offerts(titulaire, "gis-analyst", droits);
-    expect(o.agent).toContain(`gis-analyst.${MAJ}`);
-    expect(o.routine.filter((x) => x.endsWith(`.${MAJ}`))).toEqual([]);
-    expect((await offerts(titulaire, "gis-analyst", { ...droits, lecture: true })).agent).not.toContain(`gis-analyst.${MAJ}`);
-    expect((await offerts(titulaire, "gis-analyst", { ...droits, applications: [] })).agent).not.toContain(`gis-analyst.${MAJ}`);
+    expect(o.agent).toContain(MAJ);
+    expect(o.routine.filter((x) => x === MAJ)).toEqual([]);
+    expect((await offerts(titulaire, "gis-analyst", { ...droits, lecture: true })).agent).not.toContain(MAJ);
+    expect((await offerts(titulaire, "gis-analyst", { ...droits, applications: [] })).agent).not.toContain(MAJ);
     expect((await appel("/agents", jeton, { prenom: "Noé", specialite: { catalogue: "gis-analyst" }, outils: ["envoyer_mail"] })).statut).toBe(201);
-    const r = await lancer(titulaire, `gis-analyst.${MAJ}`, ENTREE, { agent: 2, droits });
+    const r = await lancer(titulaire, MAJ, ENTREE, { agent: 2, specialiste: "gis-analyst", droits });
     expect(r).toMatchObject({ etat: "en_pause" });
     expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual([OUTIL]);
     expect(await executions()).toEqual([]);

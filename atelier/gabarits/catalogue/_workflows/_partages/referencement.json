@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "rapport-positions",
-    "specialistes": ["marketing-seo-specialist", "marketing-aeo-foundations"],
     "metiers": ["marketing"],
     "sauf": ["marketing-agentic-search-optimizer", "marketing-baidu-seo-specialist"],
     "workflow": {
@@ -43,10 +42,6 @@
   },
   {
     "nom": "pages-a-retravailler",
-    "specialistes": [
-      "marketing-seo-specialist",
-      "marketing-ai-citation-strategist"
-    ],
     "metiers": ["marketing"],
     "sauf": ["marketing-aeo-foundations", "marketing-agentic-search-optimizer", "marketing-baidu-seo-specialist"],
     "workflow": {
@@ -86,4 +81,4 @@
       ]
     }
   }
-]
+] }

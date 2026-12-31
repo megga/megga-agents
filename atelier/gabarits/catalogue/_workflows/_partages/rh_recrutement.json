@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "candidatures-poste",
-    "specialistes": ["recruitment-specialist"],
     "metiers": ["rh"],
     "sauf": ["hr-onboarding", "corporate-training-designer", "organizational-psychologist"],
     "workflow": {
@@ -41,7 +40,6 @@
   },
   {
     "nom": "relancer-candidat",
-    "specialistes": ["recruitment-specialist", "hr-onboarding"],
     "metiers": ["rh"],
     "sauf": ["corporate-training-designer", "organizational-psychologist"],
     "workflow": {
@@ -88,7 +86,6 @@
   },
   {
     "nom": "postes-ouverts",
-    "specialistes": ["recruitment-specialist"],
     "metiers": ["rh"],
     "sauf": ["hr-onboarding", "corporate-training-designer", "organizational-psychologist"],
     "workflow": {
@@ -123,7 +120,6 @@
   },
   {
     "nom": "fiche-avant-entretien",
-    "specialistes": ["recruitment-specialist"],
     "metiers": ["rh"],
     "sauf": ["hr-onboarding", "corporate-training-designer", "organizational-psychologist"],
     "workflow": {
@@ -166,7 +162,6 @@
   },
   {
     "nom": "candidat-depuis-mail",
-    "specialistes": ["recruitment-specialist"],
     "metiers": ["rh"],
     "sauf": ["hr-onboarding", "corporate-training-designer", "organizational-psychologist"],
     "workflow": {
@@ -217,4 +212,4 @@
       ]
     }
   }
-]
+] }

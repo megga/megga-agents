@@ -1,0 +1,24 @@
+name: règles à relire
+
+# Les règles par pays (atelier/gabarits/catalogue/_regles) à relire dans les deux semaines : la loi a pu changer depuis.
+# L'échec prévient MEGGA, son journal nomme les fiches. À part de tests.yml, dont aucun essai ne dépend de la date du jour.
+on:
+  # 05:37 UTC le lundi ; pas à l'heure pile, où GitHub retarde les tâches planifiées.
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  a-relire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv venv --python 3.12 && uv pip install -e .
+      - run: .venv/bin/python -m noyau.regles --a-relire

@@ -113,8 +113,34 @@ test("les écrans de l'onboarding, gardés d'un écran à l'autre", async ({ pag
   await expect(page.getByRole("heading", { name: "Presque fini" })).toHaveCount(0);
   await page.goto(`${APP}/clone/securite/premiere`);
   await page.getByRole("button", { name: "Passer" }).click();
-  // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini : son premier écran.
+  // Le logiciel mène d'abord à l'onboarding, tant qu'il n'est pas fini : la présentation du clone, hors de la liste des étapes.
+  const presentation = async () => {
+    await expect(page).toHaveURL(`${PP}/presentation`);
+    await expect(page).toHaveTitle("Présentation | MEGGA");
+    await expect(titre(page)).toHaveText("Votre clone");
+    await expect(titre(page)).toBeFocused();
+    await expect(etapes(page)).toHaveCount(0);
+  };
+  await presentation();
+  await expect(page.locator("main").getByRole("term")).toHaveText(["Il apprend de vous", "Il attend votre accord", "Il confie aux agents"]);
+  await capture(page, "premiers-pas-presentation");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await capture(page, "premiers-pas-presentation-telephone");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Rechargée, elle reste ; Précédent y revient depuis la première question.
+  await page.reload();
+  await presentation();
+  await page.getByRole("button", { name: "Commencer" }).click();
   await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  await page.goBack();
+  await presentation();
+  // Une question ouverte par son adresse, sans être passé par « Commencer » : ce qu'on y répond la garde comme écran où reprendre.
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("megga-premiers-pas")).forEach((k) => localStorage.removeItem(k)));
+  await page.goto(`${PP}/metier`);
+  await page.getByLabel("Votre travail").fill("Graphiste");
+  await page.goto(PP);
+  await arrive(page, "metier", "Votre métier", /Que faites-vous dans la vie/);
+  await page.getByLabel("Votre travail").fill("");
   // Le repli : la liste de K, comme pour tout compte (la pré-production) ; elle ne se voit pas.
   await expect(etapes(page).getByRole("listitem")).toHaveText([/Connexion/, /Vos accords/, /Votre métier/, /Vos outils/, /Votre clone/, /Ses limites/, /Portrait/, /Abonnement/]);
   await listeCachee(page);

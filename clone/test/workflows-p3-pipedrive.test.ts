@@ -8,10 +8,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ApplicationsRpc } from "../commun/applications";
 import { ecritureControlee } from "../commun/ecritures";
 import { GESTES } from "../commun/gestes";
-import { PARTAGES, reserveAuTitulaire, WORKFLOWS } from "../commun/workflows";
+import { reserveAuTitulaire, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { ENTREES, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
 
@@ -107,16 +108,16 @@ describe("les gestes et les graphes de P3", () => {
     expect(creer.applications.pipedrive).toEqual({ outil: "create_activity", champs: { sujet: "subject", corps: "note", echeance: "due_date" }, libres: ["subject", "note"] });
   });
 
-  it("deux workflows, version 1, de MEGGA, réservés au titulaire, sous l'agent de l'immobilier ; jamais offerts à une routine", () => {
+  it("deux workflows, version 1, de MEGGA, réservés au titulaire, donnés à l'agent de l'immobilier ; jamais offerts à une routine", () => {
     for (const nom of ["compte-rendu-visite", "echeances-mandats"]) {
-      const x = (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+      const x = ENTREES.find((y) => y.nom === nom)!;
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
-      expect(x.specialistes, nom).toEqual(["real-estate-buyer-seller"]);
-      const g = WORKFLOWS.get(`real-estate-buyer-seller.${nom}`)!;
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(["real-estate-buyer-seller"]));
+      const g = WORKFLOWS.get(nom)!;
       expect(reserveAuTitulaire(g), nom).toBe(true);
       expect(JSON.stringify(x.workflow), nom).not.toMatch(/hubspot|pipedrive/i);
     }
-    const ids = (nom: string) => ((PARTAGES as Json[]).find((y) => y.nom === nom)!.workflow.graph as Json[]).map((e) => e.id);
+    const ids = (nom: string) => (ENTREES.find((y) => y.nom === nom)!.workflow.graph as Json[]).map((e) => e.id);
     expect(ids("compte-rendu-visite")).toEqual(["affaire-prepare", "affaire", "affaire-lue", "note-prepare", "noter", "jour", "echeance", "tache-prepare", "tache"]);
     expect(ids("echeances-mandats")).toEqual(["aujourdhui", "echeances-prepare", "echeances", "consigne", "mandats", "jour", "echeance", "chaque"]);
   });
@@ -254,7 +255,7 @@ describe("list_deals_due, la lecture des échéances", () => {
 });
 
 describe("compte-rendu-visite avec Pipedrive", () => {
-  const ID = "real-estate-buyer-seller.compte-rendu-visite";
+  const ID = "compte-rendu-visite";
   const ENTREE = { courriel: ADR, compte_rendu: "Visite faite avec Ada.\nLe séjour plaît, la cuisine est à refaire.", tache: "Rappeler Ada pour son offre", jours: 3 };
 
   it("l'affaire ouverte de l'adresse, le compte rendu proposé en note ; au « oui », écrit, puis la tâche liée à l'affaire", async () => {
@@ -313,7 +314,7 @@ describe("compte-rendu-visite avec Pipedrive", () => {
   it("sans le titulaire (une routine, un mail) : refusé avant tout, rien n'est lu ni proposé", async () => {
     const { titulaire } = await titulaireAvec("p3-visite-routine@exemple.fr");
     expect(await lancer(titulaire, ID, ENTREE, false)).toEqual({ refus: "titulaire" });
-    expect(await lancer(titulaire, "real-estate-buyer-seller.echeances-mandats", { tunnel: "Mandats", champ: "Fin de mandat", jours: 30 }, false)).toEqual({ refus: "titulaire" });
+    expect(await lancer(titulaire, "echeances-mandats", { tunnel: "Mandats", champ: "Fin de mandat", jours: 30 }, false)).toEqual({ refus: "titulaire" });
     expect(await versPipedrive()).toEqual([]);
   });
 
@@ -355,7 +356,7 @@ describe("compte-rendu-visite avec Pipedrive", () => {
 });
 
 describe("echeances-mandats avec Pipedrive", () => {
-  const ID = "real-estate-buyer-seller.echeances-mandats";
+  const ID = "echeances-mandats";
   const ENTREE = { tunnel: "Mandats", champ: "Fin de mandat", jours: 30 };
   // Courtes : la réponse de l'extraction passe dans un titre, borné à 200 signes par l'action.
   const TACHES = [

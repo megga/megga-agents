@@ -8,8 +8,9 @@ import { AVATAR, avatarValide, LIMITES, LIMITES_SURES, MASCOTTES, type Mascotte,
 import { TC } from "@/lib/textes-clone";
 import { Bouton, Ecran, Fa, LienDiscret, Pied } from "../onboarding/coquille";
 import { ecoute, eteint, type Phase } from "./dictee";
-import { CHOIX } from "./scenes";
+import { FIXES } from "./sequences";
 import { HAUTEURS, useDictee } from "./use-dictee";
+import { animer, type Vie } from "./vignettes";
 
 // Les écrans de l'onboarding K, dans la coquille commune (pré-production validée par Julien le 20.12.2026, écrans 3, 5 et 6) :
 // votre métier, votre clone et son avatar, ses limites ; vos outils (l'écran 4) sont dans outils.tsx. Chaque écran reçoit sa
@@ -78,6 +79,19 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
   const groupe = useRef<HTMLDivElement>(null);
   const prenom = prenomDuClone(nom);
   const pret = prenom !== false && (!!choisi || (avatar && prenom !== null));
+  // La vie de la grille (vignettes.ts) : elle suit le choix, et se tait quand la personne écrit le prénom.
+  const vie = useRef<Vie>(null);
+  const ecrit = useRef(nom);
+  useEffect(() => {
+    const v = groupe.current && animer(groupe.current);
+    vie.current = v;
+    return () => v?.fermer();
+  }, []);
+  useEffect(() => vie.current?.choisir(choisi), [choisi]);
+  useEffect(() => {
+    if (ecrit.current !== nom) vie.current?.taire();
+    ecrit.current = nom;
+  }, [nom]);
   /** Le visage cliqué prend la main, que Safari ne donne pas à un bouton : les flèches partent de lui, et Nilo le regarde. */
   function cliquer(e: React.MouseEvent<HTMLButtonElement>, m: Mascotte) {
     e.currentTarget.focus({ preventScroll: true });
@@ -117,7 +131,8 @@ export function ChoixClone({ choisi, avatar, nom, ecrireNom, choisir, versAvatar
             <button key={m} type="button" role="radio" aria-checked={coche} data-mascotte={m} tabIndex={coche || (!choisi && i === 0) ? 0 : -1} onClick={(e) => cliquer(e, m)}>
               <span className="ob-place">
                 {/* eslint-disable-next-line @next/next/no-img-element -- une petite image fixe ; le nom est écrit dessous */}
-                <img src={CHOIX[m].src} alt="" aria-hidden draggable={false} width={CHOIX[m].width} height={CHOIX[m].height} />
+                <img src={FIXES[m].src} alt="" aria-hidden draggable={false} width={FIXES[m].width} height={FIXES[m].height} />
+                <canvas aria-hidden />
               </span>
               {m}
             </button>

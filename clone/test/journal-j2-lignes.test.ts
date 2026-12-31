@@ -146,7 +146,7 @@ describe("une ligne et ses étapes", () => {
       const e1 = await episode(m, d, "envoyer_mail", MAIL("paul@exemple.fr", "Point"), "fait", paris(3, 10, 2));
       await sortie(m, e1, "parti", paris(3, 10, 3));
       const w = await tache(m, { le: paris(3, 10, 4), origine: "mission", cause: null, parent: r });
-      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'finance-bookkeeper-controller.relance-facture', 8, 'finie', 'x', ?, ?)", w, paris(3, 10, 4), paris(3, 10, 9));
+      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'relance-facture', 8, 'finie', 'x', ?, ?)", w, paris(3, 10, 4), paris(3, 10, 9));
       // La rédaction du workflow : sa tâche, sans action.
       await tache(m, { le: paris(3, 10, 5), origine: "mission", cause: null, parent: w, trace: w });
       const e2 = await episode(m, w, "envoyer_mail", MAIL(), "fait", paris(3, 10, 8));
@@ -188,7 +188,7 @@ describe("une ligne et ses étapes", () => {
       await episode(m, r, "t_airtable__AIRTABLE_LIST_RECORDS", secret, "fait", paris(18, 9, 2));
       await episode(m, r, "t_airtable__create_records", secret, "valide", paris(18, 9, 3));
       const w = await tache(m, { le: paris(18, 9, 4), origine: "mission", cause: null, parent: r, services: ["airtable"] });
-      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'finance-bookkeeper-controller.ajouter-ligne', 1, 'finie', 'x', ?, ?)", w, paris(18, 9, 4), paris(18, 9, 6));
+      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'ajouter-ligne', 1, 'finie', 'x', ?, ?)", w, paris(18, 9, 4), paris(18, 9, 6));
       await episode(m, w, "t_airtable__AIRTABLE_CREATE_RECORDS", secret, "valide", paris(18, 9, 5));
       return { r };
     });
@@ -336,7 +336,7 @@ describe("l'état d'une ligne", () => {
       x.echecTache = await racine({ etat: "echec", raison: "limite_jour" });
       x.echecWorkflow = await racine();
       const w = await tache(m, { le: paris(12, 0, h * 2 + 1), origine: "mission", cause: null, parent: x.echecWorkflow, etat: "echec", raison: "gestes_changes" });
-      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'finance-bookkeeper-controller.relance-facture', 1, 'echec', 'x', ?, ?)", w, paris(12, 0), paris(12, 0));
+      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'relance-facture', 1, 'echec', 'x', ?, ?)", w, paris(12, 0), paris(12, 0));
       x.interrompue = await racine({ etat: "en_cours" });
       await ep(x.interrompue, "fait");
       x.verifier = await racine();
@@ -449,10 +449,10 @@ describe("les lignes en cours", () => {
       await proposition(m, x.proposee, "envoyer_mail", MAIL(), paris(15, 9, 1), FIN);
       x.pause = await tache(m, { le: paris(15, 10) });
       const w1 = await tache(m, { le: paris(15, 10, 1), origine: "mission", cause: null, parent: x.pause, etat: "en_cours" });
-      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'finance-bookkeeper-controller.relance-facture', 5, 'en_pause', 'x', ?, ?)", w1, paris(15, 10), paris(15, 10));
+      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'relance-facture', 5, 'en_pause', 'x', ?, ?)", w1, paris(15, 10), paris(15, 10));
       x.marche = await tache(m, { le: paris(15, 11) });
       const w2 = await tache(m, { le: paris(15, 11, 1), origine: "mission", cause: null, parent: x.marche, etat: "en_cours" });
-      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'finance-bookkeeper-controller.relance-facture', 1, 'en_cours', 'x', ?, ?)", w2, paris(15, 11), paris(15, 11));
+      m.sql("INSERT INTO workflows (id, workflow, etape, etat, etat_c, cree_le, maj_le) VALUES (?, 'relance-facture', 1, 'en_cours', 'x', ?, ?)", w2, paris(15, 11), paris(15, 11));
       const reprise = async (t: string, attend: Json) =>
         m.sql("INSERT INTO reprises (tache, attend_c, etat_c, etat, cree_le, expire_le) VALUES (?, ?, 'x', 'attend', ?, ?)", t, await m.c(JSON.stringify(attend), `reprises:attend:${t}`), paris(15, 12), FIN);
       x.question = await tache(m, { le: paris(15, 12) });

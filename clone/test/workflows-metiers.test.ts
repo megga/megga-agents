@@ -1,47 +1,51 @@
 // Les métiers en donnée : ceux des spécialistes (l'en-tête de leur fichier) et ceux des workflows (`metiers`, `sauf`), pris dans
-// atelier/gabarits/catalogue/_metiers.yaml. Rien ne les lit pour offrir un workflow : la liste `specialistes` décide seule.
-// Cet essai calcule la règle qui la remplacera, et montre qu'elle rend au moins tout ce que la liste donne aujourd'hui.
+// atelier/gabarits/catalogue/_metiers.yaml. Ils décident seuls de l'offre (commun/workflows.ts, convient). Cet essai tient la
+// règle contre trois références : les 837 rattachements écrits à la main avant elle, qu'elle rend tous ; les paires refusées,
+// qu'elle ne rend jamais ; et la règle elle-même, réécrite ici, dont un changement en production se voit.
 //
 // La règle : un métier commun au workflow et au spécialiste, le spécialiste hors de `sauf`, et, pour chaque geste du graphe, une
 // application du geste dans les familles du spécialiste. Les outils du clone, la réserve au titulaire et le niveau Strict
-// dépendent de l'agent et du titulaire, pas du spécialiste : ils restent contrôlés au lancement, comme aujourd'hui.
+// dépendent de l'agent et du titulaire, pas du spécialiste : ils sont contrôlés au lancement.
 
 import { describe, expect, it } from "vitest";
 import { estGeste, gesteDe } from "../commun/gestes";
-import { applicationsDe, type Definition, definition } from "../commun/specialistes";
-import { charger, FICHIERS, type Graphe, lireFichier, PARTAGES, toutesLesEtapes, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { applicationsDe, definition, type Specialiste } from "../commun/specialistes";
+import { charger, convient, type Graphe, offerts, toutesLesEtapes, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { AVANT, entreeDe, offertA } from "./catalogue-workflows";
+import { verifierCouverture } from "./invariants";
 
 type Json = Record<string, any>;
-type Etiquete = { nom: string; specialistes: string[]; metiers: string[]; sauf: string[]; graphe: Graphe };
 
-/** Tous les workflows livrés : les partagés, puis ceux du fichier d'un spécialiste, qui n'ont que lui. */
-const tous = (): Etiquete[] =>
-  structuredClone([
-    ...(PARTAGES as Json[]).map((x) => ({ nom: x.nom, specialistes: x.specialistes, metiers: x.metiers, sauf: x.sauf, graphe: x.workflow })),
-    ...Object.entries(FICHIERS).flatMap(([s, c]) => (c as Json[]).map((x) => ({ nom: x.id.slice(s.length + 1), specialistes: [s], metiers: x.metiers, sauf: x.sauf, graphe: x as unknown as Graphe }))),
-  ]);
-
-/** Les spécialistes à qui la règle donne un workflow, dans l'ordre du catalogue. */
-function rendus(w: Etiquete, d: Definition): string[] {
-  const gestes = toutesLesEtapes(w.graphe).flatMap((e) => (e.type === "tool" && estGeste(e.toolId) ? [Object.keys(gesteDe(e.toolId)!.geste.applications)] : []));
-  return d.specialistes
-    .filter((s) => s.metiers.some((m) => w.metiers.includes(m)) && !w.sauf.includes(s.id))
-    .filter((s) => {
-      const siennes = applicationsDe(d, s.id);
-      return gestes.every((applications) => applications.some((a) => siennes.includes(a)));
-    })
+/** La règle, réécrite : les spécialistes à qui un workflow est offert. */
+function rendus(g: Graphe): string[] {
+  const gestes = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" && estGeste(e.toolId) ? [Object.keys(gesteDe(e.toolId)!.geste.applications)] : []));
+  return definition()
+    .specialistes.filter((s) => s.metiers.some((m) => g.metadata.metiers.includes(m)) && !g.metadata.sauf.includes(s.id))
+    .filter((s) => gestes.every((applications) => applications.some((a) => applicationsDe(definition(), s.id).includes(a))))
     .map((s) => s.id);
 }
 
-/** Les paires d'aujourd'hui que la règle ne rend pas. */
-const perdues = (ws: Etiquete[], d: Definition): string[] =>
-  ws.flatMap((w) => {
-    const r = new Set(rendus(w, d));
-    return w.specialistes.filter((s) => !r.has(s)).map((s) => `${s}.${w.nom}`);
+/** Les paires d'avant les métiers que la règle de production ne rend pas. */
+const perdues = (noms = Object.keys(AVANT)): string[] =>
+  noms.flatMap((nom) => {
+    const r = new Set(offertA(nom));
+    return AVANT[nom].filter((s) => !r.has(s)).map((s) => `${s}.${nom}`);
   });
 
+/** Les métiers d'un spécialiste, changés le temps de la fonction. */
+function avecMetiers<T>(id: string, metiers: string[], f: () => T): T {
+  const s = definition().specialistes.find((x) => x.id === id) as Specialiste;
+  const gardes = s.metiers;
+  s.metiers = metiers;
+  try {
+    return f();
+  } finally {
+    s.metiers = gardes;
+  }
+}
+
 /**
- * Les paires nouvelles écartées par Julien (31.12.2026) : le spécialiste est sous le garde-fou de santé ou de droit, et aucune
+ * Les paires écartées par Julien (31.12.2026) : le spécialiste est sous le garde-fou de santé ou de droit, et aucune
  * n'a été relue une par une.
  */
 const ECARTEES: Record<string, string[]> = {
@@ -177,8 +181,8 @@ const REFUSEES: Record<string, string[]> = {
   "tache-depuis-mail": ["project-management-meeting-notes-specialist"],
   // Une règle de leurs garde-fous contredit la consigne (W14, W15, W16, W18, W19) ; pour les annonces, l'annexe F aussi.
   "pieces-manquantes": ["healthcare-customer-service", "medical-billing-coding-specialist"],
-  "decliner-contenu": ["healthcare-marketing-compliance"],
-  "rediger-annonces": ["healthcare-marketing-compliance", "legal-client-intake", "paid-media-paid-social-strategist"],
+  "decliner-contenu": ["healthcare-marketing-compliance", "real-estate-buyer-seller"],
+  "rediger-annonces": ["healthcare-marketing-compliance", "legal-client-intake", "paid-media-paid-social-strategist", "real-estate-buyer-seller"],
   "completer-page": [
     "legal-document-review", "support-legal-compliance-checker", "healthcare-marketing-compliance", "healthcare-clinical-evidence-agent", "healthcare-innovation-strategist",
     "healthcare-sovereign-health-systems-agent",
@@ -202,55 +206,66 @@ const REFUSEES: Record<string, string[]> = {
   "taches-compte-rendu": ["design-ui-designer", "design-ui-finish-gate-reviewer", "specialized-workflow-architect"],
 };
 
-describe("la règle des métiers, calculée sur les workflows livrés", () => {
-  it("rend chaque paire d'aujourd'hui : aucun spécialiste ne perd un workflow", () => {
-    const ws = tous();
-    expect(ws.reduce((n, w) => n + w.specialistes.length, 0)).toBe(WORKFLOWS.size);
-    expect(perdues(ws, definition())).toEqual([]);
+describe("la règle des métiers", () => {
+  it("rend chacun des 837 rattachements d'avant : aucun spécialiste ne perd un workflow", () => {
+    expect(Object.values(AVANT).flat()).toHaveLength(837);
+    // Chaque workflow d'avant est encore livré ; un nouveau n'a pas à entrer dans la référence.
+    expect(Object.keys(AVANT).filter((nom) => !WORKFLOWS.has(nom))).toEqual([]);
+    expect(perdues()).toEqual([]);
+  });
+
+  it("la règle de production est celle qui est écrite ici, pour chaque workflow et chaque spécialiste", () => {
+    for (const g of WORKFLOWS.values()) expect(offertA(g.id), g.id).toEqual(rendus(g));
+    for (const s of definition().specialistes) expect(offerts(s.id).map((g) => g.id), s.id).toEqual([...WORKFLOWS.values()].filter((g) => offertA(g.id).includes(s.id)).map((g) => g.id));
+    // Le clone les reçoit tous, une fois chacun ; un spécialiste inconnu, aucun.
+    expect(offerts()).toEqual([...WORKFLOWS.values()]);
+    expect(offerts("specialiste-inconnu")).toEqual([]);
   });
 
   it("échoue dès qu'un métier nécessaire manque, au spécialiste comme au workflow", () => {
-    const d = structuredClone(definition());
-    d.specialistes.find((s) => s.id === "real-estate-buyer-seller")!.metiers = ["vente"];
-    expect(perdues(tous(), d).sort()).toEqual(["compte-rendu-visite", "decliner-contenu", "echeances-mandats", "rediger-annonces"].map((n) => `real-estate-buyer-seller.${n}`));
-
-    const ws = tous();
-    const w = ws.find((x) => x.nom === "repondre-litige")!;
-    w.metiers = w.metiers.filter((m) => m !== "comptabilite_finance");
-    expect(perdues(ws, definition())).toContain("finance-bookkeeper-controller.repondre-litige");
-
+    expect(avecMetiers("real-estate-buyer-seller", ["vente"], perdues).sort()).toEqual(
+      ["compte-rendu-visite", "echeances-mandats"].map((n) => `real-estate-buyer-seller.${n}`),
+    );
+    const g = structuredClone(WORKFLOWS.get("repondre-litige")!);
+    expect(convient(g, "finance-bookkeeper-controller")).toBe(true);
+    g.metadata.metiers = g.metadata.metiers.filter((m) => m !== "comptabilite_finance");
+    expect(convient(g, "finance-bookkeeper-controller")).toBe(false);
     // Sans aucun métier, un spécialiste perd tout ce qu'il a.
-    for (const s of new Set(tous().flatMap((x) => x.specialistes))) {
-      const sans = { ...definition(), specialistes: definition().specialistes.map((x) => (x.id === s ? { ...x, metiers: [] } : x)) };
-      const siennes = tous().filter((x) => x.specialistes.includes(s));
-      expect(perdues(siennes, sans), s).toEqual(siennes.map((x) => `${s}.${x.nom}`));
+    for (const s of new Set(Object.values(AVANT).flat())) {
+      const siens = Object.keys(AVANT).filter((nom) => AVANT[nom].includes(s));
+      expect(avecMetiers(s, [], () => perdues(siens).filter((x) => x.startsWith(`${s}.`))), s).toEqual(siens.map((nom) => `${s}.${nom}`));
     }
   });
 
-  it("ne rend aucune paire déjà refusée", () => {
-    const parNom = new Map(tous().map((w) => [w.nom, w]));
+  it("ne rend aucune paire refusée", () => {
     for (const [nom, refuses] of [...Object.entries(REFUSEES), ...Object.entries(ECARTEES), ...Object.entries(TRIEES)]) {
-      const r = rendus(parNom.get(nom)!, definition());
+      const r = offertA(nom);
       for (const s of refuses) expect(r, `${s}.${nom}`).not.toContain(s);
     }
   });
 
-  it("chaque `sauf` sert : sans lui, la règle rendrait la paire ; il ne contredit jamais la liste des spécialistes", () => {
-    for (const w of tous()) {
-      const r = rendus({ ...w, sauf: [] }, definition());
-      for (const s of w.sauf) {
-        expect(r, `${s}.${w.nom}`).toContain(s);
-        expect(w.specialistes, `${s}.${w.nom}`).not.toContain(s);
+  it("chaque `sauf` sert : sans lui, la règle rendrait la paire", () => {
+    for (const g of WORKFLOWS.values()) {
+      const sans = { ...g, metadata: { ...g.metadata, sauf: [] } };
+      for (const s of g.metadata.sauf) {
+        expect(convient(sans, s), `${s}.${g.id}`).toBe(true);
+        expect(convient(g, s), `${s}.${g.id}`).toBe(false);
       }
     }
+  });
+
+  it("au moins 217 spécialistes sur 283 ont un workflow livré, au moins 104 en ont un que leur agent peut se voir offrir", () => {
+    expect(definition().specialistes).toHaveLength(283);
+    // Un plancher (S3) : un workflow ou un métier de plus ne la baisse pas.
+    expect(() => verifierCouverture([...WORKFLOWS.values()], { tous: 217, agents: 104 })).not.toThrow();
   });
 });
 
 describe("les métiers d'un workflow, au chargement", () => {
-  const entree = (): Json => structuredClone((PARTAGES as Json[])[0]);
-  const fichier = (): Json => structuredClone((FICHIERS["finance-bookkeeper-controller"] as Json[])[0]);
+  const entree = (): Json => structuredClone(entreeDe("fixer-rendez-vous"));
+  const lire = (x: Json) => () => charger({ clone: { format: 2, workflows: [x] } });
 
-  it("un métier inconnu, repris ou absent, un spécialiste inconnu ou repris dans `sauf` : refusés, dans les deux sortes de fichiers", () => {
+  it("un métier inconnu, repris ou absent, un spécialiste inconnu ou repris dans `sauf` : refusés", () => {
     const refus: [Json, RegExp][] = [
       [{ metiers: ["plomberie"] }, /plomberie : métier inconnu/],
       [{ metiers: ["constructor"] }, /constructor : métier inconnu/],
@@ -261,28 +276,12 @@ describe("les métiers d'un workflow, au chargement", () => {
       [{ sauf: ["sales-coach", "sales-coach"] }, /sauf invalide/],
       [{ sauf: "sales-coach" }, /sauf invalide/],
     ];
-    expect(() => charger({}, [entree()])).not.toThrow();
-    expect(() => lireFichier("finance-bookkeeper-controller", [fichier()])).not.toThrow();
-    for (const [change, message] of refus) {
-      expect(() => charger({}, [{ ...entree(), ...change }]), JSON.stringify(change)).toThrow(message);
-      expect(() => lireFichier("finance-bookkeeper-controller", [{ ...fichier(), ...change }]), JSON.stringify(change)).toThrow(message);
-    }
+    expect(lire(entree())).not.toThrow();
+    for (const [change, message] of refus) expect(lire({ ...entree(), ...change }), JSON.stringify(change)).toThrow(message);
     for (const cle of ["metiers", "sauf"]) {
-      const [e, f] = [entree(), fichier()];
+      const e = entree();
       delete e[cle];
-      delete f[cle];
-      expect(() => charger({}, [e]), cle).toThrow(WorkflowInvalide);
-      expect(() => lireFichier("finance-bookkeeper-controller", [f]), cle).toThrow(WorkflowInvalide);
+      expect(lire(e), cle).toThrow(WorkflowInvalide);
     }
-  });
-
-  it("ne changent rien à l'offre ni au graphe : d'autres métiers donnent les mêmes copies, et aucun graphe ne les porte", () => {
-    const autres = charger(
-      { "finance-bookkeeper-controller": [{ ...fichier(), metiers: ["sante"], sauf: ["finance-bookkeeper-controller"] }] },
-      (structuredClone(PARTAGES) as Json[]).map((x) => ({ ...x, metiers: ["sante"], sauf: x.specialistes })),
-    );
-    expect([...autres.keys()]).toEqual([...WORKFLOWS.keys()]);
-    for (const s of [undefined, ...definition().specialistes.map((x) => x.id)]) expect(autres.offerts(s), s).toEqual(WORKFLOWS.offerts(s));
-    for (const g of WORKFLOWS.values()) for (const cle of ["metiers", "sauf"]) expect(g, g.id).not.toHaveProperty(cle);
   });
 });

@@ -1,13 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "temps-a-facturer",
-    "specialistes": [
-      "project-management-project-shepherd",
-      "legal-billing-time-tracking",
-      "project-management-studio-operations",
-      "operations-manager",
-      "specialized-french-consulting-market"
-    ],
     "metiers": ["artisans_services", "comptabilite_finance", "projet"],
     "sauf": [],
     "workflow": {
@@ -95,4 +88,4 @@
       ]
     }
   }
-]
+] }

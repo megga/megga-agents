@@ -17,12 +17,12 @@ import { GESTES, lireGestes } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
 import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { compteWorkable, jugerWorkable } from "../applications/src/sondes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -83,8 +83,7 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   await viderJournaux();
   return t;
 }
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 
 beforeEach(async () => {
   await viderJournaux();
@@ -165,14 +164,14 @@ describe("la table du lot A6 : relue au chargement", () => {
 describe("les formes fermées des identifiants", () => {
   it("au lancement : un espace, un dépôt ou un poste hors de leur forme est refusé, avant toute lecture", async () => {
     const { titulaire } = await titulaireAvec("a6-formes@exemple.fr", "bitbucket");
-    const ID = premier("resume-pr");
+    const ID = "resume-pr";
     const bon = { proprietaire: "atelier-rive", depot: "site.web", numero: "42", sujet: "La demande 42" };
     for (const [k, v] of [["proprietaire", "-atelier"], ["proprietaire", "Atelier"], ["proprietaire", "atelier/site"], ["depot", ".."], ["depot", "site web"], ["depot", "a".repeat(63)], ["numero", "42a"]])
       expect(await lancer(titulaire, ID, { ...bon, [k]: v }), `${k} ${v}`).toEqual({ refus: "identifiant" });
     expect(await executions()).toEqual([]);
     const t = await titulaireAvec("a6-formes-wk@exemple.fr", "workable");
     for (const poste of ["boul01", "B", "BOUL-01", "BOUL 01", "B".repeat(33)])
-      expect(await lancer(t.titulaire, premier("candidatures-poste"), { poste, sujet: "Candidatures" }), poste).toEqual({ refus: "identifiant" });
+      expect(await lancer(t.titulaire, "candidatures-poste", { poste, sujet: "Candidatures" }), poste).toEqual({ refus: "identifiant" });
     expect(await versWorkable()).toEqual([]);
   });
 });
@@ -375,7 +374,7 @@ describe("la sonde de la clé Workable", () => {
 });
 
 describe("candidatures-poste, avec Workable et avec Greenhouse", () => {
-  const ID = premier("candidatures-poste");
+  const ID = "candidatures-poste";
 
   it("Workable : le poste tapé lu seul, coupé ; le point va au titulaire, sans nom ni adresse", async () => {
     const { jeton, titulaire } = await titulaireAvec("a6-candidatures-wk@exemple.fr", "workable");
@@ -420,7 +419,7 @@ describe("candidatures-poste, avec Workable et avec Greenhouse", () => {
 });
 
 describe("resume-pr, avec Bitbucket", () => {
-  const ID = premier("resume-pr");
+  const ID = "resume-pr";
   const ENTREE = { proprietaire: "atelier-rive", depot: "site.web", numero: "42", sujet: "La demande 42" };
 
   it("la demande tapée part seule, coupée par le relais ; le résumé la lit sans auteur ni lien ; il va au titulaire", async () => {

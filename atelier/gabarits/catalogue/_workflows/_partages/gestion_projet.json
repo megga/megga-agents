@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "point-avancement",
-    "specialistes": ["project-manager-senior", "project-management-project-shepherd", "operations-manager", "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "specialized-chief-of-staff", "ma-integration-manager"],
     "metiers": ["projet"],
     "sauf": ["project-management-jira-workflow-steward"],
     "workflow": {
@@ -29,7 +28,6 @@
   },
   {
     "nom": "taches-compte-rendu",
-    "specialistes": ["project-management-meeting-notes-specialist", "project-manager-senior", "specialized-chief-of-staff", "product-manager", "product-sprint-prioritizer", "project-management-studio-producer", "project-management-jira-workflow-steward", "ma-integration-manager", "engineering-incident-response-commander", "project-management-project-shepherd"],
     "metiers": ["projet"],
     "sauf": ["specialized-workflow-architect"],
     "workflow": {
@@ -89,7 +87,6 @@
   },
   {
     "nom": "ordre-du-jour",
-    "specialistes": ["project-management-project-shepherd", "specialized-chief-of-staff", "product-sprint-prioritizer", "project-management-meeting-notes-specialist", "product-manager", "engineering-it-service-manager"],
     "metiers": ["projet"],
     "sauf": [],
     "workflow": {
@@ -150,7 +147,6 @@
   },
   {
     "nom": "creer-tache",
-    "specialistes": ["project-manager-senior", "project-management-meeting-notes-specialist", "project-management-project-shepherd", "product-sprint-prioritizer", "specialized-chief-of-staff", "project-management-jira-workflow-steward", "engineering-incident-response-commander", "ma-integration-manager", "security-compliance-auditor", "product-manager", "testing-evidence-collector"],
     "metiers": ["projet"],
     "sauf": [],
     "workflow": {
@@ -186,7 +182,6 @@
   },
   {
     "nom": "taches-en-retard",
-    "specialistes": ["project-management-project-shepherd", "project-manager-senior", "specialized-chief-of-staff", "product-sprint-prioritizer", "project-management-studio-producer", "engineering-incident-response-commander", "ma-integration-manager", "security-compliance-auditor"],
     "metiers": ["projet"],
     "sauf": [],
     "workflow": {
@@ -221,7 +216,6 @@
   },
   {
     "nom": "tache-depuis-mail",
-    "specialistes": ["project-manager-senior", "project-management-project-shepherd", "specialized-chief-of-staff", "product-manager", "project-management-studio-producer", "project-management-jira-workflow-steward", "operations-manager"],
     "metiers": ["projet"],
     "sauf": ["project-management-meeting-notes-specialist"],
     "workflow": {
@@ -282,4 +276,4 @@
       ]
     }
   }
-]
+] }

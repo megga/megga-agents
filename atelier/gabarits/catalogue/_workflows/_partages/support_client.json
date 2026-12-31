@@ -1,7 +1,6 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "repondre-ticket",
-    "specialistes": ["customer-service", "support-support-responder", "customer-success-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager"],
     "metiers": ["support"],
     "sauf": [],
     "workflow": {
@@ -29,7 +28,6 @@
   },
   {
     "nom": "synthese-demandes",
-    "specialistes": ["customer-success-manager", "product-feedback-synthesizer", "customer-service", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager", "support-support-responder"],
     "metiers": ["support", "projet"],
     "sauf": [],
     "workflow": {
@@ -57,7 +55,6 @@
   },
   {
     "nom": "relancer-ticket",
-    "specialistes": ["customer-service", "support-support-responder", "customer-success-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns", "engineering-it-service-manager"],
     "metiers": ["support"],
     "sauf": [],
     "workflow": {
@@ -91,7 +88,6 @@
   },
   {
     "nom": "retours-vers-backlog",
-    "specialistes": ["engineering-it-service-manager"],
     "metiers": ["support"],
     "sauf": [],
     "workflow": {
@@ -176,7 +172,6 @@
   },
   {
     "nom": "tickets-en-attente",
-    "specialistes": ["customer-service", "support-support-responder", "customer-success-manager", "engineering-it-service-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns"],
     "metiers": ["support"],
     "sauf": [],
     "workflow": {
@@ -211,7 +206,6 @@
   },
   {
     "nom": "noter-ticket",
-    "specialistes": ["support-support-responder", "customer-service", "engineering-it-service-manager", "customer-success-manager", "healthcare-customer-service", "hospitality-guest-services", "retail-customer-returns"],
     "metiers": ["support"],
     "sauf": [],
     "workflow": {
@@ -247,7 +241,6 @@
   },
   {
     "nom": "ticket-depuis-mail",
-    "specialistes": ["customer-service", "support-support-responder", "engineering-it-service-manager", "customer-success-manager", "hospitality-guest-services", "retail-customer-returns"],
     "metiers": ["support"],
     "sauf": ["healthcare-customer-service"],
     "workflow": {
@@ -296,4 +289,4 @@
       ]
     }
   }
-]
+] }
