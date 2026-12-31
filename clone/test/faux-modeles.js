@@ -2804,7 +2804,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  pdSuite: [], pdSansSuite: [], pdAffairesForme: false, pdAffaireSansChamps: false, pdChampsForme: false, pdHomonyme: false, pdActivites: null, pdActivitesAutres: false, pdNotesForme: false, pdNotesSuite: false, pdNotes: null, pdAdresses: 0, pdChampsEnPlus: [],
+  pdSuite: [], pdSansSuite: [], pdAffairesForme: false, pdAffaireSansChamps: false, pdAffaireChampsNuls: false, pdSansChampsPerso: false, pdChampsForme: false, pdHomonyme: false, pdActivites: null, pdActivitesAutres: false, pdNotesForme: false, pdNotesSuite: false, pdNotes: null, pdAdresses: 0, pdChampsEnPlus: [],
   // P2 : pdEtapeDeplacee, l'affaire 11 passée entre-temps à « Premier contact » ; pdEtapeDouble, une seconde étape
   // « Premier contact » dans le tunnel 1 ; pdPersonne, des champs de la personne 5 qui ont changé ; pdDeuxAffaires, une
   // seconde affaire ouverte de la personne 5 ; pdEcritureRefusee, l'écriture refusée par Pipedrive (400).
@@ -2906,11 +2906,12 @@ const PD_VALEURS = {
  * 2xx de la vérification : « illisible » (du HTML), « sansSucces » (sans `success: true`), « sansId » (sans `data.id`).
  * `pdIllisible` : les chemins (« /api/v2/stages »…) qui rendent 200 en HTML ; `pdEtapesPanne` : les étapes en 503 ;
  * `pdEnsemble` : les affaires ne répondent qu'une fois les étapes demandées (deux lectures en même temps), 503 sinon.
- * Le bloc P du plan 29 (17.12.2026), d'après la spécification publique de Pipedrive, sans aucun relevé réel : les tunnels,
+ * Le bloc P du plan 29 (17.12.2026), d'après la spécification publique de Pipedrive : les tunnels,
  * une affaire et ses champs personnalisés (PD_CHAMPS, PD_VALEURS), les organisations, les activités, les notes (v1).
  * `pdSuite` et `pdSansSuite` : les chemins dont la liste annonce une page suivante, ou ne dit rien de sa suite ;
  * `pdAffairesForme`, `pdChampsForme`, `pdNotesForme`, `pdAffaireSansChamps` : une réponse d'une autre forme ; `pdHomonyme` :
- * deux personnes à la même adresse ; `pdActivites` : les activités rendues ; `pdActivitesAutres` : le filtre `owner_id`
+ * deux personnes à la même adresse ; `pdAffaireChampsNuls` : `custom_fields` à null, et `pdSansChampsPerso` : aucun champ
+ * personnalisé dans le compte (les deux ensemble, vus au relevé du 31.12.2026) ; `pdActivites` : les activités rendues ; `pdActivitesAutres` : le filtre `owner_id`
  * ignoré ; `pdNotesSuite` : d'autres notes annoncées ; `pdNotes` : les notes rendues (le filtre `user_id` n'est jamais
  * appliqué ici, comme un Pipedrive qui l'ignorerait) ; `pdAdresses` : le nombre d'adresses de la personne trouvée ;
  * `pdChampsEnPlus` : des champs de plus sur l'affaire 11, chacun `{ champ, valeur }`. `n1HorsForme` et `n1Piege` valent ici comme pour le lot N1.
@@ -2991,9 +2992,9 @@ async function fauxPipedrive(url, methode, corps) {
   const enPlus = applis.pdChampsEnPlus ?? [];
   if (methode === "GET" && p === "/api/v2/deals/11" && applis.pdRelecturePanne) return json({ success: false, error: "Bad gateway" }, 502);
   if (methode === "GET" && p === "/api/v2/deals/11")
-    return ok(applis.pdAffaireSansChamps ? { ...affaires[0], custom_fields: undefined } : { ...affaires[0], custom_fields: { ...PD_VALEURS, ...Object.fromEntries(enPlus.map((x) => [x.champ.field_code, x.valeur])) } });
+    return ok(applis.pdAffaireSansChamps ? { ...affaires[0], custom_fields: undefined } : applis.pdAffaireChampsNuls ? { ...affaires[0], custom_fields: null } : { ...affaires[0], custom_fields: { ...PD_VALEURS, ...Object.fromEntries(enPlus.map((x) => [x.champ.field_code, x.valeur])) } });
   if (methode === "GET" && p === "/api/v2/deals/12") return ok(affaires[1]);
-  if (methode === "GET" && (p === "/api/v2/dealFields" || p === "/api/v2/personFields")) return applis.pdChampsForme ? page([{ field_name: "Sans clé", field_type: "varchar", is_custom_field: true }]) : page(p === "/api/v2/dealFields" ? [...PD_CHAMPS, ...enPlus.map((x) => x.champ)] : PD_CHAMPS.slice(0, 2));
+  if (methode === "GET" && (p === "/api/v2/dealFields" || p === "/api/v2/personFields")) return applis.pdChampsForme ? page([{ field_name: "Sans clé", field_type: "varchar", is_custom_field: true }]) : page(applis.pdSansChampsPerso ? PD_CHAMPS.filter((c) => !c.is_custom_field) : p === "/api/v2/dealFields" ? [...PD_CHAMPS, ...enPlus.map((x) => x.champ)] : PD_CHAMPS.slice(0, 2));
   if (methode === "GET" && p === "/api/v2/persons/search") {
     const trouve = q.get("term") === "ada@exemple.fr" && q.get("fields") === "email" && q.get("exact_match") === "true";
     const ada = { result_score: 1, item: { id: 5, type: "person", name: nomme("Ada Essai"), emails: ["ada@exemple.fr", ...Array.from({ length: applis.pdAdresses ?? 0 }, (_, i) => `ada${i}@exemple.fr`)], phones: ["+41210000000"], organization: { id: 3, name: "Essai SA" }, custom_fields: ["champ perso"], notes: ["Note libre"], abc0123456789abc0123456789abc0123456789a: "champ perso" } };
