@@ -40,4 +40,6 @@
   }
   // Secrets (clone/secrets.sh) : GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (le client OAuth de MEGGA, créé par Julien) ;
   // MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET (l'application Microsoft Entra de MEGGA, créée par Julien).
+  // ENTREPRISES_RELAIS (clone/secrets.sh --liste-relais) : la liste fermée des entreprises, leur adresse et leurs comptes de canal
+  // (src/liste.ts). Sans elle, l'entrée des entreprises n'a aucune sortie.
 }

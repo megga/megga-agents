@@ -5,6 +5,8 @@ import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { readdirSync, readFileSync } from "node:fs";
 import { configDefaults, defineConfig } from "vitest/config";
 import { ENTREPRISES_ESSAI } from "./test/entreprises/reglages.ts";
+import { MARQUE_ENTREPRISES } from "./commun/relais.ts";
+import { LISTE_ESSAI } from "./test/relais-entreprises-reglages.ts";
 import { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications } from "./commun/familles-applications.ts";
 
 // Les outils épinglés des applications du fournisseur de connexions, un fichier par application (test/outils/, lot S3), que
@@ -96,6 +98,10 @@ export default defineConfig(async () => ({
           // Pour les essais seulement : la porte des entreprises (entreprises/), jointe en direct.
           ENTREPRISES_ESSAI: "megga-clone-entreprises",
           PASSERELLE_ENTREPRISES: "fausse-passerelle",
+          // Pour les essais seulement : l'entrée des entreprises du relais, avec sa marque, sans elle et avec une autre.
+          RELAIS_ENTREPRISES: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises", props: { appelant: MARQUE_ENTREPRISES } },
+          RELAIS_SANS_MARQUE: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises" },
+          RELAIS_AUTRE_MARQUE: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises", props: { appelant: "megga-clone" } },
         },
         // Pour les essais seulement : la base de routage des entreprises, la même que celle de leur Worker.
         d1Databases: { ROUTAGE_ESSAI: "routage-entreprises" },
@@ -177,6 +183,8 @@ export default defineConfig(async () => ({
               MICROSOFT_COMPTES_URL: "https://login.microsoft.example/common/oauth2/v2.0/authorize",
               MICROSOFT_JETONS_URL: "https://login.microsoft.example/common/oauth2/v2.0/token",
               MICROSOFT_GRAPH_URL: "https://graph.microsoft.example",
+              // La liste fermée des entreprises d'essai (plan 26.E, E3).
+              ENTREPRISES_RELAIS: JSON.stringify(LISTE_ESSAI),
             },
             // Les applications à clé (sous-lot 26.4) : le Worker de chaque famille, joint par le relais seul (APPLICATIONS_<FAMILLE>).
             serviceBindings: versFamilles(liaisonApplications),
