@@ -242,20 +242,44 @@ export async function empreinte(outils: OutilGarde[]): Promise<string> {
 const nomme = (lectures: readonly string[], nom: string): boolean => Array.isArray(lectures) && lectures.includes(nom);
 /** Deux gestes d'une liste portent-ils le même nom pour le modèle ? */
 const enDouble = (l: readonly OutilGarde[]): boolean => new Set(l.map((o) => o.modele)).size !== l.length;
-/** Ces arguments sont-ils un objet dont chaque champ est dans le schéma gardé ? */
-function connusDuSchema(e: unknown, schema: Record<string, unknown>): boolean {
-  if (!e || typeof e !== "object" || Array.isArray(e)) return false;
-  const champs = schema.properties;
-  return Object.keys(e).every((k) => !!champs && typeof champs === "object" && Object.hasOwn(champs, k));
+/**
+ * Un argument suit-il le schéma gardé ? À toute profondeur : seulement ses champs, leur type, leur liste de valeurs. Un schéma
+ * absent, ou qui ne dit pas ses champs, ne laisse rien passer. `null` ne porte rien.
+ */
+function suitLeSchema(v: unknown, schema: unknown): boolean {
+  if (v === null) return true;
+  if (!schema || typeof schema !== "object") return false;
+  const s = schema as { type?: unknown; enum?: unknown; items?: unknown; properties?: unknown };
+  if (Array.isArray(s.enum) && !s.enum.includes(v)) return false;
+  if (Array.isArray(v)) return s.type === "array" && v.every((x) => suitLeSchema(x, s.items));
+  if (typeof v === "object") {
+    const champs = s.properties;
+    return s.type === "object" && Object.entries(v!).every(([k, w]) => !!champs && typeof champs === "object" && Object.hasOwn(champs, k) && suitLeSchema(w, (champs as Record<string, unknown>)[k]));
+  }
+  if (s.type === "integer") return Number.isInteger(v);
+  return typeof v === s.type;
+}
+
+/** Des verbes d'écriture en tête d'un nom de geste, qui sont ailleurs des noms courants ou absents des listes d'un titulaire. */
+const VERBES_EN_TETE = new Set([
+  "POST", "PATCH", "MERGE", "TRIGGER", "REPLY", "DISPATCH", "BOOK", "RESERVE", "RESERVER", "CONFIRM", "CONFIRMER", "CHANGE", "CHANGER", "ACTIVER", "DESACTIVER", "SET",
+]);
+/** Le nom d'un geste dit-il une écriture ? Un verbe d'écriture avant toute lecture, ou relié à elle (« get_and_delete »). */
+function gesteEcrit(nom: string): boolean {
+  const mots = motsDuNom(nom);
+  const lu = mots.findIndex((m) => VERBES_LECTURE.has(m));
+  return VERBES_EN_TETE.has(mots[0] ?? "") || mots.some((m, i) => VERBES_ECRITURE.has(m) && (lu < 0 || i < lu || LIENS.has(mots[i - 1] ?? "")));
 }
 
 /**
  * Le genre d'un geste d'entreprise : « lire » seulement pour un geste que MEGGA a nommé (`lectures`, les noms chez le serveur),
  * jugé par la règle d'un titulaire avec ce classement ; tout autre est « engager », quoi que dise le serveur. Un geste nommé par
- * erreur, que le serveur ou son nom dit être une écriture, est « engager » aussi.
+ * erreur est « engager » aussi quand le serveur, son nom ou le plancher dit qu'il écrit : les verbes du nom sont une liste, qui
+ * n'a pas tous les verbes.
  */
 export function genreEntreprise(o: OutilTiers, lectures: readonly string[]): Genre {
-  if (!nomme(lectures, o.nom) || o.annotations?.readOnlyHint === false || ecritParLeNom(motsDuNom(o.nom))) return "engager";
+  const { readOnlyHint: lit = true, destructiveHint: detruit = false } = o.annotations ?? {};
+  if (!nomme(lectures, o.nom) || lit !== true || detruit !== false || gesteEcrit(o.nom) || auPlancher(o, true)) return "engager";
   return genreTiers(o, { id: "entreprise", nom: "entreprise", url: "", genres: { [o.nom]: "lire" } });
 }
 
@@ -293,7 +317,7 @@ export function gesteEntreprise(g: GesteEntreprise): SortieEntreprise<CleGesteEn
   if (!garde) return non("geste_inconnu");
   if (!nomme(g.lectures, garde.nom)) return non("geste_non_nomme");
   if (![garde, ...g.relue.filter((o) => o.modele === g.modele)].every((o) => o.genre === "lire")) return non("pas_une_lecture");
-  if (!connusDuSchema(g.arguments, garde.schema)) return non("argument_inconnu");
+  if (!g.arguments || !suitLeSchema(g.arguments, garde.schema)) return non("argument_inconnu");
   const verdict = filtreEntreprise(g.arguments, g.connus);
   if (verdict === "refus") return non("donnee_sensible");
   return verdict === "libre" ? { part: true } : non("personne");

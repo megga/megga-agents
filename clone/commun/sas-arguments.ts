@@ -63,14 +63,21 @@ export const CONCEPTS_OUVERTS_ENTREPRISE: readonly string[] = [
   "séropositivité", "handicap", "affections et examens courants",
 ];
 
+/** Ce qui suit une ordonnance de santé : ce qu'elle prescrit, qui la signe, sa date, à qui elle est. Toute autre est fermée. */
+const SUITE_ORDONNANCE =
+  String.raw`(?:mon|ma|mes|votre|vos|notre|nos|son|sa|ses|leur|un|une|m[ée]de\w*|docteur|dr|dentiste|dermato\w*|gyn[ée]co\w*|ophtalmo\w*|p[ée]diatre|psy\w*|sage-femme|g[ée]n[ée]raliste|sp[ée]cialiste|pharmac\w*|cabinet|` +
+  String.raw`m[ée]dic\w*|lunettes?|lentilles?|verres?|semelles?|bas|soins?|kin[ée]\w*|physio\w*|ost[ée]o\w*|massages?|s[ée]ances?|traitements?|cr[èe]mes?|antibio\w*|antal\w*|antid\w*|anti-\w*|pilules?|contracepti\w*|insuline|m[ée]thadone|vaccins?|` +
+  String.raw`prises? de sang|sang|analyses?|radio\w*|irm|scanners?|[ée]chograph\w*|examens?|bilans?|renouvellement|sortie|suivi|mois|semaine|jour|ann[ée]e|\d)`;
 /**
- * Des tournures qu'un mot de santé commence et qui n'en parlent pas : une décision de justice, l'identité de genre. Fermées,
- * comme les concepts qui ne sont pas ouverts.
+ * Des tournures qu'un mot de santé commence ou borde et qui n'en parlent pas : une décision de justice, l'identité de genre.
+ * Fermées, comme les concepts qui ne sont pas ouverts.
  */
 const TOURNURES_FERMEES = new RegExp(
-  String.raw`\b(?:p[ée]nale?s?|p[ée]naux|penal[ei]|strafrecht\w*|ordonnances? (?:d'(?:expulsion|[ée]loignement|internement)|de (?:placement|r[ée]f[ée]r[ée]|non-lieu|renvoi|police)|judiciaires?)|` +
-    String.raw`(?:th[ée]rapies?|hormonoth[ée]rapies?|traitements?|chirurgies?|op[ée]rations?|parcours) (?:hormona(?:l|le|ux) )?de (?:conversion|transition|r[ée]assignation|r[ée]attribution|affirmation)|r[ée](?:assignation|attribution) sexuelle|` +
-    String.raw`conversion therap\w*|gender[- ](?:reassignment|affirming|transition)|konversionstherapie\w*|geschlechtsangleich\w*|geschlechtsumwandlung\w*|terapi[ae] di (?:conversione|transizione)|riassegnazione (?:di genere|del sesso|sessuale))(?!\w)`,
+  String.raw`\b(?:p[ée]nale?s?|p[ée]naux|penal[ei]|strafrecht\w*|p[ée]nitentiaires?|ordonnances? (?:judiciaires?|(?:de la |de l'|des |du |de |d')(?!${SUITE_ORDONNANCE}(?!\w))[^\s]+)|` +
+    String.raw`(?:le|la|du|au|un|une|les|des|aux|par) juges?|procureure?s?|hospitalisations? (?:d'office|sous contrainte|sans (?:son |mon )?consentement)|` +
+    String.raw`(?:th[ée]rapies?|hormonoth[ée]rapies?|traitements?|chirurgies?|op[ée]rations?|parcours) (?:hormona(?:l|le|ux) )?(?:de |d')(?:conversion|transition|r[ée]orientation|r[ée]assignation|r[ée]attribution|affirmation)|` +
+    String.raw`(?:r[ée](?:assignation|attribution|orientation)) sexuelle|(?:f[ée]min|mascul|virili)isante?s?|` +
+    String.raw`conversion therap\w*|gender[- ](?:reassignment|affirming|transition)|sex (?:change|reassignment)|konversionstherapie\w*|geschlechtsangleich\w*|geschlechtsumwandlung\w*|di (?:conversione|transizione)|riassegnazione (?:di genere|del sesso|sessuale))(?!\w)`,
   "i",
 );
 
@@ -228,22 +235,24 @@ export const refusEntreprise = (entiers: readonly string[]): boolean =>
  * Un numéro de dossier ou de rendez-vous n'y est pas non plus : que l'enregistrement soit celui de la personne, seul le serveur
  * de l'entreprise peut le vérifier (docs/clone-agent/31-plan-entreprises.md, section 5).
  */
+const CLIENTELE = "PATIENTE?|CLIENTE?|CUSTOMER|USER|MEMBRE|MEMBER|PATIENTEN|PATIENTIN|PATIENTINNEN|KUNDEN?|KUNDIN|KUNDINNEN|PAZIENTE|PAZIENTI|CLIENTI|PACIENTE";
+const MOTS_DE_PERSONNE =
+  `${CLIENTELE}|PERSONNE|PERSON|PERSONA|VISITEUR|VISITEUSE|VISITOR|USAGER|UTILISATEUR|UTILISATRICE|BENEFICIAIRE|BENEFICIARY|GUEST|BUYER|LOCATAIRE|ABONNEE?|ENFANT|CONJOINTE?|` +
+  "ASSUREE?|INSURED|INSURANCENUMBER|AVS|AHV|NSS|SECURITESOCIALE|CODICEFISCALE|PROSPECT|DESTINATAIRE|RECIPIENT|EXPEDITEUR|SENDER|BENUTZER|UTENTE|UTENTI|" +
+  "PRENOM|FIRSTNAME|LASTNAME|FULLNAME|SURNAME|NOMFAMILLE|NOMCOMPLET|FAMILYNAME|PSEUDO|HANDLE|VORNAME|NACHNAME|FAMILIENNAME|COGNOME|" +
+  "NAISSANCE|NELE|NEELE|ANNIVERSAIRE|BIRTH|BIRTHDATE|BIRTHDAY|DOB|GEBOREN|GEBURTSDATUM|GEBURTSTAG|NASCITA|" +
+  "CONTACT|TELEPHONE|TEL|PHONE|MOBILE|PORTABLE|NATEL|TELEFON|TELEFONO|CELLULARE|WHATSAPP|INSTAGRAM|COURRIEL|EMAIL|MAIL|ADRESSE|ADDRESS|INDIRIZZO";
 const DE_PERSONNE = new RegExp(
-  "^(?:ID|NO|NUM|NUMERO|NOM|NAME|REF|DOSSIER)?(?:" +
-    "PERSONNE|PERSON|PERSONA|PATIENTE?|CLIENTE?|CUSTOMER|VISITEUR|VISITEUSE|VISITOR|USAGER|UTILISATEUR|UTILISATRICE|USER|MEMBRE|MEMBER|BENEFICIAIRE|BENEFICIARY|" +
-    "ASSUREE?|INSURED|AVS|AHV|ACCOUNT|PROSPECT|LEAD|DESTINATAIRE|RECIPIENT|EXPEDITEUR|SENDER|PATIENTEN|PATIENTIN|PATIENTINNEN|KUNDEN?|KUNDIN|KUNDINNEN|BENUTZER|" +
-    "PAZIENTE|PAZIENTI|UTENTE|UTENTI|CLIENTI|PACIENTE|" +
-    "PRENOM|FIRSTNAME|LASTNAME|FULLNAME|SURNAME|NOMFAMILLE|NOMCOMPLET|FAMILYNAME|PSEUDO|VORNAME|NACHNAME|FAMILIENNAME|COGNOME|" +
-    "NAISSANCE|BIRTH|BIRTHDATE|BIRTHDAY|DOB|GEBURTSDATUM|GEBURTSTAG|NASCITA|" +
-    "CONTACT|TELEPHONE|TEL|PHONE|MOBILE|PORTABLE|NATEL|TELEFON|TELEFONO|CELLULARE|WHATSAPP|INSTAGRAM|COURRIEL|EMAIL|MAIL|ADRESSE|ADDRESS|INDIRIZZO" +
-    ")S?(?:ID|NO|NR|NUM|NUMERO|NUMBER|NUMMER|NOM|NAME|REF)?S?$",
+  `^(?:(?:ID|NO|NUM|NUMERO|NOM|NAME|REF|CODE|DOSSIER)?(?:${MOTS_DE_PERSONNE})S?(?:ID|NO|NR|NUM|NUMERO|NUMBER|NUMMER|NOM|NAME|REF|CODE)?S?|(?:LEAD|ACCOUNT|WA|PS|IGS)ID)$`,
 );
 /** Les mots d'un nom de champ, sans ceux qui les relient (« nom_de_famille »). */
 const motsDuChamp = (x: string) => motsDuNom(x).filter((m) => !/^(?:DE|DU|D|OF|DI)$/.test(m));
-/** La place d'un mot de personne : seul, ou en deux mots qui se suivent (« first_name »). -1 : aucun. */
-const dePersonne = (mots: readonly string[], des = 0): number => mots.findIndex((m, i) => i >= des && (DE_PERSONNE.test(m) || DE_PERSONNE.test(m + (mots[i + 1] ?? ""))));
+/** Un mot de personne : seul, ou en deux mots qui se suivent (« first_name »). */
+const dePersonne = (mots: readonly string[]): boolean => mots.some((m, i) => DE_PERSONNE.test(m) || DE_PERSONNE.test(m + (mots[i + 1] ?? "")));
+/** Un nombre de personnes (« nb_personnes », « guests ») n'en nomme aucune. */
+const compte = (mots: readonly string[]): boolean => mots.some((m) => /^(?:NB|NBR|NOMBRE|COUNT|ANZAHL)$/.test(m)) || (mots.length === 1 && /^(?:PERSONNES|PERSONS|PERSONEN|GUESTS)$/.test(mots[0]));
 /** Une clé nomme-t-elle une personne, dans une de ses lectures ? */
-const nommeUnePersonne = (cle: string): boolean => (lectures(cle) ?? ["personne"]).some((l) => dePersonne(motsDuChamp(l)) >= 0);
+const nommeUnePersonne = (cle: string): boolean => (lectures(cle) ?? ["personne"]).map(motsDuChamp).some((mots) => !compte(mots) && dePersonne(mots));
 /** Une clé de personne, à toute profondeur. */
 const cleDePersonne = (v: unknown): boolean => !!v && typeof v === "object" && (Array.isArray(v) ? v.some(cleDePersonne) : Object.entries(v).some(([k, w]) => nommeUnePersonne(k) || cleDePersonne(w)));
 /** Les clés d'un JSON écrit dans une valeur (« {"patient_id": 12} »). */
@@ -251,42 +260,59 @@ const CLE_ECRITE = /"([^"\\]{1,100})"\s*:/g;
 
 /** Les valeurs d'arguments, à toute profondeur, sans leurs clés. */
 const valeursArguments = (v: unknown): string[] => (v && typeof v === "object" ? Object.values(v).flatMap(valeursArguments) : v == null ? [] : [String(v)]);
+/** Les clés d'arguments sous le premier niveau. */
+const clesProfondes = (v: unknown, profondeur = 0): string[] =>
+  v && typeof v === "object" ? Object.entries(v).flatMap(([k, w]) => [...(profondeur > 0 && !Array.isArray(v) ? [k] : []), ...clesProfondes(w, profondeur + 1)]) : [];
 
-/** Une valeur écrit-elle le nom d'un champ de personne (« patient_id », « patientId »), ou un numéro après ce mot (« patient no 12 ») ? */
+/** Un mot de personne puis un numéro annoncé (« client no 12 », « contact id: 48 », « patient : 4821 »). */
+const NUMERO_ANNONCE = new RegExp(
+  String.raw`(?<![A-Z\d])(?:${MOTS_DE_PERSONNE})S?[\s_'"-]*(?:(?:ID|NO|N°|NR|NUM|NUMERO|NUMBER|NUMMER|REF|CODE)(?![A-Z])[\s.:=#'"°]*[A-Z-]{0,4}\d|[:=#][\s'"]*[A-Z-]{0,4}\d{3})`,
+);
+/** Un mot de personne suivi d'un numéro, sans rien qui l'annonce : quatre chiffres au moins, et pas une année. */
+const NUMERO_NU = new RegExp(String.raw`(?<![A-Z\d])(?:${MOTS_DE_PERSONNE})S?\s+(?!(?:19|20)\d\d(?!\d))\d{4}`);
+/** Des noms de produits dont la casse ressemble à celle d'un champ. */
+const PRODUITS = /^(?:iphones?|whatsapp)$/i;
+
+/** Une valeur écrit-elle le nom d'un champ de personne (« patient_id », « patientId »), ou le numéro d'une personne ? */
 function champEcrit(valeur: string): boolean {
   return (lectures(valeur) ?? ["patient_id"]).some((l) => {
     for (const [mot] of l.matchAll(/[\p{L}\p{M}\p{N}_]+/gu)) {
       const m = motsDuChamp(mot);
-      if (m.length > 1 && dePersonne(m) >= 0) return true;
+      if (m.length > 1 && !PRODUITS.test(mot) && !compte(m) && dePersonne(m)) return true;
     }
-    const mots = motsDuChamp(l);
-    for (let i = dePersonne(mots); i >= 0; i = dePersonne(mots, i + 1)) if (mots.slice(i + 1, i + 3).some((m) => /\d/.test(m))) return true;
-    return false;
+    const nu = l.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase();
+    return NUMERO_ANNONCE.test(nu) || NUMERO_NU.test(nu);
   });
 }
+/** Un filtre en morceaux : une valeur qui n'est qu'un mot de personne, et un numéro dans une autre (« ["patient", "=", 4821] »). */
+const SEUL = new RegExp(`^(?:${CLIENTELE})S?$`);
+const filtreEnMorceaux = (valeurs: readonly string[]): boolean =>
+  valeurs.some((v) => (lectures(v) ?? []).some((l) => SEUL.test(motsDuNom(l).join(" ")))) && valeurs.some((v) => /^\s*(?!(?:19|20)\d\d\s*$)\d{3,}\s*$/.test(v));
 
-/** Les mots d'un nom qui ne désignent personne à eux seuls. */
+/** Les mots d'un nom qui ne désignent personne à eux seuls, sauf en dernière place (« Nguyen Thi Van »). */
 const PARTICULES = new Set("de du des la le les di da do dos das del della dello degli van von den der ten ter zu el al of et".split(" "));
+/** Un nom collé se cherche au milieu d'autres mots : plus court, il s'y trouverait par hasard. */
+const COLLE_MIN = 8;
+const sansChiffres = (x: string) => x.replace(/\p{N}+/gu, " ").replace(/ +/g, " ").trim();
 
 /**
  * Le nom d'une personne connue, en entier ou par un seul de ses mots (« Camille Exemple » se désigne aussi par « Exemple »),
- * collé ou suivi d'un chiffre. Cherché dans les valeurs, et lu comme les règles dures lisent le leur (normaliser).
+ * avec ou sans ses chiffres, ou collé. Lu comme les règles dures lisent le leur (normaliser).
  */
-function nommeUnConnu(valeurs: readonly string[], connus: readonly Connu[]): boolean {
+function nommeUnConnu(textes: readonly string[], connus: readonly Connu[]): boolean {
   const noms = connus.filter((c) => c.genre === "personne" || c.genre === "titulaire").map((c) => normaliser(c.valeur).split(" "));
-  const seuls = noms.flat().filter((x) => x.length > 1 && !PARTICULES.has(x));
-  const colles = noms.filter((n) => n.length > 1).flatMap((n) => [n.join(""), [...n].reverse().join("")]);
-  if (!seuls.length) return false;
-  return valeurs.flatMap(lecturesArguments).some((v) => {
-    const lettres = (x: string) => normaliser(x).replace(/\p{N}+/gu, " ");
-    const lus = [v, v.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")].map((x) => ` ${lettres(x).replace(/ +/g, " ").trim()} `);
+  const seuls = new Set(noms.flatMap((n) => n.filter((x, i) => !PARTICULES.has(x) || i === n.length - 1).flatMap((x) => [x, ...sansChiffres(x).split(" ")])).filter((x) => x.length > 1));
+  const colles = noms.filter((n) => n.length > 1).flatMap((n) => [n.join(""), [...n].reverse().join("")]).filter((x) => x.length >= COLLE_MIN);
+  if (!seuls.size) return false;
+  return textes.flatMap(lecturesArguments).some((v) => {
+    const lus = [v, v.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")].map(normaliser);
     const suite = lus[0].replaceAll(" ", "");
-    return seuls.some((x) => lus.some((l) => l.includes(` ${x} `))) || colles.some((x) => suite.includes(x));
+    return lus.some((l) => [...l.split(" "), ...sansChiffres(l).split(" ")].some((x) => seuls.has(x))) || colles.some((x) => suite.includes(x));
   });
 }
 
 /** Le texte des arguments d'un geste, au plus : une recherche, une date, un service. */
-const SIGNES_GESTE = 2_000;
+const SIGNES_GESTE = 500;
 
 /**
  * Ce qu'un geste d'entreprise peut envoyer : « refus » (refusEntreprise), « personnel » (ce que le sas d'un titulaire masquerait, ou
@@ -301,7 +327,7 @@ export function filtreEntreprise(e: Record<string, unknown>, connus: Connu[]): "
     if (refusEntreprise(entiers)) return "refus";
     if (cleDePersonne(e) || entiers.some((t) => [...t.matchAll(CLE_ECRITE)].some((m) => nommeUnePersonne(m[1])))) return "personnel";
     const valeurs = valeursArguments(e);
-    return valeurs.some(champEcrit) || nommeUnConnu(valeurs, connus) || personnelArguments(texte, entiers, connus) ? "personnel" : "libre";
+    return valeurs.some(champEcrit) || filtreEnMorceaux(valeurs) || nommeUnConnu([...valeurs, ...clesProfondes(e)], connus) || personnelArguments(texte, entiers, connus) ? "personnel" : "libre";
   } catch {
     return "refus";
   }
