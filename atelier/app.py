@@ -646,6 +646,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         if conf.presentation:
             # Une image d'avant ce champ refuserait toute la configuration (Config refuse les champs inconnus).
             raise Refus(409, "la présentation de l'entreprise n'est pas encore servie hors Cloudflare : retirez-la de cette version")
+        if conf.api is not None:  # de même, la section vide comprise (config_a_envoyer l'envoie)
+            raise Refus(409, "le réglage de l'API n'est pas encore servi hors Cloudflare : retirez-le de cette version")
         if canal.cle is None:
             raise Refus(503, "clé de pilotage absente : l'atelier ne peut pas signer d'ordre (scripts/pilotage.py poser)")
         if conf.whatsapp is None:

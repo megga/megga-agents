@@ -189,6 +189,7 @@ ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
     "877e34aef77e758338ffb77dc882a45d2054995ffabc0b1bbbd4c7202a531ee9",  # marketing-livestream-commerce-coach, avant le 31.12.2026
     "33befb88edb5eb8f049b4f3e74618100e49b212015337e8ca26b65718373e075",  # sales-pipeline-analyst, avant le 31.12.2026
     "faff9c3c075b899eaca8d9cf78d5086ec4d91c0dbd24c15a3da363a594a5863a",  # recruitment-specialist, avant le 31.12.2026
+    "35a6496eff6c6ff3b900f75ce708449890c7b55be9246492c743a219afd2f5dd",  # real-estate-buyer-seller, avant les règles vérifiées par pays
 })
 
 

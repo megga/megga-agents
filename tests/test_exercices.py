@@ -55,6 +55,14 @@ def recus(banc, personne: str = "api:essai:patient-1") -> int:
         return c.execute("SELECT count(*) FROM megga_fil WHERE personne = ? AND sens = 'recu'", (personne,)).fetchone()[0]
 
 
+def attendre_le_fil(banc, nombre: int) -> None:
+    """Le fil s'écrit en arrière-plan, après la réponse : ce qui suit lit une base où ces messages sont écrits."""
+    fin = time.monotonic() + 10
+    while recus(banc) < nombre and time.monotonic() < fin:
+        time.sleep(0.05)
+    assert recus(banc) == nombre
+
+
 def personnes(banc) -> set[str]:
     with sqlite3.connect(f"file:{banc.donnees}/base.db?mode=ro", uri=True) as c:
         vues = {r[0] for r in c.execute("SELECT DISTINCT personne FROM megga_fil")}
@@ -121,6 +129,7 @@ def test_exercice_restauration_depuis_un_export(banc, tmp_path):
     assert banc.message("après l'export")[0] == 200
     # Une personne présente dans l'export, effacée après lui : la restauration depuis l'export ne doit pas la ramener.
     assert banc.message("bonjour", personne="patient-efface")[0] == 200
+    attendre_le_fil(banc, 5)
     t_export_ms = int(time.time() * 1000)
     statut, export2 = lire(f"http://127.0.0.1:{banc.port}/interne/exporter", "POST", {"genre": "quotidien", "effacements": {}}, {"x-megga-interne": "interne"}, delai=60)
     assert statut == 200

@@ -128,7 +128,7 @@ Routes :
                        …/piece) et l'envoi ne comptent pas comme des tours
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
-  POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
+  POST /interne/cles             {id, logiciel, empreinte, par_minute, par_jour} une clé créée par l'atelier
   DELETE /interne/cles/{id}      retire une clé
   POST /interne/rappels  envoie les rappels échus, rend l'heure du prochain (jeton INTERNE_TOKEN)
   POST /interne/enveloppe  {vide} l'agent cesse de répondre aux visiteurs, ou reprend (jeton INTERNE_TOKEN)
@@ -155,6 +155,7 @@ import asyncio
 import contextlib
 import hashlib
 import hmac
+import itertools
 import json
 import logging
 import math
@@ -208,6 +209,8 @@ ECHANTILLON_S = 5.0
 # Les passages d'un effacement après le premier : ce qui s'écrit encore pour la personne hors de son tour, puis ce qu'écrit
 # en finissant un envoi en route pour elle, coupé au plus tard après 300 secondes.
 EFFACEMENT_REPASSE_S = (60.0, 330.0)
+# Avant chaque nouvelle lecture des comptes du jour, quand celle du démarrage a échoué ; le dernier délai se répète.
+RELECTURE_COMPTES_S = (5.0, 15.0, 60.0, 600.0)
 # Le brouillon d'une fiche envoyé par l'éditeur de la gestion (POST /site/fiche-pdf?carte=1) : 40 000 caractères de texte
 # au plus pour le compositeur (CARACTERES_MAX), jusqu'à 4 octets chacun, ses blocs, ses 80 chemins de photo.
 BROUILLON_FICHE_OCTETS = 256 * 1024
@@ -766,6 +769,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Les réglages que le client change lui-même (packs/immobilier/reglages.py), lus dès le démarrage : un rappel ou le mot
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
+        # Les comptes du jour d'avant le sommeil, avant le premier tour.
+        comptes_lus = await lire_les_comptes()
         # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient,
         # avant d'accepter les requêtes (un webhook rejoué au démarrage ne croise pas la lecture de la boîte).
         if conf.whatsapp is not None:
@@ -774,6 +779,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         mesures = [asyncio.create_task(echantillonner()), asyncio.create_task(observer_txid()), asyncio.create_task(surveiller_boucle())] if sous_litestream else []
         if base_traces is not None and (traces.actives() or traces.tables_presentes(base_traces)):
             mesures.append(asyncio.create_task(purger_les_traces()))
+        if not comptes_lus:
+            mesures.append(asyncio.create_task(relire_les_comptes()))
         yield
         for m in mesures:
             m.cancel()
@@ -790,6 +797,21 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
         await asyncio.to_thread(traces.vider)  # les derniers spans écrits avant de rendre la main
+
+    async def lire_les_comptes() -> bool:
+        try:
+            await asyncio.to_thread(conversations.plafond.charger)
+            return True
+        except Exception as e:
+            log.warning("comptes du jour non lus : %s", _message(e))
+            return False
+
+    async def relire_les_comptes():
+        """La lecture des comptes du jour, rejouée jusqu'à la réussite."""
+        for delai in itertools.chain(RELECTURE_COMPTES_S, itertools.repeat(RELECTURE_COMPTES_S[-1])):
+            await asyncio.sleep(delai)
+            if await lire_les_comptes():
+                return
 
     async def purger_les_traces(periode: float = 86400):
         """Les traces de plus de TRACES_JOURS jours (30 par défaut), effacées au démarrage puis chaque jour."""
@@ -1008,6 +1030,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             conversations.noter_journal("api_debit", detail=cle["id"] if de == "clé" else "personne")
             return erreur(429, f"trop de messages pour cette {de}", attente=attente, entetes={"retry-after": str(attente)})
 
+        def au_plafond(atteint: str) -> JSONResponse:
+            if atteint == "enveloppe":
+                return erreur(503, "cet agent ne répond pas pour le moment")
+            attente = conversations.plafond.attente()
+            return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
+
         role = await asyncio.to_thread(personnes.role, qui)
         if role is None:  # des rôles sans visiteurs : personne n'est servi par API
             return erreur(403, "cet agent ne répond pas par API")
@@ -1016,17 +1044,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return trop("clé", debit_cles.attente(cle))
         if not conversations.debit_libre(qui, role):
             return trop("personne", conversations.debit_attente(qui, role))
-        if (atteint := conversations.plafond.libre(qui, role)) is not None:  # le plafond du jour (relecture, I7)
+        if (atteint := conversations.plafond.libre(qui, role, cle=cle)) is not None:  # le plafond du jour (relecture, I7)
             conversations.noter_plafond(atteint)
-            if atteint == "enveloppe":
-                return erreur(503, "cet agent ne répond pas pour le moment")
-            attente = conversations.plafond.attente()
-            return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
+            return au_plafond(atteint)
         debit_cles.permis(cle)
-        tour = await conversations.repondre_api(qui, texte.strip(), role)
+        tour = await conversations.repondre_api(qui, texte.strip(), role, cle=cle)
         if tour is None:  # une autre requête de la même personne est passée entre-temps : la place de la clé est rendue
             debit_cles.rendre(cle)
             return trop("personne", conversations.debit_attente(qui, role))
+        if isinstance(tour, str):  # des tours passés entre-temps ont atteint un plafond : la place de la clé est rendue
+            debit_cles.rendre(cle)
+            return au_plafond(tour)
         reponse, echec = tour
         if echec:  # le tour a échoué : le logiciel peut réessayer, ou montrer l'excuse
             return erreur(503, "l'agent n'a pas pu répondre", reponse=reponse)
@@ -1327,10 +1355,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         finally:
             e["fini"] = time.monotonic()
             e["t"] = {"etapes": list((e["t"] or {}).get("etapes") or [])}
-        if tour is None:  # un autre tour de la même personne est passé entre-temps
-            attente = conversations.debit_attente(personne, role)
-            e["reponse"] = (429, {"erreur": "trop de messages pour cette personne", "attente": attente},
-                            {"retry-after": str(attente)}, [])
+        if tour is None or isinstance(tour, str):  # un autre tour de la même personne est passé entre-temps
+            attente = conversations.debit_attente(personne, role) if tour is None else conversations.plafond.attente()
+            message = "trop de messages pour cette personne" if tour is None else "plafond du jour atteint"
+            e["reponse"] = (429, {"erreur": message, "attente": attente}, {"retry-after": str(attente)}, [])
             return
         reponse, echec = tour
         if echec:
@@ -1417,6 +1445,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                                     vu=vu)
             if tour is None:  # un autre tour de la même personne est passé entre-temps
                 return trop(conversations.debit_attente(personne, role))
+            if isinstance(tour, str):
+                return trop(conversations.plafond.attente(), "plafond du jour atteint")
             reponse, echec = tour
             if echec:
                 return erreur(503, "l'agent n'a pas pu répondre", {"cache-control": "no-store"}, reponse=reponse)
@@ -2012,6 +2042,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             await asyncio.sleep(delai)
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(effacer_apres_vider, personne)
+            conversations.plafond.oublier(personne)
         # Hors des tâches des tours : un arrêt n'attend pas ces passages (au pire, le rejeu du registre s'en charge).
         for delai in EFFACEMENT_REPASSE_S:
             t = asyncio.create_task(plus_tard(delai))
@@ -2201,15 +2232,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         try:
             d = garde.lire_json(await requete.body())
             ident, logiciel, empreinte = d["id"], d["logiciel"], d["empreinte"]
-            debit = entree_api.par_minute(d.get("par_minute"))
+            debit, jour = entree_api.par_minute(d.get("par_minute")), entree_api.par_jour(d.get("par_jour"))
         except (ValueError, KeyError, TypeError):
-            return erreur(400, "{id, logiciel, empreinte, par_minute}")
+            return erreur(400, "{id, logiciel, empreinte, par_minute, par_jour}")
         if not (isinstance(ident, str) and entree_api.IDENT_CLE.fullmatch(ident) and isinstance(logiciel, str)
                 and entree_api.LOGICIEL.fullmatch(logiciel) and isinstance(empreinte, str) and entree_api.EMPREINTE.fullmatch(empreinte)):
-            return erreur(400, "{id, logiciel, empreinte, par_minute}")
-        if not await asyncio.to_thread(cles_api.ajouter, ident, logiciel, empreinte, debit):
+            return erreur(400, "{id, logiciel, empreinte, par_minute, par_jour}")
+        if not await asyncio.to_thread(cles_api.ajouter, ident, logiciel, empreinte, debit, par_jour=jour):
             return erreur(409, "clé déjà enregistrée")
-        return {"id": ident, "logiciel": logiciel, "par_minute": debit}
+        return {"id": ident, "logiciel": logiciel, "par_minute": debit, "par_jour": jour}
 
     @app.delete("/interne/cles/{ident}")
     async def interne_retirer_cle(ident: str, requete: Request):
