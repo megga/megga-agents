@@ -80,7 +80,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   const adresseAgent = page.url();
 
   // Sa pastille : son prénom et son métier ; la conversation est vide, celle du clone n'y est pas.
-  const pastille = page.locator("header button[data-pastille-agent]");
+  const pastille = page.locator("header button[data-pastille-agent]").filter({ visible: true });
   await expect(pastille).toContainText("Lea");
   await expect(pastille).toContainText("Comptable");
   await expect(page.getByText("ceci est pour mon clone")).toBeHidden();
@@ -259,7 +259,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
 
   // Supprimé depuis sa propre conversation : retour à celle du clone, la barre ne le montre plus.
   await page.goto(adresseAgent);
-  await page.locator("header button[data-pastille-agent]").click();
+  await pastille.click();
   await page.locator(".ag-fiche").getByRole("button", { name: "Supprimer" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
