@@ -3,6 +3,606 @@
   "fiches": [
     {
       "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-conge",
+      "titre": "Le bail d'habitation : le congé, sa contestation, la prolongation",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Ordonnance sur le bail à loyer et le bail à ferme d'habitations et de locaux commerciaux (OBLF), RS 221.213.11",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1990/835_835_835/fr",
+          "version": "état au 01.10.2025"
+        },
+        {
+          "titre": "Vaud, arrêté donnant force obligatoire aux Règles et usages locatifs, BLV 221.317.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.317.1?id=d2dab3af-e2af-453f-bbee-6ccd19f2f902",
+          "version": "état au 01.07.2026, échéance le 30.06.2032"
+        },
+        {
+          "titre": "Règles et usages locatifs du canton de Vaud (RULV)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/vie_privee/logement/fichiers_pdf/rulv.pdf",
+          "version": "texte du 14.11.2025"
+        }
+      ],
+      "texte": "## La règle\n\n### Le délai\n\nTrois mois, pour le terme fixé par l'usage local ou, sans usage, pour la fin d'un trimestre de bail. (CO, art. 266c.) Un délai plus long ou un autre terme peut être convenu. Un congé donné trop tard vaut pour le prochain terme. (CO, art. 266a.)\n\n### La forme\n\n- Tout congé se donne par écrit. (CO, art. 266l, al. 1.)\n- Le bailleur utilise la formule agréée par le canton. (CO, art. 266l, al. 2.)\n- Logement de la famille : le locataire a besoin du consentement exprès de son conjoint ou partenaire enregistré. Le bailleur envoie le congé séparément à chacun des deux. (CO, art. 266m et 266n.)\n- Un congé qui ne respecte pas ces règles est nul. (CO, art. 266o.)\n\n### Le retard de paiement\n\nLe bailleur fixe par écrit un délai de 30 jours au moins, avec menace de résiliation. Passé ce délai, il peut résilier avec 30 jours de préavis au moins, pour la fin d'un mois. (CO, art. 257d.) L'avis part aussi séparément aux deux conjoints. (CO, art. 266n.)\n\n### La contestation et la prolongation\n\n- Un congé contraire à la bonne foi est annulable. Il doit être motivé si l'autre partie le demande. (CO, art. 271.)\n- Est annulable, par exemple, le congé donné parce que le locataire fait valoir ses droits, ou seulement pour l'amener à acheter le logement. (CO, art. 271a, al. 1, let. a et c.)\n- Pour contester, ou demander une prolongation d'un bail à durée indéterminée : 30 jours dès la réception du congé. Bail à durée déterminée : 60 jours avant la fin au plus tard. (CO, art. 273.)\n- La prolongation va jusqu'à quatre ans. (CO, art. 272b, al. 1.)\n\n### La vente d'un logement loué\n\nLe bail passe à l'acheteur. Il ne peut résilier au prochain terme légal que s'il fait valoir un besoin urgent pour lui-même, ses proches parents ou alliés. (CO, art. 261.)\n\n## Ce que l'agent doit faire\n\n- Relever dans le bail le délai, le terme et l'état civil du locataire.\n- Calculer la date limite de réception, pas celle d'envoi, et la faire valider.\n- Pour un logement vendu loué, dire à l'acheteur que le bail continue.\n- Transmettre tout congé reçu ou contesté le jour même.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire un congé du bailleur sans la formule officielle.\n- Refuser d'écrire un congé qui réagit à une réclamation du locataire ou qui le pousse à acheter.\n- Signaler un congé envoyé à un seul des deux conjoints.\n- Signaler une procédure de conciliation en cours ou finie depuis moins de trois ans. (CO, art. 271a, al. 1, let. d et e.)\n\n## Les cas où la règle change\n\n- Restitution anticipée : le locataire est libéré s'il présente un nouveau locataire solvable, que le bailleur ne peut raisonnablement refuser et qui reprend le bail aux mêmes conditions. (CO, art. 264, al. 1.)\n- Vaud, termes usuels : 1er avril, 1er juillet et 1er octobre à midi. (RULV, art. 35.) Restitution anticipée : préavis d'un mois au moins, pour le 15 ou la fin du mois. (RULV, art. 34, sauf logements subventionnés à loyer contrôlé.) Ces règles sont obligatoires jusqu'au 30.06.2032. (Arrêté, art. 1 et 4.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-formule-cantons",
+      "titre": "Le bail d'habitation : la formule officielle du loyer initial dans six cantons romands",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Genève, loi d'application du code civil (LaCC), rsGE E 1 05",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_e1_05.htm",
+          "version": "état au 04.07.2026"
+        },
+        {
+          "titre": "Genève, arrêté sur les catégories de logements en pénurie (ArCAP), rsGE I 4 45.07",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_i4_45p07.htm",
+          "version": "arrêté du 03.12.2025, valable pour 2026"
+        },
+        {
+          "titre": "Genève, communiqué du Conseil d'État du 11 novembre 2026",
+          "adresse": "https://www.ge.ch/document/communique-hebdomadaire-du-conseil-etat-du-11-novembre-2026",
+          "version": "11.11.2026"
+        },
+        {
+          "titre": "Vaud, loi sur l'utilisation d'une formule officielle au changement de locataire (LFOCL), BLV 221.315",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.315?id=5d4f9937-dd1b-497e-a4c4-780a0191859c",
+          "version": "état au 01.01.2021"
+        },
+        {
+          "titre": "Vaud, arrêté sur la formule officielle au changement de locataire pour 2027 (ALFOCL)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/accueil/fichiers_pdf/2026_d%C3%A9cembre_actus/Arr%C3%AAt%C3%A9_LFOCL_2027.pdf",
+          "version": "arrêté du 16.12.2026, en vigueur le 01.01.2027"
+        },
+        {
+          "titre": "Fribourg, loi d'application relative au bail à loyer (LABLF), RSF 222.3.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/222.3.1",
+          "version": "version du 01.07.2015"
+        },
+        {
+          "titre": "Fribourg, ordonnance sur l'usage de la formule officielle pour un nouveau bail, RSF 222.3.12",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/222.3.12",
+          "version": "version du 11.12.2026"
+        },
+        {
+          "titre": "Neuchâtel, arrêté d'exécution de la loi d'introduction du CO (bail à loyer), RSN 224.2",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/224.2.htm",
+          "version": "état au 27.05.2025"
+        },
+        {
+          "titre": "Neuchâtel, arrêté sur le champ d'application de la LVAL en 2026, RSN 846.02",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/846.02.htm",
+          "version": "arrêté du 10.12.2025, état au 01.01.2026"
+        },
+        {
+          "titre": "Office fédéral du logement, utilisation de la formule officielle pour communiquer le loyer initial",
+          "adresse": "https://www.bwo.admin.ch/dam/fr/sd-web/lp4WEVqxdXWN/2026-02-03_F_Verzeichnis%20Formularpflicht%20Anfangsmietzins_Kantonale%20Gesetze%20und%20Leerwohnungsziffer_F.pdf",
+          "version": "aperçu pour 2026, septembre 2026"
+        }
+      ],
+      "texte": "## La règle\n\nLe canton du logement compte. État pour 2027, sauf indication.\n\n| Canton | Formule au nouveau bail |\n|---|---|\n| Genève | obligatoire |\n| Vaud | obligatoire dans tous les districts |\n| Fribourg | obligatoire dans tout le canton |\n| Neuchâtel | obligatoire dans certaines communes (liste de 2026) |\n| Valais | non obligatoire en 2026 |\n| Jura | aucune obligation trouvée |\n\n### Genève\n\nObligatoire tant que dure la pénurie, notifiée au plus tard le jour de la remise du logement. (LaCC, art. 207.) L'arrêté lu vaut pour 2026 et toutes les tailles d'appartement. Pour 2027, le Conseil d'État a annoncé la pénurie pour les appartements de 1 à 7 pièces. (Communiqué du 11 novembre 2026.)\n\n### Vaud\n\nObligatoire dans tous les districts pour l'année 2027, Aigle compris. (ALFOCL, art. 1.) La formule est notifiée lors de la conclusion du contrat. (LFOCL, art. 3.) Son texte suit le spécimen annexé à l'arrêté et doit être agréé par le canton avant usage.\n\n### Fribourg\n\nObligatoire dans tout le canton. (Ordonnance, art. 1.) Elle est notifiée au plus tard le jour de la remise. (LABLF, art. 27, al. 3.) Le Service du logement la fournit. (Ordonnance, art. 2.)\n\n### Neuchâtel\n\nObligatoire dans les communes soumises à la loi limitant la vente d'appartements loués. (Arrêté RSN 224.2, art. 2.) En 2026, pour les logements de 2 à 5 pièces : Neuchâtel, Laténa (4 et 5 pièces), Cornaux, Cressier, Le Landeron, Boudry, Cortaillod, Milvignes, Rochefort, La Grande Béroche (3, 4 et 5 pièces), Val-de-Ruz. (Arrêté RSN 846.02, art. 1 et 2.) L'arrêté pour 2027 n'a pas été trouvé le 31.12.2026.\n\n### Valais et Jura\n\nEn Valais, le Conseil d'État peut imposer la formule en cas de pénurie, mais elle n'est pas obligatoire. Le Jura ne figure pas parmi les cantons de l'aperçu fédéral. (Office fédéral du logement, septembre 2026.)\n\n## Ce que l'agent doit faire\n\n- Demander la commune, le nombre de pièces et la date de remise des clés.\n- Préparer la formule avec le bail et la faire notifier dans le délai du canton. Pour un bien vaudois, avec la signature.\n- Garder la preuve de la date de notification.\n- Lire `bail-loyer-initial` pour le contenu.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de remettre les clés à Genève ou à Fribourg avant que la formule soit notifiée.\n- Refuser d'utiliser la formule d'un canton pour un logement situé dans un autre.\n- Signaler tout nouveau bail neuchâtelois de 2027 : faire vérifier la liste de l'année.\n- Signaler un nouveau bail jurassien ou valaisan : faire confirmer que rien n'a changé."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-garantie",
+      "titre": "Le bail d'habitation : la garantie de loyer",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Genève, loi protégeant les garanties fournies par les locataires (LGFL), rsGE I 4 10",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_i4_10.htm",
+          "version": "état au 27.01.2007"
+        },
+        {
+          "titre": "Vaud, loi sur les garanties en matière de baux à loyer (LGBL), BLV 221.307",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.307?id=4d51b9f4-1691-4523-acd7-ac245d20a381",
+          "version": "état au 01.01.2009"
+        },
+        {
+          "titre": "Vaud, arrêté donnant force obligatoire aux Règles et usages locatifs, BLV 221.317.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.317.1?id=d2dab3af-e2af-453f-bbee-6ccd19f2f902",
+          "version": "état au 01.07.2026, échéance le 30.06.2032"
+        },
+        {
+          "titre": "Règles et usages locatifs du canton de Vaud (RULV)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/vie_privee/logement/fichiers_pdf/rulv.pdf",
+          "version": "texte du 14.11.2025"
+        },
+        {
+          "titre": "Fribourg, loi d'application relative au bail à loyer (LABLF), RSF 222.3.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/222.3.1",
+          "version": "version du 01.07.2015"
+        },
+        {
+          "titre": "Valais, loi d'application du code civil suisse (LACC), RS/VS 211.1",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.1",
+          "version": "état au 01.01.2023"
+        }
+      ],
+      "texte": "## La règle\n\n### Dans toute la Suisse\n\n- Trois mois de loyer au plus. (CO, art. 257e, al. 2.)\n- Le bailleur dépose l'argent ou les titres dans une banque, sur un compte au nom du locataire. (CO, art. 257e, al. 1.)\n- La banque rend la garantie avec l'accord des deux parties, ou sur un commandement de payer sans opposition ou un jugement exécutoire. (CO, art. 257e, al. 3.)\n- Un an après la fin du bail, le locataire peut exiger la restitution si le bailleur n'a engagé ni procédure ni poursuite. (CO, art. 257e, al. 3.)\n\n### Genève\n\n- Dépôt dans les dix jours, sinon la garantie est rendue avec intérêts. (LGFL, art. 3.)\n- Caisse de consignation de l'État ou banque reconnue, au choix du locataire pour la banque. (LGFL, art. 1.)\n- Cautionnement simple admis seulement à la demande du locataire. (LGFL, art. 1, al. 2.)\n- Amende en cas d'infraction. (LGFL, art. 9.)\n\n### Vaud\n\n- Dépôt dans les dix jours sur un livret au nom du locataire. (LGBL, art. 1, al. 1.)\n- Pour un logement, seul le cautionnement simple est admis, à la demande expresse du locataire. (LGBL, art. 1, al. 4.)\n- Trois mois de loyer net au plus. La preuve de la garantie est donnée dans les trente jours après la signature, et au plus tard à l'entrée. (RULV, art. 2.)\n- Amende jusqu'à 2000 francs. (LGBL, art. 5.)\n\n### Fribourg\n\nDépôt dans les dix jours, au nom du locataire, dans une banque qui a son siège ou une agence dans le canton. (LABLF, art. 26.)\n\n### Valais\n\nLe cautionnement solidaire est nul pour un bail d'habitation. (LACC, art. 191, al. 1.)\n\n### Neuchâtel et Jura\n\nAucune règle cantonale propre trouvée. La règle suisse s'applique.\n\n## Ce que l'agent doit faire\n\n- Vérifier le montant : loyer mensuel multiplié par trois au plus, sur le loyer net dans le canton de Vaud.\n- Noter la date de réception de l'argent et l'échéance des dix jours à Genève, dans le canton de Vaud et à Fribourg.\n- À la fin du bail, préparer l'accord de restitution pour les deux signatures.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de demander plus de trois mois de loyer.\n- Refuser d'indiquer le compte de l'agence ou du bailleur comme compte de garantie définitif.\n- Refuser d'imposer une société de cautionnement au locataire à Genève ou dans le canton de Vaud.\n- Signaler une garantie qui n'est pas déposée après dix jours."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-loyer-hausse",
+      "titre": "Le bail d'habitation : augmenter ou baisser le loyer en cours de bail",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-15",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Ordonnance sur le bail à loyer et le bail à ferme d'habitations et de locaux commerciaux (OBLF), RS 221.213.11",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1990/835_835_835/fr",
+          "version": "état au 01.10.2025"
+        },
+        {
+          "titre": "Office fédéral du logement, taux d'intérêt de référence",
+          "adresse": "https://www.bwo.admin.ch/fr/taux-de-reference",
+          "version": "page publiée le 01.12.2026"
+        }
+      ],
+      "texte": "## La règle\n\n### La hausse\n\n- Le bailleur peut augmenter le loyer pour le prochain terme de résiliation. (CO, art. 269d, al. 1.)\n- L'avis utilise la formule agréée par le canton, donne les motifs, et parvient au locataire dix jours au moins avant le début du délai de résiliation. (CO, art. 269d, al. 1.)\n- La hausse est nulle sans formule officielle, sans motifs, ou si elle est assortie d'une résiliation ou d'une menace de résiliation. (CO, art. 269d, al. 2.)\n- La formule donne l'ancien et le nouveau loyer, l'ancien et le nouvel état des charges, la date d'entrée en vigueur et le montant de chaque motif. (OBLF, art. 19, al. 1.)\n- Les mêmes règles valent pour une baisse de prestations ou de nouveaux frais accessoires. (CO, art. 269d, al. 3.)\n- Le locataire peut contester dans les 30 jours qui suivent l'avis. (CO, art. 270b, al. 1.)\n\n### Le taux de référence\n\n- Une hausse d'un quart de point donne droit, en règle générale, à 3 % de loyer au plus tant que les taux sont inférieurs à 5 %. En cas de baisse, le loyer est réduit en proportion, sauf hausse de coûts qui la compense. (OBLF, art. 13, al. 1.)\n- Le taux est publié chaque trimestre. (OBLF, art. 12a, al. 2.) Il était de 1,25 % le 1er décembre 2026. Une baisse d'un quart de point ouvre en principe une réduction de 2,91 %. (Office fédéral du logement.)\n\n### Les autres motifs\n\n- Le renchérissement : 40 % au plus de la hausse de l'indice suisse des prix à la consommation. (OBLF, art. 16.)\n- Les travaux à plus-value et les améliorations énergétiques, seulement une fois les travaux achevés et avec les pièces justificatives. Les aides reçues sont déduites. (OBLF, art. 14, al. 3 bis et 5.)\n\n### La baisse demandée par le locataire\n\nIl écrit au bailleur, qui a 30 jours pour répondre. Sans accord complet, il a 30 jours pour saisir l'autorité de conciliation. (CO, art. 270a.)\n\n## Ce que l'agent doit faire\n\n- Lire le taux du jour sur la page de l'Office fédéral du logement avant tout calcul.\n- Relever dans le bail le taux et l'indice de la dernière fixation du loyer.\n- Compter à rebours : terme du bail, délai de résiliation, puis dix jours de plus pour la réception.\n- Donner le calcul motif par motif et le faire valider par l'équipe.\n- À réception d'une demande de baisse, noter tout de suite l'échéance de 30 jours.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'annoncer une hausse par simple lettre ou message.\n- Refuser de joindre une menace de résiliation à une hausse.\n- Refuser de citer un taux de référence de mémoire.\n- Signaler une réserve oubliée : une hausse partielle doit indiquer le montant auquel le bailleur renonce. (OBLF, art. 18.)\n\n## Les cas où la règle change\n\n- Loyer échelonné : la forme écrite suffit pour notifier la hausse prévue. (CO, art. 269d, al. 5.)\n- Loyer indexé : la hausse ne dépasse pas celle de l'indice, et se notifie pour la fin d'un mois avec 30 jours de préavis au moins. (OBLF, art. 17, al. 1 et 3.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-loyer-initial",
+      "titre": "Le bail d'habitation : le loyer initial et sa contestation",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Ordonnance sur le bail à loyer et le bail à ferme d'habitations et de locaux commerciaux (OBLF), RS 221.213.11",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1990/835_835_835/fr",
+          "version": "état au 01.10.2025"
+        }
+      ],
+      "texte": "## La règle\n\n### Le loyer abusif\n\n- Un loyer est abusif s'il donne au bailleur un rendement excessif ou s'il résulte d'un prix d'achat manifestement exagéré. (CO, art. 269.)\n- En règle générale, il ne l'est pas s'il reste dans les loyers usuels de la localité ou du quartier, ou s'il est justifié par des hausses de coûts ou des prestations supplémentaires. (CO, art. 269a.)\n- Les loyers usuels se comparent à emplacement, dimension, équipement, état et année de construction semblables. (OBLF, art. 11, al. 1.)\n\n### La contestation\n\nLe locataire a 30 jours dès la réception du logement pour contester devant l'autorité de conciliation. Il le peut s'il a dû conclure par nécessité personnelle ou familiale ou à cause du marché local, ou si le loyer a sensiblement augmenté par rapport au précédent. (CO, art. 270, al. 1.)\n\n### La formule officielle\n\nEn cas de pénurie, un canton peut rendre une formule officielle obligatoire à la conclusion de tout nouveau bail. (CO, art. 270, al. 2.) Les six cantons sont dans `bail-formule-cantons`. Quand elle est obligatoire, la formule donne :\n\n- l'ancien et le nouveau loyer, l'ancien et le nouvel état des charges ;\n- les motifs précis de la hausse, avec un montant par motif s'il y en a plusieurs ;\n- le taux d'intérêt de référence et l'indice des prix qui valaient pour l'ancien loyer ;\n- les conditions de contestation et la liste des autorités de conciliation.\n\n(OBLF, art. 19, al. 1 et 3.)\n\n### Les loyers indexés et échelonnés\n\n- Indexé : bail de cinq ans au moins, sur l'indice suisse des prix à la consommation. (CO, art. 269b.)\n- Échelonné : bail de trois ans au moins, une hausse par an au plus, montant fixé en francs. (CO, art. 269c.)\n\n### Les frais accessoires\n\nLe locataire ne les paie que si c'est convenu spécialement. (CO, art. 257a, al. 2.)\n\n## Ce que l'agent doit faire\n\n- Demander au bailleur l'ancien loyer, ses charges, sa date, le taux de référence et l'indice appliqués.\n- Vérifier si le canton impose la formule, et la préparer avec le bail.\n- Séparer dans le bail et dans l'annonce le loyer net et les frais accessoires, un par un.\n- Noter la date de remise des clés : le délai de 30 jours part de là.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de cacher ou d'arrondir l'ancien loyer.\n- Refuser de lier le bail à l'achat du logement, de meubles, d'actions ou à un contrat d'assurance. (CO, art. 254 ; OBLF, art. 3.)\n- Refuser d'affirmer qu'un loyer est abusif ou qu'il ne l'est pas : donner les critères et transmettre.\n- Signaler une hausse entre deux locataires sans motif écrit.\n\n## Les cas où la règle change\n\n- Logement de luxe de six pièces ou plus, cuisine non comprise : les règles sur les loyers abusifs ne s'appliquent pas. (CO, art. 253b, al. 2.)\n- Appartement de vacances loué trois mois ou moins : les règles sur les baux d'habitation ne s'appliquent pas. (CO, art. 253a, al. 2.)\n- Logement subventionné au loyer contrôlé par une autorité : la contestation des loyers abusifs ne s'applique pas. (CO, art. 253b, al. 3.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "certificat-energetique-vente",
+      "titre": "Le certificat énergétique (CECB) à la vente, dans six cantons romands",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur l'énergie (LEne), RS 730.0",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/2017/762/fr",
+          "version": "état au 01.04.2026"
+        },
+        {
+          "titre": "Genève, loi sur l'énergie (LEn), rsGE L 2 30",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_l2_30.htm",
+          "version": "état au 04.07.2026"
+        },
+        {
+          "titre": "Genève, règlement d'application de la loi sur l'énergie (REn), rsGE L 2 30.01",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_l2_30p01.htm",
+          "version": "état au 01.11.2025"
+        },
+        {
+          "titre": "Vaud, loi sur l'énergie (LVLEne) du 3 février 2026",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/environnement/energie/fichiers_pdf/LVLEne.pdf",
+          "version": "en vigueur le 01.01.2027"
+        },
+        {
+          "titre": "Vaud, règlement d'application de la loi sur l'énergie (RLVLEne)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/environnement/energie/fichiers_pdf/26_LEG_158_R%C3%A8glement_RLVLEne.pdf",
+          "version": "document du 09.10.2026, en vigueur le 01.01.2027"
+        },
+        {
+          "titre": "Valais, loi sur l'énergie (LcEne), RS/VS 730.1",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/730.1",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Fribourg, loi sur l'énergie (LEn), RSF 770.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/770.1",
+          "version": "version du 01.04.2026"
+        },
+        {
+          "titre": "Fribourg, règlement sur l'énergie (REn), RSF 770.11",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/770.11",
+          "version": "version du 01.09.2025"
+        },
+        {
+          "titre": "Neuchâtel, loi cantonale sur l'énergie (LCEn), RSN 740.1",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/740.1.htm",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Jura, ordonnance sur l'énergie (OEn), RSJU 730.11",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20131&id=38231",
+          "version": "état au 01.04.2026"
+        }
+      ],
+      "texte": "## La règle\n\nChaque canton décide si le certificat est obligatoire. (LEne, art. 45, al. 5.) Le canton de l'immeuble compte.\n\n| Canton | À la vente |\n|---|---|\n| Vaud, dès le 01.01.2027 | obligatoire |\n| Fribourg | obligatoire |\n| Jura | obligatoire pour l'habitation |\n| Neuchâtel | à communiquer si le bâtiment devait être évalué |\n| Valais | facultatif, sauf cas prévus |\n| Genève | aucune obligation trouvée dans la loi et le règlement |\n\n### Vaud\n\nLe propriétaire fournit à ses frais un CECB ou un label reconnu. (LVLEne, art. 29, al. 2.) Les étiquettes énergétique et CO2, ou le label, figurent dans tout document relatif à la vente. Le certificat est remis à l'acheteur au plus tard à la conclusion de l'acte. (RLVLEne, art. 23, al. 3.) La règle vaut aussi pour un lot de propriété par étages. (RLVLEne, art. 22, al. 1.)\n\n### Fribourg\n\nLe certificat est obligatoire pour tout bâtiment aliéné, aux frais du propriétaire, et communiqué aux acheteurs éventuels. (LEn, art. 11a.) Il s'applique aux habitations, à l'administration et aux écoles. En copropriété, la copropriété l'établit à la première requête d'un copropriétaire. (REn, art. 5.)\n\n### Jura\n\nLe certificat est aux frais du propriétaire et communiqué aux acquéreurs avant la signature de l'acte. (OEn, art. 48.)\n\n### Neuchâtel\n\nL'évaluation est obligatoire si le permis de construire date d'avant le 1er janvier 1990 et que le bâtiment dépasse 1000 m² de surface de référence énergétique, ou compte au moins cinq utilisateurs d'un chauffage central d'habitation. (LCEn, art. 45, al. 2.) Les documents sont alors communiqués aux intéressés, à la vente comme à la location, et mentionnés dans l'acte et dans le bail. (LCEn, art. 49.)\n\n### Valais et Genève\n\nEn Valais, le CECB est facultatif hors des cas prévus par la loi. (LcEne, art. 30, al. 2.) À Genève, l'indice de dépense de chaleur est obligatoire pour les bâtiments chauffés, avec des dispenses, et il est public. (LEn, art. 15C ; REn, art. 14A, al. 8.)\n\n## Ce que l'agent doit faire\n\n- Demander le canton, l'usage et l'année du bâtiment, puis le certificat, dès la prise du mandat.\n- Dans le canton de Vaud, attendre les étiquettes ou le label avant de rédiger l'annonce.\n- À Genève, demander l'indice de dépense de chaleur.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'inventer ou d'estimer une classe énergétique.\n- Refuser de publier une annonce de vente vaudoise sans les étiquettes ou le label.\n- Signaler à Fribourg et dans le Jura un acheteur qui n'a pas reçu le certificat.\n\n## Les cas où la règle change\n\n- Vaud, sans obligation : donation, transfert entre époux ou partenaires, succession, part cédée à un copropriétaire. (RLVLEne, art. 22, al. 2.)\n- Vaud, permis de démolition : l'obligation ne s'applique pas. (LVLEne, art. 29, al. 3.)\n- Vaud, bâtiment construit avant 1986 : CECB dans les cinq ans dès le 01.01.2027, même sans vente. (LVLEne, art. 29, al. 1.)\n- Fribourg et Jura, sans obligation : transfert entre héritiers légaux, liquidation du régime matrimonial, copropriétaires."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "courtage-contrat",
+      "titre": "Le mandat du courtier immobilier : forme, commission, fin",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        }
+      ],
+      "texte": "## La règle\n\nLe courtage est un contrat du code des obligations. Les règles du mandat s'y appliquent d'une manière générale. (CO, art. 412.) Les articles du code sur le courtage ne demandent pas de forme écrite.\n\n### La commission\n\n- Elle est due dès que l'indication ou la négociation du courtier aboutit à la conclusion du contrat. (CO, art. 413, al. 1.)\n- Si la vente est soumise à une condition suspensive, elle n'est due qu'une fois la condition accomplie. (CO, art. 413, al. 2.)\n- Les dépenses du courtier sont remboursées seulement si c'est convenu, et alors même si l'affaire échoue. (CO, art. 413, al. 3.)\n- Sans montant convenu : le tarif s'il en existe un, sinon le salaire usuel. (CO, art. 414.)\n- Une commission excessive pour une vente d'immeuble peut être réduite par le juge, à la demande de celui qui la doit. (CO, art. 417.)\n\n### Le courtier qui agit pour les deux côtés\n\nIl perd sa commission et le remboursement de ses dépenses s'il agit dans l'intérêt de l'autre partie au mépris de ses obligations, ou s'il se fait promettre par elle une rémunération contre les règles de la bonne foi. (CO, art. 415.)\n\n### La fin\n\nLe mandat peut être révoqué ou répudié en tout temps. Celui qui le fait en temps inopportun indemnise l'autre du dommage causé. (CO, art. 404.)\n\n### Les cantons\n\nIls peuvent soumettre les courtiers à des règles propres. (CO, art. 418.) Le Jura le fait : voir `courtage-jura`.\n\n## Ce que l'agent doit faire\n\n- Proposer un mandat écrit, pour la preuve : personnes, bien, taux ou montant de la commission, qui la paie, dépenses remboursées, durée.\n- Demander si la vente dépend d'une condition, comme une autorisation, avant de parler de la date de la commission.\n- Demander à l'équipe si l'agence reçoit aussi une rémunération de l'autre partie.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de citer un taux de commission légal : le code n'en fixe pas.\n- Refuser d'affirmer qu'un mandat exclusif empêche toute révocation : l'article 404 vaut en tout temps.\n- Signaler toute rémunération des deux côtés, et toute commission réclamée avant la conclusion du contrat.\n\n## Les cas où la règle change\n\n- Vente annulée ou autorisation refusée : la commission peut être discutée. Transmettre à l'équipe.\n- Les règles françaises du mandat (registre, écrit obligatoire, carte professionnelle) ne valent pas pour un bien en Suisse."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "courtage-jura",
+      "titre": "Jura : l'autorisation du courtier et le tarif",
+      "region": "Canton du Jura",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Jura, ordonnance sur le courtage et le commerce d'immeubles, RSJU 943.21",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20215&id=26356",
+          "version": "ordonnance du 06.12.1978, état au 01.01.2007"
+        }
+      ],
+      "texte": "## La règle\n\n### L'autorisation\n\n- Exercer professionnellement le courtage ou le commerce d'immeubles dans le canton demande une autorisation du Département de l'économie publique. (Ordonnance, art. 1.)\n- Elle est donnée à une personne physique et ne se cède pas. Une société désigne un représentant. (Ordonnance, art. 2.)\n- Il faut un domicile d'affaires ou un établissement dans le canton, un diplôme fédéral ou un brevet jurassien de régisseur et courtier, une caution et une inscription au registre du commerce. (Ordonnance, art. 3.)\n- La caution va de 2000 à 10 000 francs. (Ordonnance, art. 7.)\n- L'autorisation est donnée pour quatre ans, et reconduite sur demande. (Ordonnance, art. 11.)\n- Le Gouvernement peut reconnaître l'autorisation d'un autre canton, en cas de réciprocité. (Ordonnance, art. 1, al. 2.)\n\n### Le tarif\n\n- Le tarif approuvé par l'autorité ne doit pas être dépassé. (Ordonnance, art. 14, al. 1.)\n- Le courtier le présente à son mandant au moment d'accepter le mandat. (Ordonnance, art. 14, al. 3.)\n- Les débours peuvent être facturés à part. Les voyages d'affaires seulement si un mandat écrit de se déplacer existe. (Ordonnance, art. 14, al. 2.)\n\n### Les locations\n\nL'entremise pour des appartements et des chambres demande aussi une autorisation, sauf pour celui qui a déjà celle du courtage d'immeubles. (Ordonnance, art. 17.) Le courtier n'offre que des objets pour lesquels il a un mandat et qui ne sont pas loués. Hors émolument d'inscription, il ne reçoit une commission que si l'objet est loué. (Ordonnance, art. 22.)\n\n## Ce que l'agent doit faire\n\n- Pour un bien dans le Jura, demander à l'équipe si l'agence a l'autorisation cantonale et le tarif approuvé.\n- Faire remettre le tarif au mandant avant l'acceptation du mandat, et en garder la trace.\n- Lire `courtage-contrat` pour les règles fédérales.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de citer un montant ou un taux du tarif : il n'est pas dans l'ordonnance.\n- Signaler tout mandat jurassien pris par une agence d'un autre canton sans autorisation reconnue.\n- Signaler que la loi de 1978 sur laquelle l'ordonnance s'appuyait a été abrogée. Le recueil du canton présente toujours l'ordonnance comme en vigueur : faire confirmer par le Département."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-autorisation",
+      "titre": "L'achat par une personne à l'étranger : qui doit avoir une autorisation",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        },
+        {
+          "titre": "Ordonnance sur l'acquisition d'immeubles par des personnes à l'étranger (OAIE), RS 211.412.411",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1164_1164_1164/fr",
+          "version": "état au 01.03.2024"
+        }
+      ],
+      "texte": "## La règle\n\nL'achat d'un immeuble par une personne à l'étranger demande une autorisation du canton où se trouve l'immeuble. (LFAIE, art. 2 et 15.)\n\n### Qui est une personne à l'étranger\n\n- Le ressortissant d'un État de l'UE ou de l'AELE qui n'a pas son domicile légal et effectif en Suisse. La même règle vaut pour le Britannique couvert par l'accord du 25 février 2019. (LFAIE, art. 5, al. 1, let. a.)\n- Le ressortissant d'un autre État sans autorisation d'établissement valable. (LFAIE, art. 5, al. 1, let. a bis ; OAIE, art. 2, al. 3.)\n- La société qui a son siège à l'étranger, ou son siège en Suisse avec une position dominante de personnes à l'étranger. Cette position est présumée au-delà d'un tiers du capital ou des voix. (LFAIE, art. 5, al. 1, let. b et c, et art. 6.)\n- Celui qui achète pour le compte d'une personne à l'étranger. (LFAIE, art. 5, al. 1, let. d.)\n\n### Ce qui compte comme un achat\n\nLa propriété, la superficie, l'habitation, l'usufruit, les parts non cotées d'une société dont le but réel est d'acquérir des immeubles, le droit d'emption, de préemption ou de réméré. (LFAIE, art. 4.)\n\n### Les achats sans autorisation\n\n- La résidence principale, au lieu du domicile légal et effectif de l'acheteur. Il faut une autorisation de séjour valable qui permet de créer un domicile, ou un autre droit. (LFAIE, art. 2, al. 2, let. b ; OAIE, art. 5.)\n- L'immeuble qui sert à exercer une activité économique (établissement stable). (LFAIE, art. 2, al. 2, let. a.)\n- L'achat par un héritier légal dans la succession, par un parent en ligne ascendante ou descendante du vendeur, par son conjoint ou partenaire enregistré, par celui qui est déjà copropriétaire. (LFAIE, art. 7, let. a à c.)\n- La résidence secondaire du frontalier de l'UE, de l'AELE, ou britannique couvert par l'accord, dans la région de son lieu de travail. (LFAIE, art. 7, let. j.)\n\n### Les motifs d'autorisation\n\nLe canton peut prévoir une autorisation pour une résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites, et pour un logement de vacances dans les limites d'un contingent. (LFAIE, art. 9.) Un placement de capitaux que la loi n'autorise pas est toujours refusé. (LFAIE, art. 12, let. a.)\n\n## Ce que l'agent doit faire\n\n- Demander tôt à l'acheteur sa nationalité, son domicile, son titre de séjour, l'usage prévu du logement, et s'il achète pour lui-même.\n- Pour une société, demander son siège et la part détenue par des personnes à l'étranger.\n- Lire la fiche du canton de l'immeuble, puis `etrangers-procedure` et, pour des vacances, `etrangers-logement-vacances`.\n- Transmettre à l'équipe et au notaire tout dossier où une autorisation n'est pas clairement exclue.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de garantir à un acheteur qu'il n'a pas besoin d'autorisation : l'autorité ou le registre foncier en décide.\n- Refuser d'aider à acheter par un prête-nom ou à cacher un domicile réel.\n- Signaler un permis de séjour d'un ressortissant hors UE et AELE : il peut acheter sa résidence principale, pas une résidence secondaire sans autorisation.\n\n## Les cas où la règle change\n\n- Héritier soumis à autorisation et sans motif : il peut acquérir, à charge de revendre dans les deux ans. (LFAIE, art. 8, al. 2.)\n- Une révision de la loi a été mise en consultation le 15 avril 2026. Le texte ci-dessus reste celui en vigueur au jour de la lecture."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-fribourg",
+      "titre": "Fribourg : l'achat par une personne à l'étranger, les lieux touristiques",
+      "region": "Canton de Fribourg",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Fribourg, loi d'application de la LFAIE, RSF 214.12.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/214.12.1",
+          "version": "version du 01.01.2011"
+        },
+        {
+          "titre": "Fribourg, arrêté fixant les lieux à vocation touristique, RSF 214.12.13",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/214.12.13",
+          "version": "version du 05.10.1999"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (Loi d'application, art. 7, let. c, et art. 10.)\n- Le logement de vacances ou l'appartement dans un apparthôtel, dans les limites du contingent et seulement dans les lieux touristiques. (Loi d'application, art. 7, let. d, et art. 11.)\n\n### Les lieux touristiques\n\nAlbeuve, Botterens, Broc, Bulle, Cerniat, Charmey, Châtel-Saint-Denis, Châtel-sur-Montsalvens, Crésuz, Enney, Grandvillard, Gruyères, Jaun, Montbovon, Le Pâquier, Plaffeien, Plasselb, Pont-la-Ville, La Roche, La Tour-de-Trême. (Arrêté du 26 avril 1988, art. 1.) L'arrêté n'a pas changé depuis 1999.\n\n### La demande\n\n- Elle est écrite, motivée et adressée à la Commission pour l'acquisition d'immeubles par des personnes à l'étranger, par l'acheteur ou son mandataire. (Loi d'application, art. 2 et 16.)\n- Elle n'est recevable qu'avec le projet d'acte, la promesse ou l'acte définitif, et le motif invoqué. (Loi d'application, art. 16, al. 2.)\n- Personne n'a droit à une unité du contingent. (Loi d'application, art. 16, al. 4.)\n- La Commission demande une avance de frais. L'émolument va de 200 à 3000 francs, et jusqu'à 10 000 francs pour une affaire importante ou difficile. (Loi d'application, art. 23.)\n\n## Ce que l'agent doit faire\n\n- Vérifier le lieu dans la liste, au nom de l'ancienne commune si la commune a fusionné, et faire confirmer par la Commission.\n- Préparer avec le notaire le projet d'acte avant de déposer la demande.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre une autorisation ou une unité de contingent.\n- Signaler tout bien dans une commune fusionnée : la liste porte des noms anciens.\n\n## Les cas où la règle change\n\n- Une commune peut avoir un règlement plus sévère, publié dans la Feuille officielle. (Loi d'application, art. 12.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-geneve",
+      "titre": "Genève : l'achat par une personne à l'étranger",
+      "region": "Canton de Genève",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Genève, loi d'application de la LFAIE (LaLFAIE), rsGE E 1 43",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_e1_43.htm",
+          "version": "état au 15.02.2015"
+        },
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        },
+        {
+          "titre": "Ordonnance sur l'acquisition d'immeubles par des personnes à l'étranger (OAIE), RS 211.412.411",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1164_1164_1164/fr",
+          "version": "état au 01.03.2024"
+        }
+      ],
+      "texte": "## La règle\n\n- Le seul motif cantonal est l'achat de logements d'utilité publique. (LaLFAIE, art. 2 et 3.) La résidence secondaire et le logement de vacances ne sont pas des motifs d'autorisation à Genève.\n- Le canton n'a pas de contingent pour les logements de vacances. (OAIE, annexe 1.)\n- La résidence principale au domicile légal et effectif reste possible sans autorisation, comme partout. (LFAIE, art. 2, al. 2, let. b.)\n- Celui dont l'assujettissement n'est pas d'emblée exclu demande l'autorisation ou fait constater qu'il n'y est pas soumis. En cas de doute, le registre foncier refuse l'inscription et renvoie l'acheteur devant l'autorité. (LaLFAIE, art. 11.)\n- La requête se dépose en deux exemplaires, sur la formule de l'autorité, avec les pièces. (LaLFAIE, art. 14, al. 1.)\n- L'autorité est le département désigné par le Conseil d'État. (LaLFAIE, art. 8.) Le recours va à la chambre administrative de la Cour de justice. (LaLFAIE, art. 10.)\n\n## Ce que l'agent doit faire\n\n- Demander d'abord si le logement sera la résidence principale de l'acheteur et s'il a déjà son domicile légal et effectif à Genève.\n- Si l'acheteur cherche un pied-à-terre ou des vacances, dire que la loi genevoise n'a pas de motif pour cela et passer à l'équipe.\n- Lire `etrangers-autorisation` et `etrangers-procedure` pour les règles fédérales.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de proposer un logement genevois comme résidence secondaire à une personne soumise à autorisation.\n- Signaler une société acheteuse : la part détenue par des personnes à l'étranger se vérifie avant tout acte.\n\n## Les cas où la règle change\n\n- Frontalier de l'UE ou de l'AELE : une résidence secondaire dans la région de son lieu de travail ne demande pas d'autorisation. (LFAIE, art. 7, let. j.)\n- Cas de rigueur du vendeur, faute de motif cantonal : voir la LFAIE, art. 8, al. 3. À transmettre à l'équipe."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-jura",
+      "titre": "Jura : l'achat par une personne à l'étranger, les lieux ouverts aux logements de vacances",
+      "region": "Canton du Jura",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Jura, loi portant exécution de la LFAIE, RSJU 215.126.1",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20037&id=31471",
+          "version": "loi du 22.10.1987, en vigueur depuis le 01.07.1988"
+        },
+        {
+          "titre": "Jura, arrêté dressant la liste des lieux ouverts aux logements de vacances, RSJU 215.126.10",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20037&id=31438",
+          "version": "état au 01.01.2007"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (Loi d'exécution, art. 4, al. 1, let. c.)\n- Le logement de vacances ou l'appartement dans un apparthôtel, dans les limites du contingent et dans les lieux à vocation touristique. (Loi d'exécution, art. 4, al. 2.)\n\nLe citoyen suisse qui vit à l'étranger n'est pas soumis à autorisation. (Loi d'exécution, art. 2, al. 2.)\n\n### Les lieux\n\nLes Breuleux, La Chaux-des-Breuleux, Cornol, Courtemaîche, Les Enfers, Epauvillers, Epiquerez, Glovelier, Goumois, Montfaucon, Montfavergier, Muriaux, Le Noirmont, Le Peuchapatte, Les Pommerats, Saignelégier, Soubey, Vellerat. (Arrêté du 16 août 1988, art. 1.) La liste n'a pas changé depuis 2007.\n\n### La demande\n\n- Elle est écrite et adressée au Service juridique, qui statue. (Loi d'exécution, art. 8 et 13.)\n- Le conseil communal peut réserver une unité de contingent pour deux mois au plus, à la demande de l'acheteur. (Loi d'exécution, art. 6, al. 2.)\n- L'acheteur paie les frais. (Loi d'exécution, art. 22.)\n- Le recours se fait dans les trente jours, devant la Cour administrative. (Loi d'exécution, art. 10 et 17.)\n\n## Ce que l'agent doit faire\n\n- Vérifier le lieu dans la liste, au nom de l'ancienne commune si elle a fusionné, et faire confirmer par le Service juridique.\n- Proposer à l'acheteur de demander à la commune une réservation d'unité avant de déposer son dossier.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre une autorisation ou une unité de contingent.\n- Signaler tout bien dans une commune fusionnée : la liste porte des noms anciens.\n\n## Les cas où la règle change\n\n- Une commune peut avoir un règlement plus sévère. (Loi d'exécution, art. 7.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-logement-vacances",
+      "titre": "L'achat d'un logement de vacances ou d'une résidence secondaire par une personne à l'étranger",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        },
+        {
+          "titre": "Ordonnance sur l'acquisition d'immeubles par des personnes à l'étranger (OAIE), RS 211.412.411",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1164_1164_1164/fr",
+          "version": "état au 01.03.2024"
+        },
+        {
+          "titre": "Genève, loi d'application de la LFAIE (LaLFAIE), rsGE E 1 43",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_e1_43.htm",
+          "version": "état au 15.02.2015"
+        }
+      ],
+      "texte": "## La règle\n\n### Deux motifs différents\n\n- Résidence secondaire : l'acheteur a des relations extrêmement étroites et dignes d'être protégées avec le lieu, tant qu'elles subsistent. (LFAIE, art. 9, al. 1, let. c.) Il faut des relations régulières pour y sauvegarder des intérêts économiques, scientifiques, culturels ou d'autres intérêts importants. La parenté ou des séjours de vacances ne suffisent pas à eux seuls. (OAIE, art. 6.)\n- Logement de vacances ou appartement dans un apparthôtel : seulement dans les lieux touristiques fixés par le canton et dans les limites de son contingent. (LFAIE, art. 9, al. 2 et 3.)\n\nLe canton doit avoir prévu le motif dans sa loi. L'acheteur est une personne physique, qui achète directement et en son nom. (LFAIE, art. 9 ; OAIE, art. 8.)\n\n### Les limites\n\n- Surface nette de plancher habitable : 200 m² au plus, en règle générale. (OAIE, art. 10, al. 2.)\n- Surface totale de l'immeuble hors propriété par étages : 1000 m² au plus, en règle générale. (OAIE, art. 10, al. 3.)\n- Un seul logement de ce genre pour l'acheteur, son conjoint ou partenaire enregistré et ses enfants de moins de 18 ans. S'ils en ont déjà un, il faut d'abord le vendre. (LFAIE, art. 12, let. d ; OAIE, art. 11, al. 1.)\n\n### Les charges inscrites au registre foncier\n\n- Garder l'usage pour lequel l'achat a été autorisé. (OAIE, art. 11, al. 2, let. a.)\n- Résidence secondaire : revendre dans les deux ans si elle ne sert plus comme telle. (OAIE, art. 11, al. 2, let. e.)\n- Logement de vacances : interdiction de le louer à l'année. (OAIE, art. 11, al. 2, let. f.)\n\n### Les contingents annuels de logements de vacances\n\n| Canton | Unités |\n|---|---|\n| Valais | 330 |\n| Vaud | 175 |\n| Fribourg | 50 |\n| Neuchâtel | 35 |\n| Jura | 20 |\n\n(OAIE, annexe 1.) Genève n'est pas dans ce tableau, et sa loi ne prévoit ni la résidence secondaire ni le logement de vacances comme motif. (LaLFAIE, art. 2.)\n\n## Ce que l'agent doit faire\n\n- Demander si l'acheteur ou sa famille proche a déjà un logement de ce genre en Suisse.\n- Vérifier la commune, et parfois le quartier, dans la fiche du canton.\n- Relever la surface nette habitable et la surface de la parcelle.\n- Annoncer les charges avant la visite, surtout l'interdiction de louer à l'année.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre une unité de contingent ou un délai de décision.\n- Signaler un projet de placement ou de location à l'année : ce n'est pas un motif d'autorisation.\n- Signaler un achat par une société pour un logement de vacances.\n\n## Les cas où la règle change\n\n- La revente entre personnes à l'étranger ne compte pas dans le contingent si le vendeur avait déjà été autorisé à acheter ce logement de vacances. (LFAIE, art. 9, al. 4, let. a.)\n- Cas de rigueur : le vendeur en détresse imprévisible peut vendre à une personne à l'étranger hors contingent. (LFAIE, art. 8, al. 3, et art. 9, al. 4, let. b.)\n- Les communes peuvent être plus sévères. (LFAIE, art. 13.)\n- Construire ou transformer : voir aussi `residences-secondaires`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-neuchatel",
+      "titre": "Neuchâtel : l'achat par une personne à l'étranger, les communes touristiques",
+      "region": "Canton de Neuchâtel",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Neuchâtel, loi d'application de la LFAIE (LCAIE), RSN 215.131",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/215.131.htm",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Neuchâtel, arrêté d'exécution de la LCAIE, RSN 215.131.1",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/215.131.1.htm",
+          "version": "état au 27.05.2025"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (LCAIE, art. 1, let. c.)\n- Le logement de vacances ou l'appartement dans un apparthôtel. (LCAIE, art. 1, let. d.)\n\nLe canton n'ajoute pas de restriction au droit fédéral. Une commune peut le faire par arrêté. (LCAIE, art. 2.)\n\n### Les communes touristiques\n\n- Centre-Jura : Le Locle, Les Brenets, Le Cerneux-Péquignot, La Brévine, La Chaux-du-Milieu, Les Ponts-de-Martel, Brot-Plamboz, La Chaux-de-Fonds, Les Planchettes, La Sagne.\n- Val-de-Travers : Val-de-Travers, La Côte-aux-Fées, Les Verrières.\n- Val-de-Ruz : Val-de-Ruz, Valangin, Rochefort, Brot-Dessous, Enges, Lignières.\n- Autres : Neuchâtel, Hauterive, La Tène, Le Landeron, Peseux, Corcelles-Cormondrèche, Bevaix, Gorgier, Saint-Aubin-Sauges.\n\n(Arrêté d'exécution, art. 1.)\n\n### La demande\n\n- Elle est écrite et adressée à la commission cantonale pour la sanction d'acquisitions immobilières par des personnes à l'étranger (COMACQ). (LCAIE, art. 3 et 7.)\n- Le contingent est utilisé, en règle générale, dans l'ordre des demandes. (Arrêté d'exécution, art. 2, al. 1.)\n- Si l'achat n'est d'emblée pas soumis à autorisation, le président statue seul. (LCAIE, art. 9, al. 1.)\n- Le recours va au Tribunal cantonal. (LCAIE, art. 4 et 13.)\n\n## Ce que l'agent doit faire\n\n- Vérifier la commune dans la liste, au nom de l'ancienne commune si elle a fusionné, et faire confirmer par la COMACQ.\n- Déposer tôt : l'ordre d'arrivée compte pour le contingent.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre une autorisation ou une unité de contingent.\n- Signaler tout bien dans une commune fusionnée : la liste porte des noms anciens."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-procedure",
+      "titre": "L'achat par une personne à l'étranger : la demande, le registre foncier, les sanctions",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        },
+        {
+          "titre": "Ordonnance sur l'acquisition d'immeubles par des personnes à l'étranger (OAIE), RS 211.412.411",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1164_1164_1164/fr",
+          "version": "état au 01.03.2024"
+        }
+      ],
+      "texte": "## La règle\n\n### La demande\n\n- Toute personne dont l'assujettissement n'est pas d'emblée exclu demande l'autorisation, ou fait constater qu'elle n'y est pas soumise, sitôt après la conclusion de l'acte. (LFAIE, art. 17, al. 1.)\n- L'autorité compétente est celle du lieu de l'immeuble. (LFAIE, art. 15, al. 2.)\n- Le recours se fait dans les trente jours dès la notification. (LFAIE, art. 20, al. 3.)\n- L'autorisation se périme si elle n'est pas utilisée dans les trois ans. (OAIE, art. 12, al. 1.)\n\n### Le registre foncier\n\n- S'il ne peut pas d'emblée exclure l'autorisation, il suspend l'inscription et donne trente jours à l'acheteur pour agir. Sans démarche dans ce délai, il écarte la réquisition. (LFAIE, art. 18, al. 1.)\n- Pour une résidence principale, il ne renvoie pas l'acheteur devant l'autorité si trois conditions sont réunies : un permis B valable ou un autre droit, une déclaration écrite d'achat comme résidence principale, une surface d'immeuble de 3000 m² au plus. (OAIE, art. 18a, al. 2.)\n- Pour la résidence secondaire d'un frontalier : une autorisation frontalière UE ou AELE valable, une déclaration écrite, 1000 m² au plus. (OAIE, art. 18a, al. 3.)\n\n### Sans autorisation\n\n- L'acte reste sans effet tant que l'autorisation n'est pas entrée en force. Les prestations promises ne sont pas exigibles. (LFAIE, art. 26, al. 1 et 4.)\n- L'acte est nul si l'acheteur l'exécute sans demander l'autorisation ou avant qu'elle entre en force, ou si elle est refusée. (LFAIE, art. 26, al. 2.)\n\n### Les peines\n\n- Exécuter intentionnellement un acte nul : peine privative de liberté de trois ans au plus ou peine pécuniaire. Par métier : six mois à trois ans de privation de liberté. Par négligence : amende jusqu'à 50 000 francs. (LFAIE, art. 28.)\n- Donner intentionnellement des indications inexactes ou incomplètes : trois ans au plus ou peine pécuniaire ; par négligence, amende jusqu'à 50 000 francs. (LFAIE, art. 29.)\n\n## Ce que l'agent doit faire\n\n- Prévenir l'équipe que l'autorisation se demande au plus tard sitôt après la signature de l'acte, et toujours avant de l'exécuter.\n- Dans le calendrier de vente, compter la décision de l'autorité et le délai de recours de trente jours.\n- Rassembler pour le notaire : pièce d'identité, titre de séjour, preuve du domicile, usage prévu, surface de l'immeuble.\n- Rappeler que l'acheteur doit donner des indications exactes et complètes.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'organiser un paiement ou une remise des clés avant que l'autorisation soit entrée en force, quand elle est nécessaire.\n- Refuser de rédiger une déclaration de résidence principale que l'acheteur sait fausse.\n- Signaler une surface de plus de 3000 m² : le registre foncier peut renvoyer l'acheteur devant l'autorité.\n\n## Les cas où la règle change\n\n- En Valais, pour un logement de vacances, la garantie d'une unité de contingent se demande avant l'acte. Voir `etrangers-valais`.\n- Dans le canton de Vaud, pour un logement de vacances, le vendeur demande aussi une autorisation de vendre. Voir `etrangers-vaud`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-valais",
+      "titre": "Valais : l'achat d'un logement de vacances par une personne à l'étranger",
+      "region": "Canton du Valais",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Valais, loi réglant l'application de la LFAIE (LALFAIE), RS/VS 211.41",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.41",
+          "version": "état au 01.01.2011"
+        },
+        {
+          "titre": "Valais, règlement sur l'acquisition d'immeubles par des personnes à l'étranger (RAIE), RS/VS 211.410",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.410",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (LALFAIE, art. 1, al. 1, let. c.)\n- Le logement de vacances ou l'appartement dans un apparthôtel, dans les limites du contingent. (LALFAIE, art. 1, al. 2.) Les lieux sont dans la fiche `etrangers-valais-lieux`.\n\n### L'ordre des démarches\n\n1. Une déclaration d'intention d'acquisition est déposée. (RAIE, art. 14, al. 1.)\n2. L'autorité délivre une garantie d'unité de contingent, valable un mois. (RAIE, art. 16.)\n3. Dans ce mois, le notaire stipule l'acte et le dépose. L'autorité doit avoir les documents dans les 30 jours qui suivent la garantie, sinon celle-ci devient caduque. (RAIE, art. 17.)\n\nAucun acte authentique à imputer sur le contingent, vente ou promesse de vente, ne peut être conclu avant la garantie. (RAIE, art. 14, al. 3.) La déclaration et la garantie ne se transmettent pas. (RAIE, art. 19.)\n\n### La revente par un particulier\n\nPour un logement ancien, le contingent est ouvert au vendeur qui a une convention authentique avec un acheteur remplissant les conditions, et qui détient le logement depuis cinq ans. (LALFAIE, art. 5, al. 1, let. b ; RAIE, art. 20.)\n\n### L'autorité\n\nL'Office juridique et administratif du Service des registres fonciers et de la géomatique statue. (RAIE, art. 2, al. 1.) Le Service du développement territorial atteste qu'un immeuble est dans un lieu touristique. (RAIE, art. 4.)\n\n## Ce que l'agent doit faire\n\n- Vérifier le lieu, puis demander l'attestation si le secteur est incertain.\n- Demander au vendeur depuis quand il possède le logement.\n- Prévenir l'acheteur et le notaire que la garantie vient avant tout acte, puis suivre le délai d'un mois.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de faire signer une promesse de vente authentique avant la garantie de contingent.\n- Refuser de promettre une unité de contingent.\n- Signaler un délai de 30 jours qui approche de sa fin sans dépôt par le notaire.\n\n## Les cas où la règle change\n\n- Les communes peuvent être plus sévères ou interdire ces achats dans leur règlement. (LALFAIE, art. 10.)\n- Cas de rigueur du vendeur : possible aussi dans un lieu touristique sans blocage local. (LALFAIE, art. 5, al. 1, let. a.)\n- Le logement que le vendeur avait lui-même été autorisé à acheter n'est pas imputé sur le contingent. (LFAIE, art. 9, al. 4, let. a.) À confirmer avec l'autorité."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-valais-lieux",
+      "titre": "Valais : les lieux où une personne à l'étranger peut acheter un logement de vacances",
+      "region": "Canton du Valais",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Valais, règlement sur l'acquisition d'immeubles par des personnes à l'étranger (RAIE), RS/VS 211.410",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.410",
+          "version": "état au 01.01.2026"
+        }
+      ],
+      "texte": "## La règle\n\nSource de la liste : RAIE, annexe 1. Une commune sans précision : toutes ses zones à bâtir sont ouvertes, dans leur état au 31.12.2014. Entre parenthèses : les seuls secteurs ouverts.\n\n### Haut-Valais\n\nBellwald ; Binn ; Ernen ; Fiesch ; Fieschertal ; Goms (Münster-Geschinen, Reckingen-Gluringen, Grafschaft, Blitzingen, Niederwald) ; Lax ; Obergoms ; Bister ; Bitsch (Baletscha, Ebnet, Lengacher, Oberried) ; Bettmeralp (Bettmeralp, Martisberg) ; Grengiols ; Mörel-Filet (Breiten, Ägschhüs, Steimatta) ; Riederalp ; Eggerberg ; Naters (Birgisch, Mund, Blatten, Tschuggen, Rischinu, Täätsche, Egga, Bäll, Belalp, Geimen, Mehlbaum, Wieri, Hegdorn) ; Ried-Brig (Breistrasse, Bleike (Feriendorf Simplon), Wieggischmatta) ; Simplon-Dorf ; Termen (Rosswald) ; Zwischbergen ; Embd ; Eisten ; Grächen ; Randa ; Saas-Almagell ; Saas-Balen ; Saas-Grund ; Saas-Fee ; Sankt-Niklaus ; Stalden ; Staldenried ; Törbel ; Visperterminen (Visperterminen) ; Zeneggen ; Ausserberg ; Blatten ; Bürchen ; Eischoll ; Ferden ; Kippel ; Niedergesteln (Tatz) ; Raron (Sankt-German) ; Steg-Hohtenn (Hohtenn) ; Unterbäch ; Wiler ; Albinen ; Ergisch (Zwischmatten) ; Gampel-Bratsch (Jeizinen, Trogachra, Obere Matten, Engersch, Bord, Z'Opmisch Hubil) ; Guttet-Feschel ; Inden ; Leuk (Dorf Erschmatt, Pletschen, Oberfeithieren, Sankt-Barbara, Thel) ; Leukerbad ; Oberems ; Varen (Taschuniere) ; Turtmann-Unterems (Unterems).\n\n### Valais central\n\nAnniviers ; Crans-Montana (Les Briesses et Crans au-dessus de la cote d'altitude 1'250, Montana-Station, Le Zotzet, Vermala, Bluche, Meiche, Les Barzettes, Laques, Conzor, l'Aminona, Zironde, Clojoués) ; Chalais (Vercorin) ; Grône (Daillet, Erdesson, Loye, Itravers, La Coutoulaz, soit les secteurs correspondant à la zone à bâtir du plateau supérieur) ; Icogne (Assa, Crans, Plans-Mayens) ; Lens (Crans, Prarion, Plans-Mayens, Trionnaz, Montana-Station, Le Zotzet) ; Ayent (Anzère) ; Evolène ; Hérémence (Les Masses, Les Granges, La Comba, Ayer, Prolin, Riod, Cerise, Mâche, La Crettaz) ; Mont-Noble ; Saint-Martin ; Vex (Thyon 2000, Thyon Alpage, Les Collons, Les Rindouets) ; Arbaz (Mayens d'Arbaz) ; Savièse (Mayens de la Zour, Prafirmin) ; Sion (Les Agettes, Mayens de l'Hôpital, Les Fontannets, l'Orée des Bois, Trois Rois) ; Veysonnaz ; Chamoson (Mayens de Chamoson, Le Patier, Vérines, Neimia) ; Nendaz (Nendaz-Station (sans les villages de Cerisier et La Crettaz), Saclentse (sans le village), Magrappé, Siviez).\n\n### Bas-Valais\n\nIsérables ; Leytron (Ovronnaz, Dugny) ; Martigny-Combe (Ravoire) ; Riddes (La Tzoumaz) ; Saillon (Les Bains) ; Saxon (La zone à bâtir au-dessus de la cote d'altitude 850) ; Trient ; Bagnes (Verbier (sans le village), Mayens de Bruson) ; Bourg-Saint-Pierre ; Liddes ; Orsières (Maligue, Chez-les-Addy, Champex, Les Arlaches (sans le village), Branche-d'en-Bas, Praz-de-Fort (sans le village), Saleina, Branche-d'en-Haut, Prayon, La Fouly, L'A-Neuve) ; Sembrancher (La Garde, Chamoille) ; Vollèges (Chemin, Vens, Levron, Cries, Col des Planches) ; Dorénaz (Alesse, Champex) ; Finhaut ; Salvan ; St-Maurice (Mex) ; Vérossaz ; Champéry ; Monthey (Giettes, Les Cerniers, Planche, Bronnes, Vésenaux, Prafenne, Cheseaux, Sauley, Moibesset, Loëx, Le Sepey) ; Port-Valais (Le Bouveret) ; St-Gingolph ; Troistorrents (Morgins) ; Val d'Illiez (Toute la zone à bâtir, sauf dans le secteur du Village les zones du Centre, du Village et d'extension du Village et Mixte résidentielle et d'activités commerciales et artisanales) ; Vionnaz (Mayen, Revereulaz, Torgon, Les Fignards, La Cheurgne, Plan-de-la-Jeux) ; Vouvry (Vésenand, Le Flon, Tanay).\n\n## Ce que l'agent doit faire\n\n- Vérifier la commune, puis le secteur.\n- Si le secteur est incertain, demander l'attestation du Service du développement territorial. (RAIE, art. 4.) Le périmètre exact est sur les cartes déposées auprès de lui.\n- Lire `etrangers-valais` pour la démarche.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de présenter comme logement de vacances, à une personne soumise à autorisation, un bien hors de ces lieux.\n- Signaler une commune qui a fusionné ou un nom absent de la liste, comme Conthey ou Martigny."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-vaud",
+      "titre": "Vaud : l'achat par une personne à l'étranger, les lieux ouverts aux logements de vacances",
+      "region": "Canton de Vaud",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Vaud, loi d'application de la LFAIE (LVLFAIE), BLV 211.51",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51?id=bca2e81e-4d59-44c9-bbff-452be83ced15",
+          "version": "état au 01.01.2011"
+        },
+        {
+          "titre": "Vaud, règlement d'application de la LVLFAIE et liste annexe, BLV 211.51.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51.1?id=96567ddc-4274-4c4b-b845-d49ab915a8f6",
+          "version": "état au 01.12.2021"
+        },
+        {
+          "titre": "Vaud, arrêté sur les restrictions à Chardonne, BLV 211.51.1.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51.1.1?id=90e68279-6ab0-4772-8be1-30ff9563dea1",
+          "version": "état au 01.04.2011"
+        },
+        {
+          "titre": "Vaud, arrêté sur les restrictions à Vevey, BLV 211.51.1.2",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51.1.2?id=09f101d9-8946-4bc8-8c54-2755de15420e",
+          "version": "état au 01.06.2011"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (LVLFAIE, art. 1, al. 1, let. c.)\n- Le logement de vacances ou l'appartement dans un apparthôtel, dans les limites du contingent et dans les lieux de la liste. (LVLFAIE, art. 1, al. 3 et 4.)\n\n### Les deux demandes\n\nPour un logement de vacances, l'acheteur n'est autorisé que si le vendeur a demandé une autorisation de vendre. Le vendeur l'obtient, dans les limites du contingent, s'il a conclu en la forme authentique une convention avec un acheteur qui remplit les conditions. (LVLFAIE, art. 4.)\n\nSoixante pour cent au plus du contingent annuel peut être utilisé dans la première moitié de l'année. (LVLFAIE, art. 5, al. 4.)\n\n### L'autorité\n\n- La requête va à la Commission foncière, section II, en six exemplaires. (LVLFAIE, art. 9 ; règlement, art. 5.)\n- Émolument de 100 à 10 000 francs. (LVLFAIE, art. 22.)\n- Recours dans les trente jours, écrit et motivé, en trois exemplaires. (LVLFAIE, art. 14.)\n\n### Les lieux ouverts aux logements de vacances\n\nAigle, Avenches, Bex (au-dessus de 700 m), Bullet, Chardonne (avec restrictions), Château-d'Oex, Chavannes-près-Renens (quartier Les Cèdres), Chexbres, Corbeyrier, Gryon, L'Abbaye, La Tour-de-Peilz, Lausanne (seulement les appartements dans un apparthôtel), Le Chenit, Le Lieu, Leysin, Montreux, Ollon (Ecovets, Chesières, Villars, Arveyes), Ormont-Dessous, Ormont-Dessus, Puidoux, Rossinière, Rougemont, Saint-Cergue, Sainte-Croix, Vevey (avec restrictions), Veytaux, Villeneuve, Yverdon-les-Bains (secteur du Signal). (Règlement, art. 1 et liste annexe.)\n\n## Ce que l'agent doit faire\n\n- Vérifier la commune et le secteur dans la liste avant de proposer un bien à une personne à l'étranger pour des vacances.\n- Prévenir le vendeur qu'il a sa propre demande à faire.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de présenter comme logement de vacances, à une personne soumise à autorisation, un bien hors de ces lieux.\n- Signaler Chardonne et Vevey : le nombre d'autorisations y est limité chaque année.\n\n## Les cas où la règle change\n\n- Chardonne : dix autorisations par an au plus, en propriété par étages ou dans un ensemble de logements de vacances, avec une limite par bâtiment. (Arrêté Chardonne, art. 2 à 4.)\n- Vevey : quinze autorisations par an au plus, seulement en propriété par étages. La commune peut réduire ou bloquer ce nombre, et elle a un droit de préemption à la valeur vénale. (Arrêté Vevey, art. 2 à 4.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "residences-secondaires",
+      "titre": "Les résidences secondaires : ce qu'on peut construire, transformer et vendre",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-04-15",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur les résidences secondaires (LRS), RS 702",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/2015/886/fr",
+          "version": "état au 01.10.2024"
+        },
+        {
+          "titre": "Ordonnance sur les résidences secondaires (ORSec), RS 702.1",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/2015/887/fr",
+          "version": "état au 01.01.2018"
+        }
+      ],
+      "texte": "## La règle\n\n### Les communes visées\n\nAu-dessus de 20 % de résidences secondaires, une commune ne peut plus en autoriser de nouvelles. (LRS, art. 6, al. 1.) L'Office fédéral du développement territorial (ARE) fait ce constat pour chaque commune au plus tard le 31 mars et publie la liste chaque année. (ORSec, art. 2.)\n\n### Ce qu'est une résidence secondaire\n\nTout logement qui n'est ni une résidence principale, ni assimilé à une résidence principale. (LRS, art. 2, al. 4.) Est assimilé, par exemple, un logement vacant depuis deux ans au plus, habitable et mis en vente ou proposé à la location durable. (LRS, art. 2, al. 3, let. d.) La règle ne dépend pas de la nationalité.\n\n### Les logements d'avant le 11 mars 2012\n\n- Un logement créé légalement ou définitivement autorisé avant cette date a un mode d'habitation libre, sauf restriction cantonale ou communale. (LRS, art. 10 et 11, al. 1.)\n- Il peut être rénové, transformé, démoli et reconstruit. En zone à bâtir, la surface utile principale peut augmenter de 30 % au plus par rapport à celle du 11 mars 2012. (LRS, art. 11, al. 2.)\n\n### Les logements nouveaux dans une commune à plus de 20 %\n\n- Ils ne sont autorisés que comme résidence principale ou logement assimilé, ou pour l'hébergement touristique. (LRS, art. 7, al. 1.)\n- La restriction est mentionnée au registre foncier. (LRS, art. 7, al. 4.)\n- Sans charge dans l'autorisation de construire, l'usage comme résidence principale est présumé, hors exceptions de la loi. (LRS, art. 7, al. 3.)\n\n### Les sanctions\n\nL'autorité fixe un délai pour rétablir la situation, puis peut interdire l'usage du logement et le mettre sous scellés. (LRS, art. 17.) Le non-respect intentionnel d'une restriction est puni d'une peine privative de liberté de trois ans au plus ou d'une peine pécuniaire. (LRS, art. 21, al. 1.)\n\n## Ce que l'agent doit faire\n\n- Avant de proposer un bien comme résidence secondaire, établir trois faits : la commune est-elle au-dessus de 20 % dans la dernière liste de l'ARE, le logement existait-il ou était-il autorisé le 11 mars 2012, le registre foncier porte-t-il une restriction d'utilisation.\n- Demander à l'équipe un extrait du registre foncier et l'autorisation de construire.\n- Dire dans l'échange avec l'acheteur quelle restriction existe.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de donner la part d'une commune de mémoire : elle se lit dans la liste de l'ARE.\n- Refuser de présenter comme résidence secondaire un logement soumis à une restriction d'utilisation.\n- Signaler tout projet d'agrandissement, de démolition ou de changement d'usage : la commune décide.\n\n## Les cas où la règle change\n\n- Hôtels et bâtiments protégés : des logements sans restriction sont possibles à des conditions strictes. (LRS, art. 8 et 9.)\n- Suspension pour une durée déterminée : décès, changement de domicile ou d'état civil, ou logement proposé sans succès à un prix raisonnable. (LRS, art. 14.)\n- La commune redescend à 20 % ou moins : le propriétaire peut demander l'annulation de la restriction. (LRS, art. 25, al. 3.)\n- Acheteur à l'étranger : ces règles s'ajoutent à celles de `etrangers-autorisation`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "vente-acte-authentique",
+      "titre": "La vente d'un immeuble : l'acte chez le notaire et le registre foncier",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Code civil suisse (CC), RS 210",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/24/233_245_233/fr",
+          "version": "état au 01.07.2026"
+        },
+        {
+          "titre": "Genève, loi d'application du code civil (LaCC), rsGE E 1 05",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_e1_05.htm",
+          "version": "état au 04.07.2026"
+        },
+        {
+          "titre": "Vaud, loi sur le notariat (LNo), BLV 178.11",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/178.11?id=58f222d6-4993-495a-868c-c9b332436207",
+          "version": "état au 01.01.2011"
+        },
+        {
+          "titre": "Valais, loi d'application du code civil suisse (LACC), RS/VS 211.1",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.1",
+          "version": "état au 01.01.2023"
+        },
+        {
+          "titre": "Fribourg, loi sur le notariat (LN), RSF 261.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/261.1",
+          "version": "version du 01.09.2021"
+        },
+        {
+          "titre": "Neuchâtel, loi sur le notariat (LN), RSN 166.10",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/166.10.htm",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Jura, loi d'introduction du code civil suisse (LiCC), RSJU 211.1",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20033&id=36865",
+          "version": "état au 01.07.2026"
+        }
+      ],
+      "texte": "## La règle\n\n### La forme\n\n- La vente d'un immeuble n'est valable que par acte authentique. (CO, art. 216, al. 1 ; CC, art. 657, al. 1.)\n- La promesse de vente et le pacte d'emption ou de réméré demandent la même forme. (CO, art. 216, al. 2.)\n- Le pacte de préemption demande aussi cette forme s'il fixe le prix. S'il ne le fixe pas à l'avance, la forme écrite suffit. (CO, art. 216, al. 2 et 3.)\n- Un lot de propriété par étages est une part de copropriété, donc un immeuble. (CC, art. 655, al. 2, ch. 4, et art. 712a.)\n\n### Le moment où l'acheteur devient propriétaire\n\nLa propriété passe à l'inscription au registre foncier, pas à la signature. (CC, art. 656, al. 1.)\n\n### Le notaire\n\nChaque canton fixe la forme de l'acte authentique sur son territoire. (CC, titre final, art. 55.)\n\n| Canton de l'immeuble | Qui reçoit l'acte |\n|---|---|\n| Genève | un notaire du canton (LaCC, art. 158, al. 4) |\n| Vaud | un notaire vaudois (LNo, art. 49, al. 2) |\n| Fribourg | un notaire patenté selon la loi du canton (LN, art. 18, al. 2) |\n| Neuchâtel | un notaire neuchâtelois (LN, art. 61, al. 2) |\n| Valais | un notaire (LACC, art. 20 et 196) |\n| Jura | un notaire (LiCC, art. 14) |\n\n### Le logement de la famille\n\nUn époux ne peut pas vendre le logement de la famille sans le consentement exprès de son conjoint. (CC, art. 169, al. 1.)\n\n### Les droits de préemption\n\n- Les copropriétaires ont un droit de préemption contre un acheteur qui n'est pas copropriétaire. (CC, art. 682, al. 1.)\n- En propriété par étages, ce droit n'existe que s'il est prévu par l'acte constitutif ou une convention. Un droit d'opposition des autres copropriétaires peut aussi être prévu. (CC, art. 712c.)\n- Le titulaire d'un droit de préemption l'exerce dans les trois mois dès qu'il connaît la conclusion et le contenu du contrat. (CO, art. 216e.)\n\n## Ce que l'agent doit faire\n\n- Demander un extrait du registre foncier : propriétaires, servitudes, droits annotés.\n- Demander l'état civil du vendeur et si le bien est le logement de la famille.\n- Pour un lot en propriété par étages, demander l'acte constitutif et le règlement.\n- Faire choisir un notaire du canton de l'immeuble.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de présenter une offre, une réservation ou un échange de messages comme une vente conclue.\n- Refuser de rédiger une promesse de vente à signer sans notaire.\n- Refuser d'annoncer une remise de propriété à la date de signature.\n- Signaler un vendeur marié dont le conjoint n'a pas donné son accord.\n\n## Les cas où la règle change\n\n- Durée des droits : 25 ans au plus pour la préemption et le réméré, dix ans au plus pour l'emption. (CO, art. 216a.)\n- Acheteur à l'étranger : l'acte peut rester sans effet. Voir `etrangers-procedure`.\n- Valais et Jura : le texte lu ne dit pas si un notaire d'un autre canton est exclu. Le demander au notaire."
+    },
+    {
+      "metier": "immobilier",
       "pays": "FR",
       "sujet": "annonce-location",
       "titre": "Les mentions obligatoires d'une annonce de location",
