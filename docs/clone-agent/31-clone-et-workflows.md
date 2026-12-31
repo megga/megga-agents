@@ -4,13 +4,13 @@ Cadrage du 25.12.2026, demandé par Thomas. Dans un workflow, le clone tient tro
 
 Le deuxième rôle manquait. Un workflow écrivait dans la langue de la personne, sans rien savoir de sa façon d'écrire. Le lot 1, livré avec ce document, le corrige. Les lots 2 et 4 ont été livrés à part le 29.12.2026. Les lots 3 et 5 restent à faire.
 
-Les chiffres sont comptés sur `d4611007`. Ce document complète le plan des 80 workflows (`29-plan-80-workflows.md`) et les leviers 2 et 5 de `../clones-et-agents.md`.
+Les chiffres sont comptés sur `a1b9c731`. Ce document complète le plan des 80 workflows (`29-plan-80-workflows.md`) et les leviers 2 et 5 de `../clones-et-agents.md`.
 
 ## Ce qui existe
 
 | | Compté |
 |---|---|
-| Workflows différents | 88, rattachés à 217 spécialistes |
+| Workflows différents | 88, offerts par métiers à 238 spécialistes sur 283 |
 | Workflows avec une étape de rédaction | 69 |
 | dont la rédaction part en mail à quelqu'un d'autre, de la boîte de la personne | 12 |
 | Workflows qui tirent des données d'un texte | 21 |
