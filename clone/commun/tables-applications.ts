@@ -88,6 +88,7 @@ import microsoft_word from "../../atelier/gabarits/catalogue/_applications/micro
 import one_drive from "../../atelier/gabarits/catalogue/_applications/one_drive.json";
 import dropbox from "../../atelier/gabarits/catalogue/_applications/dropbox.json";
 import box from "../../atelier/gabarits/catalogue/_applications/box.json";
+import agence from "../../atelier/gabarits/catalogue/_applications/agence.json";
 import type { DeclarationForme } from "./formes";
 
 /** Chaque fichier livré, par son nom (sans « .json »), dans l'ordre des tables (plus haut). */
@@ -185,6 +186,8 @@ export const FICHIERS_APPLICATIONS: readonly (readonly [string, unknown])[] = Ob
   ["one_drive", one_drive],
   ["dropbox", dropbox],
   ["box", box],
+  // Le système d'une agence immobilière, une intégration écrite ici (applications/sources/agence).
+  ["agence", agence],
 ] as const);
 
 export const VERSION_APPLICATIONS = 1;
@@ -254,7 +257,24 @@ export type DeclarationCle = Readonly<{
   actionsAuPlancher?: Liste;
   accord?: true;
   listesOuvertes?: ParOutil<Liste>;
+  exigeOui?: true;
+  provenances?: ParOutil<Provenance>;
+  controles?: ParOutil<Controle>;
 }>;
+
+/**
+ * Qui a dit le texte d'une écriture (l'agence, « venu_de ») : le champ, sa valeur quand ce sont les mots du titulaire, et sa
+ * valeur dans tous les autres cas. Posé par le programme (src/titulaire/moteur.ts, executerOutil), jamais par le modèle.
+ */
+export type Provenance = Readonly<{ champ: string; titulaire: string; dehors: string }>;
+
+/**
+ * La lecture de la même application qui juge une écriture avant qu'elle soit proposée (src/titulaire/controle.ts) : `action`,
+ * son nom ; `sans`, les arguments de l'écriture qui n'y vont pas ; `sauf`, les valeurs exactes qui dispensent du contrôle ;
+ * `exige`, les champs qu'un champ donné demande avec lui : sans eux, ni contrôle ni proposition ; `signal`, ce que la carte dit
+ * alors de l'écriture (a_valider.signaux).
+ */
+export type Controle = Readonly<{ action: string; sans?: Liste; sauf?: Readonly<Record<string, boolean>>; exige?: Readonly<Record<string, Liste>>; signal?: "public" }>;
 
 export type FichierApplication = Readonly<{
   application: string;
@@ -832,7 +852,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   const s = "cle";
   const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
     "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "lecturesDecrites", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
-    "listesOuvertes", "actionsDesWorkflows",
+    "listesOuvertes", "actionsDesWorkflows", "exigeOui", "provenances", "controles",
   ]);
   const vrai = (k: string) => {
     if (d[k] !== undefined && d[k] !== true) l.refus(s, [k], "vrai attendu");
@@ -916,6 +936,23 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
     ...actions("actionsAuPlancher"),
     ...vrai("accord"),
     ...parAction("listesOuvertes", (x, c) => l.liste(x, s, c, CHAMP)),
+    ...vrai("exigeOui"),
+    ...parAction("provenances", (x, c): Provenance => {
+      const o = l.objet(x, s, c, ["champ", "titulaire", "dehors"]);
+      if (o.titulaire === o.dehors) l.refus(s, c, "deux valeurs attendues");
+      return Object.freeze({ champ: l.nom(o.champ, CHAMP, s, [...c, "champ"]), titulaire: l.nom(o.titulaire, NOM, s, [...c, "titulaire"]), dehors: l.nom(o.dehors, NOM, s, [...c, "dehors"]) });
+    }),
+    ...parAction("controles", (x, c): Controle => {
+      const o = l.objet(x, s, c, ["action"], ["sans", "sauf", "exige", "signal"]);
+      if (o.signal !== undefined && o.signal !== "public") l.refus(s, [...c, "signal"], "signal inconnu");
+      return Object.freeze({
+        action: l.nom(o.action, OUTIL, s, [...c, "action"]),
+        ...(o.sans !== undefined ? { sans: l.liste(o.sans, s, [...c, "sans"], CHAMP) } : {}),
+        ...(o.sauf !== undefined ? { sauf: l.dico(o.sauf, s, [...c, "sauf"], CHAMP, (y, k): boolean => (typeof y === "boolean" ? y : l.refus(s, k, "booléen attendu"))) } : {}),
+        ...(o.exige !== undefined ? { exige: l.dico(o.exige, s, [...c, "exige"], CHAMP, (y, k) => l.liste(y, s, k, CHAMP)) } : {}),
+        ...(o.signal !== undefined ? { signal: "public" as const } : {}),
+      });
+    }),
   }) as DeclarationCle;
 }
 

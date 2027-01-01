@@ -637,6 +637,23 @@ def test_l_avis_au_gestionnaire_se_refait_jusqu_a_partir(monde, panne):
     assert len(envois) == 1 and envois[0][0] == GREG and envois[0][2] == "demande" and len(envois[0][3]) == 3
 
 
+def test_l_avis_au_gestionnaire_nomme_le_visiteur_comme_une_personne_le_lit(monde):
+    """Le courtier lit le nom avec ses emojis et ses chevrons simples, dans l'avis et dans les variables du modèle de Meta."""
+    nom = "Anna ❤\ufe0f ‹Keller›"
+    ident = monde.s.questions.poser(VISITEUR, GREG, "Une visite ?", "", "fr", None, nom)
+    for _ in range(2):
+        monde.s.questions.douter(ident)
+    envois = []
+
+    async def noter(*a, **k):
+        envois.append(a)
+
+    pont(monde).ecrire = noter
+    assert run(pont(monde).repondre_par_le_pont(ref(monde, ident), REPONSE)) == "incertaine"
+    (_, texte, _, variables), = envois
+    assert f"ta réponse à {nom}, {VISITEUR}" in texte and variables[1] == nom
+
+
 def test_les_doutes_ne_comptent_que_les_envois_du_pont(monde):
     # Deux réponses dictées sur WhatsApp, perdues dans un arrêt du serveur : celle du clone n'est jamais partie, elle part.
     ident = poser(monde)

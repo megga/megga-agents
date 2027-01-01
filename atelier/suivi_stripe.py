@@ -18,6 +18,8 @@ import time
 
 import httpx
 
+from noyau import stockage
+
 from .forfaits import Abonnements
 from .stripe import SANS_CENTIMES, Stripe, StripeErreur
 
@@ -105,7 +107,7 @@ async def envoyer_ou_retenir(stripe: Stripe, abonnements: Abonnements, bd, ident
     try:
         await stripe.envoyer(facture)
     except (StripeErreur, httpx.HTTPError) as e:
-        log.warning("facture %s de %s non envoyée, à reprendre : %s", facture, ident, getattr(e, "message", type(e).__name__))
+        log.warning("facture %s de %s non envoyée, à reprendre : %s", facture, ident, stockage.message(e))
         await bd(abonnements.fusionner_stripe, ident, lambda actuel: {
             "a_envoyer": [*[x for x in actuel.get("a_envoyer") or [] if x != facture], facture], "factures_a_voir": True})
 
@@ -131,7 +133,7 @@ async def suivre(stripe: Stripe, abonnements: Abonnements, bd, ident: str) -> No
                     await geste(facture)
             except StripeErreur as e:
                 if e.statut != 404:  # reprise au passage suivant ; le reste de ce client, son retard surtout, se lit quand même
-                    log.warning("facture %s de %s à reprendre : %s", facture, ident, e.message)
+                    log.warning("facture %s de %s à reprendre : %s", facture, ident, stockage.message(e))
                     continue
             await bd(abonnements.fusionner_stripe, ident,
                      lambda actuel, cle=cle, facture=facture: {cle: [x for x in actuel.get(cle) or [] if x != facture]})
@@ -183,7 +185,7 @@ async def suivre_tous(stripe: Stripe, abonnements: Abonnements, bd, vus: dict[st
         try:
             await suivre(stripe, abonnements, bd, ident)
         except StripeErreur as e:
-            log.warning("factures de %s non relues : %s", ident, e.message)
+            log.warning("factures de %s non relues : %s", ident, stockage.message(e))
         except httpx.HTTPError as e:  # Stripe ne répond pas : inutile d'insister pour les suivants
             log.warning("Stripe ne répond pas, factures non relues : %s", type(e).__name__)
             return False

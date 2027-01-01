@@ -235,8 +235,8 @@ describe("le pont des workflows et une application en essai", () => {
   // Un geste de lecture sur « notes », le temps de l'essai, et un workflow d'essai qui l'appelle.
   const NOM = "documents_notes__lire_essai_s6";
   const graphe = {
-    id: "finance-bookkeeper-controller.essai-s6",
-    metadata: { specialiste: "finance-bookkeeper-controller", version: 1, source: "MEGGA" },
+    id: "essai-s6",
+    metadata: { metiers: ["comptabilite_finance"], sauf: [], version: 1, source: "MEGGA" },
     inputSchema: { type: "object", properties: {} },
     outputSchema: { type: "object" },
     graph: [

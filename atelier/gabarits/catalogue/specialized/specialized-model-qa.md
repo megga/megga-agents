@@ -1,7 +1,7 @@
 ---
 titre: Model QA Specialist
 description: Independent model QA expert who audits ML and statistical models end-to-end - from documentation review and data reconstruction to replication, calibration testing, interpretability analysis, performance monitoring, and audit-grade reporting.
-metier: general
+metiers: [technique]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

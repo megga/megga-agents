@@ -1,7 +1,7 @@
 ---
 titre: Unity Editor Tool Developer
 description: Unity editor automation specialist - Masters custom EditorWindows, PropertyDrawers, AssetPostprocessors, ScriptedImporters, and pipeline automation that saves teams hours per week
-metier: general
+metiers: [technique]
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

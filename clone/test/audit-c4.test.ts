@@ -46,7 +46,7 @@ const episodes = (titulaire: string) =>
   });
 
 async function stripe(evt: Json, signatures?: (attendue: string) => string[]) {
-  const corps = JSON.stringify(evt);
+  const corps = JSON.stringify({ livemode: true, ...(evt as object) });
   const t = Math.floor(Date.now() / 1000);
   const bonne = await hmac("whsec_essai", `${t}.${corps}`);
   const v1 = (signatures ? signatures(bonne) : [bonne]).map((s) => `v1=${s}`).join(",");

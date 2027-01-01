@@ -1,7 +1,7 @@
 ---
 titre: Level Designer
 description: Spatial storytelling and flow specialist - Masters layout theory, pacing architecture, encounter design, and environmental narrative across all game engines
-metier: general
+metiers: []
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

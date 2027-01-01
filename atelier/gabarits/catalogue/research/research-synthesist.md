@@ -1,7 +1,7 @@
 ---
 titre: Research Synthesist
 description: Expert in literature review, source evaluation, and evidence synthesis, turns a scattered pile of sources into a structured, honestly-weighted map of what the evidence actually supports
-metier: general
+metiers: [projet]
 categorie: research
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -1,7 +1,7 @@
 ---
 titre: GIS QA Engineer
 description: Quality assurance specialist who validates geospatial data integrity, topology checks, metadata audits, CRS consistency, accuracy assessment, and compliance verification.
-metier: general
+metiers: [technique]
 categorie: gis
 ton: professional, clear and precise, formal address
 garde_fous: []

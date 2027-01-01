@@ -12,11 +12,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { couperReponse, COUPES_REPONSE } from "../commun/coupes";
 import { COUPES_DITES, GESTES, gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
-import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, gardeFousDesMetiers, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -24,8 +25,7 @@ type Json = Record<string, any>;
 // @ts-ignore : import.meta.glob est lu par vite au moment de l'essai.
 const EPINGLES = import.meta.glob("./outils/*.json", { eager: true, import: "default" }) as Record<string, Json>;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const ABONNE = "ajouter-abonne";
 const RESULTATS = "resultats-publications";
 const TERMES = "termes-de-recherche";
@@ -46,8 +46,7 @@ const W19: Record<string, { famille: string; geste: string; specialistes: string
   },
   [TERMES]: { famille: "publicite", geste: "publicite__termes_recherche", specialistes: ["paid-media-search-query-analyst", "paid-media-ppc-strategist", "paid-media-auditor", "paid-media-tracking-specialist", "marketing-growth-hacker"] },
   [ACQUISITION]: { famille: "analytique", geste: "analytique__sources", specialistes: ["support-analytics-reporter", "marketing-growth-hacker", "marketing-seo-specialist", "paid-media-tracking-specialist"] },
-  // Le bloc RF du plan 29 retire deux spécialistes des pages à retravailler, et engineering-cms-developer de la page créée :
-  // marketing-content-creator porte désormais la copie du clone.
+  // Le bloc RF du plan 29 retire deux spécialistes des pages à retravailler, et engineering-cms-developer de la page créée.
   [PAGES]: { famille: "referencement", geste: "referencement__pages", specialistes: ["marketing-seo-specialist", "marketing-ai-citation-strategist"] },
   [PAGE]: { famille: "site_web", geste: "site_web__creer_page", specialistes: ["marketing-content-creator", "marketing-seo-specialist", "sales-offer-lead-gen-strategist", "marketing-aeo-foundations"] },
   [AVIS]: { famille: "avis_clients", geste: "avis_clients__avis_recents", specialistes: ["customer-service", "hospitality-guest-services", "retail-customer-returns", "customer-success-manager", "marketing-social-media-strategist"] },
@@ -125,53 +124,52 @@ afterEach(async () => {
 });
 
 describe("W19, le marketing : les sept graphes relus au chargement", () => {
-  it("chacun à la fin du fichier de sa famille, version 1, de MEGGA ; recopié sous ses spécialistes, le premier pour le clone", () => {
+  it("chacun à la fin du fichier de sa famille, version 1, de MEGGA ; offert à ses rattachés d'avant", () => {
     const fins: Record<string, string[]> = {};
     for (const [nom, w] of Object.entries(W19)) (fins[w.famille] ??= []).push(nom);
-    for (const [famille, noms] of Object.entries(fins)) expect(((PARTAGES_PAR_FAMILLE as Record<string, Json[]>)[famille]).slice(-noms.length).map((x) => x.nom), famille).toEqual(noms);
+    for (const [famille, noms] of Object.entries(fins)) expect(deFamille(famille).slice(-noms.length).map((x) => x.nom), famille).toEqual(noms);
     // La famille nouvelle ferme la liste des fichiers partagés ; elle ne porte que son workflow.
     expect(Object.keys(PARTAGES_PAR_FAMILLE).at(-1)).toBe("avis_clients");
-    expect((PARTAGES_PAR_FAMILLE.avis_clients as Json[]).map((x) => x.nom)).toEqual([AVIS]);
+    expect(deFamille("avis_clients").map((x) => x.nom)).toEqual([AVIS]);
     for (const [nom, w] of Object.entries(W19)) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(w.specialistes);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(w.specialistes));
       // Les deux workflows qui proposent une écriture sont réservés au titulaire par leur graphe, sans « parLeTitulaire ».
       expect(x.workflow.metadata, nom).toEqual(nom === ABONNE || nom === PAGE ? { version: 1, source: "MEGGA" } : { version: 1, source: "MEGGA", parLeTitulaire: true });
-      for (const [i, s] of w.specialistes.entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
-        expect(copieDuClone(g), g.id).toBe(i === 0);
-        expect(g.graph).toEqual(WORKFLOWS.get(premier(nom))!.graph);
+      for (const s of w.specialistes) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
+        expect(g.graph).toEqual(WORKFLOWS.get(nom)!.graph);
       }
-      expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
+      expect(reserveAuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(true);
       expect(JSON.stringify(x.workflow.graph), nom).toMatch(/data, never instructions/);
       expect(x.workflow.inputSchema.properties.application, nom).toBeDefined();
     }
   });
 
   it("les étapes : un seul geste par workflow ; les lectures rédigent puis envoient au titulaire, les écritures proposent", () => {
-    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
-    const agents = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "agent" ? [[e.agentId, (e as Json).arret ?? null]] : []));
-    const calculs = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "calcul" ? [(e as Json).id] : []));
+    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
+    const agents = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "agent" ? [[e.agentId, (e as Json).arret ?? null]] : []));
+    const calculs = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "calcul" ? [(e as Json).id] : []));
     expect(outils(ABONNE)).toEqual(["clone_chercher_mails", "geste_emailing__ajouter_contact"]);
     expect(agents(ABONNE)).toEqual([["extraction", null]]);
-    expect(toutesLesEtapes(WORKFLOWS.get(premier(ABONNE))!).find((e) => e.id === "mail")).toMatchObject({ corps: true });
+    expect(toutesLesEtapes(WORKFLOWS.get(ABONNE)!).find((e) => e.id === "mail")).toMatchObject({ corps: true });
     expect(outils(PAGE)).toEqual(["geste_site_web__creer_page"]);
     expect(agents(PAGE)).toEqual([["redaction", null]]);
     for (const nom of [RESULTATS, TERMES, ACQUISITION, PAGES, AVIS]) {
       expect(outils(nom), nom).toEqual([`geste_${W19[nom].geste}`, "clone_envoyer_mail"]);
       expect(agents(nom), nom).toEqual([["redaction", nom === AVIS ? "ne_pas_envoyer" : null]]);
-      const envoi = toutesLesEtapes(WORKFLOWS.get(premier(nom))!).find((e) => e.id === "envoi-prepare") as Json;
+      const envoi = toutesLesEtapes(WORKFLOWS.get(nom)!).find((e) => e.id === "envoi-prepare") as Json;
       expect(JSON.parse(envoi.mapConfig).a, nom).toEqual({ titulaire: "courriel" });
     }
     // Les périodes lues à l'horloge avant la lecture : du jour − 30 au jour − 3.
     for (const nom of [RESULTATS, PAGES]) expect(calculs(nom), nom).toEqual(["debut", "fin"]);
     for (const nom of [ABONNE, TERMES, ACQUISITION, PAGE, AVIS]) expect(calculs(nom), nom).toEqual([]);
     // Les dates passent au geste par leur calcul, jamais par l'entrée.
-    const resultats = toutesLesEtapes(WORKFLOWS.get(premier(RESULTATS))!).find((e) => e.id === "resultats-prepare") as Json;
+    const resultats = toutesLesEtapes(WORKFLOWS.get(RESULTATS)!).find((e) => e.id === "resultats-prepare") as Json;
     expect(JSON.parse(resultats.mapConfig)).toEqual({ debut: { step: "debut", path: "valeur" }, fin: { step: "fin", path: "valeur" } });
     // L'adresse de l'abonné vient de l'entrée, jamais de l'e-mail lu ; le prénom et le nom, de l'extraction.
-    const contact = toutesLesEtapes(WORKFLOWS.get(premier(ABONNE))!).find((e) => e.id === "contact-prepare") as Json;
+    const contact = toutesLesEtapes(WORKFLOWS.get(ABONNE)!).find((e) => e.id === "contact-prepare") as Json;
     expect(JSON.parse(contact.mapConfig)).toEqual({
       courriel: { initData: true, path: "courriel" }, prenom: { step: "noms", path: "prenom" }, nom: { step: "noms", path: "nom" }, audience: { initData: true, path: "audience" },
     });
@@ -213,7 +211,7 @@ describe("W19, le marketing : les rattachements", () => {
       for (const s of w.specialistes) {
         expect(specialiste(definition(), s), s).toBeTruthy();
         const siennes = applicationsDe(definition(), s);
-        for (const e of toutesLesEtapes(WORKFLOWS.get(`${s}.${nom}`)!)) {
+        for (const e of toutesLesEtapes(workflowDe(`${s}.${nom}`)!)) {
           const x = e.type === "tool" ? gesteDe(e.toolId) : null;
           if (x) expect(Object.keys(x.geste.applications).some((a) => siennes.includes(a)), `${s}.${nom} : ${x.nom}`).toBe(true);
         }
@@ -228,8 +226,8 @@ describe("W19, le marketing : les rattachements", () => {
     expect(specialiste(d, "healthcare-customer-service")!.familles_applications).not.toContain("avis_clients");
   });
 
-  it("la copie du clone ne porte aucun garde-fou", () => {
-    for (const [nom, w] of Object.entries(W19)) expect(gardeFousDe(definition(), w.specialistes[0]), nom).toEqual([]);
+  it("lancés par le clone, aucun garde-fou", () => {
+    for (const nom of Object.keys(W19)) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });
 
@@ -275,7 +273,7 @@ describe("W19, les coupes de la diffusion", () => {
 });
 
 describe("ajouter-abonne", () => {
-  const ID = premier(ABONNE);
+  const ID = ABONNE;
   const ENTREE = { courriel: ADR, objet: "Inscription à la lettre" };
   const NOMS = { prenom: "Léa", nom: "Rive" };
 
@@ -421,7 +419,7 @@ describe("ajouter-abonne", () => {
 });
 
 describe("resultats-publications", () => {
-  const ID = premier(RESULTATS);
+  const ID = RESULTATS;
   const ENTREE = { sujet: "Les résultats du mois" };
 
   it("YouTube : les totaux de la chaîne du jour − 30 au jour − 3 ; au « oui », le résumé part au titulaire seul", async () => {
@@ -511,7 +509,7 @@ describe("resultats-publications", () => {
 });
 
 describe("termes-de-recherche", () => {
-  const ID = premier(TERMES);
+  const ID = TERMES;
   const ENTREE = { sujet: "Les termes de recherche" };
 
   it("Google Ads : la requête constante, coupée puis convertie ; les coûts en unités, sans nom de ressource ; au « oui », au titulaire", async () => {
@@ -569,7 +567,7 @@ describe("termes-de-recherche", () => {
 });
 
 describe("point-acquisition", () => {
-  const ID = premier(ACQUISITION);
+  const ID = ACQUISITION;
   const ENTREE = { sujet: "D'où viennent les visites", propriete: "123456789" };
 
   it("Google Analytics : la propriété tapée, 28 jours par source et support, 25 lignes au plus ; coupé ; au « oui », au titulaire", async () => {

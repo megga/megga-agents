@@ -9,7 +9,7 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contenuGeste, DONNEES_LIVREES, type DonneesGestes, empreinteGeste, empreinteGesteDe } from "../commun/empreintes-gestes";
 import { FORME_EMPREINTE } from "../commun/empreinte";
-import { type Graphe, PARTAGES, WORKFLOWS } from "../commun/workflows";
+import { type Graphe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
@@ -157,7 +157,7 @@ describe("l'empreinte d'un geste, sur les données brutes", () => {
 });
 
 describe("l'état d'un workflow en pause, contre un geste changé", () => {
-  const ID = `${(PARTAGES as Json[]).find((y) => y.nom === "brouillon-campagne")!.specialistes[0]}.brouillon-campagne`;
+  const ID = "brouillon-campagne";
   const GESTE = "emailing__brouillon_campagne";
   const ENTETES = { objet: "Noël à l'atelier", apercu: "Nos pains de fête sont là", titre: "Noël 2026" };
   const ENTREE = { audience: "a1b2c3d4e5", campagne: `Nos pains de fête arrivent le 15.\n${extraitUri(ENTETES)}`, sujet: "Campagne de Noël" };
@@ -392,7 +392,7 @@ describe("l'état d'un workflow en pause, contre un geste changé", () => {
 });
 
 describe("le relais qui refuse une coupe dont l'empreinte diffère, dans un workflow", () => {
-  const ID = `${(PARTAGES as Json[]).find((y) => y.nom === "resume-pr")!.specialistes[0]}.resume-pr`;
+  const ID = "resume-pr";
   const ENTREE = { proprietaire: "megga", depot: "site.web", numero: "42", sujet: "Résumé de la demande 42" };
 
   it("le refus du relais (TABLES_CHANGEES, compté tiers_tables_changees) : le workflow finit en échec gestes_changes, rien n'est lu ni rédigé", async () => {
@@ -428,7 +428,7 @@ describe("le relais qui refuse une coupe dont l'empreinte diffère, dans un work
 });
 
 describe("une boucle en cours, perdue par un déploiement", () => {
-  const ID = `${(PARTAGES as Json[]).find((y) => y.nom === "taches-compte-rendu")!.specialistes[0]}.taches-compte-rendu`;
+  const ID = "taches-compte-rendu";
   const EQUIPE = "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f";
   const taches = Array.from({ length: 3 }, (_, i) => ({ titre: `Tache ${i + 1}`, description: `Pour le ${i + 1} janvier` }));
 

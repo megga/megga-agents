@@ -17,7 +17,6 @@ import { FORMES_FERMEES, GESTES, lireGestes } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
 import { ApplicationsInvalides, FICHIERS_APPLICATIONS, lireApplications } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { contientA } from "../passerelle/src/classes";
 import { baseFormbricks, jetonGhost, jugerFormbricks, jugerGhost } from "../applications/src/sondes";
 import { instanceDe } from "../src/porte/instances";
@@ -25,6 +24,7 @@ import { signer } from "../src/porte/session";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler, garder, genreTiers, gardeDe, proposerConnexion, texteArguments } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
 
@@ -103,8 +103,7 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   await viderJournaux();
   return t;
 }
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 
 beforeEach(async () => {
   await viderJournaux();
@@ -150,7 +149,7 @@ describe("la table du lot A7 : relue au chargement", () => {
 
   it("les deux fichiers ferment la liste importée ; à clé, aucun outil épinglé ; l'enquête Formbricks a sa forme fermée", () => {
     // A9 : Harvest et Toggl Track les suivent (test/workflows-a9.test.ts), puis les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-16, -14).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
+    expect(FICHIERS_APPLICATIONS.slice(-17, -15).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
     for (const a of LAISSEES) expect(applicationCle(a), a).toBeUndefined();
     expect(GESTES.get("formulaires_enquetes__reponses")!.applications.formbricks.version).toBeUndefined();
@@ -171,8 +170,8 @@ describe("la table du lot A7 : relue au chargement", () => {
       ["site_url", false, "adresse", undefined], ["admin_key_id", false, undefined, "^[0-9a-f]{24,24}$"], ["admin_key_secret", true, undefined, "^[0-9A-Fa-f]{64,64}$"],
     ]);
     // A9 : Toggl Track, vingt-deuxième (test/workflows-a9.test.ts).
-    expect(APPLICATIONS_CLE.map((x) => x.id).slice(-3, -1)).toEqual(["formbricks", "ghost"]);
-    expect(APPLICATIONS_CLE.length).toBe(22);
+    expect(APPLICATIONS_CLE.map((x) => x.id).slice(-4, -2)).toEqual(["formbricks", "ghost"]);
+    expect(APPLICATIONS_CLE.length).toBe(23);
     expect([...hotesDeLaCle(fb, FB.cle)!]).toEqual([FB.hote]);
     expect([...hotesDeLaCle(fb, { ...FB.cle, appUrl: "https://sondages.atelier-rive.ch" })!]).toEqual(["sondages.atelier-rive.ch"]);
     expect([...hotesDeLaCle(gh, GH.cle)!]).toEqual([GH.hote]);
@@ -203,7 +202,7 @@ describe("les formes fermées des identifiants", () => {
   it("au lancement : une enquête Formbricks hors de sa forme est refusée, avant toute lecture", async () => {
     const { titulaire } = await titulaireAvec("a7-formes@exemple.fr", "formbricks");
     for (const formulaire of ["Cmvgti6ni2lkc01roliy4l0oq", "1mvgti6ni2lkc01roliy4l0oq", "cmvgti6", "cmvgti6ni2lkc01roliy4l0oq-x", "../responses", "c".repeat(33), "cmvgti6ni2lkc01 roliy4l0oq"])
-      expect(await lancer(titulaire, premier("synthese-enquete"), { formulaire, sujet: "Enquête" }), formulaire).toEqual({ refus: "identifiant" });
+      expect(await lancer(titulaire, "synthese-enquete", { formulaire, sujet: "Enquête" }), formulaire).toEqual({ refus: "identifiant" });
     expect(await vers(HOTES_FB)).toEqual([]);
   });
 });
@@ -751,7 +750,7 @@ describe("Ghost : l'article en brouillon, rien d'autre", () => {
 });
 
 describe("rediger-article, avec Ghost", () => {
-  const ID = premier("rediger-article");
+  const ID = "rediger-article";
   const OFFRE = "https://exemple-client.ch/offre";
   const ENTREE = { sujet: `Annonce de l'ouverture, avec le lien ${OFFRE}`, elements: "Ouverture le 3 mars, place du Marché.", titre: "Nous ouvrons bientôt" };
 
@@ -800,7 +799,7 @@ describe("rediger-article, avec Ghost", () => {
 });
 
 describe("synthese-enquete, avec Formbricks et avec Typeform", () => {
-  const ID = premier("synthese-enquete");
+  const ID = "synthese-enquete";
 
   it("Formbricks : l'enquête tapée lue seule, coupée ; la synthèse lit les réponses finies, sans répondant ; elle va au titulaire", async () => {
     // La lecture réservée aux workflows (actionsDesWorkflows) : le pont l'atteint toujours, avec sa coupe.

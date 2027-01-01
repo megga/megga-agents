@@ -18,6 +18,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from noyau.rappels import MOIS
+from noyau.stockage import message as _message
 from noyau.whatsapp import fenetre_ouverte
 
 from agno.run import RunContext
@@ -120,7 +121,7 @@ class Bonjour:
                     try:
                         await self.envoyer(numero, maintenant)
                     except Exception as e:
-                        logging.getLogger("megga").error("mot du matin en échec : %s", str(e)[:200])
+                        logging.getLogger("megga").error("mot du matin en échec : %s", _message(e))
                         self.journal("bonjour_echec", type(e).__name__)
                 prevu = suivant
             prochaines.append(prevu)
@@ -158,7 +159,7 @@ class Bonjour:
                                     derniers="\n".join(f"- {d}" for d in derniers[-GARDES:]) or "- (aucun)"),
                     f"Écris le mot de ce {jour}.", 300), 25))
             except Exception as e:
-                logging.getLogger("megga").warning("mot du matin sans Claude : %s", str(e)[:200])
+                logging.getLogger("megga").warning("mot du matin sans Claude : %s", _message(e))
         if texte is None:
             texte = SECOURS[ici.toordinal() % len(SECOURS)]
         await asyncio.to_thread(s.etats.ecrire, numero, "bonjour_derniers", [*derniers, texte][-GARDES:])

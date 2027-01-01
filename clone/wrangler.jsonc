@@ -83,11 +83,14 @@
     "APPLICATIONS_FERMEES": "",
     // Les applications en essai (sous-lot S6 du plan 29) : même format. Ouvertes aux seuls titulaires d'essai de leur voie
     // (le secret COMPOSIO_TITULAIRES pour « c-<id> », le secret APPLICATIONS_CLE_TITULAIRES pour « k-<id> »), fermées aux autres comme dans la
-    // liste du dessus, qui l'emporte. Vide : rien n'est en essai.
-    "APPLICATIONS_EN_ESSAI": "",
+    // liste du dessus, qui l'emporte. Vide : rien n'est en essai. « agence » : le système d'une agence immobilière.
+    "APPLICATIONS_EN_ESSAI": "agence",
     // La restauration (docs/clone-agent/28-restauration.md) : « fermee » ou « essai » (les seuls titulaires du secret
     // RESTAURATION_TITULAIRES).
     "RESTAURATION": "fermee",
+    // Le choix de la voix d'un agent (src/titulaire/agents.ts, commun/voix.ts) : « fermee » ou « ouverte ». Fermé, les agents
+    // rendus n'ont pas de voix, l'écran n'a donc pas la ligne, et GET /voix n'existe pas.
+    "VOIX_AGENTS": "fermee",
     // La veille des comptes sans abonnement (src/porte/veille.ts, conditions § 11) : « fermee », « a-vide » (le passage du
     // jour compte ce qu'il ferait, sans rien écrire ni envoyer) ou « ouverte ». À vide d'abord, le temps de lire la liste
     // (GET /interne/admin/veille), avant de l'ouvrir. Tant que PAIEMENT n'est pas « reel », le passage s'arrête avant toute

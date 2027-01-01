@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { IconeClone } from "@/components/clone/icones";
+import { reagir } from "@/components/nilo/vivant";
 import type { Construction, Etape, EtapeConstruction, Mascotte, MissionPrete } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { appeler, enSortie } from "./garde";
 import { Bouton, Ecran, LienDiscret, Pied } from "../onboarding/coquille";
-import { CHOIX } from "./scenes";
 
 // Portrait, d'abord : le clone se construit (toile O7-Analyse ; dans la coquille de l'onboarding K, en attendant le lot O3) ;
 // la construction échoue (O7b-Echec) : les étapes que la porte dit, au fil de la construction (Q10 : rien que ce que le clone
@@ -69,6 +69,8 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
   const essais = useRef(0);
   const vides = useRef(0);
   const fini = useRef(false);
+  /** Les étapes finies, à la dernière lecture : la mascotte donne le départ de la suivante. */
+  const faites = useRef(0);
   // L'écran monté : rien ne continue après lui (Précédent, ou l'écran gardé caché par Next).
   const vivant = useRef(true);
   const tic = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -92,10 +94,17 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
       if (e?.construction) setConstruction(e.construction);
       if (e?.construction?.finie && !fini.current) {
         fini.current = true;
-        tic.current = setTimeout(() => vivant.current && void finir(), 700);
+        reagir("trouve");
+        tic.current = setTimeout(() => vivant.current && void finir(), 1500);
         return;
       }
       if (e?.construction?.echec) return;
+      // Une lecture ratée ne dit rien des étapes : les compter à zéro lui ferait saluer deux fois les mêmes.
+      if (e?.construction) {
+        const n = e.construction.etapes.filter((x) => x.etat === "fait").length;
+        if (n > faites.current) reagir("etape");
+        faites.current = n;
+      }
       if (++essais.current >= ESSAIS) return setAttente(true);
       tic.current = setTimeout(() => void lire(), PAS_MS);
     },
@@ -208,20 +217,18 @@ export function Construire({ utilisateur, nom, mascotte, avatar, dejaParties, en
         ) : undefined
       }
     >
-      <div className="flex flex-none items-center gap-3">
-        {/* Le visage du clone : sa mascotte, ou son avatar ; sans image, la vignette et son icône. Décoratif : le titre le nomme. */}
+      {/* Une mascotte est déjà en grand à côté : la vignette ne montre qu'un avatar importé, ou son icône sans image. Décorative :
+          le titre nomme le clone. */}
+      {!mascotte && (
         <span aria-hidden className="grid size-14 flex-none place-items-center overflow-hidden rounded-[14px] bg-(--ob-place) text-(--ob-texte-2)">
-          {mascotte ? (
-            // eslint-disable-next-line @next/next/no-img-element -- une petite image fixe, décorative
-            <img src={CHOIX[mascotte].src} alt="" draggable={false} className="block size-[80%] object-contain" />
-          ) : avatar ? (
+          {avatar ? (
             // eslint-disable-next-line @next/next/no-img-element -- l'avatar du clone
             <img src={avatar} alt="" className="block size-full object-cover" />
           ) : (
             <IconeClone nom="portrait" className="size-7" />
           )}
         </span>
-      </div>
+      )}
       <ul className="m-0 flex flex-none list-none flex-col gap-1 p-0" aria-live="polite">
         {lignes.map((e) => {
           const v = valeur(e);

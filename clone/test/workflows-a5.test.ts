@@ -18,7 +18,6 @@ import { GESTES, lireGestes } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
 import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { contientA } from "../passerelle/src/classes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -68,7 +67,6 @@ async function titulaireChargebee(courriel: string) {
   await viderJournaux();
   return t;
 }
-const premier = (nom: string) => `${(PARTAGES as Json[]).find((y) => y.nom === nom)!.specialistes[0]}.${nom}`;
 
 beforeEach(async () => {
   await viderJournaux();
@@ -108,7 +106,7 @@ describe("la table du lot A5 : relue au chargement", () => {
   it("le fichier suit ceux du lot A4 dans la liste importée ; aucun fichier pour les sept autres", () => {
     // Les deux du lot A6 le suivent (test/workflows-a6.test.ts), puis les deux du lot A7 (test/workflows-a7.test.ts), les deux
     // du lot A9 (test/workflows-a9.test.ts) et les trois de W19.
-    expect(FICHIERS_APPLICATIONS.at(-19)![0]).toBe("chargebee");
+    expect(FICHIERS_APPLICATIONS.at(-20)![0]).toBe("chargebee");
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
   });
 
@@ -119,8 +117,8 @@ describe("la table du lot A5 : relue au chargement", () => {
     expect(a.champs).toEqual([{ nom: "site", secret: false, sorte: "adresse" }, { nom: "api_key", secret: true }]);
     // A6 : Workable la suit, dix-neuvième (test/workflows-a6.test.ts) ; A7 : Formbricks et Ghost (test/workflows-a7.test.ts) ;
     // A9 : Toggl Track (test/workflows-a9.test.ts).
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-5)).toBe("chargebee");
-    expect(APPLICATIONS_CLE.length).toBe(22);
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-6)).toBe("chargebee");
+    expect(APPLICATIONS_CLE.length).toBe(23);
     expect([...hotesDeLaCle(a, CB.cle)!]).toEqual([CB.hote]);
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.facturation_paiement).toEqual(["stripe", "paypal", "square", "chargebee", "invoiceninja", "zoho_invoice"]);
@@ -309,7 +307,7 @@ describe("les coupes des lectures", () => {
 });
 
 describe("point-paiements, avec Chargebee", () => {
-  const ID = "finance-bookkeeper-controller.point-paiements";
+  const ID = "point-paiements";
 
   it("les factures échues, 20 au plus, lues seules et coupées ; le point va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireChargebee("a5-point@exemple.fr");
@@ -348,7 +346,7 @@ describe("point-paiements, avec Chargebee", () => {
 });
 
 describe("paiements-echoues, avec Chargebee", () => {
-  const ID = premier("paiements-echoues");
+  const ID = "paiements-echoues";
 
   it("les tentatives échouées, 20 au plus, lues seules et coupées ; aucune adresse ni carte n'arrive à la rédaction", async () => {
     const { jeton, titulaire } = await titulaireChargebee("a5-echecs@exemple.fr");

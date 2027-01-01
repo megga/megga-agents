@@ -1,7 +1,7 @@
 ---
 titre: XR Interface Architect
 description: Spatial interaction designer and interface strategist for immersive AR/VR/XR environments
-metier: general
+metiers: [technique]
 categorie: spatial-computing
 ton: professional, clear and precise, formal address
 garde_fous: []

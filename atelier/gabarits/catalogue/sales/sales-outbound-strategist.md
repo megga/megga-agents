@@ -1,7 +1,7 @@
 ---
 titre: Outbound Strategist
 description: Signal-based outbound specialist who designs multi-channel prospecting sequences, defines ICPs, and builds pipeline through research-driven personalization, not volume.
-metier: general
+metiers: [vente]
 categorie: sales
 ton: professional, clear and precise, formal address
 garde_fous: []

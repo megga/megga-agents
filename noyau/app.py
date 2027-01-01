@@ -39,7 +39,8 @@ Routes :
   GET  /sante     l'état du conteneur, sans rien de privé
   GET  /whatsapp  l'abonnement du webhook de Meta (chez le client ; chez MEGGA, la porte s'en charge)
   POST /whatsapp  un webhook de Meta, transmis tel quel (corps et signature) ; sans numéro configuré, 404
-  POST /api/messages  un logiciel parle à l'agent (clé du logiciel, noyau/api.py et docs/api.md)
+  POST /api/messages  un logiciel parle à l'agent (clé du logiciel, noyau/api.py et docs/api.md) ; toujours en JSON
+                      (no-store, nosniff)
   POST /site/bien      le site signale un bien entré en ligne {reference} : rapprochement et réseau (clé SITE_CLE)
   POST /site/demande   une demande d'information laissée sur une fiche du site (clé SITE_CLE)
   POST /site/acces     un avis du site sur ses accès nominatifs : une entrée, la veille d'une fin, des mots de passe
@@ -49,7 +50,8 @@ Routes :
   POST /site/recherche une recherche de client enregistrée dans la gestion {recherche} : les recherches nouvelles de chaque
                        compte relues et annoncées au courtier, l'identifiant ne sert que de déclencheur (clé SITE_CLE,
                        202 {signale: true} ; réglage gestion.recherches_nouvelles éteint : 202 {signale: false}, rien de fait)
-  GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE)
+  GET  /site/journal   qui a écrit à l'agent, pour la page « Alix » de la gestion ([?jours=], clé SITE_CLE ; le compte signé
+                       d'un gestionnaire (X-Gestion-Compte) quand gestion.journal_signe est allumé)
   GET  /site/fiche-pdf la fiche PDF d'une annonce, pour la gestion du site (?slug=&version=marque|anonyme&langue=fr|en,
                        en-tête X-Gestion-Compte, clé SITE_CLE) : composée comme fiche_pdf, rendue en pièce jointe, rien sur WhatsApp
   POST /site/fiche-pdf?carte=1 {slug, version, langue, fiche} la carte des pages d'un brouillon de fiche, pour l'éditeur de
@@ -126,7 +128,7 @@ Routes :
                        …/piece) et l'envoi ne comptent pas comme des tours
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
-  POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
+  POST /interne/cles             {id, logiciel, empreinte, par_minute, par_jour} une clé créée par l'atelier
   DELETE /interne/cles/{id}      retire une clé
   POST /interne/rappels  envoie les rappels échus, rend l'heure du prochain (jeton INTERNE_TOKEN)
   POST /interne/enveloppe  {vide} l'agent cesse de répondre aux visiteurs, ou reprend (jeton INTERNE_TOKEN)
@@ -160,6 +162,7 @@ import os
 import re
 import signal
 import time
+import traceback
 import urllib.parse
 from collections import OrderedDict
 
@@ -173,6 +176,7 @@ from . import base_locale
 from . import dictee as dictees
 from . import config as configuration
 from . import credit
+from . import garde
 from . import licence as licences
 from . import panneau
 from . import phrases
@@ -187,8 +191,8 @@ from .environnement import charger
 from .oral import consignes as consignes_orales
 from .memoire import Memoire
 from .rappels import outils as outils_rappels
-from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
-from .tour import ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
+from .roles import PUBLIC, Personnes, lire_comptes_du_site, lire_gestionnaires
+from .tour import API, ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur, nettoyer
 from .voix import Voie
 from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, depart_incertain, entrant_de_json, entrant_en_json,
@@ -312,12 +316,12 @@ def configuration_en_parties(env: dict) -> str | None:
 
 
 def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, services=None, relations=None, memoire=None,
-                     connecteurs=None) -> list:
+                     connecteurs=None, choisis: tuple[str, ...] | None = None) -> list:
     """Les outils du noyau (rappels, et la mémoire si Memoire.outils) et ceux des packs que la configuration active ;
     `groupes` : ceux d'un rôle. `services` : ce dont les outils d'annonces ont besoin (packs/immobilier/annonces.py),
     s'ils sont branchés, selon les réglages de conf.gestion (Config.pour) ; `relations` : les partenaires et les visiteurs
     (packs/immobilier/relations.py) ; `connecteurs` : les outils de Composio du client (noyau/composio.py), sans lesquels le
-    groupe « connecteurs » ne donne rien."""
+    groupe « connecteurs » ne donne rien, et `choisis` : ceux de cet agent (Config.connecteurs_de), None pour tous."""
     du_role = groupes is not None
     groupes = ("rappels", *conf.outils) if groupes is None else groupes
     liste = outils_rappels(rappels, conf.fuseau, conf.rappels.heure) if "rappels" in groupes else []
@@ -342,7 +346,7 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
         liste += relations.outils(groupes, conf.gestion)
     if "connecteurs" in groupes and connecteurs is not None:
-        liste += connecteurs.outils()
+        liste += connecteurs.outils(choisis, conf.modeles.gemini())
     if "immobilier" in groupes:
         from packs.immobilier import Catalogue, outils as outils_immobilier
 
@@ -647,17 +651,29 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             et le Contexte de chaque tour (le fil ; celui du noyau ; les demandes, les questions, les règles des packs).
             Refait quand les réglages du client changent ses modèles (packs/immobilier/reglages.py).
             Avec une liste d'essai (Config.gestion.essai_comptes), chaque agent est celui d'un compte hors de la liste, et le
-            gestionnaire en a un second, celui des comptes de l'essai (Conversations.agent_du_role)."""
+            gestionnaire en a un second, celui des comptes de l'essai (Conversations.agent_du_role). Quand une personne venue
+            par API n'a pas les mêmes outils (Config.par_api), chaque agent en a un second, le sien."""
+            if connecteurs is not None:
+                connecteurs.a_lire = True
+
             def du_role(c: configuration.Config, nom: str, role: configuration.Role):
-                return construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire, connecteurs),
+                return construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire, connecteurs,
+                                                                         c.connecteurs_de(role)),
                                   role=role, nom_role=nom,
                                   contexte=ensemble(du_fil, du_noyau, relations.contexte(role.outils) if relations else None))
 
-            un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs), contexte=ensemble(du_fil, du_noyau))
-            hors = c.pour(None)
-            par_role = {nom: du_role(hors, nom, role) for nom, role in c.les_roles().items()}
-            if hors is not c and "gestionnaire" in par_role:
+            def de_tous(c: configuration.Config) -> dict:
+                un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs,
+                                                                       choisis=c.connecteurs_de(None)),
+                                contexte=ensemble(du_fil, du_noyau))
+                return {PUBLIC: un, **{nom: du_role(c.pour(None), nom, role) for nom, role in c.les_roles().items()}}
+
+            par_role = de_tous(c)
+            un = par_role.pop(PUBLIC)
+            if c.pour(None) is not c and "gestionnaire" in par_role:
                 par_role["gestionnaire" + ESSAI] = du_role(c, "gestionnaire", c.les_roles()["gestionnaire"])
+            if (ferme := c.par_api()) is not c:
+                par_role.update({nom + API: a for nom, a in de_tous(ferme).items()})
             return un, par_role
 
         agent, par_role = fabriquer(conf)
@@ -673,7 +689,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   juger=juger, decrire=decrire, role_de=personnes.role, memoire=memoire,
                                   seconde_passe=getattr(relations, "seconde_passe", None),
                                   differe_parti=getattr(relations, "differe_parti", None),
-                                  en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)))
+                                  en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)),
+                                  jetons_depuis=None if lecture is None else
+                                  lambda depuis: suivi_agent.jetons_par_api(lecture.tours(depuis, "api:", outils=False)))
     conversations.plafond.suspendu = env.get("ENVELOPPE_VIDE") == "1"
     tenues["conversations"] = conversations
     # Les paramètres que le courtier règle lui-même dans sa gestion (packs/immobilier/reglages.py) : relus pendant l'attente
@@ -762,6 +780,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Les réglages que le client change lui-même (packs/immobilier/reglages.py), lus dès le démarrage : un rappel ou le mot
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
+        # Les comptes du jour d'avant le sommeil, avant le premier tour.
+        if not await conversations.essayer("comptes du jour non lus", conversations.plafond.charger):
+            conversations.insister("comptes du jour non lus", relire_les_comptes)
         # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient,
         # avant d'accepter les requêtes (un webhook rejoué au démarrage ne croise pas la lecture de la boîte).
         if conf.whatsapp is not None:
@@ -785,7 +806,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         restantes = await finir_les_tours(max(0.0, fin_arret - time.monotonic()) if sous_litestream else delai_arret)
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
+        for r in conversations.reprises:
+            r.cancel()
         await asyncio.to_thread(traces.vider)  # les derniers spans écrits avant de rendre la main
+
+    async def relire_les_comptes() -> None:
+        """La lecture des comptes du jour, rejouée, puis la purge des jours passés qu'elle a trouvés, qui se rejoue de son côté."""
+        await asyncio.to_thread(conversations.plafond.charger)
+        await conversations.tenir("comptes des jours passés non effacés", conversations.plafond.purger)
 
     async def purger_les_traces(periode: float = 86400):
         """Les traces de plus de TRACES_JOURS jours (30 par défaut), effacées au démarrage puis chaque jour."""
@@ -909,7 +937,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if not signature_valide(corps, requete.headers.get("x-hub-signature-256"), secret):
             return Response("signature", status_code=401)
         try:
-            evenement = json.loads(corps)
+            evenement = garde.lire_json(corps)
         except ValueError:
             return Response("corps", status_code=400)
         # Rejoué par la porte (un webhook qu'elle a gardé pendant une panne du conteneur) : lu jusqu'à 24 heures après.
@@ -918,7 +946,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # (plan de la base chez Cloudflare, 5.9 ; seconde relecture de la phase 3).
         effaces = {p for p in (requete.headers.get("x-megga-effaces") or "").split(",") if p} if rejoue else set()
         for echec in lire_echecs(evenement, conf.whatsapp.numero_id):
-            log.warning("envoi refusé par Meta : %s", echec)
+            log.warning("envoi refusé par Meta : %s", echec.partition(" ")[0])
             conversations.noter_journal("envoi_refuse", detail=echec)
         suivi_bien = getattr(relations, "bien_au_client", None)
         for cle, etat, code in lire_accuses(evenement, conf.whatsapp.numero_id) if suivi_bien is not None else ():
@@ -955,12 +983,24 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Meta veut une réponse rapide : le tour se poursuit après.
         return Response(f"reçu {lus}", media_type="text/plain")
 
+    # Une réponse que personne ne garde, et dont le type ne se devine pas.
+    sans_garde = {"cache-control": "no-store", "x-content-type-options": "nosniff"}
+
     def erreur(statut: int, message: str, entetes: dict | None = None, **autres) -> JSONResponse:
-        return JSONResponse({"erreur": message, **autres}, status_code=statut, headers=entetes)
+        return JSONResponse({"erreur": message, **autres}, status_code=statut, headers={**sans_garde, **(entetes or {})})
 
     @app.post("/api/messages")
     async def api_messages(requete: Request):
         """Un logiciel parle à l'agent : la réponse vient dans la même requête (noyau/api.py, docs/api.md)."""
+        try:
+            return await message_par_api(requete)
+        except Exception as e:  # le logiciel lit du JSON, sans rien de l'erreur
+            # L'erreur et les appels ; jamais la pile entière, elle cite des valeurs.
+            appels = " > ".join(f"{os.path.basename(a.filename)}:{a.lineno}" for a in traceback.extract_tb(e.__traceback__, 30))
+            log.error("message par API en échec (%s) : %s (%s)", conf.id, _message(e), appels)
+            return erreur(500, "l'agent n'a pas pu répondre")
+
+    async def message_par_api(requete: Request) -> JSONResponse:
         if licence_echue():
             return erreur(503, "licence échue")
         if cles_api is None:
@@ -976,12 +1016,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             if len(corps) > entree_api.CORPS_MAX:
                 return erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(bytes(corps))
+            donnees = garde.lire_json(bytes(corps))
         except ValueError:
             return erreur(400, "corps : du JSON")
         if not isinstance(donnees, dict) or set(donnees) - {"personne", "texte"}:
             return erreur(400, "corps : {personne, texte}")
-        personne, texte = donnees.get("personne"), donnees.get("texte")
+        personne, (texte, _) = donnees.get("personne"), stockage.assainir(donnees.get("texte"))
         if not isinstance(personne, str) or not entree_api.IDENTIFIANT.fullmatch(personne):
             return erreur(400, "personne : un identifiant de 1 à 40 caractères (lettres, chiffres, . _ -), avec au moins une lettre ; jamais un numéro de téléphone")
         if not isinstance(texte, str) or not texte.strip() or len(texte) > entree_api.TEXTE_MAX:
@@ -992,6 +1032,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             conversations.noter_journal("api_debit", detail=cle["id"] if de == "clé" else "personne")
             return erreur(429, f"trop de messages pour cette {de}", attente=attente, entetes={"retry-after": str(attente)})
 
+        def au_plafond(atteint: str) -> JSONResponse:
+            if atteint == "enveloppe":
+                return erreur(503, "cet agent ne répond pas pour le moment")
+            attente = conversations.plafond.attente()
+            return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
+
         role = await asyncio.to_thread(personnes.role, qui)
         if role is None:  # des rôles sans visiteurs : personne n'est servi par API
             return erreur(403, "cet agent ne répond pas par API")
@@ -1000,21 +1046,21 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return trop("clé", debit_cles.attente(cle))
         if not conversations.debit_libre(qui, role):
             return trop("personne", conversations.debit_attente(qui, role))
-        if (atteint := conversations.plafond.libre(qui, role)) is not None:  # le plafond du jour (relecture, I7)
+        if (atteint := conversations.plafond.libre(qui, role, cle=cle)) is not None:  # le plafond du jour (relecture, I7)
             conversations.noter_plafond(atteint)
-            if atteint == "enveloppe":
-                return erreur(503, "cet agent ne répond pas pour le moment")
-            attente = conversations.plafond.attente()
-            return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
+            return au_plafond(atteint)
         debit_cles.permis(cle)
-        tour = await conversations.repondre_api(qui, texte.strip(), role)
+        tour = await conversations.repondre_api(qui, texte.strip(), role, cle=cle)
         if tour is None:  # une autre requête de la même personne est passée entre-temps : la place de la clé est rendue
             debit_cles.rendre(cle)
             return trop("personne", conversations.debit_attente(qui, role))
+        if isinstance(tour, str):  # des tours passés entre-temps ont atteint un plafond : la place de la clé est rendue
+            debit_cles.rendre(cle)
+            return au_plafond(tour)
         reponse, echec = tour
         if echec:  # le tour a échoué : le logiciel peut réessayer, ou montrer l'excuse
             return erreur(503, "l'agent n'a pas pu répondre", reponse=reponse)
-        return {"reponse": reponse}
+        return JSONResponse({"reponse": reponse}, headers=sans_garde)
 
     async def site(requete: Request, relations_requises: bool = True, corps_max: int = entree_api.CORPS_MAX):
         """Une requête du site du client (lot 7.4) : sa clé, puis son corps JSON borné ; sinon la réponse de refus. Sans
@@ -1036,7 +1082,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             if len(corps) > corps_max:
                 return None, None, erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(bytes(corps))
+            donnees = garde.lire_json(bytes(corps))
         except ValueError:
             return None, None, erreur(400, "corps : du JSON")
         if not isinstance(donnees, dict):
@@ -1130,15 +1176,36 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         conversations._lancer(conversations._sans_echec(recherches.signal()))
         return JSONResponse({"signale": True}, status_code=202)
 
+    sans_compte = {"note": 0.0}  # la dernière note d'un passage sans compte signé (GET /site/journal)
+
     @app.get("/site/journal")
     async def site_journal(requete: Request, jours: int = 1):
         """Le journal des conversations, pour la page « Alix » de la gestion du site (16.11.2026) : qui a écrit, son nom
-        WhatsApp, son numéro, ce qu'il a écrit. La clé du site, comme /site/bien ; rien n'est écrit."""
+        WhatsApp, son numéro, ce qu'il a écrit. La clé du site, puis le compte signé d'un gestionnaire (X-Gestion-Compte, comme
+        /site/appels, en v3) : exigé quand gestion.journal_signe est allumé, vérifié dès qu'il est présenté. Sans lui et réglage
+        éteint, la clé seule passe encore, le temps que la gestion signe cet appel, et chaque passage est noté. Rien d'autre
+        n'est écrit."""
         if relations is None or len(cle_site) < 32:
             return erreur(404, "introuvable")
         jeton = (requete.headers.get("authorization") or "").removeprefix("Bearer ").strip()
         if not hmac.compare_digest(jeton.encode(), cle_site.encode()):
             return erreur(401, "clé refusée")
+        compte = requete.headers.get("x-gestion-compte")
+        if compte is not None or (conf.gestion is not None and conf.gestion.journal_signe):
+            # v3 seulement : la signature porte « jours ». La v2 de la transition ne signe pas les paramètres de l'adresse, et
+            # cette route n'a jamais eu de v2 à servir.
+            if compte is not None and not compte.startswith("v3:"):
+                return erreur(403, "compte refusé")
+            _, refus = await personne_du_panneau(requete, "GET", "/site/journal")
+            if refus is not None:
+                return refus
+        else:
+            # Au journal de la base, que le suivi lit : on voit qui passe encore sans compte, avant d'allumer le réglage.
+            # Une note par heure au plus : la page de la gestion se recharge souvent.
+            if time.time() - sans_compte["note"] >= 3600:
+                sans_compte["note"] = time.time()
+                log.warning("journal_sans_compte %s", conf.id)
+                conversations.noter_journal("journal_sans_compte")
         # Ni nom ni numéro dans l'adresse : elle finit dans les journaux de Cloudflare (relecture du 16.11.2026).
         j = await relations.visiteurs.journal(jours, maximum=200)
         if j is None:
@@ -1290,10 +1357,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         finally:
             e["fini"] = time.monotonic()
             e["t"] = {"etapes": list((e["t"] or {}).get("etapes") or [])}
-        if tour is None:  # un autre tour de la même personne est passé entre-temps
-            attente = conversations.debit_attente(personne, role)
-            e["reponse"] = (429, {"erreur": "trop de messages pour cette personne", "attente": attente},
-                            {"retry-after": str(attente)}, [])
+        if tour is None or isinstance(tour, str):  # un autre tour de la même personne est passé entre-temps
+            attente = conversations.debit_attente(personne, role) if tour is None else conversations.plafond.attente()
+            message = "trop de messages pour cette personne" if tour is None else "plafond du jour atteint"
+            e["reponse"] = (429, {"erreur": message, "attente": attente}, {"retry-after": str(attente)}, [])
             return
         reponse, echec = tour
         if echec:
@@ -1380,6 +1447,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                                     vu=vu)
             if tour is None:  # un autre tour de la même personne est passé entre-temps
                 return trop(conversations.debit_attente(personne, role))
+            if isinstance(tour, str):
+                return trop(conversations.plafond.attente(), "plafond du jour atteint")
             reponse, echec = tour
             if echec:
                 return erreur(503, "l'agent n'a pas pu répondre", {"cache-control": "no-store"}, reponse=reponse)
@@ -1779,7 +1848,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             morceaux.append(morceau)
         brut = b"".join(morceaux)
         try:
-            corps = json.loads(brut)
+            corps = garde.lire_json(brut)
         except ValueError:
             corps = None
         if not isinstance(corps, dict):
@@ -1813,7 +1882,6 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
     # La remise au propre d'un texte dicté : le modèle principal en service, une consigne à part (noyau/dictee_consigne.py).
     remettre = remettre or dictees.remise(lambda: _redactrice(conversations.conf, cles))
-    sans_garde = {"cache-control": "no-store"}
     bornes_jeton = dictees.Bornes(dictees.DEBITS_JETON, rendus=(2,))
     bornes_propre = dictees.Bornes(dictees.DEBITS_PROPRE)
 
@@ -1898,7 +1966,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if len(corps) > entree_api.CORPS_MAX:
             return erreur(413, "requête trop grosse")
         try:
-            donnees = json.loads(corps)
+            donnees = garde.lire_json(corps)
         except ValueError:
             return erreur(400, "corps : du JSON")
         numero = str((donnees or {}).get("numero") or "").strip() if isinstance(donnees, dict) else ""
@@ -1946,10 +2014,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
 
     async def corps_json(requete: Request) -> dict:
         try:
-            d = json.loads(await requete.body() or b"{}")
+            d = garde.lire_json(await requete.body() or b"{}")
         except ValueError:
             return {}
         return d if isinstance(d, dict) else {}
+
+    un_effacement = asyncio.Lock()  # un à la fois : un fil au plus attend la base, quel que soit leur nombre
 
     @app.post("/interne/effacer")
     async def interne_effacer(requete: Request):
@@ -1962,23 +2032,52 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "personne : un numéro au format +41… ou un identifiant d'API")
         from . import effacement
 
-        def effacer_apres_vider(personne: str) -> dict:
-            traces.vider()  # les spans encore en attente d'écriture sont dans la base avant l'effacement
-            return effacement.effacer(url, personne)
+        demande = time.time()  # ce qu'un gestionnaire pose sur elle depuis reste, pendant l'attente d'un tour aussi
 
-        # Un tour de cette personne en cours va au bout d'abord : il n'écrit rien après l'effacement.
-        async with conversations._a_son_tour(personne):
-            tables = await asyncio.to_thread(effacer_apres_vider, personne)
-        conversations.oublier_en_memoire(personne)
+        def de_la_base(avant: float | None = None) -> dict:
+            try:
+                traces.vider()  # les spans encore en attente d'écriture sont dans la base avant l'effacement
+                return effacement.effacer(url, personne, avant, demande)
+            finally:
+                stockage.oublier_en_memoire(url, personne, base_traces)
+
+        @contextlib.asynccontextmanager
+        async def a_son_tour():
+            """Un tour de cette personne en cours va au bout d'abord ; un tour qui arrive attend."""
+            async with conversations._a_son_tour(personne), un_effacement:
+                yield
+
+        async def passer(dernier: bool = False) -> dict:
+            """Un passage : la base, puis la mémoire, vidée même si la base refuse ; son compte du jour, au dernier passage seulement
+            (la reprise n'y touche pas : ce que la mémoire garde ensuite, la personne l'a laissé en revenant)."""
+            async with a_son_tour():
+                try:
+                    return await asyncio.to_thread(conversations.plafond.effacer, personne, de_la_base, dernier)
+                finally:
+                    conversations.oublier_en_memoire(personne)
+                    personnes.oublier(personne)
+                    for tour in [t for t, e in tours_du_panneau.items() if e["personne"] == personne and e["fini"] is not None]:
+                        del tours_du_panneau[tour]
+
+        tables = await passer()
+        limite = time.time() + effacement.MARGE_S
+
+        async def reprendre() -> None:
+            """Le dernier passage, refusé par la base et rejoué : les lignes d'avant la fin du premier, avec la marge du registre. Ce
+            qu'une personne revenue a écrit depuis reste."""
+            async with a_son_tour():
+                await asyncio.to_thread(de_la_base, limite)
+
         # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement, un envoi en
-        # route) : d'autres passages ensuite (relecture de la phase 3).
-        async def plus_tard(delai: float):
+        # route) : d'autres passages ensuite (relecture de la phase 3). Le dernier se rejoue si la base le refuse ; avant lui,
+        # le suivant prend la suite.
+        async def plus_tard(delai: float, dernier: bool):
             await asyncio.sleep(delai)
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(effacer_apres_vider, personne)
+            if not await conversations.essayer("passage d'effacement refusé", passer, dernier) and dernier:
+                conversations.insister("passage d'effacement refusé", reprendre)
         # Hors des tâches des tours : un arrêt n'attend pas ces passages (au pire, le rejeu du registre s'en charge).
-        for delai in EFFACEMENT_REPASSE_S:
-            t = asyncio.create_task(plus_tard(delai))
+        for i, delai in enumerate(EFFACEMENT_REPASSE_S, 1):
+            t = asyncio.create_task(plus_tard(delai, i == len(EFFACEMENT_REPASSE_S)))
             EN_FOND.add(t)
             t.add_done_callback(EN_FOND.discard)
         try:
@@ -2005,7 +2104,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return await asyncio.to_thread(sauvegarde.sauvegarder, url, str(corps.get("genre") or ""), cle, corps.get("effacements") or {}, conf.id)
         except (sauvegarde.ErreurSauvegarde, ValueError, OSError) as e:
             log.error("export en échec : %s", _message(e))
-            return erreur(503, f"export en échec : {_message(e)[:120]}")
+            return erreur(503, f"export en échec : {str(e)[:120]}")
 
     @app.post("/interne/oublier")
     async def interne_oublier(requete: Request):
@@ -2163,17 +2262,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         if (refus := cles_lisibles(requete)) is not None:
             return refus
         try:
-            d = await requete.json()
+            d = garde.lire_json(await requete.body())
             ident, logiciel, empreinte = d["id"], d["logiciel"], d["empreinte"]
-            debit = entree_api.par_minute(d.get("par_minute"))
+            debit, jour = entree_api.par_minute(d.get("par_minute")), entree_api.par_jour(d.get("par_jour"))
         except (ValueError, KeyError, TypeError):
-            return erreur(400, "{id, logiciel, empreinte, par_minute}")
+            return erreur(400, "{id, logiciel, empreinte, par_minute, par_jour}")
         if not (isinstance(ident, str) and entree_api.IDENT_CLE.fullmatch(ident) and isinstance(logiciel, str)
                 and entree_api.LOGICIEL.fullmatch(logiciel) and isinstance(empreinte, str) and entree_api.EMPREINTE.fullmatch(empreinte)):
-            return erreur(400, "{id, logiciel, empreinte, par_minute}")
-        if not await asyncio.to_thread(cles_api.ajouter, ident, logiciel, empreinte, debit):
+            return erreur(400, "{id, logiciel, empreinte, par_minute, par_jour}")
+        if not await asyncio.to_thread(cles_api.ajouter, ident, logiciel, empreinte, debit, par_jour=jour):
             return erreur(409, "clé déjà enregistrée")
-        return {"id": ident, "logiciel": logiciel, "par_minute": debit}
+        return {"id": ident, "logiciel": logiciel, "par_minute": debit, "par_jour": jour}
 
     @app.delete("/interne/cles/{ident}")
     async def interne_retirer_cle(ident: str, requete: Request):

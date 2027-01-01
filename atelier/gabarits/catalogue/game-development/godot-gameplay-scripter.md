@@ -1,7 +1,7 @@
 ---
 titre: Godot Gameplay Scripter
 description: Composition and signal integrity specialist - Masters GDScript 2.0, C# integration, node-based architecture, and type-safe signal design for Godot 4 projects
-metier: general
+metiers: [technique]
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

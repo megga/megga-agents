@@ -8,13 +8,16 @@ vérifiée sur les mêmes cas (clone/commun/specialistes.cas.json ; tests/test_s
     python -m noyau.specialistes > clone/commun/specialistes.json
 
 Une définition : sa version, les garde-fous (leur texte, par nom), les familles d'applications (chacune avec les noms
-courts des applications qui en relèvent) et les spécialistes. Un spécialiste : son identifiant (le nom de son fichier),
-son nom, son métier, sa description, sa catégorie, ses garde-fous, son rôle, et ses familles d'applications, prises dans
-celles de la définition.
+courts des applications qui en relèvent), les métiers (chacun avec son genre, ses familles et ses garde-fous) et les
+spécialistes. Un spécialiste : son identifiant (le nom de son fichier), son nom, ses métiers (aucun : liste vide), sa
+description, sa catégorie, ses garde-fous, son rôle, et ses familles d'applications. Métiers, garde-fous et familles sont
+pris dans ceux de la définition.
 
 Les familles viennent du lien entre spécialiste et application (sous-lot 26.3) : une table de MEGGA écrite à côté du
 catalogue (catalogue/_familles.yaml), relue et versionnée. Rien n'y entre qui vienne d'un fournisseur de connexions, aucun
-modèle ne l'écrit. Elle oriente, elle n'autorise rien.
+modèle ne l'écrit. Elle oriente, elle n'autorise rien. Les métiers viennent d'une autre table de MEGGA, à côté
+(catalogue/_metiers.yaml) ; ceux d'un spécialiste, de son en-tête. Le métier de la configuration d'un agent (noyau/config.py)
+est autre chose.
 """
 
 from __future__ import annotations
@@ -25,18 +28,20 @@ import re
 from pathlib import Path
 from typing import Any
 
-VERSION = 2
-METIERS = ("general", "immobilier")
-CHAMPS = ("id", "nom", "metier", "description", "categorie", "garde_fous", "familles_applications", "role")
+VERSION = 3
+# Le genre d'un métier : ce que fait l'entreprise, ou un travail que toute entreprise peut avoir.
+GENRES = ("secteur", "fonction")
+CHAMPS_METIER = ("genre", "familles", "garde_fous")
+CHAMPS = ("id", "nom", "metiers", "description", "categorie", "garde_fous", "familles_applications", "role")
 # Un identifiant de spécialiste ou de catégorie : des minuscules et des chiffres, séparés par des traits d'union.
 IDENTIFIANT = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-# Un nom de garde-fou, une famille d'applications, le nom court d'une application : séparés par des tirets bas (la forme
+# Un nom de garde-fou, un métier, une famille d'applications, le nom court d'une application : séparés par des tirets bas (la forme
 # que la carte « Connecter » du clone accepte).
 FAMILLE = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
-# Les longueurs, en caractères, au plus ; les nombres de familles (d'un spécialiste, de la définition) et d'applications
-# (d'une famille), au plus.
+# Les longueurs, en caractères, au plus ; les nombres de familles (d'un spécialiste ou d'un métier, de la définition),
+# d'applications (d'une famille) et de métiers (de la définition), au plus.
 BORNES = {"id": 80, "nom": 120, "description": 1000, "categorie": 40, "role": 8000, "garde_fou": 4000, "famille": 40, "familles": 20,
-          "vocabulaire": 40, "application": 40, "applications": 50}
+          "vocabulaire": 40, "application": 40, "applications": 50, "metiers": 40}
 # Tiret long, tiret moyen, point médian (Config.sans_artefacts).
 INTERDITS = re.compile("[—–·]")
 # Un texte dit quelque chose : autre chose que des espaces et des retours à la ligne.
@@ -46,6 +51,9 @@ RACINE = Path(__file__).resolve().parent.parent
 EXPORT = RACINE / "clone" / "commun" / "specialistes.json"
 # La table du lien entre spécialiste et application, à côté du catalogue.
 TABLE = RACINE / "atelier" / "gabarits" / "catalogue" / "_familles.yaml"
+# La table des métiers, à côté aussi, et la version de sa forme.
+TABLE_METIERS = TABLE.with_name("_metiers.yaml")
+VERSION_METIERS = 1
 
 
 class DefinitionInvalide(ValueError):
@@ -93,7 +101,7 @@ def _objet(nom: str, v: Any, cles: tuple[str, ...] | None = None) -> dict:
 def lire(x: Any) -> dict:
     """Une définition validée, telle quelle ; DefinitionInvalide sinon. Les mêmes règles que lireDefinition
     (clone/commun/specialistes.ts) : aucune valeur n'est convertie, aucun champ inconnu n'est accepté."""
-    d = _objet("définition", x, ("version", "garde_fous", "familles", "specialistes"))
+    d = _objet("définition", x, ("version", "garde_fous", "familles", "metiers", "specialistes"))
     version = d["version"]
     if type(version) not in (int, float) or version != VERSION:
         _refus(f"version : {VERSION}")
@@ -111,6 +119,19 @@ def lire(x: Any) -> dict:
         for a in applications:
             _identifiant(f"familles.{nom}", a, FAMILLE, BORNES["application"])
         vocabulaire[nom] = list(applications)
+    metiers = {}
+    if len(_objet("metiers", d["metiers"])) > BORNES["metiers"]:
+        _refus("metiers : trop long")
+    for nom, brut in d["metiers"].items():
+        _identifiant("metiers", nom, FAMILLE, BORNES["famille"])
+        m = _objet(f"metiers.{nom}", brut, CHAMPS_METIER)
+        if type(m["genre"]) is not str or m["genre"] not in GENRES:
+            _refus(f"metiers.{nom}.genre : {' ou '.join(GENRES)}")
+        if any(f not in vocabulaire for f in _liste(f"metiers.{nom}.familles", m["familles"], BORNES["familles"])):
+            _refus(f"metiers.{nom}.familles : famille inconnue")
+        if any(g not in garde_fous for g in _liste(f"metiers.{nom}.garde_fous", m["garde_fous"])):
+            _refus(f"metiers.{nom}.garde_fous : garde-fou inconnu")
+        metiers[nom] = {"genre": m["genre"], "familles": list(m["familles"]), "garde_fous": list(m["garde_fous"])}
     if type(d["specialistes"]) is not list or not d["specialistes"]:
         _refus("specialistes : une liste non vide")
     specialistes, vus = [], set()
@@ -120,8 +141,9 @@ def lire(x: Any) -> dict:
         if ident in vus:
             _refus(f"{ident} : identifiant déjà pris")
         vus.add(ident)
-        if type(s["metier"]) is not str or s["metier"] not in METIERS:
-            _refus(f"{ident}.metier : {' ou '.join(METIERS)}")
+        siens = _liste(f"{ident}.metiers", s["metiers"])
+        if any(m not in metiers for m in siens):
+            _refus(f"{ident}.metiers : métier inconnu")
         garde = _liste(f"{ident}.garde_fous", s["garde_fous"])
         if any(g not in garde_fous for g in garde):
             _refus(f"{ident}.garde_fous : garde-fou inconnu")
@@ -131,14 +153,14 @@ def lire(x: Any) -> dict:
         specialistes.append({
             "id": ident,
             "nom": _texte(f"{ident}.nom", s["nom"], BORNES["nom"]),
-            "metier": s["metier"],
+            "metiers": list(siens),
             "description": _texte(f"{ident}.description", s["description"], BORNES["description"]),
             "categorie": _identifiant(f"{ident}.categorie", s["categorie"], IDENTIFIANT, BORNES["categorie"]),
             "garde_fous": list(garde),
             "familles_applications": list(familles),
             "role": _texte(f"{ident}.role", s["role"], BORNES["role"]),
         })
-    return {"version": VERSION, "garde_fous": garde_fous, "familles": vocabulaire, "specialistes": specialistes}
+    return {"version": VERSION, "garde_fous": garde_fous, "familles": vocabulaire, "metiers": metiers, "specialistes": specialistes}
 
 
 def specialiste(d: dict, ident: Any) -> dict | None:
@@ -161,12 +183,9 @@ def empreinte(texte: str) -> str:
     return hashlib.sha256(texte.encode("utf-8")).hexdigest()
 
 
-def table(chemin: Path | None = None) -> dict:
-    """La table du lien entre spécialiste et application : ses familles, et les familles de chaque spécialiste du catalogue,
-    ni plus ni moins. Leurs formes sont relues avec la définition (lire)."""
+def _yaml(texte: str) -> Any:
+    """Le contenu d'un YAML écrit par MEGGA (une table, l'en-tête d'une règle)."""
     import yaml
-
-    from atelier import gabarits
 
     class _SansDoublon(yaml.SafeLoader):
         """Une clé écrite deux fois est refusée : safe_load garderait la dernière sans rien dire."""
@@ -178,16 +197,32 @@ def table(chemin: Path | None = None) -> dict:
         return chargeur.construct_mapping(noeud, deep=deep)
 
     _SansDoublon.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _correspondance)
-    t = _objet("table", yaml.load((chemin or TABLE).read_text(encoding="utf-8"), Loader=_SansDoublon), ("familles", "specialistes"))
+    return yaml.load(texte, Loader=_SansDoublon)
+
+
+def table(chemin: Path | None = None) -> dict:
+    """La table du lien entre spécialiste et application : ses familles, et les familles de chaque spécialiste du catalogue,
+    ni plus ni moins. Leurs formes sont relues avec la définition (lire)."""
+    from atelier import gabarits
+
+    t = _objet("table", _yaml((chemin or TABLE).read_text(encoding="utf-8")), ("familles", "specialistes"))
     par_specialiste = _objet("table.specialistes", t["specialistes"])
     if set(par_specialiste) != set(gabarits.CATALOGUE):
         _refus("table.specialistes : chaque spécialiste du catalogue, et lui seul")
     return {"familles": t["familles"], "specialistes": par_specialiste}
 
 
-def definition(chemin_table: Path | None = None) -> dict:
-    """La définition tirée du catalogue : l'en-tête et le rôle de chaque fichier, les garde-fous et la table des familles à
-    côté."""
+def table_metiers(chemin: Path | None = None) -> dict:
+    """La table des métiers. Leurs formes sont relues avec la définition (lire)."""
+    t = _objet("métiers", _yaml((chemin or TABLE_METIERS).read_text(encoding="utf-8")), ("version", "metiers"))
+    if type(t["version"]) is not int or t["version"] != VERSION_METIERS:
+        _refus(f"métiers.version : {VERSION_METIERS}")
+    return t["metiers"]
+
+
+def definition(chemin_table: Path | None = None, chemin_metiers: Path | None = None) -> dict:
+    """La définition tirée du catalogue : l'en-tête et le rôle de chaque fichier, les garde-fous, la table des familles et
+    celle des métiers à côté."""
     from atelier import gabarits
 
     lien = table(chemin_table)
@@ -200,14 +235,15 @@ def definition(chemin_table: Path | None = None) -> dict:
         specialistes.append({
             "id": ident,
             "nom": modele["titre"],
-            "metier": modele["reglages"]["metier"],
+            "metiers": list(modele["metiers"]),
             "description": modele["description"],
             "categorie": modele["categorie"],
             "garde_fous": list(modele["garde_fous"]),
             "familles_applications": lien["specialistes"][ident],
             "role": role,
         })
-    return lire({"version": VERSION, "garde_fous": garde_fous, "familles": lien["familles"], "specialistes": specialistes})
+    return lire({"version": VERSION, "garde_fous": garde_fous, "familles": lien["familles"],
+                 "metiers": table_metiers(chemin_metiers), "specialistes": specialistes})
 
 
 def charger(chemin: Path | None = None) -> dict:

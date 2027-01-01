@@ -1,0 +1,217 @@
+{
+  "secrets": {
+    "1": "secret-d-essai-un",
+    "2": "secret-d-essai-deux"
+  },
+  "fenetre_ms": 300000,
+  "cas": [
+    {
+      "nom": "un appel ordinaire",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "ok"
+    },
+    {
+      "nom": "la seconde version, pendant une rotation",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjIsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDIiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=69090c537cd2ee97faf17d4687a3a48ade8ee3fcfe4da3be8cb98468cfc356cf",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "ok"
+    },
+    {
+      "nom": "la liste des gestes, sans personne",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDMiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6IiIsInBlcnNvbm5lIjoiIn0",
+      "signature": "v1=6bd5c90c95351bab49f0e8f4dde0ea3ccfb9005b3962fa7abb4066d19a81f250",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "ok"
+    },
+    {
+      "nom": "des signes hors de l'ASCII",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDQiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6Ilpvw6kgKzQxIn0",
+      "signature": "v1=a7c7cce69f59d5cefbde14b76466dafdcaa5c6f7823a8fab8d180aba5a131fc9",
+      "corps": "{\"é\":\"œ\"}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "ok"
+    },
+    {
+      "nom": "à la limite de la fenêtre, en retard",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000300000
+      },
+      "attendu": "ok"
+    },
+    {
+      "nom": "en retard",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000300001
+      },
+      "attendu": "heure"
+    },
+    {
+      "nom": "en avance",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1899999699999
+      },
+      "attendu": "heure"
+    },
+    {
+      "nom": "un autre corps",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-8\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "signature"
+    },
+    {
+      "nom": "le même JSON, écrit autrement",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\": 1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "signature"
+    },
+    {
+      "nom": "un autre chemin",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp/signaux",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "route"
+    },
+    {
+      "nom": "une autre méthode",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "GET",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "route"
+    },
+    {
+      "nom": "une autre entreprise",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://autre.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "destinataire"
+    },
+    {
+      "nom": "une version inconnue",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjMsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=32e8d14782f3cedd1d2644bb69f86740f4bcc4a9851e7303b339c76a75871337",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "cle"
+    },
+    {
+      "nom": "signée d'une version, dite d'une autre",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjIsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDIiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "signature"
+    },
+    {
+      "nom": "une signature d'une autre forme",
+      "enveloppe": "eyJ2IjoxLCJtZXRob2RlIjoiUE9TVCIsImNoZW1pbiI6Ii9tY3AiLCJjbGUiOjEsImRlc3RpbmF0YWlyZSI6Imh0dHBzOi8vZ2VzdGVzLmV4ZW1wbGUudGVzdC9tY3AiLCJpZCI6ImFwcGVsLTAwMDAwMDAwMDEiLCJoZXVyZSI6MTkwMDAwMDAwMDAwMCwicG9ydGVlIjoidmlzaXRldXIiLCJjYW5hbCI6InNpdGUiLCJwZXJzb25uZSI6InAtNDIifQ",
+      "signature": "f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "forme"
+    },
+    {
+      "nom": "une enveloppe illisible",
+      "enveloppe": "e30",
+      "signature": "v1=f967983fc95670795e345d74665972763090815f7422a9b95f28e479d16c1df0",
+      "corps": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"lire_dossier\",\"arguments\":{\"numero\":\"D-7\"}}}",
+      "recu": {
+        "methode": "POST",
+        "chemin": "/mcp",
+        "destinataire": "https://gestes.exemple.test/mcp",
+        "maintenant": 1900000001000
+      },
+      "attendu": "forme"
+    }
+  ]
+}

@@ -269,7 +269,7 @@ for (const facteur of ["cle", "application"] as const)
     await ouvrirSonClone(page, courriel, premier);
     // Le compte a déjà son facteur, donné il y a moins de 10 minutes : une clé sans l'application reçoit ses codes, c'est tout.
     if (facteur === "cle") await noterLesCodes(page, "Space");
-    await expect(page).toHaveURL(`${APP}/clone/premiers-pas/metier`);
+    await expect(page).toHaveURL(`${APP}/clone/premiers-pas/presentation`);
 
     expect(erreurs).toEqual([]);
     await contexte.close();

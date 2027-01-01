@@ -2,7 +2,7 @@
   "statut": "calcule",
   "modele": "@cf/baai/bge-m3",
   "version_modele": "eed32bc1-8775-4985-89ce-dd1405508ad8",
-  "catalogue": 2,
+  "catalogue": 3,
   "recette": 2,
   "dimensions": 1024,
   "textes": "7d007d51704ff71a80ccdb29cde7d6324615a00a0d46299f20abd6b892c4edba",

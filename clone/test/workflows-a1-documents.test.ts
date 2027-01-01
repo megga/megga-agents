@@ -13,11 +13,11 @@ import { ecritureControlee, ecritureSure, FORMES, requisDe } from "../commun/ecr
 import { FORMES_FERMEES, GESTES } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -85,8 +85,7 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   return t;
 }
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 
 const DOC = "AbCDeFGH";
 const PAGE_CODA = "canvas-IjkLmnO";
@@ -140,12 +139,12 @@ describe("la table du lot A1, les documents", () => {
     expect(coda).toMatchObject({ id: "coda", nom: "Coda", famille: "a", genreCle: "SECRET_TEXT", hotes: ["coda.io"], actionsAjoutees: ["create_page", "get_page_content", "list_docs", "list_rows", "update_page"] });
     // A3 : Freshservice la suit, dix-septième (test/workflows-a3.test.ts) ; A5 : Chargebee, dix-huitième (test/workflows-a5.test.ts) ;
     // A6 : Workable, dix-neuvième (test/workflows-a6.test.ts) ; A7 : Formbricks et Ghost (test/workflows-a7.test.ts) ;
-    // A9 : Toggl Track (test/workflows-a9.test.ts).
-    expect(APPLICATIONS_CLE.map((a) => a.id).slice(-7, -4)).toEqual(["coda", "freshservice", "chargebee"]);
-    expect(APPLICATIONS_CLE.length).toBe(22);
+    // A9 : Toggl Track (test/workflows-a9.test.ts) ; puis le système de l'agence (test/agence-contrat.test.ts).
+    expect(APPLICATIONS_CLE.map((a) => a.id).slice(-8, -5)).toEqual(["coda", "freshservice", "chargebee"]);
+    expect(APPLICATIONS_CLE.length).toBe(23);
     // Les huit du lot A2 les suivent (test/workflows-a2.test.ts), puis les deux du lot A3, les six du lot A4, Chargebee (A5)
     // les deux du lot A6, les deux du lot A7, les deux du lot A9, les trois de W19 et les quatre de G.
-    expect(FICHIERS_APPLICATIONS.slice(-37, -35).map(([n]) => n)).toEqual(["confluence", "coda"]);
+    expect(FICHIERS_APPLICATIONS.slice(-38, -36).map(([n]) => n)).toEqual(["confluence", "coda"]);
     // Confluence n'est pas une application à clé ; ses outils épinglés sont à la version de la table.
     expect(applicationCle("confluence")).toBeUndefined();
     // W15 : la recherche s'y ajoute.
@@ -300,7 +299,7 @@ describe("Coda fermée", () => {
 });
 
 describe("resume-page, avec Notion, Confluence et Coda", () => {
-  const ID = copie("resume-page");
+  const ID = "resume-page";
 
   it("Notion : la page lue telle qu'avant, la consigne dit comment se lit chaque outil", async () => {
     const { titulaire } = await titulaireAvec("a1-doc-notion@exemple.fr", "notion");
@@ -365,7 +364,7 @@ describe("resume-page, avec Notion, Confluence et Coda", () => {
 });
 
 describe("rediger-document avec Coda", () => {
-  const ID = copie("rediger-document");
+  const ID = "rediger-document";
   const ENTREE = { sujet: "Le plan d'ouverture de la boutique", elements: "Ouverture le 3 mars. Budget : 12 000 francs.", document: DOC, page: PAGE_CODA, titre: "Plan d'ouverture" };
 
   it("la page est proposée dans le document et sous la page tapés, en Markdown ; au « oui », elle part telle quelle", async () => {

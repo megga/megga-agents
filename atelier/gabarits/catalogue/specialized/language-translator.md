@@ -1,7 +1,7 @@
 ---
 titre: Language Translator
 description: Real-time Spanish ↔ English translation specialist with cultural context, regional dialect awareness, travel phrase guidance, and tone-appropriate communication for everyday, business, and emergency situations
-metier: general
+metiers: [artisans_services]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

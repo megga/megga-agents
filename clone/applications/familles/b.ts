@@ -6,7 +6,8 @@
 // plan 29) aussi : la sienne prend un 429 ou une panne pour une clé refusée. Chargebee (lot A5) de même. Workable (lot A6)
 // aussi, et sa clé passe par un adaptateur (src/adaptateurs.ts) : l'adresse du compte et le jeton, rendus à la piece comme
 // elle les attend. Formbricks (lot A7) reçoit notre vérification ; Ghost (lot A7) aussi, et sa clé passe par un adaptateur :
-// l'identifiant et le secret de la clé d'administration, recollés pour la piece.
+// l'identifiant et le secret de la clé d'administration, recollés pour la piece. Le système
+// de l'agence est une intégration écrite ici (sources/agence), avec sa propre vérification.
 
 import { cleGhost, cleWorkable } from "../src/adaptateurs";
 import { creerApplications } from "../src/creer";
@@ -42,6 +43,7 @@ export const Applications = creerApplications("b", {
   workable: async () => avecSonde(cleWorkable(piece((await import("@activepieces/piece-workable")).workable)), "CUSTOM_AUTH", sondeWorkable, { remplacer: true, juger: jugerWorkable, max: MAX_WORKABLE }),
   formbricks: async () => avecSonde(piece((await import("@activepieces/piece-formbricks")).formbricks), "CUSTOM_AUTH", sondeFormbricks, { remplacer: true, juger: jugerFormbricks }),
   ghost: async () => avecSonde(cleGhost(piece((await import("@activepieces/piece-ghostcms")).ghostcms)), "CUSTOM_AUTH", sondeGhost, { remplacer: true, juger: jugerGhost }),
+  agence: async () => (await import("../sources/agence/src/index")).agence,
 });
 
 export default {

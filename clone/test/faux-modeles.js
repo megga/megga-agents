@@ -2804,7 +2804,7 @@ const APPLIS_DEFAUT = {
   numeroCommande: "1042", facturation: null, commandesObjet: false, noteClient: "", commandesLongues: false, rupturesVides: false, rupturesLongues: false, noteLongue: false,
   limite: false, sansRest: false, lienSignature: false, wpSonde: null, sansAccord: false, accordAilleurs: false, canonique: [], geant: false,
   pdBloque: false, pdEchu: false, pdInterdit: false, pdMe: null, pdIllisible: [], pdEtapesPanne: false, pdEtapesLimite: false, pdRecherchePanne: false, pdRechercheForme: false, pdEnsemble: false,
-  pdSuite: [], pdSansSuite: [], pdAffairesForme: false, pdAffaireSansChamps: false, pdChampsForme: false, pdHomonyme: false, pdActivites: null, pdActivitesAutres: false, pdNotesForme: false, pdNotesSuite: false, pdNotes: null, pdAdresses: 0, pdChampsEnPlus: [],
+  pdSuite: [], pdSansSuite: [], pdAffairesForme: false, pdAffaireSansChamps: false, pdAffaireChampsNuls: false, pdSansChampsPerso: false, pdChampsForme: false, pdHomonyme: false, pdActivites: null, pdActivitesAutres: false, pdNotesForme: false, pdNotesSuite: false, pdNotes: null, pdAdresses: 0, pdChampsEnPlus: [],
   // P2 : pdEtapeDeplacee, l'affaire 11 passée entre-temps à « Premier contact » ; pdEtapeDouble, une seconde étape
   // « Premier contact » dans le tunnel 1 ; pdPersonne, des champs de la personne 5 qui ont changé ; pdDeuxAffaires, une
   // seconde affaire ouverte de la personne 5 ; pdEcritureRefusee, l'écriture refusée par Pipedrive (400).
@@ -2828,7 +2828,12 @@ const APPLIS_DEFAUT = {
   w17Recurrentes: null,
   // A9 : Toggl Track (tgEntrees : le corps entier de la recherche du rapport ; tgMoi : celui du compte, la vérification).
   tgEntrees: null, tgMoi: null, tgLimite: false,
+  // Le système de l'agence (fauxAgence) : agRendus, la réponse d'un geste ({ geste: {...} }) à la place de la sienne ; agSuite,
+  // ce que rendent les prochains appels d'un geste, dans l'ordre : un statut, « perdu » (le geste est fait, la réponse est une
+  // page HTML en 502), « erreur » (isError), « arguments » (-32602) ou « ordinaire ».
+  agRendus: {}, agSuite: [],
 };
+let accordsAgence = new Map();
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
 let applis = { ...APPLIS_DEFAUT };
@@ -2906,11 +2911,12 @@ const PD_VALEURS = {
  * 2xx de la vérification : « illisible » (du HTML), « sansSucces » (sans `success: true`), « sansId » (sans `data.id`).
  * `pdIllisible` : les chemins (« /api/v2/stages »…) qui rendent 200 en HTML ; `pdEtapesPanne` : les étapes en 503 ;
  * `pdEnsemble` : les affaires ne répondent qu'une fois les étapes demandées (deux lectures en même temps), 503 sinon.
- * Le bloc P du plan 29 (17.12.2026), d'après la spécification publique de Pipedrive, sans aucun relevé réel : les tunnels,
+ * Le bloc P du plan 29 (17.12.2026), d'après la spécification publique de Pipedrive : les tunnels,
  * une affaire et ses champs personnalisés (PD_CHAMPS, PD_VALEURS), les organisations, les activités, les notes (v1).
  * `pdSuite` et `pdSansSuite` : les chemins dont la liste annonce une page suivante, ou ne dit rien de sa suite ;
  * `pdAffairesForme`, `pdChampsForme`, `pdNotesForme`, `pdAffaireSansChamps` : une réponse d'une autre forme ; `pdHomonyme` :
- * deux personnes à la même adresse ; `pdActivites` : les activités rendues ; `pdActivitesAutres` : le filtre `owner_id`
+ * deux personnes à la même adresse ; `pdAffaireChampsNuls` : `custom_fields` à null, et `pdSansChampsPerso` : aucun champ
+ * personnalisé dans le compte (les deux ensemble, vus au relevé du 31.12.2026) ; `pdActivites` : les activités rendues ; `pdActivitesAutres` : le filtre `owner_id`
  * ignoré ; `pdNotesSuite` : d'autres notes annoncées ; `pdNotes` : les notes rendues (le filtre `user_id` n'est jamais
  * appliqué ici, comme un Pipedrive qui l'ignorerait) ; `pdAdresses` : le nombre d'adresses de la personne trouvée ;
  * `pdChampsEnPlus` : des champs de plus sur l'affaire 11, chacun `{ champ, valeur }`. `n1HorsForme` et `n1Piege` valent ici comme pour le lot N1.
@@ -2991,9 +2997,9 @@ async function fauxPipedrive(url, methode, corps) {
   const enPlus = applis.pdChampsEnPlus ?? [];
   if (methode === "GET" && p === "/api/v2/deals/11" && applis.pdRelecturePanne) return json({ success: false, error: "Bad gateway" }, 502);
   if (methode === "GET" && p === "/api/v2/deals/11")
-    return ok(applis.pdAffaireSansChamps ? { ...affaires[0], custom_fields: undefined } : { ...affaires[0], custom_fields: { ...PD_VALEURS, ...Object.fromEntries(enPlus.map((x) => [x.champ.field_code, x.valeur])) } });
+    return ok(applis.pdAffaireSansChamps ? { ...affaires[0], custom_fields: undefined } : applis.pdAffaireChampsNuls ? { ...affaires[0], custom_fields: null } : { ...affaires[0], custom_fields: { ...PD_VALEURS, ...Object.fromEntries(enPlus.map((x) => [x.champ.field_code, x.valeur])) } });
   if (methode === "GET" && p === "/api/v2/deals/12") return ok(affaires[1]);
-  if (methode === "GET" && (p === "/api/v2/dealFields" || p === "/api/v2/personFields")) return applis.pdChampsForme ? page([{ field_name: "Sans clé", field_type: "varchar", is_custom_field: true }]) : page(p === "/api/v2/dealFields" ? [...PD_CHAMPS, ...enPlus.map((x) => x.champ)] : PD_CHAMPS.slice(0, 2));
+  if (methode === "GET" && (p === "/api/v2/dealFields" || p === "/api/v2/personFields")) return applis.pdChampsForme ? page([{ field_name: "Sans clé", field_type: "varchar", is_custom_field: true }]) : page(applis.pdSansChampsPerso ? PD_CHAMPS.filter((c) => !c.is_custom_field) : p === "/api/v2/dealFields" ? [...PD_CHAMPS, ...enPlus.map((x) => x.champ)] : PD_CHAMPS.slice(0, 2));
   if (methode === "GET" && p === "/api/v2/persons/search") {
     const trouve = q.get("term") === "ada@exemple.fr" && q.get("fields") === "email" && q.get("exact_match") === "true";
     const ada = { result_score: 1, item: { id: 5, type: "person", name: nomme("Ada Essai"), emails: ["ada@exemple.fr", ...Array.from({ length: applis.pdAdresses ?? 0 }, (_, i) => `ada${i}@exemple.fr`)], phones: ["+41210000000"], organization: { id: 3, name: "Essai SA" }, custom_fields: ["champ perso"], notes: ["Note libre"], abc0123456789abc0123456789abc0123456789a: "champ perso" } };
@@ -3441,6 +3447,54 @@ async function fauxGhost(url, methode, entetes, corps) {
     return json({ pages: [{ id: "6762f0a1b2c3d4e5f6a7b8e0", uuid: "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60", title: x.title ?? "", slug: "page", html: x.html ?? "", status: x.status ?? "draft", url: `https://${GHOST.hote}/p/2d3e4f5a/`, created_at: "2026-12-16T10:00:00.000Z" }] }, 201);
   }
   return erreurGhost(404, "NotFoundError", "Resource not found");
+}
+/** Le système d'une agence, à l'adresse du titulaire (chemin compris), et sa clé. */
+const AGENCE = { hote: "courtiers.agence-essai.ch", cle: "cle-essai-agence-0123456789-abcdefghij" };
+const AGENCE_ECRIT = /^(enregistrer|supprimer|ajouter|completer|ranger|creer|retirer|restaurer|modifier|masquer|archiver|ordonner)_/;
+/** Ce que rend chaque geste sans réglage : des dossiers d'essai. */
+const AGENCE_RENDUS = {
+  lister_recherches: { recherches: [{ recherche: "r0a1b2c3d4e", nom: "Lovelace", prenom: "Ada", statut: "active", cree: "2026-12-01T10:00:00.000Z", modifie: "2026-12-01T10:00:00.000Z", resume: "Villa, Lutry" }], suite: null },
+  lire_recherche: { trouve: true, recherche: "r0a1b2c3d4e", client: { nom: "Lovelace", prenom: "Ada", direct: true }, criteres: { communes: ["Lutry"] }, suivi: { statut: "active" } },
+  lire_correspondances: { trouve: true, sans_critere: false, a_verifier: [], nombre: 0, suite: null, biens: [] },
+  lister_notes: {
+    trouve: true,
+    notes: [{ note: "n0a1b2c3d4e5f", debut: "Visite de la villa, toiture à revoir", venu_de: "courtier", biens: ["LUT-1"], recherches: [{ recherche: "r0a1b2c3d4e", nom: "Ada Lovelace" }], groupe: { groupe: "g0a1b2c3d4e5f", nom: "Visites" }, autres_liens: 0 }],
+    groupes: [{ groupe: "g0a1b2c3d4e5f", nom: "Visites" }], autres_groupes: 0, suite: null,
+  },
+  lire_note: { trouve: true, note: "n0a1b2c3d4e5f", corbeille: false, biens: [], recherches: [], suite: null, passages: [{ sorte: "texte", venu_de: "courtier", le: "2026-12-01T10:00:00.000Z", texte: "Visite de la villa,\n toiture à revoir" }] },
+  lister_annonces: { nombre: 0, suite: null, annonces: [] },
+  lire_annonce: { trouve: true, reference_bien: "LUT-1", version: 3 },
+  lire_bien_prive: { trouve: true, reference_bien: "LUT-1", version_proprietaire: 1, version_mandat: 1 },
+  controler_annonce: { trouve: true, peut_partir: true, relecture_a_faire: true, refus: [], a_verifier: [] },
+  lister_medias: { trouve: true, reference_bien: "LUT-1", version: 3, sienne: true, photos: [{ fichier: "f0a1b2c3d4e5f6a7b", octets: 10, largeur: 4, hauteur: 3 }], videos: [], documents: [] },
+};
+/**
+ * Le faux système de l'agence : un JSON-RPC à « /v1/courtier ». La clé, puis le geste ; une écriture demande l'en-tête
+ * `megga-accord` (403 sans lui), n'est faite qu'une fois par identifiant, et rend alors sa première réponse avec `deja`.
+ */
+function fauxAgence(url, methode, entetes, corps) {
+  if (methode !== "POST" || url.pathname !== "/v1/courtier") return new Response("introuvable", { status: 404 });
+  if (applis.panne) return pageHtml(502);
+  if (applis.retiree || entetes.get("authorization") !== `Bearer ${AGENCE.cle}`) return new Response(null, { status: 401 });
+  const d = JSON.parse(corps);
+  const rendre = (result) => json({ jsonrpc: "2.0", id: d.id, result });
+  if (d.method === "tools/list") return rendre({ tools: [] });
+  const { name, arguments: args } = d.params;
+  const rang = applis.agSuite.findIndex((x) => x.geste === name);
+  const suite = rang < 0 ? "ordinaire" : applis.agSuite.splice(rang, 1)[0].rend;
+  if (typeof suite === "number") return new Response(null, { status: suite });
+  const ecrit = AGENCE_ECRIT.test(name);
+  const accord = entetes.get("megga-accord");
+  if (ecrit && !/^[A-Za-z0-9_-]{16,80}$/.test(accord ?? "")) return new Response(null, { status: 403 });
+  if (suite === "arguments") return json({ jsonrpc: "2.0", id: d.id, error: { code: -32602, message: "commune : texte attendu" } });
+  if (suite === "erreur") return rendre({ isError: true, content: [{ type: "text", text: "Les dossiers n'ont pas répondu." }] });
+  let rendu = applis.agRendus[name] ?? AGENCE_RENDUS[name] ?? { fait: true };
+  if (ecrit) {
+    const deja = accordsAgence.get(accord);
+    if (deja) rendu = deja.demande === corps ? { ...deja.rendu, deja: true } : { fait: false, motif: "accord_deja_employe" };
+    else if (rendu.fait) accordsAgence.set(accord, { demande: corps, rendu });
+  }
+  return suite === "perdu" ? pageHtml(502) : rendre({ content: [], structuredContent: rendu });
 }
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
@@ -4073,6 +4127,7 @@ export default {
         ecrituresCle = [];
         pandadocDocs = pandadocDefaut();
         wpArticles = [];
+        accordsAgence = new Map();
       }
       return json(applis);
     }
@@ -4175,7 +4230,7 @@ export default {
       return requete.method === "PUT" ? televersement(url, octets, requete.headers.get("content-range"), requete.headers.get("authorization")) : msErreur(405);
     }
     const corps = await requete.text();
-    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
+    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.has("megga-enveloppe") ? { enveloppe: requete.headers.get("megga-enveloppe"), signature: requete.headers.get("megga-signature"), cle: requete.headers.get("authorization") } : {}), ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}), ...(requete.headers.has("megga-accord") ? { accord: requete.headers.get("megga-accord") } : {}) });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if ((url.pathname === "/v1/messages" || url.pathname.endsWith("/chat/completions")) && retenu(corps)) {
@@ -4198,6 +4253,8 @@ export default {
     if (url.host === "oauth2.google.example") return google(url.pathname, new URLSearchParams(corps));
     if (url.host === "outils.example" && url.pathname === "/mcp") return serveurOutils(corps, requete.headers.get("mcp-session-id"));
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
+    if (url.host === "serveur.exemple.test" && url.pathname === "/mcp") return serveurEntreprise(JSON.parse(corps));
+    if (url.host === "serveur.exemple.test" && url.pathname === "/mcp/signaux") return new Response(null, { status: 204 });
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);
@@ -4207,6 +4264,7 @@ export default {
     if (FORMBRICKS.hotes.includes(url.host)) return fauxFormbricks(url, requete.method, requete.headers);
     if (url.host === GHOST.hote) return fauxGhost(url, requete.method, requete.headers, corps);
     if (url.host === TOGGL.hote) return fauxToggl(url, requete.method, requete.headers, corps);
+    if (url.host === AGENCE.hote) return fauxAgence(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);
@@ -4218,6 +4276,19 @@ export default {
     return new Response("introuvable", { status: 404 });
   },
 };
+
+/** Le serveur de gestes d'une entreprise, d'après l'exemple du contrat (docs/clone-agent/32). Il ne vérifie rien : l'essai le fait. */
+function serveurEntreprise({ id, method, params }) {
+  if (method === "tools/list") {
+    const texte = { type: "string" };
+    return json({ jsonrpc: "2.0", id, result: { tools: [{
+      name: "lire_prix", description: "Lit le prix d'une prestation.",
+      inputSchema: { type: "object", properties: { prestation: texte }, required: ["prestation"], additionalProperties: false },
+      outputSchema: { type: "object", properties: { prestation: texte, prix: { type: "number" }, monnaie: texte }, required: ["prix", "monnaie"], additionalProperties: false },
+    }] } });
+  }
+  return json({ jsonrpc: "2.0", id, result: { content: [], structuredContent: { prestation: params.arguments.prestation, prix: 90, monnaie: "EUR" } } });
+}
 
 /** Comme Gmail : au format metadata, seuls les en-têtes demandés (metadataHeaders) ; tous si aucun n'est demandé. */
 function enTetesDemandes(entetes, q) {

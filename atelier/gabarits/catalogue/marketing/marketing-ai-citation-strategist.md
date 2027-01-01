@@ -1,7 +1,7 @@
 ---
 titre: AI Citation Strategist
 description: Expert in AI recommendation engine optimization (AEO/GEO), audits brand visibility across ChatGPT, Claude, Gemini, and Perplexity, identifies why competitors get cited instead, and delivers content fixes that improve AI citations
-metier: general
+metiers: [marketing]
 categorie: marketing
 ton: professional, clear and precise, formal address
 garde_fous: []

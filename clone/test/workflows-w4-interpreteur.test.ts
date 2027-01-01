@@ -8,7 +8,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { POIDS } from "../commun/offres";
-import { adressesControlees, BOUCLE_MAX, besoinDuTitulaire, redactionsDe, utiliseLeTitulaire, verifier, WORKFLOWS } from "../commun/workflows";
+import { adressesControlees, besoinDuTitulaire, BOUCLE_MAX, redactionsDe, utiliseLeTitulaire, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as documents from "../src/titulaire/documents";
@@ -20,8 +20,8 @@ import { pdf } from "./documents-fichiers";
 
 type Json = Record<string, any>;
 
-const ESSAI = "specialized-chief-of-staff.essai-w4";
-const F9 = "specialized-chief-of-staff.fixer-rendez-vous";
+const ESSAI = "essai-w4";
+const F9 = "fixer-rendez-vous";
 const DEBUT = "2026-12-15T10:00:00Z";
 const FIN = "2026-12-15T11:00:00Z";
 const ENTREE_F9 = { courriel: "julie@exemple.fr", objet: "rendez-vous", debut: DEBUT, fin: FIN, sujet: "Notre rendez-vous", titre: "Rendez-vous avec Julie" };
@@ -52,7 +52,7 @@ const redactions = async () => (await journal()).filter((x) => x.chemin === "/v1
 
 /** Un graphe d'essai sous le chef de cabinet, avec son entrée. */
 function graphe(etapes: Json[], entree: Json = { type: "object", properties: { texte: { type: "string" } } }): Json {
-  return { id: ESSAI, metadata: { specialiste: "specialized-chief-of-staff", version: 1, source: "MEGGA" }, inputSchema: structuredClone(entree), outputSchema: { type: "object" }, graph: etapes };
+  return { id: ESSAI, metadata: { metiers: ["projet"], sauf: [], version: 1, source: "MEGGA" }, inputSchema: structuredClone(entree), outputSchema: { type: "object" }, graph: etapes };
 }
 /** Le graphe ajouté aux workflows livrés le temps de l'essai (vérifié, ou tel quel). */
 async function injecte<T>(g: Json, f: () => Promise<T>, verifie = true): Promise<T> {
@@ -683,7 +683,7 @@ describe("les contrôles du lancement descendent dans les boucles", () => {
   it("un outil du corps hors des droits de l'agent : le workflow est inconnu pour lui, rien n'est écrit", async () => {
     const { titulaire } = await inscrire("w4-droits-boucle@exemple.fr");
     const avec = (outils: string[]) =>
-      injecte(relances(), () => dans(titulaire, async (m) => workflows.lancer(vrai(m), ESSAI, { clients: clients(1) }, { parLeTitulaire: true, droits: { outils, applications: [], lecture: false } }))) as Promise<Json>;
+      injecte(relances(), () => dans(titulaire, async (m) => workflows.lancer(vrai(m), ESSAI, { clients: clients(1) }, { parLeTitulaire: true, specialiste: "specialized-chief-of-staff", droits: { outils, applications: [], lecture: false } }))) as Promise<Json>;
     expect(await avec(["chercher_mails"])).toEqual({ refus: "inconnu" });
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM workflows")).toEqual([{ n: 0 }]);
     expect(await avec(["envoyer_mail"])).toHaveProperty("id");

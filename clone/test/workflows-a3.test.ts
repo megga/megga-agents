@@ -18,12 +18,12 @@ import { DATES_DE_MEGGA, dateDeMegga, GESTES, lireGestes } from "../commun/geste
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
 import { ApplicationsInvalides, FICHIERS_APPLICATIONS, lireApplication, lireApplications } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { contientA } from "../passerelle/src/classes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers, texteArguments } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -87,8 +87,8 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   await viderJournaux();
   return t;
 }
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-/** La copie d'un workflow partagé chez le responsable des services informatiques, rattaché aux quatre du support. */
+const partage = entreeDe;
+/** Le responsable des services informatiques, rattaché aux quatre du support. */
 const IT = "engineering-it-service-manager";
 
 beforeEach(async () => {
@@ -133,7 +133,7 @@ describe("la table du lot A3 : relue au chargement", () => {
 
   it("les deux fichiers suivent ceux du lot A2 dans la liste importée ; Teams a ses outils épinglés à la version de la table, et rien d'autre", () => {
     // Les six du lot A4 les suivent, puis Chargebee (lot A5), les deux du lot A6, les deux du lot A7, les deux du lot A9 et les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-27, -25).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
+    expect(FICHIERS_APPLICATIONS.slice(-28, -26).map(([n]) => n)).toEqual(["microsoft_teams", "freshservice"]);
     const f = outilsDe("microsoft_teams");
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["MICROSOFT_TEAMS_SEARCH_MESSAGES"]);
@@ -152,8 +152,8 @@ describe("la table du lot A3 : relue au chargement", () => {
     expect(a.champs).toEqual([{ nom: "domain", secret: false, sorte: "adresse" }, { nom: "api_key", secret: true }]);
     // A5 : Chargebee la suit, dix-huitième (test/workflows-a5.test.ts) ; A6 : Workable, dix-neuvième (test/workflows-a6.test.ts) ;
     // A7 : Formbricks et Ghost (test/workflows-a7.test.ts) ; A9 : Toggl Track (test/workflows-a9.test.ts).
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-6)).toBe("freshservice");
-    expect(APPLICATIONS_CLE.length).toBe(22);
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-7)).toBe("freshservice");
+    expect(APPLICATIONS_CLE.length).toBe(23);
     expect([...hotesDeLaCle(a, FS.cle)!]).toEqual([FS.hote]);
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.support_client).toEqual(["zendesk", "intercom", "freshdesk", "gorgias", "freshservice"]);
@@ -515,7 +515,7 @@ describe("synthese-demandes et retours-vers-backlog, avec Freshservice", () => {
 });
 
 describe("resume-canaux, avec Microsoft Teams", () => {
-  const ID = `${partage("resume-canaux").specialistes[0]}.resume-canaux`;
+  const ID = "resume-canaux";
 
   it("les messages d'hier partent seuls, par les constantes de la table, coupés ; le résumé va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireAvec("a3-canaux@exemple.fr", "microsoft_teams");

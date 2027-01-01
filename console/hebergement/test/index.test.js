@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { jetonInterne } from "../../../porte/src/agent.js";
-import Worker, { aiguiller, avecPolitiqueSvg, ConsoleConteneur, POLITIQUE_SVG, TYPE_SVG_XML, envoyerCourriel, environnementConsole, HOTE_COURRIEL } from "../src/index.js";
+import Worker, { aiguiller, avecPolitiqueSvg, borneDuCorps, CORPS_MAX, CORPS_MAX_FIL, CORPS_MAX_PIECES, ConsoleConteneur, POLITIQUE_SVG, TYPE_SVG_XML, envoyerCourriel, environnementConsole, HOTE_COURRIEL } from "../src/index.js";
 import { ADMIN, NEON, SECRETS, VARS, estPageAttente, horlogeEssai, muet, objet } from "./outils.js";
 
 test("transmet à la console et écrase x-forwarded-for ; le jeton interne d'un visiteur ne passe jamais", async () => {
@@ -407,4 +407,39 @@ test("l'administration de la console ne prend aucun chemin de Next : aucune page
   assert.ok(!premiers(join(app, "admin")).has("console"), "app/admin/console prendrait /admin/console");
   // Les routes internes que la console sert elle-même ne sont pas sous /admin : /interne/… (refusées depuis Internet).
   assert.ok(ConsoleConteneur.port === 3000);
+});
+
+test("un corps au-delà de la borne n'atteint jamais la console : 413 sur le poids annoncé, ou coupé pendant qu'il passe", async () => {
+  assert.equal(borneDuCorps("/api/clone/inscription"), CORPS_MAX);
+  assert.equal(borneDuCorps("/api/clone/messages"), CORPS_MAX_PIECES);
+  assert.equal(borneDuCorps("/api/clone/agents/12/messages"), CORPS_MAX_PIECES);
+  assert.equal(borneDuCorps("/api/clone/agents/12/messages/x"), CORPS_MAX);
+  assert.equal(borneDuCorps("/api/clone/Messages"), CORPS_MAX);
+  assert.equal(borneDuCorps("/api/clone%2Fmessages"), CORPS_MAX);
+  assert.equal(borneDuCorps("/api/accueil/garage-essai/copilotkit"), CORPS_MAX_FIL);
+  assert.equal(borneDuCorps("/api/accueil/garage-essai/copilotkit/agent/x/run"), CORPS_MAX_FIL);
+  assert.equal(borneDuCorps("/api/copilotkit"), CORPS_MAX_FIL);
+  assert.equal(borneDuCorps("/api/accueil/garage-essai/copilotkitx"), CORPS_MAX);
+  const { o, journal } = objet();
+  const poster = (chemin, init) => o.fetch(new Request(`https://app.megga.ai${chemin}`, { method: "POST", ...init }));
+  // Le poids annoncé : refusé sans rien lire, y compris un poids illisible.
+  for (const annonce of [String(CORPS_MAX + 1), "-1", "1e9", "beaucoup"]) {
+    const r = await poster("/api/clone/apple", { body: "{}", headers: { "content-length": annonce } });
+    assert.equal(r.status, 413);
+    assert.equal(r.headers.get("cache-control"), "no-store");
+  }
+  assert.equal(journal.requetes.length, 0);
+  // Juste sous la borne, annoncé ou non : transmis tel quel.
+  const juste = "x".repeat(CORPS_MAX);
+  assert.equal((await poster("/api/clone/apple", { body: juste, headers: { "content-length": String(CORPS_MAX) } })).status, 200);
+  assert.equal((await poster("/api/clone/apple", { body: juste })).status, 200);
+  assert.deepEqual(journal.requetes.map((q) => q.corps.length), [CORPS_MAX, CORPS_MAX]);
+  // Sans poids annoncé et au-delà : coupé à la borne, 413, et la console n'est pas tenue pour en panne.
+  const trop = await poster("/api/clone/apple", { body: `${juste}x` });
+  assert.equal(trop.status, 413);
+  assert.equal(journal.requetes.length, 2);
+  assert.equal((await o.fetch(new Request("https://app.megga.ai/clone"))).status, 200);
+  // Un message du clone et ses pièces ont leur propre borne.
+  assert.equal((await poster("/api/clone/messages", { body: `${juste}x` })).status, 200);
+  assert.equal((await poster("/api/clone/messages", { body: "{}", headers: { "content-length": String(CORPS_MAX_PIECES + 1) } })).status, 413);
 });

@@ -17,12 +17,12 @@ import { GESTES, lireGestes } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
 import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { compteWorkable, jugerWorkable } from "../applications/src/sondes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -83,8 +83,7 @@ async function titulaireAvec(courriel: string, ...applications: string[]) {
   await viderJournaux();
   return t;
 }
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 
 beforeEach(async () => {
   await viderJournaux();
@@ -130,7 +129,7 @@ describe("la table du lot A6 : relue au chargement", () => {
 
   it("les deux fichiers ferment la liste importée ; Bitbucket a son outil épinglé à la version de la table ; Workable, à clé, aucun", () => {
     // Les deux du lot A7 les suivent (test/workflows-a7.test.ts), puis les deux du lot A9 et les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-18, -16).map(([n]) => n)).toEqual(["bitbucket", "workable"]);
+    expect(FICHIERS_APPLICATIONS.slice(-19, -17).map(([n]) => n)).toEqual(["bitbucket", "workable"]);
     const f = outilsDe("bitbucket")!;
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["BITBUCKET_GET_PULL_REQUEST"]);
@@ -146,8 +145,8 @@ describe("la table du lot A6 : relue au chargement", () => {
     });
     expect(a.champs).toEqual([{ nom: "account_url", secret: false, sorte: "adresse" }, { nom: "access_token", secret: true }]);
     // A7 : Formbricks et Ghost la suivent (test/workflows-a7.test.ts) ; A9 : Toggl Track.
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-4)).toBe("workable");
-    expect(APPLICATIONS_CLE.length).toBe(22);
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-5)).toBe("workable");
+    expect(APPLICATIONS_CLE.length).toBe(23);
     expect([...hotesDeLaCle(a, WK.cle)!].sort()).toEqual([...HOTES_WK].sort());
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.rh_recrutement).toEqual(["greenhouse", "lever", "workable", "bamboohr"]);
@@ -165,14 +164,14 @@ describe("la table du lot A6 : relue au chargement", () => {
 describe("les formes fermées des identifiants", () => {
   it("au lancement : un espace, un dépôt ou un poste hors de leur forme est refusé, avant toute lecture", async () => {
     const { titulaire } = await titulaireAvec("a6-formes@exemple.fr", "bitbucket");
-    const ID = premier("resume-pr");
+    const ID = "resume-pr";
     const bon = { proprietaire: "atelier-rive", depot: "site.web", numero: "42", sujet: "La demande 42" };
     for (const [k, v] of [["proprietaire", "-atelier"], ["proprietaire", "Atelier"], ["proprietaire", "atelier/site"], ["depot", ".."], ["depot", "site web"], ["depot", "a".repeat(63)], ["numero", "42a"]])
       expect(await lancer(titulaire, ID, { ...bon, [k]: v }), `${k} ${v}`).toEqual({ refus: "identifiant" });
     expect(await executions()).toEqual([]);
     const t = await titulaireAvec("a6-formes-wk@exemple.fr", "workable");
     for (const poste of ["boul01", "B", "BOUL-01", "BOUL 01", "B".repeat(33)])
-      expect(await lancer(t.titulaire, premier("candidatures-poste"), { poste, sujet: "Candidatures" }), poste).toEqual({ refus: "identifiant" });
+      expect(await lancer(t.titulaire, "candidatures-poste", { poste, sujet: "Candidatures" }), poste).toEqual({ refus: "identifiant" });
     expect(await versWorkable()).toEqual([]);
   });
 });
@@ -375,7 +374,7 @@ describe("la sonde de la clé Workable", () => {
 });
 
 describe("candidatures-poste, avec Workable et avec Greenhouse", () => {
-  const ID = premier("candidatures-poste");
+  const ID = "candidatures-poste";
 
   it("Workable : le poste tapé lu seul, coupé ; le point va au titulaire, sans nom ni adresse", async () => {
     const { jeton, titulaire } = await titulaireAvec("a6-candidatures-wk@exemple.fr", "workable");
@@ -420,7 +419,7 @@ describe("candidatures-poste, avec Workable et avec Greenhouse", () => {
 });
 
 describe("resume-pr, avec Bitbucket", () => {
-  const ID = premier("resume-pr");
+  const ID = "resume-pr";
   const ENTREE = { proprietaire: "atelier-rive", depot: "site.web", numero: "42", sujet: "La demande 42" };
 
   it("la demande tapée part seule, coupée par le relais ; le résumé la lit sans auteur ni lien ; il va au titulaire", async () => {

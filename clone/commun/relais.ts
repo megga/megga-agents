@@ -232,8 +232,10 @@ export interface RelaisRpc {
    * action ; la réponse réussie est coupée avant la recherche des secrets et la borne, et `coupeReponse` revient avec elle. Une
    * coupe inconnue ou qui vise autre chose : « demande invalide », avant tout appel ; une réponse hors de sa forme :
    * « application : réponse hors de sa forme ». `empreinteCoupe` (lot S2d) : comme pour appelerComposio.
+   * `oui` : l'identifiant du « oui » du titulaire, pour une application qui l'exige (ApplicationCle.exigeOui) et elle seule ;
+   * d'une autre forme, ou pour une autre : « demande invalide ».
    */
-  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers>;
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string; oui?: string }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */
@@ -287,4 +289,44 @@ export interface RelaisRpc {
   repondreInvitationGoogle(d: { acces: string; id: string; reponse: "accepted" | "declined" | "tentative" }): Promise<EvenementCree>;
   /** Retirer l'autorisation chez Google (débrancher, tout effacer). Vrai si Google l'a confirmé. */
   revoquerGoogle(jeton: string): Promise<boolean>;
+}
+
+// ---------- Les entreprises (plan 26.E, E3) : une entrée à part du relais, que seul clone/entreprises relie ----------
+
+/** La marque que la liaison du Worker des entreprises pose dans ses `props` : sans elle, l'entrée refuse tout appel. */
+export const MARQUE_ENTREPRISES = "megga-clone-entreprises";
+
+/** Un appel que l'instance a bâti et signé (commun/enveloppe.ts) : le relais l'envoie octet pour octet, à l'adresse de sa liste. */
+export interface AppelSigne {
+  /** L'empreinte `relais:` de l'entreprise. */
+  entreprise: string;
+  /** La clé d'entrée chez l'entreprise, envoyée en « Authorization: Bearer ». */
+  cle: string;
+  enveloppe: string;
+  signature: string;
+  corps: Uint8Array;
+}
+
+/** Un geste annoncé, avec la forme de sa réponse. */
+export type GesteAnnonce = OutilTiers & { sortie?: Record<string, unknown> };
+
+/**
+ * Pourquoi un appel n'a pas abouti. `liste` : l'entreprise n'a pas d'adresse ou de canal dans la liste du relais ; `enveloppe` : elle ne
+ * nomme pas cette adresse, ou l'appel n'a pas la forme attendue ; les autres viennent du serveur joint.
+ */
+export type RefusSortie = "liste" | "enveloppe" | "redirection" | "injoignable" | "delai" | "acces" | "statut" | "illisible" | "trop_grande" | "demande" | "secret";
+
+export type CanalMeta = "whatsapp" | "instagram";
+
+/** Ce que l'entrée des entreprises expose. Un refus se rend, il ne se lève pas. */
+export interface RelaisEntreprisesRpc {
+  /** L'adresse que la liste donne à cette entreprise : l'instance signe pour elle. */
+  destination(d: { entreprise: string }): Promise<{ adresse: string } | { refus: "liste" }>;
+  listerGestes(d: AppelSigne): Promise<{ gestes: GesteAnnonce[] } | { refus: RefusSortie }>;
+  /** `contenu` : le `structuredContent` de la réponse, en JSON, 20 000 signes au plus. `erreur` : le geste dit avoir échoué. */
+  appelerGeste(d: AppelSigne): Promise<{ contenu: string; erreur: boolean } | { refus: RefusSortie }>;
+  /** La route des signaux, à la même adresse (E4). */
+  remettreSignal(d: AppelSigne): Promise<{ remis: true } | { refus: RefusSortie }>;
+  /** Un envoi à Meta, pour un compte de canal que la liste donne à cette entreprise (E5, E7). Le corps est du JSON. */
+  envoyerMeta(d: { entreprise: string; canal: CanalMeta; compte: string; jeton: string; corps: Uint8Array }): Promise<{ statut: number; reponse: string } | { refus: RefusSortie }>;
 }

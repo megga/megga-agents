@@ -37,8 +37,8 @@ const appelsOutils = async (hote = "outils.example") =>
 
 /** Un workflow d'essai, rangé chez un spécialiste du catalogue. */
 const graphe = (nom: string, etapes: Json[], properties: Json = { courriel: { type: "string", format: "email" }, sujet: { type: "string" } }) => ({
-  id: `finance-bookkeeper-controller.${nom}`,
-  metadata: { specialiste: "finance-bookkeeper-controller", version: 1, source: "MEGGA" },
+  id: nom,
+  metadata: { metiers: ["comptabilite_finance"], sauf: [], version: 1, source: "MEGGA" },
   inputSchema: { type: "object", properties },
   outputSchema: { type: "object" },
   graph: etapes,
@@ -71,7 +71,7 @@ async function avec<T>(g: Json, f: (id: string) => Promise<T>): Promise<T> {
   }
 }
 const lancer = (titulaire: string, id: string, entree: Json, parLeTitulaire = true, droits?: workflows.Droits, agent?: number) =>
-  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire, ...(droits ? { droits } : {}), ...(agent ? { agent } : {}) })) as Promise<Json>;
+  dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire, ...(droits ? { droits, specialiste: "finance-bookkeeper-controller" } : {}), ...(agent ? { agent } : {}) })) as Promise<Json>;
 /** Un agent comptable (2), qui ne fait que lire : ses droits sont relus avant chaque outil du workflow qu'il lance. */
 async function comptable(jeton: string): Promise<number> {
   expect((await appel("/agents", jeton, { prenom: "Paul", specialite: { catalogue: "finance-bookkeeper-controller" }, outils: ["chercher_mails"] })).statut).toBe(201);

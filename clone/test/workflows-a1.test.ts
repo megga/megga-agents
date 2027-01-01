@@ -14,11 +14,11 @@ import { couperReponse, COUPES_REPONSE, coupeReponseDe } from "../commun/coupes"
 import { FORMES_FERMEES, GESTES, lireGestes, nomTiers, TEXTE_LIBRE_PAR_APPLICATION } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -152,7 +152,7 @@ describe("la table du lot A1 : relue au chargement", () => {
     // Confluence et Coda les suivent (test/workflows-a1-documents.test.ts), puis les huit du lot A2 (test/workflows-a2.test.ts)
     // les deux du lot A3 (test/workflows-a3.test.ts), les six du lot A4, Chargebee (lot A5), les deux du lot A6 et
     // les deux du lot A7, les deux du lot A9, les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-A1.length - 37, -37).map(([n]) => n)).toEqual([...A1]);
+    expect(FICHIERS_APPLICATIONS.slice(-A1.length - 38, -38).map(([n]) => n)).toEqual([...A1]);
     for (const a of A1) {
       const f = outilsDe(a);
       // W15 : la recherche des cartes en retard, chez Trello (Jira la fait par l'outil des tickets).
@@ -174,8 +174,8 @@ describe("la table du lot A1 : relue au chargement", () => {
   });
 
   it("taches-compte-rendu et point-avancement restent tels quels : un geste chacun, et leurs spécialistes", () => {
-    expect((PARTAGES as Json[]).find((y) => y.nom === "taches-compte-rendu")!.specialistes[0]).toBe("project-management-meeting-notes-specialist");
-    expect((PARTAGES as Json[]).find((y) => y.nom === "point-avancement")!.specialistes[0]).toBe("project-manager-senior");
+    expect(offertA("taches-compte-rendu")).toContain("project-management-meeting-notes-specialist");
+    expect(offertA("point-avancement")).toContain("project-manager-senior");
   });
 });
 
@@ -292,7 +292,7 @@ describe("le genre du sas", () => {
 });
 
 describe("taches-compte-rendu, avec chaque application", () => {
-  const ID = "project-management-meeting-notes-specialist.taches-compte-rendu";
+  const ID = "taches-compte-rendu";
   const taches = [{ titre: "Commander le bois", description: "Avant vendredi, par Camille" }];
   const compteRendu = `Compte rendu du lundi.\n${extraitUri({ taches })}`;
   /** Ce qui part chez l'application, au « oui » du titulaire. */
@@ -342,7 +342,7 @@ describe("taches-compte-rendu, avec chaque application", () => {
 });
 
 describe("point-avancement, avec chaque application qui lit", () => {
-  const ID = "project-manager-senior.point-avancement";
+  const ID = "point-avancement";
 
   for (const a of LECTEURS)
     it(`${a} : la lecture part seule, coupée ; le résumé va au titulaire`, async () => {

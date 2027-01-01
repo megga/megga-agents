@@ -4,7 +4,8 @@
 //   POST /meta                     un webhook : signature vérifiée, puis transmis tel quel
 //                                  au conteneur de chaque client concerné
 //   POST /api/:client/messages     un logiciel parle à l'agent d'un client (clé du logiciel, vérifiée
-//                                  par le conteneur) : transmis tel quel, réponse rendue telle quelle.
+//                                  par le conteneur) : transmis tel quel ; la réponse, toujours en JSON,
+//                                  n'est gardée nulle part (no-store, nosniff).
 //                                  Adresse publique : https://api.megga.ai (API_HOTE), qui ne sert que
 //                                  cette route ; workers.dev la sert aussi, en secours
 //   POST /site/:client/(bien|demande|acces|notes|recherche)
@@ -15,7 +16,9 @@
 //                                  /whatsapp) ; transmis tel quel, la clé du site (SITE_CLE) vérifiée par le conteneur
 //   GET  /site/:client/journal[?jours=]
 //                                  le journal des conversations, pour la page « Alix » de la gestion du site
-//                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part
+//                                  (16.11.2026) ; même clé, vérifiée par le conteneur ; la réponse n'est gardée nulle part.
+//                                  En-tête X-Gestion-Compte (v3) : le compte signé d'un gestionnaire, transmis au conteneur,
+//                                  qui le vérifie et l'exige quand le réglage du client le demande (gestion.journal_signe)
 //   GET  /site/:client/fiche-pdf?slug=&version=marque|anonyme&langue=fr|en, en-tête X-Gestion-Compte facultatif
 //                                  la fiche PDF d'une annonce, pour le bouton « Télécharger le PDF » de la gestion du site
 //                                  (10.12.2026) ; même clé ; paramètres vérifiés ici, PDF rendu tel quel en pièce jointe,
@@ -143,6 +146,9 @@ export { Exports } from "./exports.js";
 
 const texte = (t, status = 200) => new Response(t, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 const json = (v, status = 200) => Response.json(v, { status });
+// Une réponse de l'API : du JSON que personne ne garde, et dont le type ne se devine pas.
+const SANS_GARDE = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+const jsonApi = (v, statut, plus = {}) => Response.json(v, { status: statut, headers: { ...SANS_GARDE, ...plus } });
 const autorise = (requete, env) => Boolean(env.ADMIN_TOKEN) && egal((requete.headers.get("authorization") ?? "").replace(/^Bearer /, ""), env.ADMIN_TOKEN);
 // L'entrée par API : une clé bien formée (noyau/api.py), un corps de 16 Kio au plus.
 const CLE_API = /^Bearer mga_[A-Za-z0-9_-]{43}$/;
@@ -165,7 +171,7 @@ export async function recevoir(requete, env, ctx) {
   const url = new URL(requete.url);
   const api = url.pathname.match(/^\/api\/([^/]+)\/messages$/);
   // Sur l'hôte de l'API, rien d'autre : ni Meta, ni l'administration, ni l'atelier, ni le pilotage.
-  if (url.hostname === (env.API_HOTE || HOTE_API)) return api ? messageApi(requete, env, api[1]) : json({ erreur: "introuvable" }, 404);
+  if (url.hostname === (env.API_HOTE || HOTE_API)) return api ? messageApi(requete, env, api[1]) : jsonApi({ erreur: "introuvable" }, 404);
   if (url.pathname === "/" && requete.method === "GET") return texte("ok");
   if (url.pathname === "/meta" && requete.method === "GET") {
     const defi = defiAbonnement(requete.url, env.META_VERIFY_TOKEN);
@@ -297,13 +303,23 @@ async function messageSite(requete, env, id, chemin, { taille = TAILLE_API, sans
 async function lireJournal(requete, env, id, url) {
   if (requete.method !== "GET") return json({ erreur: "méthode : GET" }, 405);
   if (!CLE_SITE.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
-  const jours = /^[0-9]{1,2}$/.test(url.searchParams.get("jours") ?? "") ? url.searchParams.get("jours") : "1";
+  // Le compte signé par la gestion, quand elle le présente : mal formé, rien ne réveille le conteneur. Le noyau le vérifie,
+  // et l'exige quand le réglage du client le demande (gestion.journal_signe).
+  const compte = requete.headers.get("x-gestion-compte");
+  if (compte !== null && !COMPTE_PANNEAU.test(compte)) return json({ erreur: "compte refusé" }, 403);
+  // La signature (v3) porte les paramètres de l'adresse : « jours » passe tel que la gestion l'a écrit, ou pas du tout.
+  // Sans compte signé, comme avant : un « jours » absent ou mal écrit vaut 1.
+  const voulu = url.searchParams.get("jours");
+  const lisible = voulu !== null && /^[0-9]{1,2}$/.test(voulu);
+  if (compte !== null && voulu !== null && !lisible) return json({ erreur: "jours : un nombre de 0 à 99" }, 400);
+  const jours = lisible ? voulu : compte !== null ? null : "1";
   const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
   const agent = client && agentDe(env, client);
   if (!agent) return json({ erreur: "agent inconnu" }, 404);
   try {
-    const r = await agent.fetch(new Request(`http://agent/site/journal?${new URLSearchParams({ jours })}`, {
-      headers: { authorization: requete.headers.get("authorization") },
+    const adresse = jours === null ? "http://agent/site/journal" : `http://agent/site/journal?${new URLSearchParams({ jours })}`;
+    const r = await agent.fetch(new Request(adresse, {
+      headers: { authorization: requete.headers.get("authorization"), ...(compte !== null ? { "x-gestion-compte": compte } : {}) },
     }));
     return new Response(r.body, { status: r.status, headers: { "content-type": r.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
   } catch (e) {
@@ -500,17 +516,17 @@ async function apercuFiche(requete, env, id, url) {
 }
 
 async function messageApi(requete, env, id) {
-  if (requete.method !== "POST") return json({ erreur: "méthode : POST" }, 405);
+  if (requete.method !== "POST") return jsonApi({ erreur: "méthode : POST" }, 405);
   // Sans clé bien formée, rien ne réveille le conteneur.
-  if (!CLE_API.test(requete.headers.get("authorization") ?? "")) return json({ erreur: "clé refusée" }, 401);
+  if (!CLE_API.test(requete.headers.get("authorization") ?? "")) return jsonApi({ erreur: "clé refusée" }, 401);
   const longueur = requete.headers.get("content-length") ?? "";
-  if (!/^[0-9]{1,9}$/.test(longueur)) return json({ erreur: "longueur attendue" }, 411);
-  if (Number(longueur) > TAILLE_API) return json({ erreur: "requête trop grosse" }, 413);
-  const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
-  const agent = client && agentDe(env, client);
-  if (!agent) return json({ erreur: "agent inconnu" }, 404);
-  const corps = await requete.arrayBuffer();
+  if (!/^[0-9]{1,9}$/.test(longueur)) return jsonApi({ erreur: "longueur attendue" }, 411);
+  if (Number(longueur) > TAILLE_API) return jsonApi({ erreur: "requête trop grosse" }, 413);
   try {
+    const client = idValide(id) ? await clientParId(env.ANNUAIRE, id) : null;
+    const agent = client && agentDe(env, client);
+    if (!agent) return jsonApi({ erreur: "agent inconnu" }, 404);
+    const corps = await requete.arrayBuffer();
     const r = await agent.fetch(
       new Request("http://agent/api/messages", {
         method: "POST",
@@ -519,13 +535,18 @@ async function messageApi(requete, env, id) {
       }),
     );
     // Seuls le statut, le type et l'attente passent : rien d'autre du conteneur ne sort.
-    const entetes = { "content-type": r.headers.get("content-type") ?? "application/json" };
+    const type = r.headers.get("content-type") ?? "";
     const attente = r.headers.get("retry-after");
-    if (attente) entetes["retry-after"] = attente;
-    return new Response(r.body, { status: r.status, headers: entetes });
+    const entetes = attente ? { "retry-after": attente } : {};
+    // Le logiciel lit du JSON : une réponse d'un autre type (l'objet d'une cellule gelée répond en texte) n'est pas relayée.
+    if (!/^application\/json\s*(;|$)/i.test(type)) {
+      await r.body?.cancel();
+      return jsonApi({ erreur: "agent injoignable" }, r.status < 400 ? 502 : r.status, entetes); // jamais un succès
+    }
+    return new Response(r.body, { status: r.status, headers: { "content-type": type, ...SANS_GARDE, ...entetes } });
   } catch (e) {
     console.error("message par API en échec", id, String(e?.message ?? e).slice(0, 200));
-    return json({ erreur: "agent injoignable" }, 503);
+    return jsonApi({ erreur: "agent injoignable" }, 503);
   }
 }
 

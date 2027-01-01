@@ -212,6 +212,26 @@ def test_un_export_au_format_1_se_relit(tmp_path):
     assert stockage.Fil(url).messages(P1)[0]["texte"] == "ancien"
 
 
+@pytest.mark.parametrize("genre", MOTEURS)
+def test_une_base_d_avant_recoit_par_jour(nouvelle, tmp_path, genre):
+    """megga_cles_api sans le plafond du jour, avec une clé : la colonne s'ajoute à l'ouverture, la clé d'avant n'en a pas, et
+    celui d'une clé neuve suit l'export."""
+    url, cible = nouvelle(genre), nouvelle(genre)
+    e = stockage.moteur(url)
+    with e.begin() as c:
+        if genre == "postgres":
+            c.execute(text("CREATE SCHEMA IF NOT EXISTS ai"))
+        c.execute(text(f"CREATE TABLE {'ai.' if genre == 'postgres' else ''}megga_cles_api (id VARCHAR(12) PRIMARY KEY, empreinte VARCHAR(64) NOT NULL UNIQUE, "
+                       "logiciel VARCHAR(20) NOT NULL, par_minute INTEGER NOT NULL, cree FLOAT NOT NULL, retiree FLOAT)"))
+        c.execute(text(f"INSERT INTO {'ai.' if genre == 'postgres' else ''}megga_cles_api VALUES ('ancienne', 'e1', 'crm', 60, 1700000000, NULL)"))
+    cles = stockage.ClesApi(url)
+    assert cles.par_empreinte("e1") == {"id": "ancienne", "logiciel": "crm", "par_minute": 60, "par_jour": None}
+    assert cles.ajouter("neuve", "site", "e2", 30, par_jour=200)
+    stockage.exporter(url, tmp_path / "e.jsonl")
+    stockage.importer(tmp_path / "e.jsonl", cible)
+    assert [(c["id"], c["par_jour"]) for c in stockage.ClesApi(cible).lister()] == [("ancienne", None), ("neuve", 200)]
+
+
 def test_les_tables_hors_liste_ne_sortent_ni_n_entrent(tmp_path):
     """Les tables de Litestream (et toute autre) ne sont ni exportées, ni comptées, ni touchées par l'import (plan, 5.5)."""
     a, b = f"sqlite:///{tmp_path}/a.db", f"sqlite:///{tmp_path}/b.db"

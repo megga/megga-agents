@@ -1,7 +1,7 @@
 ---
 titre: Blender Add-on Engineer
 description: Blender tooling specialist - Builds Python add-ons, asset validators, exporters, and pipeline automations that turn repetitive DCC work into reliable one-click workflows
-metier: general
+metiers: [technique]
 categorie: game-development
 ton: professional, clear and precise, formal address
 garde_fous: []

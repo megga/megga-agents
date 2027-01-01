@@ -83,7 +83,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
             lus = await asyncio.wait_for(composio.comptes(cle_composio, ident, transport=transport_composio), COMPOSIO_DELAI)
             return frozenset(routes_propositions.branchees(lus))
         except (composio.ComposioErreur, httpx.HTTPError, TimeoutError) as e:
-            log.warning("Composio injoignable pour l'accueil de %s : %s", ident, str(e)[:200])
+            log.warning("Composio injoignable pour l'accueil de %s : %s", ident, composio.genre(e))
             return None
 
     def preparer(qui, ident: str, etat: dict, offre: propositions.Propositions | None = None,
@@ -236,8 +236,8 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
             async for evenement in run_entity(agent, entree, user_id=f"accueil:{ident}"):
                 if evenement.type == EventType.RAW:  # les détails d'Agno (modèle, identifiants) restent côté MEGGA
                     continue
-                if evenement.type == EventType.RUN_ERROR:  # l'erreur technique reste dans le journal de l'atelier
-                    log.warning("accueil de %s en échec : %s", ident, str(evenement.message)[:300])
+                if evenement.type == EventType.RUN_ERROR:  # la ligne d'Agno, juste avant, dit la classe de l'erreur
+                    log.warning("accueil de %s en échec", ident)
                     evenement = RunErrorEvent(message="Un souci est survenu. Réessayez dans un instant.")
                 if evenement.type == EventType.TEXT_MESSAGE_CONTENT:
                     evenement = evenement.model_copy(update={"delta": evenement.delta.translate(ARTEFACTS)})

@@ -1,0 +1,54 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // Les entreprises (plan 26.E, docs/clone-agent/31-plan-entreprises.md) : la porte (ce Worker) et une instance par entreprise.
+  // Un Worker à part de celui des titulaires : aucun appelant d'une entreprise n'atteint le code qui tient leurs clés, et ce
+  // Worker n'a aucun de leurs secrets. Rien n'est déployé sans « Fusionne et déploie ».
+  "name": "megga-clone-entreprises",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Les journaux d'invocation sont coupés, comme ceux de la porte des titulaires : ils garderaient les clés des en-têtes.
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  // Aucune adresse pour l'instant : le plan demande une adresse publique sans la nommer, et Julien la choisit. Sans elle, le
+  // Worker n'est joint par personne. Ni l'adresse workers.dev ni celles des aperçus ne s'ouvrent.
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "ENTREPRISES", "class_name": "Entreprise" }]
+  },
+  // La classe naît en SQLite, par « exports » (la voie d'un Worker neuf) ; ce choix ne se change plus ensuite.
+  "exports": { "Entreprise": { "type": "durable-object", "storage": "sqlite" } },
+  // La base de routage, à créer une fois, à la main, dans la juridiction de l'Union (docs/clone-agent/15-deploiement.md) :
+  //   npx wrangler d1 create megga-entreprises-annuaire --jurisdiction eu
+  // puis son identifiant ici. Tant qu'il vaut zéro, le workflow « déployer le clone » laisse ce Worker de côté.
+  "d1_databases": [
+    { "binding": "ROUTAGE", "database_name": "megga-entreprises-annuaire", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  // Les deux sorties de ce Worker, une entrée de chacune, déployées avant lui (workflow « déployer le clone »). La passerelle des
+  // modèles : un seul appel dans le code (src/entreprise/tour.ts). Le relais : le serveur de gestes de l'entreprise, ses signaux et
+  // Meta. Son entrée refuse tout appel sans la marque de `props`, et aucune autre configuration ne la nomme
+  // (outils/entree-entreprises.test.mjs).
+  "services": [
+    { "binding": "PASSERELLE", "service": "megga-clone-passerelle", "entrypoint": "Passerelle" },
+    { "binding": "RELAIS", "service": "megga-clone-relais", "entrypoint": "RelaisEntreprises", "props": { "appelant": "megga-clone-entreprises" } }
+  ],
+  // Le passage planifié (src/porte/passage.ts) : toutes les cinq minutes, le filet des alarmes ; à 3 h 23 UTC, la purge de la base de
+  // routage.
+  "triggers": { "crons": ["*/5 * * * *", "23 3 * * *"] },
+  // Le débit (src/porte/debit.ts), sous des espaces de compte propres à ce Worker : les refus par appelant, les appels d'une
+  // clé reconnue par entreprise et par portée, l'administration par adresse. Des valeurs de départ, à revoir à la mesure.
+  "ratelimits": [
+    { "name": "DEBIT_REFUS", "namespace_id": "2001", "simple": { "limit": 20, "period": 60 } },
+    { "name": "DEBIT_ENTREPRISE", "namespace_id": "2002", "simple": { "limit": 600, "period": 60 } },
+    { "name": "DEBIT_ADMIN", "namespace_id": "2003", "simple": { "limit": 20, "period": 60 } }
+  ],
+  "vars": {
+    "MODE": "production",
+    // Les routes d'administration (src/porte/administration.ts) : « fermee », ou l'heure où elles se referment seules, en UTC
+    // (2027-01-04T15:30:00Z), deux heures au plus après maintenant. Fermées, elles répondent 404.
+    "ADMINISTRATION": "fermee"
+  }
+  // Secrets (clone/secrets.sh --entreprises) : CLE_ANNUAIRE_ENTREPRISES (elle nomme les instances : jamais remplacée),
+  // CLE_EMPREINTES_ENTREPRISES (elle peut tourner), CLE_ZONE_ENTREPRISES_EUROPE ; plus tard, CLE_ZONE_ENTREPRISES_ETATS_UNIS.
+  // CLES_ADMIN_ENTREPRISES : une clé par opérateur, « op-1:<empreinte SHA-256>,op-2:<empreinte SHA-256> ».
+}

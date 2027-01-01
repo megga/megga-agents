@@ -26,9 +26,11 @@ import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
+import { voixOuverte } from "./titulaire/agents";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
 import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
 import { BORNES_TRANSMIS, lireTransmis } from "../commun/transmis";
+import { LANGUES_VOIX, VITESSE, VOIX_MONTREES } from "../commun/voix";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
 import { estGarde } from "./titulaire/garde";
@@ -493,6 +495,7 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   const evt = JSON.parse(brut) as {
     id?: string;
     type: string;
+    livemode?: boolean;
     data: { object: { metadata?: Record<string, string>; customer?: string; payment_status?: string; amount_paid?: number; amount_total?: number } };
   };
   if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
@@ -506,6 +509,9 @@ async function stripe(env: Env, r: Request): Promise<Response> {
       return erreur("à reprendre", 503);
     }
   }
+  // La lecture d'avant ne vaut que pour un événement réel : un événement de test, signé par le secret d'un point d'arrivée
+  // de test, ne donne ni offre ni crédits en production (audit du 21.12.2026).
+  if (evt.livemode !== true) return reponse({ ignore: true });
   const meta = evt.data.object.metadata ?? {};
   const ligne = meta.titulaire
     ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(meta.titulaire).first<{ id: string; zone: string }>()
@@ -1032,6 +1038,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
       return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // Les voix qu'un agent peut prendre. VOIX_AGENTS fermé : une route introuvable.
+    case "GET /voix":
+      if (!voixOuverte(env)) break;
+      return reponse({ voix: VOIX_MONTREES, langues: LANGUES_VOIX, vitesse: VITESSE });
     // L'état d'un agent (lot M1 de la barre) : { pause?, archive? }, des booléens, au moins un, rien d'autre (agents.ts,
     // lireEtat). Rend l'agent, comme PUT /agents/:id. La pause du clone (l'agent 1) passe aussi par ici.
     case "PUT /agents/:id/etat": {

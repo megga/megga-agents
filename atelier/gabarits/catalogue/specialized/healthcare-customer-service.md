@@ -1,7 +1,7 @@
 ---
 titre: Healthcare Customer Service
 description: Empathetic healthcare customer service specialist for patient support, billing inquiries, appointment management, insurance questions, complaint resolution, and seamless escalation to clinical or administrative staff
-metier: general
+metiers: [sante, support]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: [sante]

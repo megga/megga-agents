@@ -214,7 +214,7 @@ describe("la table du lot A2 : relue au chargement", () => {
   it("chaque application a son fichier, à la fin de la liste importée, et ses outils épinglés à la version de la table", () => {
     // Les deux du lot A3 les suivent (test/workflows-a3.test.ts), puis les six du lot A4, Chargebee (lot A5), les deux du lot A6
     // les deux du lot A7, les deux du lot A9 et les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-A2.length - 27, -27).map(([n]) => n)).toEqual([...A2]);
+    expect(FICHIERS_APPLICATIONS.slice(-A2.length - 28, -28).map(([n]) => n)).toEqual([...A2]);
     for (const a of A2) {
       const c = Object.values(PORTES).flatMap((p) => (p[a] ? [p[a]!] : []));
       const f = outilsDe(a);
@@ -455,8 +455,8 @@ describe("les coupes des lectures", () => {
 });
 
 describe("le CRM : les lectures de bout en bout", () => {
-  const FICHE = "sales-account-strategist.fiche-avant-rendez-vous";
-  const REVUE = "sales-pipeline-analyst.revue-pipeline";
+  const FICHE = "fiche-avant-rendez-vous";
+  const REVUE = "revue-pipeline";
   const ENTREE_FICHE = { personne: "Léa", courriel: "lea@prospect.example", du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Léa" };
   const CHERCHEURS = Object.keys(PORTES.crm__chercher_contact) as A[];
   const LECTEURS = Object.keys(PORTES.crm__affaires) as A[];
@@ -556,8 +556,8 @@ describe("le CRM : les lectures de bout en bout", () => {
 });
 
 describe("le CRM : les écritures proposées, puis parties au « oui »", () => {
-  const PROSPECT = "sales-outbound-strategist.repondre-prospect";
-  const RELANCE = "sales-outbound-strategist.relancer-prospect";
+  const PROSPECT = "repondre-prospect";
+  const RELANCE = "relancer-prospect";
   const CONTACT: Partial<Record<A, Json>> = {
     salesforce: { email: "lea@prospect.example", first_name: "Léa", last_name: "Martin" },
     zoho: { email: "lea@prospect.example", first_name: "Léa", last_name: "Martin" },
@@ -624,8 +624,8 @@ describe("le CRM : les écritures proposées, puis parties au « oui »", () => 
   it("dynamics365 : la tâche de suivi, son sujet, son corps et son échéance à l'instant de 09:00, partie au « oui »", async () => {
     const { jeton, titulaire } = await titulaireAvec("a2-tache-dynamics@exemple.fr", "dynamics365");
     const g = {
-      id: "sales-outbound-strategist.essai-tache-a2",
-      metadata: { specialiste: "sales-outbound-strategist", version: 1, source: "MEGGA" },
+      id: "essai-tache-a2",
+      metadata: { metiers: ["vente"], sauf: [], version: 1, source: "MEGGA" },
       inputSchema: { type: "object", properties: { sujet: { type: "string" }, corps: { type: "string" } } },
       outputSchema: { type: "object" },
       graph: [
@@ -661,13 +661,13 @@ describe("le CRM : les écritures proposées, puis parties au « oui »", () => 
 });
 
 describe("les factures : FreeAgent, Zoho Books et Zoho Invoice", () => {
-  const IMPAYE = "finance-bookkeeper-controller.relancer-impaye";
-  const POINT = "finance-bookkeeper-controller.point-paiements";
+  const IMPAYE = "relancer-impaye";
+  const POINT = "point-paiements";
   const ENTREE = { facture: "1042", client: "Boulangerie Rive", courriel: "compta@boulangerie.example", sujet: "Facture 1042" };
   const EXTRAIT = encodeURIComponent(JSON.stringify({ trouvee: true, solde: 450, total: 900, echeance: "2026-11-30", devise: "CHF" }));
 
   it("les deux workflows prennent l'organisation, facultative, et la passent au geste depuis l'entrée ; leur version ne change pas", () => {
-    for (const [id, etape, version] of [[IMPAYE, "retard-prepare", 2], [POINT, "factures-prepare", 1]] as const) {
+    for (const [id, etape, version] of [[IMPAYE, "retard-prepare", 3], [POINT, "factures-prepare", 1]] as const) {
       const g = WORKFLOWS.get(id)! as unknown as Json;
       expect(g.metadata.version, id).toBe(version);
       expect(g.inputSchema.properties.organisation, id).toEqual({ type: "string", description: "Only when the user gave the organization id of the application: as the user wrote it." });

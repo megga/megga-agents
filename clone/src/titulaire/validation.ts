@@ -6,7 +6,8 @@
 import { adresseExpediteur } from "../../commun/expediteur";
 import { repos } from "./agents";
 import { decider, type Domaine, type Genre } from "./autonomie";
-import { ecritureBoite } from "./comptes";
+import { b64url, ecritureBoite } from "./comptes";
+import { controleGarde } from "./controle";
 import { citerDesigne, numero } from "./entetes";
 import { type Piece, piecesVues } from "./documents";
 import { signature } from "./mains";
@@ -288,7 +289,7 @@ export async function attente(m: Magasin) {
   const annu = await annuaire(m);
   const surs = new Map<string, boolean>();
   const l = [];
-  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null; signaux: string | null }>(
+  for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null; controle_c: string | null; signaux: string | null }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' AND expire_le > ? ORDER BY id",
     Date.now(),
   )) {
@@ -311,6 +312,8 @@ export async function attente(m: Magasin) {
       motif: v.motif,
       // Ce que la carte dit de vérifier (moteur.ts, signaux).
       ...(v.signaux ? { signaux: v.signaux.split(",") } : {}),
+      // Ce que le contrôle d'avant la proposition a laissé à vérifier, ou son silence (controle.ts).
+      ...(v.controle_c ? { controle: await controleGarde(m, v.controle_c) } : {}),
       raison: v.raison,
       // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé.
       lot: v.motif === "reglage" && !!surs.get(g) && !repos(m, agent),
@@ -398,9 +401,14 @@ export async function expirerEchues(m: Magasin, maintenant = Date.now()): Promis
   return n;
 }
 
-/** Close une proposition : son état, son entrée et ses noms vidés (ce qui est parti reste au journal, chiffré). */
+/** L'identifiant du « oui » donné à une proposition : SHA-256 du titulaire, de son numéro et de sa date, en base64url (43 signes). */
+export async function identifiantDuOui(m: Magasin, id: number, creeLe: number): Promise<string> {
+  return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${m.titulaire}:${id}:${creeLe}`))));
+}
+
+/** Close une proposition : son état, son entrée, ses noms et son contrôle vidés (ce qui est parti reste au journal, chiffré). */
 export function clore(m: Magasin, id: number, etat: string): void {
-  m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL WHERE id = ?", etat, id);
+  m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL, controle_c = NULL WHERE id = ?", etat, id);
 }
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */

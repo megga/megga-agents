@@ -20,6 +20,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from noyau.rappels import MOIS
+from noyau.stockage import message as _message
 from noyau.whatsapp import fenetre_ouverte
 
 from .gestion import GestionErreur
@@ -297,7 +298,7 @@ class Acces:
         try:
             r = await self.s.gestion.appel(compte, "GET", "/personnes")
         except GestionErreur as e:
-            log.warning("accès %s : nom illisible dans la gestion (%s)", ident, e.message[:120])
+            log.warning("accès %s : nom illisible dans la gestion (%s)", ident, _message(e))
             return None
         return next((p for p in r.get("personnes") or [] if isinstance(p, dict) and p.get("id") == ident), INCONNU)
 
@@ -443,7 +444,7 @@ class Acces:
                 suivant = maintenant + JOUR
                 await asyncio.to_thread(s.etats.ecrire, "_site", "acces_veille", suivant)
             else:
-                log.warning("veille des accès : gestion illisible (%s)", e.message[:120])
+                log.warning("veille des accès : gestion illisible (%s)", _message(e))
         except ValueError:  # aucun gestionnaire réglé
             return None
         return suivant

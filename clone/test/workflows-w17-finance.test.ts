@@ -12,16 +12,16 @@ import { couperReponse, COUPES_REPONSE } from "../commun/coupes";
 import { DATES_DE_MEGGA, dateDeMegga, GESTES, gesteDe } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
-import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, gardeFousDesMetiers, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const ECHEANCIER = "echeancier-fournisseurs";
 const CREANCES = "point-creances";
 const CLOTURE = "cloture-mois";
@@ -106,7 +106,7 @@ const repondre = (parOutil: Json) => regler({ w3: { w16: parOutil } });
 /** Le cas normal : la lecture seule, coupée ; le résumé proposé au titulaire ; au « oui », envoyé, rien d'autre ne part. */
 async function normal(courriel: string, application: string, nom: string, entree: Json, attendu: { outil: string; args: Json }, garde: string[], retire: string[]) {
   const { jeton, titulaire } = await titulaireAvec(courriel, application);
-  const r = await lancer(titulaire, premier(nom), entree);
+  const r = await lancer(titulaire, nom, entree);
   expect(r, nom).toMatchObject({ etat: "en_pause" });
   expect(await executions()).toEqual([attendu]);
   const redaction = (await redactions()).at(-1)!;
@@ -130,24 +130,23 @@ afterEach(async () => {
 });
 
 describe("W17 : les cinq graphes, relus au chargement", () => {
-  it("à la fin de leurs fichiers, version 1, de MEGGA, pour le titulaire seul, recopiés sous leurs spécialistes", () => {
-    expect((PARTAGES_PAR_FAMILLE.comptabilite as Json[]).slice(-3).map((x) => x.nom)).toEqual(COMPTA);
-    expect((PARTAGES_PAR_FAMILLE.facturation_paiement as Json[]).slice(-2).map((x) => x.nom)).toEqual(FACTURATION);
+  it("à la fin de leurs fichiers, version 1, de MEGGA, pour le titulaire seul, offerts à leurs rattachés d'avant", () => {
+    expect(deFamille("comptabilite").slice(-3).map((x) => x.nom)).toEqual(COMPTA);
+    expect(deFamille("facturation_paiement").slice(-2).map((x) => x.nom)).toEqual(FACTURATION);
     // temps-a-facturer vient avec le lot A9, dans la famille suivi_temps (test/workflows-a9.test.ts).
-    expect(Object.entries(PARTAGES_PAR_FAMILLE).filter(([, l]) => (l as Json[]).some((x) => x.nom === "temps-a-facturer")).map(([f]) => f)).toEqual(["suivi_temps"]);
+    expect(Object.keys(PARTAGES_PAR_FAMILLE).filter((f) => deFamille(f).some((x) => x.nom === "temps-a-facturer"))).toEqual(["suivi_temps"]);
     for (const nom of W17) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(RATTACHES[nom]));
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
       expect(x.workflow.inputSchema.required, nom).toEqual(["sujet"]);
       expect(Object.keys(x.workflow.inputSchema.properties), nom).toEqual(AVEC_ORGANISATION.includes(nom) ? ["sujet", "organisation", "application"] : ["sujet", "application"]);
       if (AVEC_ORGANISATION.includes(nom))
         expect(x.workflow.inputSchema.properties.organisation).toEqual({ type: "string", description: "Only when the user gave the organization id of the application: as the user wrote it." });
-      for (const [i, s] of RATTACHES[nom].entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
-        expect(copieDuClone(g), g.id).toBe(i === 0);
-        expect(g.graph).toEqual(WORKFLOWS.get(premier(nom))!.graph);
+      for (const s of RATTACHES[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
+        expect(g.graph).toEqual(WORKFLOWS.get(nom)!.graph);
       }
     }
   });
@@ -172,7 +171,7 @@ describe("W17 : les cinq graphes, relus au chargement", () => {
 
   it("les étapes : une seule lecture, d'abord ; une rédaction ; un e-mail au titulaire ; aucune écriture, aucun paiement", () => {
     for (const nom of W17) {
-      const g = WORKFLOWS.get(premier(nom))!;
+      const g = WORKFLOWS.get(nom)!;
       const outils = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
       expect(outils, nom).toEqual([`geste_${GESTE[nom]}`, "clone_envoyer_mail"]);
       expect(toutesLesEtapes(g).flatMap((e) => (e.type === "agent" ? [e.agentId] : [])), nom).toEqual(["redaction"]);
@@ -246,15 +245,15 @@ describe("W17 : les rattachements", () => {
       for (const s of specs) {
         expect(specialiste(definition(), s), s).toBeTruthy();
         const siennes = applicationsDe(definition(), s);
-        for (const e of toutesLesEtapes(WORKFLOWS.get(`${s}.${nom}`)!)) {
+        for (const e of toutesLesEtapes(workflowDe(`${s}.${nom}`)!)) {
           const x = e.type === "tool" ? gesteDe(e.toolId) : null;
           if (x) expect(Object.keys(x.geste.applications).some((a) => siennes.includes(a)), `${s}.${nom} : ${x.nom}`).toBe(true);
         }
       }
   });
 
-  it("la copie du clone ne porte aucun garde-fou", () => {
-    for (const nom of W17) expect(gardeFousDe(definition(), RATTACHES[nom][0]), nom).toEqual([]);
+  it("lancés par le clone, aucun garde-fou", () => {
+    for (const nom of W17) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });
 
@@ -379,7 +378,7 @@ describe("les coupes nouvelles", () => {
 });
 
 describe("echeancier-fournisseurs", () => {
-  const ID = premier(ECHEANCIER);
+  const ID = ECHEANCIER;
 
   it("QuickBooks : la requête constante, la réponse coupée à la rédaction ; au « oui », l'échéancier part au titulaire", async () => {
     await normal("w17-ech-qb@exemple.fr", "quickbooks", ECHEANCIER, ENTREE, {
@@ -493,7 +492,7 @@ describe("echeancier-fournisseurs", () => {
 });
 
 describe("point-creances", () => {
-  const ID = premier(CREANCES);
+  const ID = CREANCES;
 
   it("QuickBooks : le rapport âgé des impayés ; au « oui », le point part au titulaire", async () => {
     await normal("w17-cre-qb@exemple.fr", "quickbooks", CREANCES, ENTREE, { outil: "QUICKBOOKS_GET_AGED_RECEIVABLES_REPORT", args: { arpaid: "Unpaid" } }, ["AgedReceivables", "900.00", "over 90"], []);
@@ -554,7 +553,7 @@ describe("point-creances", () => {
 });
 
 describe("cloture-mois", () => {
-  const ID = premier(CLOTURE);
+  const ID = CLOTURE;
 
   it("QuickBooks : le bilan du mois dernier ; au « oui », la note part au titulaire", async () => {
     await normal("w17-clo-qb@exemple.fr", "quickbooks", CLOTURE, ENTREE, {
@@ -617,7 +616,7 @@ describe("cloture-mois", () => {
 });
 
 describe("paiements-echoues", () => {
-  const ID = premier(ECHOUES);
+  const ID = ECHOUES;
 
   it("Stripe : les échecs de paiement des factures, coupés sans adresse, lien ni identifiant ; un seul e-mail, au titulaire", async () => {
     await normal("w17-ech-stripe@exemple.fr", "stripe", ECHOUES, ENTREE, {
@@ -685,7 +684,7 @@ describe("paiements-echoues", () => {
 });
 
 describe("point-abonnements", () => {
-  const ID = premier(ABONNEMENTS);
+  const ID = ABONNEMENTS;
 
   it("Stripe : les abonnements non annulés, coupés sans identifiant ; au « oui », le point part au titulaire", async () => {
     await normal("w17-abo-stripe@exemple.fr", "stripe", ABONNEMENTS, ENTREE, { outil: "STRIPE_LIST_SUBSCRIPTIONS", args: { limit: 20 } }, ["4900", "month", "charge_automatically", "frequency_id"], [

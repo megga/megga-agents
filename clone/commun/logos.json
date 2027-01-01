@@ -161,6 +161,7 @@
     "zoom": "zoom.svg"
   },
   "absents": [
+    "agence",
     "google_maps",
     "workable"
   ]

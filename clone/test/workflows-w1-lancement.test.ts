@@ -6,7 +6,7 @@
 import { env, runDurableObjectAlarm, SELF } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { POIDS } from "../commun/offres";
-import { copieDuClone, EXTRAIT_TEXTE_MAX, type SchemaExtraction, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { convient, EXTRAIT_TEXTE_MAX, type SchemaExtraction, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { GESTES, lireGeste } from "../commun/gestes";
 import { instanceDe } from "../src/porte/instances";
 import * as agents from "../src/titulaire/agents";
@@ -19,8 +19,8 @@ import { verifierOrdre } from "./invariants";
 
 type Json = Record<string, any>;
 
-const ID = "finance-bookkeeper-controller.relance-facture";
-const ESSAI = "finance-bookkeeper-controller.essai";
+const ID = "relance-facture";
+const ESSAI = "essai";
 const COMPTABLE = "finance-bookkeeper-controller";
 const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
 const MOT = "je regarde la facture ce soir";
@@ -72,17 +72,17 @@ async function preparer(courriel: string) {
   return t;
 }
 
-/** Un graphe d'essai sous le spécialiste du comptable, l'entrée du workflow livré. */
-function graphe(etapes: Json[], id = ESSAI): Json {
+/** Un graphe d'essai du métier du comptable, l'entrée du workflow livré ; `sauf`, à qui il ne va pas. */
+function graphe(etapes: Json[], sauf: string[] = []): Json {
   const g = structuredClone(WORKFLOWS.get(ID)!) as unknown as Json;
-  g.id = id;
-  g.metadata = { ...g.metadata, specialiste: id.split(".")[0] };
+  g.id = ESSAI;
+  g.metadata = { ...g.metadata, sauf };
   g.graph = etapes;
   return g;
 }
 /** Le graphe ajouté aux workflows livrés le temps de l'essai (vérifié, ou tel quel). */
-async function injecte<T>(etapes: Json[], f: () => Promise<T>, o: { id?: string; verifie?: boolean } = {}): Promise<T> {
-  const g = graphe(etapes, o.id);
+async function injecte<T>(etapes: Json[], f: () => Promise<T>, o: { sauf?: string[]; verifie?: boolean } = {}): Promise<T> {
+  const g = graphe(etapes, o.sauf);
   WORKFLOWS.set(g.id, (o.verifie === false ? g : verifier(g)) as never);
   try {
     return await f();
@@ -230,13 +230,14 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
     for (const c of duClone) expect(((c.tools ?? []) as Json[]).map((o) => o.name)).not.toContain("lancer_workflow");
   });
 
-  it("un agent du catalogue n'a que les workflows de son spécialiste qui tiennent dans sa liste d'outils ; le clone les a tous ; sans workflow, rien n'est offert", async () => {
+  it("un agent du catalogue n'a que les workflows de ses métiers qui tiennent dans sa liste d'outils ; le clone les a tous ; sans workflow, rien n'est offert", async () => {
     const { jeton, titulaire } = await inscrire("w1l-enum@exemple.fr");
     // Margaux ne fait que chercher ; Paul a les outils du workflow livré (chercher, envoyer, créer un rappel).
     expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: COMPTABLE }, outils: ["chercher_mails"] })).statut).toBe(201);
     expect((await appel("/agents", jeton, { prenom: "Léa", specialite: { libre: "Jardin" } })).statut).toBe(201);
     expect((await appel("/agents", jeton, { prenom: "Paul", specialite: { catalogue: COMPTABLE }, outils: ["chercher_mails", "envoyer_mail", "creer_evenement"] })).statut).toBe(201);
-    const AUTRE = "finance-financial-analyst.essai";
+    // Un workflow de la finance, mais pas pour le comptable.
+    const AUTRE = ESSAI;
     const enums = await injecte(FINI, () =>
       dans(titulaire, async (m) => {
         const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : null);
@@ -244,38 +245,33 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
         const lea = await agents.tacheDe(vrai(m), 3, "Bonjour.");
         const paul = await agents.tacheDe(vrai(m), 4, "Bonjour.");
         const tache = { origine: "titulaire" as const, gamme: "standard" as const, cout: 0, systeme: "", outils: [], nouveaux: [], id: "t" };
-        // Un appel qui vise le workflow d'un autre spécialiste : refusé, comme un inconnu.
+        // Un appel qui vise un workflow qui ne lui est pas offert : refusé, comme un inconnu.
         const hors = await paul.workflow!.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: AUTRE, entree: ENTREE } }, tache, { aLu: false, aLuTiers: false });
         // Le workflow livré, par la porte de l'exécuteur, pour un agent dont la liste ne le permet pas : refusé de même.
         const sansDroits = await workflows.lanceur(vrai(m), COMPTABLE, { outils: ["chercher_mails"], applications: [], lecture: true });
-        const horsListe = await workflows.lancer(vrai(m), ID, ENTREE, { parLeTitulaire: true, droits: { outils: ["chercher_mails"], applications: [], lecture: true } });
+        const horsListe = await workflows.lancer(vrai(m), ID, ENTREE, { parLeTitulaire: true, specialiste: COMPTABLE, droits: { outils: ["chercher_mails"], applications: [], lecture: true } });
         return {
           clone: enumDe(workflows.lanceur(vrai(m))), margaux: enumDe(margaux.workflow), lea: enumDe(lea.workflow), paul: enumDe(paul.workflow),
           analyste: enumDe(workflows.lanceur(vrai(m), "finance-financial-analyst")), autre: enumDe(workflows.lanceur(vrai(m), "engineering-frontend-developer")), hors, sansDroits, horsListe,
         };
       }),
-      { id: AUTRE },
+      { sauf: [COMPTABLE] },
     );
-    // Le clone a aussi les workflows partagés (W2), chacun une fois : workflows-w2.test.ts ; les deux points de W5 du comptable,
-    // sa relance d'un impayé et sa réponse à un litige (W6). S3 : tous les workflows de la finance qu'il voit (copieDuClone),
-    // et le graphe d'essai.
-    const vusParLeClone = [...WORKFLOWS.values()].filter((g) => g.id.startsWith("finance-") && copieDuClone(g)).map((g) => g.id);
-    expect(enums.clone?.filter((x) => x.startsWith("finance-")).sort()).toEqual([AUTRE, ...vusParLeClone].sort());
-    for (const n of ["point-mensuel", "point-paiements", "relancer-impaye", "repondre-litige"]) expect(enums.clone, n).toContain(`${COMPTABLE}.${n}`);
-    expect(enums.clone).toContain(ID);
+    // Le clone les a tous, chacun une fois, et le graphe d'essai.
+    expect(enums.clone).toEqual([...WORKFLOWS.keys(), AUTRE]);
     expect(enums.margaux).toBeNull();
     // Paul envoie des mails : sa réponse à un litige tient aussi (W6 : des mails, puis une action proposée). Les deux points de
-    // W5 et la relance d'un impayé lisent une application en premier : le titulaire seul les lance (metadata.parLeTitulaire),
-    // seul le clone les offre.
-    // La saisie d'une facture fournisseur, rattachée au comptable le 13.12.2026, tient aussi : des mails, puis une action
-    // proposée. Le clone ne la voit que sous son premier spécialiste (copieDuClone), pas sous le comptable.
-    // S3 : ces trois, dans cet ordre ; un workflow de plus du comptable peut s'y ajouter, jamais un que le titulaire seul lance.
-    expect(() => verifierOrdre(enums.paul!, [ID, "finance-bookkeeper-controller.saisir-facture-fournisseur", "finance-bookkeeper-controller.repondre-litige"])).not.toThrow();
-    for (const id of enums.paul!) expect([WORKFLOWS.get(id)?.metadata.specialiste, WORKFLOWS.get(id)?.metadata.parLeTitulaire], id).toEqual([COMPTABLE, undefined]);
-    for (const n of ["point-mensuel", "point-paiements", "relancer-impaye"]) expect(enums.paul, n).not.toContain(`${COMPTABLE}.${n}`);
+    // W5 et la relance d'un impayé lisent une application en premier (metadata.parLeTitulaire) : Paul écrit, ils lui sont offerts
+    // (lot A3.1) ; Margaux ne fait que lire, elle n'en a aucun.
+    // La saisie d'une facture fournisseur tient aussi : des mails, puis une action proposée.
+    // S3 : ces trois, dans cet ordre ; un workflow de plus du comptable peut s'y ajouter.
+    expect(() => verifierOrdre(enums.paul!, [ID, "saisir-facture-fournisseur", "repondre-litige"])).not.toThrow();
+    for (const id of enums.paul!) expect(convient(WORKFLOWS.get(id)!, COMPTABLE), id).toBe(true);
+    for (const n of ["point-mensuel", "point-paiements", "relancer-impaye"]) expect(enums.paul, n).toContain(n);
     expect(enums.lea).toBeNull();
-    // Le point mensuel de l'analyste lit une application en premier : réservé au titulaire (W6).
-    expect(enums.analyste).toEqual([AUTRE]);
+    // Le point mensuel de l'analyste lit une application en premier : sans droits connus, il ne lui est pas offert (W6).
+    expect(enums.analyste).toContain(AUTRE);
+    expect(enums.analyste).not.toContain("point-mensuel");
     expect(enums.autre).toBeNull();
     expect(enums.sansDroits).toBeUndefined();
     expect(enums.horsListe).toEqual({ refus: "inconnu" });
@@ -299,11 +295,12 @@ describe("lancer_workflow : qui l'a lancé se lit de la tâche, jamais d'un argu
           };
         }),
       );
-      // Le point des paiements de W5 (une lecture Stripe, un mail au titulaire) tiendrait dans ses droits, mais il lit une
-      // application en premier : le titulaire seul le lance (metadata.parLeTitulaire, W6).
-      expect(enums.ecrit).toEqual([ESSAI]);
+      // Ceux qui lisent une application en premier (metadata.parLeTitulaire, W6), comme le point des paiements de W5, tiennent
+      // dans ses droits et lui sont offerts depuis le lot A3.1 ; aucun autre que lui et le graphe d'essai.
+      expect(enums.ecrit!.filter((id) => !WORKFLOWS.get(id)?.metadata.parLeTitulaire)).toEqual([ESSAI]);
+      expect(enums.ecrit).toContain("point-paiements");
       expect(enums.lit).toBeNull();
-      expect(enums.ailleurs).toBeNull();
+      expect(enums.ailleurs).not.toContain(ESSAI);
     } finally {
       GESTES.delete(PAYER);
     }
@@ -338,7 +335,7 @@ describe("lancer_workflow : les bornes", () => {
   it("les contrôles de lancer restent : inconnu, entrée hors schéma, clone en pause, borne des workflows qui tournent", async () => {
     const { jeton, titulaire } = await preparer("w1l-controles@exemple.fr");
     await injecte(FINI, async () => {
-      await appel("/messages", jeton, { texte: suite([["lancer_workflow", { workflow: "finance-bookkeeper-controller.inconnu", entree: ENTREE }], lancement({ ...ENTREE, autre: "x" })]) });
+      await appel("/messages", jeton, { texte: suite([["lancer_workflow", { workflow: "inconnu", entree: ENTREE }], lancement({ ...ENTREE, autre: "x" })]) });
     });
     expect((await resultatsDe("lancer_workflow")).map((x) => x.reason)).toEqual(["unknown workflow", "the input does not match the workflow's fields"]);
     expect(await lances(titulaire)).toEqual([]);
@@ -398,6 +395,8 @@ describe("l'agent d'extraction", () => {
     expect(lire({ nom: "Julie", courriel: "Julie <julie@exemple.fr>" })).toBeNull();
     expect(lire({ nom: "Julie", courriel: "julie@exemple.fr, autre@exemple.fr" })).toBeNull();
     expect(lire({ __proto__: { nom: "x" } })).toBeNull();
+    // Le schéma recopié autour des valeurs n'est pas réparé : la consigne l'évite (formeAttendue).
+    expect(lire({ properties: { nom: "Julie" }, required: ["nom"] })).toBeNull();
   });
 
   it("menée par le workflow : sur les modèles maison, une tâche fille au poids d'un brouillon, son objet gardé dans l'état", async () => {
@@ -410,6 +409,10 @@ describe("l'agent d'extraction", () => {
     expect(r.etat).toBe("finie");
     const maison = (await journal()).filter((x) => x.chemin.endsWith("/chat/completions") && x.corps.includes("You extract fields"));
     expect(maison.length).toBe(1);
+    // La forme attendue est écrite après le schéma : sans elle, un modèle rend souvent ses valeurs dans « properties », refusé.
+    const consigne = (JSON.parse(maison[0].corps) as { messages: { role: string; content: string }[] }).messages.find((x) => x.role === "system")!.content;
+    const forme = '{"nom": ..., "courriel": ..., "montant": ..., "payee": ..., "echeance": ...}';
+    expect(consigne).toContain(`the answer starts with the fields themselves, ${forme}, never with "properties" or "required".`);
     expect((await journal()).filter((x) => x.chemin === "/v1/messages" && x.corps.includes("You extract fields"))).toEqual([]);
     expect(await lignes(titulaire, "SELECT origine, credits FROM taches WHERE parent = ?", r.id)).toEqual([{ origine: "mission", credits: POIDS.style }]);
     expect((await utilises(titulaire)) - avant).toBe(POIDS.style);
@@ -952,9 +955,14 @@ describe("les droits de l'agent, relus avant chaque outil du workflow", () => {
 
   it("l'outil retiré de la liste de l'agent pendant la pause : au « oui », le workflow échoue, rien ne part", async () => {
     await injecte(ETAPES, async () => {
-      // Sans retrait : l'envoi part seul, le workflow finit.
+      // Sans retrait : l'envoi attend à son tour, un agent n'envoyant jamais seul (lot A3.1) ; au « oui », il part, le workflow finit.
       const temoin = await lanceParPaul("w1l-droits-temoin@exemple.fr");
       await oui(temoin.jeton, temoin.titulaire, temoin.id, temoin.rappel);
+      expect(await dans(temoin.titulaire, async (m) => workflows.reprendre(vrai(m), temoin.id))).toBe("en_pause");
+      expect(await envoyes(temoin.titulaire)).toBe(0);
+      const envoi = (await propositions(temoin.titulaire, temoin.id)).at(-1)!;
+      expect(envoi).toMatchObject({ outil: "envoyer_mail", etat: "en_attente" });
+      await oui(temoin.jeton, temoin.titulaire, temoin.id, envoi.id as number);
       expect(await dans(temoin.titulaire, async (m) => workflows.reprendre(vrai(m), temoin.id))).toBe("finie");
       expect(await envoyes(temoin.titulaire)).toBe(1);
 

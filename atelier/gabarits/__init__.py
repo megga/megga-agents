@@ -8,8 +8,8 @@ Meta) ne viennent jamais d'un gabarit.
 Le catalogue (lot 11, `catalogue/<catégorie>/<id>.md`) : les 283 agents d'agency-agents (licence MIT,
 `LICENCE-agency-agents.txt`), écrits par `scripts/catalogue_agency_agents.py`. Un fichier par agent : un en-tête YAML
 entre deux lignes `---`, puis le rôle. Ses consignes sont le socle `catalogue/_catalogue.md`, les garde-fous de
-l'en-tête (`_securite.md`, `_sante.md`, `_juridique.md`) puis le rôle. Tout est vérifié à l'import : un fichier mal
-formé arrête l'import, donc la CI et le démarrage de l'atelier.
+l'en-tête (`_securite.md`, `_sante.md`, `_juridique.md`, `_immobilier.md`) puis le rôle. Tout est vérifié à l'import : un
+fichier mal formé arrête l'import, donc la CI et le démarrage de l'atelier.
 
 On dit « gabarit » dans le code pour ne pas confondre avec les modèles de langue
 (`modeles`) ni avec les modèles de message de Meta (`modeles_meta`).
@@ -75,8 +75,8 @@ INTERDITS = re.compile(r"[\u2014\u2013\u00b7]")  # tiret long, tiret moyen, poin
 CATEGORIES = ("academic", "design", "engineering", "finance", "game-development", "gis", "healthcare", "marketing",
               "paid-media", "product", "project-management", "research", "sales", "security", "spatial-computing",
               "specialized", "support", "testing")
-GARDE_FOUS = ("securite", "sante", "juridique")
-CHAMPS = ("titre", "description", "metier", "categorie", "ton", "garde_fous", "source")
+GARDE_FOUS = ("securite", "sante", "juridique", "immobilier")
+CHAMPS = ("titre", "description", "metiers", "categorie", "ton", "garde_fous", "source")
 FACULTATIFS = ("adapte",)  # ce qui a été changé dans le texte de la source (règle de sécurité, réécriture)
 CHAMPS_SOURCE = ("depot", "chemins", "commit", "licence")
 
@@ -129,7 +129,6 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
     socle = _texte("_catalogue.md", "socle", (dossier / "_catalogue.md").read_text(encoding="utf-8").strip())
     blocs = {g: _texte(f"_{g}.md", "garde-fou", (dossier / f"_{g}.md").read_text(encoding="utf-8").strip())
              for g in GARDE_FOUS}
-    metiers = ("general", "immobilier")
     modeles: dict[str, dict] = {}
     for chemin in sorted(dossier.glob("*/*.md"), key=lambda c: (CATEGORIES.index(c.parent.name)
                                                                 if c.parent.name in CATEGORIES else -1, c.stem)):
@@ -142,8 +141,10 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
         categorie = entete["categorie"]
         if categorie not in CATEGORIES or categorie != chemin.parent.name:
             raise ValueError(f"{f} : categorie : {categorie!r}, celle de son dossier et l'une de : {', '.join(CATEGORIES)}")
-        if entete["metier"] not in metiers:
-            raise ValueError(f"{f} : metier : {entete['metier']!r} n'est pas un métier ({', '.join(metiers)})")
+        # Pris dans _metiers.yaml : noyau/specialistes.py (lire) refuse un métier inconnu.
+        metiers = entete["metiers"]
+        if not isinstance(metiers, list) or not all(isinstance(m, str) for m in metiers) or len(set(metiers)) != len(metiers):
+            raise ValueError(f"{f} : metiers : une liste sans doublon")
         garde = entete["garde_fous"]
         if not isinstance(garde, list) or len(set(garde)) != len(garde) or any(g not in GARDE_FOUS for g in garde):
             raise ValueError(f"{f} : garde_fous : une liste prise dans {', '.join(GARDE_FOUS)}")
@@ -161,9 +162,10 @@ def charger_catalogue(dossier: Path | None = None, pris: Any = ()) -> dict[str, 
             "description": _texte(f, "description", entete["description"]),
             "source": source,
             "categorie": categorie,
+            "metiers": list(metiers),
             "garde_fous": list(garde),
             "reglages": {
-                "metier": entete["metier"],
+                "metier": "general",  # celui de Config, sans rapport avec `metiers`
                 "outils": [],
                 "ton": _texte(f, "ton", entete["ton"], TON_MAX),
                 "consignes": consignes,
@@ -183,6 +185,11 @@ CONSIGNES_CONNUES: frozenset[str] = frozenset(g["reglages"]["consignes"] for g i
 ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
     "60ebfe7c09d3390360b3132687cf846afdcf9cf09414622591fe913f60f0f0a0",  # project-manager-senior, avant le 29.12.2026
     "cb86958883dcc4a782b19cb1bc780dd214e99564ea786329496f51cac0db2ba5",  # project-manager-senior, première réécriture (PR 788)
+    "2ffc9edd217d098e4b1544d94970ce1e952a5cf9c23b0a15b2f0ba005315324c",  # real-estate-buyer-seller, avant sa réécriture pour tous les pays
+    "877e34aef77e758338ffb77dc882a45d2054995ffabc0b1bbbd4c7202a531ee9",  # marketing-livestream-commerce-coach, avant le 31.12.2026
+    "33befb88edb5eb8f049b4f3e74618100e49b212015337e8ca26b65718373e075",  # sales-pipeline-analyst, avant le 31.12.2026
+    "faff9c3c075b899eaca8d9cf78d5086ec4d91c0dbd24c15a3da363a594a5863a",  # recruitment-specialist, avant le 31.12.2026
+    "35a6496eff6c6ff3b900f75ce708449890c7b55be9246492c743a219afd2f5dd",  # real-estate-buyer-seller, avant les règles vérifiées par pays
 })
 
 

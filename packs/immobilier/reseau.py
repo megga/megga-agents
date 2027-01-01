@@ -29,6 +29,7 @@ from agno.run import RunContext
 
 from noyau import panneau
 from noyau.rappels import MOIS
+from noyau.stockage import message as _message
 from noyau.whatsapp import chiffres, depart_incertain
 
 from . import fiche as fiches
@@ -1089,7 +1090,7 @@ class Reseau:
             try:
                 rapproches += bool(await self.rapprocher(numero, reference))
             except Exception as e:  # un gestionnaire en échec n'empêche pas les autres
-                logging.getLogger("megga").error("rapprochement en échec : %s", str(e)[:200])
+                logging.getLogger("megga").error("rapprochement en échec : %s", _message(e))
         return {"rapproches": rapproches, "demandes": await self.correspondances(reference)}
 
     async def correspondances(self, reference: str) -> int:

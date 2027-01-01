@@ -168,7 +168,7 @@ export async function echeanceRevocations(m: Magasin, essai: number): Promise<vo
   await m.planifier("revocations", Date.now() + prochain, { essai: essai + 1 });
 }
 
-const b64url = (o: Uint8Array) => btoa(String.fromCharCode(...o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export const b64url = (o: Uint8Array) => btoa(String.fromCharCode(...o)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 export const auHasard = (n: number) => b64url(crypto.getRandomValues(new Uint8Array(n)));
 /** Le défi PKCE (S256) d'un vérificateur. */
 export const defiDe = async (verificateur: string) => b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verificateur))));

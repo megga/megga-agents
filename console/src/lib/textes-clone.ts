@@ -256,6 +256,13 @@ export const TC = {
     sonNom: "Son nom",
     image: "Image",
     couleur: "Couleur",
+    // Sa voix (la toile, Main : .f-voix). Les noms et les caractères des voix viennent de la porte.
+    voix: "Voix",
+    vitesse: "Vitesse",
+    normale: "Normale",
+    langue: "Langue",
+    /** Une langue que la porte propose sans nom ici ne se montre pas. */
+    langues: { auto: "Automatique", fr: "Français", en: "Anglais", de: "Allemand", it: "Italien", es: "Espagnol" } as Record<string, string>,
     supprimerConfirmer: (prenom: string) => `Supprimer ${prenom} et tout ce qu’il garde\u00A0?`,
     // Les refus de la porte (pas dans la toile : à valider par Julien)
     prenomRefuse: "Prénom refusé.",
@@ -1054,9 +1061,9 @@ export const TC = {
     jauge: (u: string, total: string) => `${u} crédit${u === "1" || u === "0" ? "" : "s"} sur ${total}`,
     autres: "Autres",
   },
-  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, sur le dégradé, et
-  // le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription par Google, Microsoft ou Apple (K), et
-  // celle du repli par e-mail (R).
+  // La coquille de l'onboarding K (pré-production validée par Julien le 20.12.2026) : la liste des étapes, pour les lecteurs
+  // d'écran seulement (Julien, 29.12.2026), et le nom de l'étape dans le titre de l'onglet. Deux listes : celle de l'inscription
+  // par Google, Microsoft ou Apple (K), et celle du repli par e-mail (R).
   onboarding: {
     etapes: "Étapes",
     fait: "fait",
@@ -1071,6 +1078,18 @@ export const TC = {
   // L'onboarding (lot 6 de l'audit ; toile « Logiciel du clone », page Onboarding, v270, validée par Julien) : une question par
   // écran, avant le logiciel.
   premiersPas: {
+    // Le premier écran, avant les questions : ce qu'est un clone, et ce qui le distingue d'un agent (docs/clones-et-agents.md).
+    // Trois phrases dites par Nilo : l'espace simple est la seule place où une ligne se coupe.
+    presentation: {
+      onglet: "Présentation",
+      titre: "Votre clone",
+      phrases: [
+        "Il\u00A0apprend\u00A0de\u00A0vous.",
+        "Il\u00A0ne\u00A0paie\u00A0rien sans\u00A0votre\u00A0accord.",
+        "Il\u00A0confie\u00A0des\u00A0tâches aux\u00A0agents.",
+      ],
+      commencer: "Commencer",
+    },
     choisirClone: "Choisissez votre clone",
     importerAvatar: "Importer un avatar",
     avatarTitre: "Votre avatar",

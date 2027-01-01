@@ -13,8 +13,8 @@ import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 const vrai = (m: unknown) => m as VraiMagasin;
-const MODELE = "finance-bookkeeper-controller.relance-facture";
-const essaiDe = (specialiste: string) => `${specialiste}.langue-essai`;
+const MODELE = "relance-facture";
+const ESSAI = "langue-essai";
 const JURISTE = "legal-client-intake";
 const ENTREE = { facture: "F-2026-12", client: "Julie", courriel: "julie@exemple.fr", sujet: "Facture F-2026-12", titre_rappel: "Relancer Julie", rappel_debut: "2026-12-14T09:00:00Z", rappel_fin: "2026-12-14T09:15:00Z" };
 const REDIGER = [
@@ -28,10 +28,10 @@ const PAUSE_PUIS_REDIGER = [
 ];
 const NOMS = { fr: "French", en: "English", de: "German", it: "Italian" } as const;
 
-async function injecte<T>(specialiste: string, etapes: Json[], f: () => Promise<T>): Promise<T> {
+async function injecte<T>(etapes: Json[], f: () => Promise<T>, metiers = ["comptabilite_finance"]): Promise<T> {
   const g = structuredClone(WORKFLOWS.get(MODELE)!) as unknown as Json;
-  g.id = essaiDe(specialiste);
-  g.metadata = { ...g.metadata, specialiste };
+  g.id = ESSAI;
+  g.metadata = { ...g.metadata, metiers };
   g.graph = etapes;
   WORKFLOWS.set(g.id, verifier(g) as never);
   try {
@@ -45,9 +45,10 @@ const parler = (titulaire: string, langue: string, niveau?: "strict") =>
     const c = vrai(m).config();
     vrai(m).poserConfig({ ...c, langue, clone: { ...c.clone, ...(niveau ? { niveau } : {}) } });
   });
-const lancer = (titulaire: string, specialiste = "finance-bookkeeper-controller") =>
+/** Lancé par le clone, ou par un agent de ce spécialiste. */
+const lancer = (titulaire: string, specialiste?: string) =>
   dans(titulaire, async (m) =>
-    JSON.parse((await workflows.lanceur(vrai(m))!.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: essaiDe(specialiste), entree: ENTREE } }, { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID() }, { aLu: false, aLuTiers: false })).contenu) as Json,
+    JSON.parse((await workflows.lanceur(vrai(m), specialiste, specialiste ? { outils: [], applications: [], lecture: false } : undefined)!.executer({ type: "outil", id: "x", nom: "lancer_workflow", entree: { workflow: ESSAI, entree: ENTREE } }, { origine: "titulaire", gamme: "standard", cout: 0, systeme: "", outils: [], nouveaux: [], id: crypto.randomUUID() }, { aLu: false, aLuTiers: false })).contenu) as Json,
   );
 /** Les consignes des rédactions parties, sans le gabarit du spécialiste (il cite des langues). */
 async function consignes(): Promise<string[]> {
@@ -71,7 +72,7 @@ const dicter = (reponse: string, arret = false) => [
 /** Le corps du mail proposé au titulaire, après cette réponse du modèle ; aucun, la suite du lancement. */
 async function propose(courriel: string, reponse: string, arret = false): Promise<Json> {
   const { titulaire } = await inscrire(courriel);
-  const r = await injecte("finance-bookkeeper-controller", dicter(reponse, arret), () => lancer(titulaire));
+  const r = await injecte(dicter(reponse, arret), () => lancer(titulaire));
   const mails = await dans(titulaire, async (m) => Promise.all(m.sql("SELECT entree_c FROM a_valider ORDER BY id").map(async (x) => (JSON.parse(await m.d(x.entree_c, "a_valider:entree")) as Json).corps)));
   return { mails, outcome: r.outcome, reason: r.reason };
 }
@@ -83,7 +84,7 @@ describe("la rédaction d'un workflow connaît la langue du titulaire", () => {
     it(`${code} : ${nom}`, async () => {
       const { titulaire } = await inscrire(`langue-${code}@exemple.fr`);
       await parler(titulaire, code);
-      expect(await injecte("finance-bookkeeper-controller", REDIGER, () => lancer(titulaire))).toMatchObject({ status: "started", outcome: "finished" });
+      expect(await injecte(REDIGER, () => lancer(titulaire))).toMatchObject({ status: "started", outcome: "finished" });
       const [c, ...reste] = await consignes();
       expect(reste).toEqual([]);
       expect(langueDite(c)).toBe(nom);
@@ -95,13 +96,16 @@ describe("la rédaction d'un workflow connaît la langue du titulaire", () => {
   it("sous les garde-fous d'un spécialiste : la langue est dans le cadre, hors du gabarit", async () => {
     const { titulaire } = await inscrire("langue-juriste@exemple.fr");
     await parler(titulaire, "de");
-    await injecte(JURISTE, REDIGER, () => lancer(titulaire, JURISTE));
-    expect((await consignes()).map(langueDite)).toEqual(["German"]);
+    await injecte(REDIGER, () => lancer(titulaire, JURISTE), ["juridique_fiduciaire"]);
+    const [c, ...reste] = await consignes();
+    expect(reste).toEqual([]);
+    expect(c).toContain("When one of those rules keeps you from");
+    expect(langueDite(c)).toBe("German");
   });
 
   it("une langue changée pendant une pause : la rédaction prend celle du réglage à la reprise", async () => {
     const { jeton, titulaire } = await inscrire("langue-pause@exemple.fr");
-    await injecte("finance-bookkeeper-controller", PAUSE_PUIS_REDIGER, async () => {
+    await injecte(PAUSE_PUIS_REDIGER, async () => {
       await lancer(titulaire);
       expect(await consignes()).toEqual([]);
       await parler(titulaire, "en");
@@ -119,13 +123,9 @@ describe("un article, une page du site, un document : la langue de la demande pa
   const DOCUMENT =
     "This request sets the language: write the whole document, headings included, in the language <request> is written in, whatever the user's language: an English <request> gives an English document. When <request> asks for another language, write in that one.";
   for (const [nom, phrase] of [["rediger-article", PHRASE], ["creer-page", PHRASE], ["completer-page", PHRASE], ["rediger-document", DOCUMENT]])
-    it(`${nom} : chaque copie le dit, avant les données`, () => {
-      const copies = [...WORKFLOWS.values()].filter((g) => g.id.endsWith(`.${nom}`)) as unknown as Json[];
-      expect(copies.length).toBeGreaterThan(0);
-      for (const g of copies) {
-        const demande: string = JSON.parse(g.graph.find((e: Json) => e.id === "consigne").mapConfig).prompt.template;
-        expect(demande.split("<request>${initData.")[0], g.id).toContain(phrase);
-      }
+    it(`${nom} : il le dit, avant les données`, () => {
+      const demande: string = JSON.parse((WORKFLOWS.get(nom)!.graph as Json[]).find((e) => e.id === "consigne")!.mapConfig).prompt.template;
+      expect(demande.split("<request>${initData.")[0]).toContain(phrase);
     });
 });
 

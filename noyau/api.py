@@ -8,8 +8,10 @@ sans WhatsApp ni Meta.
   une fois, seule son empreinte est gardée, dans la base du client (stockage.ClesApi) ; révocable.
 - La personne : un identifiant opaque choisi par le logiciel, jamais un numéro de téléphone. L'agent s'en
   souvient sous « api:<logiciel>:<identifiant> » : deux logiciels du même client ne mêlent pas leurs gens.
-- Le même tour que WhatsApp (mémoire, outils, garde-fous), sans regroupement d'attente ; pas de rappels.
-- Un débit par clé (par minute), en plus de celui de chaque personne.
+- Le même tour que WhatsApp (mémoire, outils, garde-fous), sans regroupement d'attente ; pas de rappels, ni les connecteurs du
+  client, sauf si MEGGA les ouvre (api.connecteurs, Config.par_api).
+- Un débit par clé (par minute), en plus de celui de chaque personne ; un plafond du jour par clé, s'il est réglé, un pour
+  l'API, et son budget de jetons (noyau/garde.py, Plafond).
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ TEXTE_MAX = 4000
 CORPS_MAX = 16 * 1024
 PAR_MINUTE = 30  # par défaut, pour une clé ; au plus ce débit pour une clé créée par le client lui-même
 PAR_MINUTE_MAX = 600  # le plus haut, réglé par MEGGA
+PAR_JOUR_MAX = 10000  # le plus haut plafond du jour d'une clé
 CLES_CLIENT_MAX = 5  # les clés en service qu'un client crée lui-même dans l'atelier
 DELAI_TOUR = 110.0  # secondes : au-delà, le tour est abandonné et le logiciel reçoit l'excuse (503)
 
@@ -59,6 +62,15 @@ def par_minute(valeur, defaut: int = PAR_MINUTE) -> int:
         return defaut
     if isinstance(valeur, bool) or not isinstance(valeur, int) or not 1 <= valeur <= PAR_MINUTE_MAX:
         raise ValueError(f"par_minute : un nombre de 1 à {PAR_MINUTE_MAX}")
+    return valeur
+
+
+def par_jour(valeur) -> int | None:
+    """Le plafond du jour d'une clé, en tours (1 à 10 000) ; None : aucun."""
+    if valeur is None:
+        return None
+    if isinstance(valeur, bool) or not isinstance(valeur, int) or not 1 <= valeur <= PAR_JOUR_MAX:
+        raise ValueError(f"par_jour : un nombre de 1 à {PAR_JOUR_MAX}")
     return valeur
 
 
