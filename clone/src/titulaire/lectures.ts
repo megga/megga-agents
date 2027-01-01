@@ -228,7 +228,7 @@ const porteUneDonnee = (t: string): boolean =>
   /@|\b(?:arobase|at-zeichen|chiocciola)\b|www\./i.test(t) || liensNonEcrits(t, []).length > 0 || /\p{Nd}(?:[\s\p{P}\p{S}]{0,3}\p{Nd}){2,}/u.test(t.replace(LONGUEUR, " mots "));
 
 /**
- * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/31-clone-et-workflows.md) : ni fait, ni exemple, ni
+ * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/33-clone-et-workflows.md) : ni fait, ni exemple, ni
  * décision. Ce texte part chez un tiers, parfois après un contenu lu. Un trait appris de ses mails peut nommer un proche
  * (« Salut Marc ») ou porter un téléphone, et le masque de la passerelle tombe au retour : une ouverture et une clôture ne
  * gardent que leurs formules connues (formules.ts), et ce que la passerelle masquerait, ou un prénom connu, retire le morceau
