@@ -20,6 +20,8 @@ interface Reglages {
   /** Ce qu'une route du site attend au plus. */
   attente?: number;
   reelle?: boolean;
+  /** Les attentes que l'instance a accordées depuis qu'elle vit. */
+  attentes?: number;
   pendant?: { reste: number; jouer: () => void };
 }
 
@@ -86,7 +88,7 @@ export class Entreprise extends DeProduction {
       if (r.pendant && --r.pendant.reste === 0) r.pendant.jouer();
       return r.heure ?? Date.now();
     };
-    super(ctx, env, { horloge, delai: () => r.delai ?? 5_000, attente: () => r.attente ?? 5_000 });
+    super(ctx, env, { horloge, delai: () => r.delai ?? 5_000, attente: () => ((r.attentes = (r.attentes ?? 0) + 1), r.attente ?? 5_000) });
     this.#r = r;
   }
 
@@ -96,6 +98,11 @@ export class Entreprise extends DeProduction {
 
   async essaiRegler(r: Reglages): Promise<void> {
     Object.assign(this.#r, r);
+  }
+
+  /** Chaque attente accordée demande une fois combien elle dure. */
+  async essaiAttentes(): Promise<number> {
+    return this.#r.attentes ?? 0;
   }
 
   /** L'alarme, livrée maintenant, à l'heure dite si l'essai en donne une. */

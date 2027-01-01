@@ -493,6 +493,12 @@
  },
  {
   "base": "instance",
+  "usage": "Les derniers messages d'une conversation que l'agent ne tient pas, pour borner ceux restés sans réponse",
+  "requete": "SELECT etat FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?",
+  "plan": "SEARCH messages USING INDEX messages_fil (conversation=?)"
+ },
+ {
+  "base": "instance",
   "usage": "La lecture du site depuis un rang",
   "requete": "SELECT m.id, m.auteur, m.genre, m.texte_c, m.le FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu') ORDER BY m.id LIMIT ?",
   "plan": "SEARCH c USING COVERING INDEX conversations_personne (personne=?) ; SEARCH m USING INDEX messages_fil (conversation=? AND rowid>?) ; USE TEMP B-TREE FOR ORDER BY"
@@ -769,8 +775,8 @@
  },
  {
   "base": "instance",
-  "usage": "La lecture depuis un rang clôt les signaux lus, sauf un export et un effacement",
-  "requete": "UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee')",
+  "usage": "La lecture depuis un rang clôt les signaux lus, sauf un export, un effacement et un message à lire",
+  "requete": "UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee', 'message_a_lire')",
   "plan": "SCAN signaux USING INDEX signaux_dus"
  },
  {
@@ -1304,7 +1310,7 @@
  {
   "base": "instance",
   "usage": "Une réponse de l'équipe déjà gardée sous sa clé",
-  "requete": "SELECT id, auteur_ref, texte_c FROM messages WHERE conversation = ? AND rejeu = ?",
+  "requete": "SELECT id, auteur_ref, texte_c, etat FROM messages WHERE conversation = ? AND rejeu = ?",
   "plan": "SEARCH messages USING INDEX messages_rejeu (conversation=? AND rejeu=?)"
  },
  {

@@ -344,6 +344,37 @@ describe("une réponse rejouée", () => {
     expect(await repondre(q, conversation, c)).toEqual(refus(409, "coupee"));
   });
 
+  it("retenue par une coupure, elle n'est pas partie : son rejeu est refusé sans rien écrire ; sous une clé neuve, elle part", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await aRepondre(q);
+    const c = cle();
+    await repondre(q, conversation, c);
+    await q.i.couper();
+    await q.passer(0);
+    expect(await repondre(q, conversation, c)).toEqual(refus(409, "coupee"));
+    await q.i.relancer();
+    const humain = () => q.sql("SELECT id, etat, motif FROM messages WHERE auteur = 'humain' ORDER BY id");
+    expect(await humain()).toEqual([{ id: 4, etat: "retenu", motif: "coupure" }]);
+    const avant = await etat(q);
+    q.heure += MINUTE;
+    expect(await repondre(q, conversation, c)).toEqual(refus(409, "non_partie"));
+    expect(await repondre(q, conversation, c, { texte: "Autre chose." })).toEqual(refus(409, "rejeu_different"));
+    await q.passer(0);
+    expect([await humain(), await etat(q), (await q.lus(personne)).length, await q.compteur("reponse_equipe")]).toEqual([[{ id: 4, etat: "retenu", motif: "coupure" }], avant, 2, 1]);
+    expect((await repondre(q, conversation, cle())).statut).toBe(200);
+    await q.passer(0);
+    expect((await q.lus(personne)).slice(2)).toEqual(["Je vous appelle."]);
+  });
+
+  it("retenue pendant que son rejeu la relit : elle n'est pas dite partie", async () => {
+    const q = await equipe();
+    const { conversation } = await aRepondre(q);
+    const c = cle();
+    await repondre(q, conversation, c);
+    await q.i.essaiAuDechiffrement("messages:4:texte", [["UPDATE messages SET etat = 'retenu', motif = 'coupure' WHERE id = 4"]]);
+    expect(await repondre(q, conversation, c)).toEqual(refus(409, "non_partie"));
+  });
+
   it("un texte gardé qui ne se relit plus ne fait pas partir de second message", async () => {
     const q = await equipe();
     const { conversation } = await aRepondre(q);

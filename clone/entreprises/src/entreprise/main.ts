@@ -137,14 +137,15 @@ function passerAHumain(m: Magasin, p: Prise): boolean {
 /** L'heure où une main prise revient à l'agent si personne ne répond. */
 export const repriseDe = async (m: Magasin, maintenant: number): Promise<number> => maintenant + (await m.config()).durees.reprise_heures * HEURE;
 
-export type RefusReponse = "coupee" | "conversation_inconnue" | "close" | "personne_bloquee" | "jamais_ecrit" | "canal" | "texte" | "rejeu_different" | "plafond_reponses";
+export type RefusReponse = "coupee" | "conversation_inconnue" | "close" | "personne_bloquee" | "jamais_ecrit" | "canal" | "texte" | "rejeu_different" | "non_partie" | "plafond_reponses";
 
 /**
  * Un humain répond : la main passe à lui dans la même écriture, et l'alarme envoie. Déjà tenue, la main garde celui qui l'a prise. Ce qui
  * empêche de répondre se relit à l'écriture.
  *
  * Une réponse se reconnaît à sa clé (`rejeu`) dans sa conversation : rejouée, elle rend le même message et la reprise d'aujourd'hui, sans
- * rien écrire ni reprendre la main, quoi qu'il soit arrivé depuis. Elle ne compte pas dans le plafond de l'heure.
+ * rien écrire ni reprendre la main, quoi qu'il soit arrivé depuis. Retenue, elle ne partira pas : son rejeu est refusé, et l'équipe la
+ * renvoie sous une clé neuve. Un rejeu ne compte pas dans le plafond de l'heure.
  */
 export async function repondre(
   x: Contexte,
@@ -168,20 +169,24 @@ export async function repondre(
     if (!Object.hasOwn(CANAUX, c.canal)) return "canal";
     return r.texte.length > CANAUX[c.canal as keyof typeof CANAUX].texte ? "texte" : null;
   };
-  const gardee = () => m.sql<{ id: number; auteur_ref: string; texte_c: string }>("SELECT id, auteur_ref, texte_c FROM messages WHERE conversation = ? AND rejeu = ?", r.conversation, r.rejeu)[0];
+  const gardee = () => m.sql<{ id: number; auteur_ref: string; texte_c: string; etat: string }>("SELECT id, auteur_ref, texte_c, etat FROM messages WHERE conversation = ? AND rejeu = ?", r.conversation, r.rejeu)[0];
   let deja: ReturnType<typeof gardee> | undefined;
+  /** Une réponse gardée se rejoue si c'est bien la même, et si rien ne l'a retenue. */
+  const jugerRejeu = (g: NonNullable<typeof deja>, lu: string): RefusReponse | null => (lu !== r.texte || g.auteur_ref !== r.par ? "rejeu_different" : g.etat === "retenu" ? "non_partie" : null);
+  let lu = "";
   let refus: RefusReponse | null = null;
   let aDire = false;
   const ecrite = await m.ecrire(
     async () => {
       deja = gardee();
       // Illisible, le texte gardé compte pour le même : une seconde réponse ne part jamais.
-      const lu = deja && (await m.d(deja.texte_c, `messages:${deja.id}:texte`).catch(() => r.texte));
-      refus = m.coupee() ? "coupee" : deja ? (lu === r.texte && deja.auteur_ref === r.par ? null : "rejeu_different") : juger();
+      if (deja) lu = await m.d(deja.texte_c, `messages:${deja.id}:texte`).catch(() => r.texte);
+      refus = m.coupee() ? "coupee" : deja ? jugerRejeu(deja, lu) : juger();
       return refus || deja ? [] : [{ table: "messages", texte: r.texte }];
     },
     ([scelle]) => {
-      if (gardee()?.id !== deja?.id || (deja ? m.coupee() !== (refus === "coupee") : juger() !== refus)) throw new Depasse();
+      const garde = gardee();
+      if (garde?.id !== deja?.id || (m.coupee() ? "coupee" : garde ? jugerRejeu(garde, lu) : juger()) !== refus) throw new Depasse();
       if (refus) return null;
       const c = lire();
       if (deja) return { message: deja.id, reprise_le: c.reprise_le };

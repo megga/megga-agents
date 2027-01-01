@@ -7,7 +7,7 @@
 // reçu.
 
 import type { Enveloppe } from "../../../commun/enveloppe";
-import { ecrire, lire, VISITEUR } from "../canaux/site";
+import { ecrire, type Geste, lire, VISITEUR } from "../canaux/site";
 import { CORPS_SITE_MAX } from "../porte/http";
 import type { Portee } from "../porte/routage";
 import { epoqueDe, MESSAGE_MAX, personneDe, type Rang } from "./arrivee";
@@ -19,7 +19,7 @@ import { noter } from "./journal";
 import { lireFiche, lireFile, lireMessages, type Suite } from "./lectures";
 import { prendre, rendre, repondre, repriseDe } from "./main";
 import { bloquer, debloquer, effacerPersonne } from "./personne";
-import { compter, FIL_SIGNES, signesFil, totalDuJour } from "./plafonds";
+import { compter, FIL_SIGNES, premierRefusSite, signesFil, totalDuJour } from "./plafonds";
 import { lireSignaux } from "./signaux";
 
 /** Chaque motif d'un refus, sous la sorte que la porte traduit en statut. */
@@ -30,8 +30,8 @@ export const MOTIFS = {
   corps: "corps", champs: "corps", personne: "corps", rang: "corps", etat: "corps", auteur: "corps", texte: "corps", table: "corps", suite: "corps",
   identifiant: "corps", message: "corps", attendre: "corps", cle_rejeu: "corps",
   personne_inconnue: "inconnu", conversation_inconnue: "inconnu", autre_epoque: "inconnu",
-  coupee: "etat", close: "etat", deja_prise: "etat", pas_prise: "etat", jamais_ecrit: "etat", personne_bloquee: "etat", role_equipe: "etat", canal: "etat", effacee: "etat", rejeu_different: "etat",
-  debit_personne: "debit", debit_entreprise: "debit", trop_de_messages: "debit", plafond_reponses: "debit",
+  coupee: "etat", close: "etat", deja_prise: "etat", pas_prise: "etat", jamais_ecrit: "etat", personne_bloquee: "etat", role_equipe: "etat", canal: "etat", effacee: "etat", rejeu_different: "etat", non_partie: "etat",
+  debit_personne: "debit", debit_entreprise: "debit", trop_de_messages: "debit", plafond_messages: "debit", plafond_reponses: "debit",
 } as const;
 export type Motif = keyof typeof MOTIFS;
 export type Sorte = (typeof MOTIFS)[Motif];
@@ -111,11 +111,18 @@ const arreter = (x: Contexte, motif: Motif): never => {
 };
 
 /** Le visiteur de l'enveloppe, jugé avant tout calcul de son empreinte. Son appel se compte ici, valable ou non. */
-function visiteur({ debits, horloge }: Contexte, e: Enveloppe): string {
+function visiteur({ debits, horloge }: Contexte, e: Enveloppe, geste: Geste): string {
   if (e.canal !== "site") refuser("hors_portee");
   if (!VISITEUR.test(e.personne)) refuser("identifiant");
-  const trop = debits.appeler(e.personne, horloge());
+  const trop = debits.appeler(e.personne, geste, horloge());
   return trop ? refuser(trop) : e.personne;
+}
+
+/** Ce qu'une entreprise refuse aux visiteurs de son site parce qu'elle en reçoit trop : MEGGA l'apprend une fois par heure, ou par jour. */
+async function avertir(x: Contexte, motif: Motif): Promise<void> {
+  const maintenant = x.horloge();
+  if (motif === "debit_entreprise" && x.debits.premierRefus(maintenant)) await noter(x, "debit-site", { alerte: 1 });
+  if (motif === "plafond_messages" && premierRefusSite(x.m, maintenant)) await noter(x, "plafond-messages", { alerte: 1 });
 }
 
 /** Les messages rendus à l'équipe dans le jour. À chaque multiple de son seuil franchi, MEGGA l'apprend par le journal. */
@@ -147,7 +154,7 @@ interface RouteSignee {
   /** La route lit : coupée entre-temps, l'entreprise n'en reçoit rien. */
   lit?: true;
   /** Ce qu'une lecture réussie compte dans le jour. */
-  compte?: "lu_file" | "lu_personne" | "lu_messages" | "lu_signaux";
+  compte?: "lu_file" | "lu_personne" | "lu_messages" | "lu_signaux" | "lu_site";
   faire(a: Appel): unknown;
 }
 
@@ -235,15 +242,15 @@ export const ROUTES_SIGNEES: Record<string, RouteSignee> = {
   "/v1/site/ecrire": {
     portee: "site", vise: true, champs: ["message", "texte", "depuis", "attendre"], corpsMax: CORPS_SITE_MAX, lit: true,
     async faire({ x, e, corps }) {
-      const personne = visiteur(x, e);
+      const personne = visiteur(x, e, "ecrire");
       const r = await ecrire(x, { personne, message: identifiant(corps.message, "message"), texte: question(corps.texte), le: e.heure, depuis: rangOuRien(corps.depuis), attendre: attendre(corps.attendre) });
       return "refus" in r ? arreter(x, r.refus) : r;
     },
   },
   "/v1/site/lire": {
-    portee: "site", vise: true, champs: ["depuis", "attendre"], corpsMax: CORPS_SITE_MAX, lit: true,
+    portee: "site", vise: true, champs: ["depuis", "attendre"], corpsMax: CORPS_SITE_MAX, lit: true, compte: "lu_site",
     async faire({ x, e, corps }) {
-      const personne = visiteur(x, e);
+      const personne = visiteur(x, e, "lire");
       const r = await lire(x, { personne, depuis: rangOuRien(corps.depuis), attendre: attendre(corps.attendre) });
       return "refus" in r ? arreter(x, r.refus) : r;
     },
@@ -269,6 +276,7 @@ export async function recevoirSigne(x: Contexte, a: Arrivee): Promise<Issue> {
   } catch (e) {
     if (!(e instanceof Refuse)) throw e;
     if (m.prete()) compter(m, horloge(), `appel_${e.motif}`, "");
+    await avertir(x, e.motif);
     return { refus: MOTIFS[e.motif], motif: e.motif };
   }
 }

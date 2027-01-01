@@ -2,9 +2,10 @@
 // les débits, et ce qu'une clé du site ne peut pas faire.
 
 import { describe, expect, it, vi } from "vitest";
-import { ATTENTES_ENTREPRISE, DEBITS } from "../../entreprises/src/canaux/site";
+import { ATTENTES_ENTREPRISE, ATTENTES_PERSONNE, DEBITS } from "../../entreprises/src/canaux/site";
 import { LECTURE_MAX } from "../../entreprises/src/entreprise/lectures";
 import { CORPS_SITE_MAX } from "../../entreprises/src/porte/http";
+import { empreintesDe } from "../../entreprises/src/porte/routage";
 import { cle, type Equipe, equipe, HEURE_MS, rang } from "./equipe";
 import { FauxDebit, type Json, MINUTE } from "./outils";
 import { ouvrirPorte, PLAFONDS, SECONDE, TEXTES } from "./tours";
@@ -22,6 +23,12 @@ const textes = (r: { corps: Json }) => r.corps.messages.map((m: Json) => m.texte
 const entrants = async (q: Equipe) => (await q.sql("SELECT COUNT(*) AS n FROM messages WHERE sens = 'entrant'"))[0].n as number;
 const gardes = (q: Equipe, n: number) => vi.waitFor(async () => expect(await entrants(q)).toBe(n), { timeout: 4000, interval: 10 });
 const aLire = (q: Equipe) => q.sql("SELECT message, etat, essais, prochain_le, cree_le FROM signaux WHERE genre = 'message_a_lire' ORDER BY id");
+/** Attendre que l'instance ait accordé `n` attentes. */
+const attentes = (q: Equipe, n: number) => vi.waitFor(async () => expect(await q.i.essaiAttentes()).toBe(n), { timeout: 6000, interval: 20 });
+/** Les lignes du journal de cette entreprise, telles qu'elles sont écrites. */
+const journal = async (q: Equipe) => q.i.essaiJournal((await empreintesDe(q.e, q.id)).passerelle);
+const alertes = async (q: Equipe, quoi: string) => (await journal(q)).map((l) => JSON.parse(l) as Json).filter((l) => l.entreprises === quoi);
+const ALERTE = (quoi: string) => ({ entreprises: quoi, entreprise: expect.any(String), alerte: 1 });
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Ce que l'appel a rendu au bout de `ms`, ou « attend ». */
 const auBoutDe = <T>(p: Promise<T>, ms = 200): Promise<T | "attend"> => Promise.race([p, pause(ms).then(() => "attend" as const)]);
@@ -352,6 +359,17 @@ describe("le signal d'un message à lire", () => {
     expect(await aLire(q)).toEqual([]);
   });
 
+  it("l'équipe qui lit ses signaux et présente leur rang ne le clôt pas : il part à son heure", async () => {
+    const q = await equipe();
+    const { personne } = await servi(q);
+    const { rang: lu, signaux } = (await q.appeler("/v1/equipe/signaux")).corps;
+    expect(signaux.map((s: Json) => s.genre)).toEqual(["message_a_lire"]);
+    expect((await q.appeler("/v1/equipe/signaux", { depuis: lu })).corps.signaux).toEqual([]);
+    expect((await aLire(q))[0]).toMatchObject({ etat: "a_remettre", essais: 0, prochain_le: q.heure + 10 * SECONDE });
+    await q.passer(10 * SECONDE);
+    expect(await q.remis()).toMatchObject([{ genre: "message_a_lire", personne, message: rang(3) }]);
+  });
+
   it("la route des signaux le rend, et l'effacement de la personne l'emporte", async () => {
     const q = await equipe();
     const { personne } = await servi(q);
@@ -389,12 +407,47 @@ describe("les débits", () => {
     expect((await ecrire(q, personne, "Bonjour", sansAttendre)).statut).toBe(200);
   });
 
-  it("soixante appels par minute et par visiteur, et la réponse dit quand revenir", async () => {
+  it("soixante lectures par minute et par visiteur, et la réponse dit quand revenir", async () => {
     const q = await equipe();
     const { personne } = await servi(q);
-    for (let n = 2; n <= DEBITS.appelsPersonne; n++) expect((await lire(q, personne, sansAttendre)).statut, String(n)).toBe(200);
+    for (let n = 1; n <= DEBITS.appelsPersonne; n++) expect((await lire(q, personne, sansAttendre)).statut, String(n)).toBe(200);
     expect(await lire(q, personne, sansAttendre)).toEqual(refus(429, "debit_personne"));
     expect((await q.brut(await q.signer("/v1/site/lire", sansAttendre, { personne }))).headers.get("retry-after")).toBe("60");
+  });
+
+  it("les lectures et les écritures se comptent à part : les unes épuisées, les autres passent", async () => {
+    const q = await equipe();
+    const [a, b] = [await servi(q), await servi(q)];
+    for (let n = 1; n <= DEBITS.appelsPersonne; n++) await lire(q, a.personne, sansAttendre);
+    expect(await lire(q, a.personne, sansAttendre)).toEqual(refus(429, "debit_personne"));
+    expect((await ecrire(q, a.personne, "Encore", sansAttendre)).statut).toBe(200);
+    // Un appel refusé compte comme un autre.
+    for (let n = 2; n <= DEBITS.appelsPersonne; n++) expect((await ecrire(q, b.personne, "", sansAttendre)).statut, String(n)).toBe(400);
+    expect(await ecrire(q, b.personne, "Encore", sansAttendre)).toEqual(refus(429, "debit_personne"));
+    expect((await lire(q, b.personne, sansAttendre)).statut).toBe(200);
+  });
+
+  it("l'entreprise en dépassement : une ligne de journal par heure, sans personne", async () => {
+    const q = await equipe();
+    const deborder = async () => {
+      for (let n = 1; n <= DEBITS.personnesNeuves; n++) await ecrire(q, visiteur(), "Bonjour", sansAttendre);
+      for (let n = 0; n < 2; n++) expect(await ecrire(q, visiteur(), "Bonjour", sansAttendre)).toEqual(refus(429, "debit_entreprise"));
+    };
+    await deborder();
+    expect(await alertes(q, "debit-site")).toEqual([ALERTE("debit-site")]);
+    q.heure += MINUTE;
+    await deborder();
+    expect((await alertes(q, "debit-site")).length).toBe(1);
+    q.heure += HEURE_MS;
+    await deborder();
+    expect(await alertes(q, "debit-site")).toEqual([ALERTE("debit-site"), ALERTE("debit-site")]);
+  });
+
+  it("une personne en dépassement n'écrit rien au journal", async () => {
+    const q = await equipe();
+    const { personne } = await servi(q);
+    for (let n = 1; n <= DEBITS.appelsPersonne + 1; n++) await lire(q, personne, sansAttendre);
+    expect([await q.compteur("appel_debit_personne"), await alertes(q, "debit-site")]).toEqual([1, []]);
   });
 
   it("trente visiteurs neufs par minute : le suivant ne naît pas, les connus écrivent encore", async () => {
@@ -431,8 +484,78 @@ describe("les débits", () => {
   });
 });
 
+describe("ce que le site garde par jour", () => {
+  const PLAFOND = { plafonds: { ...PLAFONDS, messages_site_jour: 2 } };
+
+  it("au plafond : 429, rien ne se garde et personne ne naît ; un rejeu passe ; une seule ligne de journal par jour, même après une chute", async () => {
+    const q = await equipe(PLAFOND);
+    const [personne, message] = [visiteur(), nommer()];
+    expect((await ecrire(q, personne, "Bonjour", { message, ...sansAttendre })).statut).toBe(200);
+    expect((await ecrire(q, personne, "Encore", sansAttendre)).statut).toBe(200);
+    for (const p of [personne, visiteur()]) expect(await ecrire(q, p, "Bonjour", sansAttendre)).toEqual(refus(429, "plafond_messages"));
+    expect([await entrants(q), (await q.sql("SELECT COUNT(*) AS n FROM personnes"))[0].n, await q.compteur("appel_plafond_messages")]).toEqual([2, 1, 2]);
+    expect((await ecrire(q, personne, "Bonjour", { message, ...sansAttendre })).corps.message).toEqual(rang(1));
+    expect(await alertes(q, "plafond-messages")).toEqual([ALERTE("plafond-messages")]);
+    await q.tomber();
+    expect((await ecrire(q, personne, "Bonjour", sansAttendre)).statut).toBe(429);
+    expect((await alertes(q, "plafond-messages")).length).toBe(1);
+    q.heure += 24 * HEURE_MS;
+    for (const statut of [200, 200, 429, 429]) expect((await ecrire(q, personne, "Bonjour", sansAttendre)).statut).toBe(statut);
+    expect((await alertes(q, "plafond-messages")).length).toBe(2);
+  });
+
+  it("seuls les messages du site y comptent, et lui seul s'arrête", async () => {
+    const q = await equipe(PLAFOND);
+    const { personne } = await q.ecrire("Bonjour");
+    await q.ecrire("Encore", personne);
+    const v = visiteur();
+    for (const statut of [200, 200, 429]) expect((await ecrire(q, v, "Bonjour", sansAttendre)).statut).toBe(statut);
+    await q.ecrire("Toujours", personne);
+    expect(await entrants(q)).toBe(5);
+  });
+
+  it("sans réglage, cinq mille ; envoyés ensemble, ils ne le dépassent pas", async () => {
+    const q = await equipe();
+    await q.sql("INSERT INTO compteurs (jour, issue, canal, n) VALUES (?, 'recu', 'site', 4998)", q.heure - (q.heure % (24 * HEURE_MS)));
+    const r = await Promise.all(Array.from({ length: 5 }, () => ecrire(q, visiteur(), "Bonjour", sansAttendre)));
+    expect([r.map((x) => x.statut).sort(), (await alertes(q, "plafond-messages")).length]).toEqual([[200, 200, 429, 429, 429], 1]);
+  });
+});
+
+describe("les messages sans réponse quand l'agent n'a pas la main", () => {
+  /** La conversation jusqu'à `n` messages de la personne depuis la dernière réponse reçue. */
+  const remplir = (q: Equipe, n: number) => q.sql(`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < ${n}) INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, externe, etat, marque, le, canal_le) SELECT 1, 1, 'site', 'entrant', 'personne', 'image', 'plein-' || i, 'recu', 'main', ?1, ?1 FROM s`, q.heure);
+
+  it.each(["a_repondre", "humain"])("%s : cent au plus, puis 429 et rien ne se garde ; une réponse de l'équipe partie rouvre la place", async (etat) => {
+    const q = await equipe();
+    const { personne, conversation } = await aRepondre(q);
+    if (etat === "humain") await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+    await remplir(q, 99);
+    const message = nommer();
+    expect((await ecrire(q, personne, "Le centième", { message, ...sansAttendre })).statut).toBe(200);
+    expect(await ecrire(q, personne, "Un de trop", sansAttendre)).toEqual(refus(429, "trop_de_messages"));
+    expect((await ecrire(q, personne, "Le centième", { message, ...sansAttendre })).statut).toBe(200);
+    expect(await entrants(q)).toBe(101);
+    await repondre(q, conversation, "Je vous appelle.");
+    expect(await ecrire(q, personne, "Pas encore partie", sansAttendre)).toEqual(refus(429, "trop_de_messages"));
+    await q.passer(0);
+    expect((await ecrire(q, personne, "D'accord", sansAttendre)).statut).toBe(200);
+  });
+
+  it("vaut pour tous les canaux, et pas quand l'agent a la main", async () => {
+    const q = await equipe();
+    const { personne } = await q.ecrire("urgence");
+    await q.passer();
+    await q.ecrire("Bonjour", personne);
+    await remplir(q, 99);
+    expect(await q.i.essaiEcrire({ texte: "Un de trop", personne })).toMatchObject({ refus: "trop_de_messages" });
+    await q.appeler("/v1/equipe/rendre", { conversation: rang(1), auteur: "camille" });
+    await q.ecrire("Bonjour", personne);
+  });
+});
+
 describe("les attentes", () => {
-  it("deux par visiteur : la troisième fait rendre la plus ancienne, les deux autres attendent toujours", async () => {
+  it("cinq par visiteur : la sixième fait rendre la plus ancienne, les autres attendent toujours", async () => {
     const q = await equipe();
     const { personne, conversation } = await aRepondre(q);
     const attendre = async () => {
@@ -440,25 +563,43 @@ describe("les attentes", () => {
       expect(await auBoutDe(r, 100)).toBe("attend");
       return { r };
     };
-    const [a, b, c] = [await attendre(), await attendre(), await attendre()];
-    expect(await auBoutDe(a.r, 1000)).toEqual({ statut: 200, corps: { messages: [], rang: rang(3), en_cours: false } });
-    expect([await auBoutDe(b.r, 50), await auBoutDe(c.r, 50)]).toEqual(["attend", "attend"]);
+    const premiere = await attendre();
+    const autres = [];
+    for (let n = 1; n < ATTENTES_PERSONNE; n++) autres.push(await attendre());
+    expect(await auBoutDe(premiere.r, 50)).toBe("attend");
+    autres.push(await attendre());
+    expect(await auBoutDe(premiere.r, 1000)).toEqual({ statut: 200, corps: { messages: [], rang: rang(3), en_cours: false } });
+    for (const { r } of autres) expect(await auBoutDe(r, 20)).toBe("attend");
     await repondre(q, conversation, "Je vous appelle.");
     await q.passer(0);
-    expect([textes(await b.r), textes(await c.r)]).toEqual([["Je vous appelle."], ["Je vous appelle."]]);
+    for (const { r } of autres) expect(textes(await r)).toEqual(["Je vous appelle."]);
+    expect(ATTENTES_PERSONNE).toBe(5);
+  });
+
+  it("trois pages ouvertes qui présentent leur rang en boucle attendent toutes, chacune jusqu'à sa borne", async () => {
+    const q = await equipe();
+    await q.regler({ attente: 400 });
+    const { personne } = await servi(q);
+    for (let tour = 1; tour <= 3; tour++) {
+      const pages = Array.from({ length: 3 }, () => lire(q, personne, { depuis: rang(3) }));
+      await attentes(q, 3 * tour);
+      for (const p of pages) expect(await auBoutDe(p, 50)).toBe("attend");
+      for (const p of pages) expect((await p).corps).toEqual({ messages: [], rang: rang(3), en_cours: false });
+    }
   });
 
   it("au-delà de deux cents dans l'entreprise, l'appel répond sans attendre ; finies, leurs places sont rendues", async () => {
     const q = await equipe();
-    await q.regler({ attente: 4_000 });
-    const personnes = Array.from({ length: ATTENTES_ENTREPRISE / 2 + 1 }, visiteur);
+    await q.regler({ attente: 7_000 });
+    const personnes = Array.from({ length: ATTENTES_ENTREPRISE / ATTENTES_PERSONNE + 1 }, visiteur);
     for (const p of personnes) await q.sql("INSERT INTO personnes (canal, identifiant_e, identifiant_c, cree_le) VALUES ('site', ?, 'c', 1)", await q.i.essaiEmpreinte("site", p));
     const derniere = personnes.pop()!;
-    const attentes = [...personnes, ...personnes].map((p) => lire(q, p));
-    await pause(1_500);
+    const pleines = Array.from({ length: ATTENTES_PERSONNE }, () => personnes).flat().map((p) => lire(q, p));
+    await attentes(q, ATTENTES_ENTREPRISE);
     expect(await auBoutDe(lire(q, derniere), 1_000)).toEqual({ statut: 200, corps: { messages: [], rang: rang(0), en_cours: false } });
-    expect(new Set((await Promise.all(attentes)).map((r) => r.statut))).toEqual(new Set([200]));
-    expect(await auBoutDe(lire(q, derniere), 500)).toBe("attend");
+    expect(new Set((await Promise.all(pleines)).map((r) => r.statut))).toEqual(new Set([200]));
+    void lire(q, derniere);
+    await attentes(q, ATTENTES_ENTREPRISE + 1);
   });
 
   it("une coupure pendant l'attente : 409, rien n'est rendu ; le message reste, et le rejeu le retrouve", async () => {
@@ -493,7 +634,7 @@ describe("les attentes", () => {
     await q.regler({ attente: 500 });
     const { personne } = await servi(q);
     const p = lire(q, personne, { depuis: rang(3) });
-    await pause(100);
+    await attentes(q, 1);
     await q.appeler("/v1/administration/effacer", {}, { personne, canal: "site" });
     expect(await p).toEqual(refus(404, "personne_inconnue"));
   });
@@ -607,9 +748,19 @@ describe("les attaques", () => {
     await q.sql("UPDATE messages SET texte_c = 'abîmé' WHERE id = 2");
     await lire(q, personne);
     await ecrire(q, personne, "x".repeat(4001));
-    const lignes = await q.i.essaiJournal("");
-    expect(lignes.filter((l) => [personne, "une phrase"].some((x) => l.includes(x)))).toEqual([]);
+    const lignes = await journal(q);
+    expect(lignes.map((l) => (JSON.parse(l) as Json).entreprises)).toContain("lecture-illisible");
+    // Celles des autres instances comprises : une ligne mal écrite ne nommerait pas la sienne.
+    expect((await q.i.essaiJournal("")).filter((l) => [personne, "une phrase"].some((x) => l.includes(x)))).toEqual([]);
   });
+});
+
+it("chaque lecture réussie se compte dans le jour, comme celles de l'équipe ; une écriture et un refus, non", async () => {
+  const q = await equipe();
+  const { personne } = await servi(q);
+  for (let n = 0; n < 2; n++) await lire(q, personne, sansAttendre);
+  await lire(q, visiteur(), sansAttendre);
+  expect(await q.sql("SELECT issue, canal, n FROM compteurs WHERE issue LIKE 'lu%'")).toEqual([{ issue: "lu_site", canal: "", n: 2 }]);
 });
 
 it("les plafonds d'un tour valent pour le site : au plafond, le texte de l'entreprise revient", async () => {

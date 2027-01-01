@@ -31,6 +31,8 @@ export const MESSAGE_MAX = 4_000;
  * un message se refuse avant d'être écrit.
  */
 export const ATTENTE_MESSAGES = 20;
+/** Les messages d'une conversation que l'agent ne tient pas, depuis le dernier que la personne a reçu ; au-delà, de même. */
+export const SANS_REPONSE = 100;
 
 /** Les textes qui attendent un tour dans cette conversation. */
 async function enAttente(m: Magasin, conversation: number): Promise<string[]> {
@@ -42,6 +44,12 @@ async function enAttente(m: Magasin, conversation: number): Promise<string[]> {
 
 /** Les états d'un message que la personne a reçu. */
 export const RECUS = ["envoye", "remis", "lu"];
+
+/** La conversation a tout ce qu'elle peut garder sans réponse. Une réponse écrite mais pas partie y compte comme un message. */
+function pleine(m: Magasin, conversation: number): boolean {
+  const derniers = m.sql<{ etat: string }>("SELECT etat FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?", conversation, SANS_REPONSE);
+  return derniers.length === SANS_REPONSE && !derniers.some((l) => RECUS.includes(l.etat));
+}
 
 /**
  * Le texte d'alerte est-il à dire dans cette conversation dont l'agent n'a pas la main ? Le mot se cherche comme à l'ouverture d'un
@@ -152,7 +160,8 @@ export async function arriver(m: Magasin, canal: Canal, a: Message, horloge: () 
       // Les arrivées s'écrivent l'une après l'autre : rien ne s'ajoute à l'attente d'ici à l'écriture.
       const ouverte = connue ? ouverteDe(connue.id) : undefined;
       const attente = ouverte ? await enAttente(m, ouverte.id) : [];
-      if (attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + signesFil(t), signesFil(a.texte)) > FIL_SIGNES) {
+      const tenue = ouverte && ouverte.etat !== "agent";
+      if ((tenue && pleine(m, ouverte.id)) || attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + signesFil(t), signesFil(a.texte)) > FIL_SIGNES) {
         arret = { refus: "trop_de_messages" };
         return [];
       }

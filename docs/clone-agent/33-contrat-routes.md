@@ -47,9 +47,11 @@ Quand la réponse HTTP se perd, renvoyer le même `message` avec le même `texte
 
 `depuis` est le dernier `rang` rendu. Le présenter accuse réception de tout ce qui le précède, lui compris : ne le présenter qu'après avoir montré ou gardé ces messages. Une réponse reçue par `ecrire` s'accuse aussi de cette façon : tant que la page est ouverte, rappeler `lire` avec le dernier `rang`, sinon le signal `message_a_lire` part au bout de 10 secondes. Sans `depuis`, `lire` repart du début, et `ecrire` de ce qui n'a pas encore été accusé.
 
-`attendre: false` répond tout de suite. Deux appels au plus attendent pour un même visiteur : un troisième fait rendre le plus ancien. Au-delà de 200 attentes dans l'entreprise, l'appel répond sans attendre.
+`attendre: false` répond tout de suite. Cinq appels au plus attendent pour un même visiteur : un sixième fait rendre le plus ancien. Au-delà de 200 attentes dans l'entreprise, l'appel répond sans attendre. Une page vide peut donc revenir avant les 20 secondes : attendre alors 5 secondes avant de rappeler. Un seul `lire` à la fois par visiteur suffit, quel que soit le nombre de ses onglets.
 
-**Les débits.** Sur une minute, un visiteur a 60 appels et 10 messages écrits, et l'entreprise 120 messages écrits et 30 visiteurs neufs. Au-delà, le refus est `debit_personne` ou `debit_entreprise`, avec l'en-tête `retry-after`, et le message n'est pas gardé. Ces nombres sont des valeurs de départ, à revoir à l'usage. Les 600 appels par minute de la clé `site` sont communs à tous les visiteurs, donc le serveur du site borne lui-même ce qu'un navigateur peut lui demander, et la taille de ce qu'il transmet. Une conversation a 20 messages sans réponse de l'agent au plus ; au-delà, le refus est `trop_de_messages`.
+**Les débits.** Sur une minute, un visiteur a 60 lectures, 60 appels d'écriture et 10 messages gardés, et l'entreprise 120 messages gardés et 30 visiteurs neufs. Au-delà, le refus est `debit_personne` ou `debit_entreprise`, et le message n'est pas gardé. L'entreprise garde 5 000 messages du site par jour, sauf autre réglage ; au-delà, le refus est `plafond_messages` jusqu'au lendemain (temps universel), et MEGGA en est avertie. Ces nombres sont des valeurs de départ, à revoir à l'usage. Les 600 appels par minute de la clé `site` sont communs à tous les visiteurs, et les visiteurs neufs aussi. Le serveur du site borne donc lui-même, par adresse, ce qu'un navigateur peut lui demander et le nombre de visiteurs qu'il crée, et il coupe un texte trop long avant de le transmettre.
+
+Une conversation a 20 messages et 12 000 signes en attente de l'agent au plus, ou 100 messages sans réponse quand l'équipe l'a. Au-delà, le refus est `trop_de_messages`.
 
 ## Lire
 
@@ -66,7 +68,9 @@ Quand la réponse HTTP se perd, renvoyer le même `message` avec le même `texte
 
 `messages` rend 50 messages au plus après `depuis`, dans l'ordre, et le rang à présenter ensuite. La lecture est finie quand la liste est vide. Chaque message a `rang`, `sens` (`entrant` ou `sortant`), `auteur` (`personne`, `agent`, `regle`, `humain`), `par`, `regle`, `genre`, `texte`, `etat`, `motif` et `le`. Un message à l'état `retenu` n'est jamais parti.
 
-MEGGA est avertie quand plus de 3 000 messages sont lus par `messages` en un jour, sauf autre réglage. La lecture continue.
+MEGGA est avertie quand l'équipe lit beaucoup de messages en un jour.
+
+Le `texte` d'un message est du texte brut, écrit par un inconnu. La console l'affiche comme du texte, jamais comme du HTML.
 
 Un `texte` ou, dans la file, une `personne` que la plateforme ne peut pas relire vaut `null`. Le reste de la page est rendu.
 
@@ -87,7 +91,7 @@ La raison d'une conversation est l'une de celles-ci : `coupure`, `alerte`, `conf
 
 **Prendre.** L'agent se tait aussitôt, et le signal `main_a_prendre` de cette conversation est tenu pour lu. Ce qu'il n'avait pas encore envoyé est retenu, textes fixes de l'entreprise compris. De deux prises en même temps, une seule passe. Un seul texte automatique part encore tant que l'équipe tient la conversation : le texte d'alerte de l'entreprise, une fois par prise, quand la personne écrit un mot d'alerte. La mention qu'un agent répond passe devant si elle est due.
 
-**Répondre.** La réponse prend la main si personne ne la tient. Elle part sans contrôle ni mention d'un agent, en 4 000 signes au plus. `message` est son rang. `cle` nomme cette réponse : 16 à 64 lettres sans accent, chiffres, `-` ou `_`, une neuve par réponse. Quand la réponse HTTP se perd, renvoyer la même `cle`, le même auteur et le même texte, signés de neuf : la réponse ne part qu'une fois, et le même `message` revient, même si la conversation a été rendue ou fermée depuis. `reprise_le` vaut alors `null` si plus personne ne tient la conversation. La même `cle` avec un autre texte ou un autre auteur est refusée par `rejeu_different`.
+**Répondre.** La réponse prend la main si personne ne la tient. Elle part sans contrôle ni mention d'un agent, en 4 000 signes au plus. `message` est son rang. `cle` nomme cette réponse : 16 à 64 lettres sans accent, chiffres, `-` ou `_`, une neuve par réponse. Quand la réponse HTTP se perd, renvoyer la même `cle`, le même auteur et le même texte, signés de neuf : la réponse ne part qu'une fois, et le même `message` revient, même si la conversation a été rendue ou fermée depuis. Si la réponse a été retenue par une coupure, le refus est `non_partie` : la renvoyer sous une `cle` neuve si elle vaut toujours. `reprise_le` vaut alors `null` si plus personne ne tient la conversation. La même `cle` avec un autre texte ou un autre auteur est refusée par `rejeu_different`.
 
 Une entreprise envoie 120 réponses par heure au plus, sauf autre réglage. Au-delà, le refus est `plafond_reponses` et MEGGA en est avertie. Renvoyer une réponse déjà partie ne compte pas.
 
@@ -97,7 +101,7 @@ Une entreprise envoie 120 réponses par heure au plus, sauf autre réglage. Au-d
 
 **Bloquer.** Les messages de la personne ne sont plus gardés, seulement comptés, et l'agent ne lui écrit plus. Une réponse de l'équipe écrite juste avant le blocage part encore. Une personne de l'équipe ne se bloque pas. Bloquer et débloquer se rejouent sans effet. Une personne débloquée dont il ne reste ni conversation ni envoi programmé disparaît aussitôt ; débloquer une personne inconnue rend la même réponse.
 
-**Effacer.** La personne, ses conversations, ses messages et ses signaux disparaissent en une fois, sans retour. Il reste deux empreintes qui ne se relisent pas : son « stop », et la trace qui fait refuser un vieil événement que son canal relivrerait. Rejoué tant que cette trace reste, l'effacement rend la même réponse. Si la personne écrit de nouveau, elle est neuve, et son blocage est parti avec elle. Les données déjà exportées ou remises sont à effacer par l'entreprise, comme une page ou un signal déjà en route au moment de l'effacement. Chaque effacement écrit un signal `personne_effacee`, qui ne dit pas de qui il s'agit.
+**Effacer.** La personne, ses conversations, ses messages et ses signaux disparaissent en une fois, sans retour. Il reste deux empreintes qui ne se relisent pas : son « stop », et la trace qui fait refuser un vieil événement que son canal relivrerait. Rejoué tant que cette trace reste, l'effacement rend la même réponse. Si la personne écrit de nouveau, elle est neuve, et son blocage est parti avec elle. Un message du site signé avant l'effacement est refusé par `effacee` ; signé après, il fait renaître la personne. Le serveur du site oublie donc les messages qu'il comptait renvoyer avant de demander l'effacement, et garde son horloge à l'heure. Les données déjà exportées ou remises sont à effacer par l'entreprise, comme une page ou un signal déjà en route au moment de l'effacement. Chaque effacement écrit un signal `personne_effacee`, qui ne dit pas de qui il s'agit.
 
 ## Les signaux
 
@@ -146,7 +150,7 @@ Sans réponse, la plateforme réessaie après 30 secondes, puis de moins en moin
 
 ### Les lire
 
-`/v1/equipe/signaux` rend les mêmes signaux, 50 au plus, après `depuis`. Présenter un rang accuse réception de tout ce qui le précède, lui compris : ces signaux ne seront plus remis. Le présenter seulement après les avoir gardés. La première lecture part sans `depuis` : seuls les signaux lus à la suite depuis le début s'accusent. `export_commence` et `personne_effacee` ne s'accusent pas ainsi : ils sont remis quand même.
+`/v1/equipe/signaux` rend les mêmes signaux, 50 au plus, après `depuis`. Présenter un rang accuse réception de tout ce qui le précède, lui compris : ces signaux ne seront plus remis. Le présenter seulement après les avoir gardés. La première lecture part sans `depuis` : seuls les signaux lus à la suite depuis le début s'accusent. `export_commence`, `personne_effacee` et `message_a_lire` ne s'accusent pas ainsi : ils sont remis quand même.
 
 Une entreprise peut ne faire que lire, à intervalles plus courts que le délai de repli.
 
@@ -168,9 +172,9 @@ Un refus est `{ "erreur": "…", "motif": "…" }`. Le programme lit `motif` ; `
 | 401 | `forme`, `cle`, `signature`, `destinataire`, `route`, `heure`, `portee`, `deja_vu` ; sans motif quand la clé n'est pas reconnue, ou que l'entreprise n'est pas ouverte ou est coupée |
 | 403 | `hors_portee` : la clé `site` vise un autre canal que `site` ; sans motif : la clé n'a pas la portée de la route |
 | 404 | `conversation_inconnue`, `autre_epoque`, `personne_inconnue` ; sans motif pour une route inconnue |
-| 409 | `coupee`, `close`, `deja_prise`, `pas_prise`, `jamais_ecrit`, `personne_bloquee`, `role_equipe`, `canal`, `effacee`, `rejeu_different` |
+| 409 | `coupee`, `close`, `deja_prise`, `pas_prise`, `jamais_ecrit`, `personne_bloquee`, `role_equipe`, `canal`, `effacee`, `rejeu_different`, `non_partie` |
 | 413 | sans motif : le corps dépasse 64 Kio, ou 32 Kio pour une route du site |
-| 429 | `debit_personne`, `debit_entreprise`, `trop_de_messages`, `plafond_reponses` ; sans motif : plus de 600 appels en une minute sous cette portée. Attendre, puis réessayer |
+| 429 | `debit_personne`, `debit_entreprise`, `trop_de_messages`, `plafond_messages`, `plafond_reponses` ; sans motif : plus de 600 appels en une minute sous cette portée. Attendre, puis réessayer. `retry-after` vaut 60 secondes ; `plafond_reponses` dure jusqu'à l'heure pleine suivante, `plafond_messages` jusqu'au lendemain |
 | 503 | indisponible : réessayer plus tard |
 
 `personne` à 400 dit que l'enveloppe nomme une personne sur une route qui n'en vise pas, ou l'inverse.

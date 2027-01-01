@@ -68,14 +68,14 @@ const rendus = (m: Magasin): number => Number(m.reglage(RENDUS) ?? 0);
 /**
  * Les signaux depuis un rang. Le présenter clôt ceux qui le précèdent, parmi ceux que cette lecture a déjà rendus à la suite : une réponse
  * perdue ne perd donc aucun signal. Une page prise plus loin que la suite n'y compte pas. Un export et un effacement ne se closent pas
- * ainsi : ils se remettent quand même.
+ * ainsi : ils se remettent quand même. Un message à lire non plus : seul l'accusé du visiteur le clôt (lectures.ts).
  */
 export async function lireSignaux(x: Contexte, depuis: Rang | null): Promise<{ signaux: Signal[]; rang: Rang }> {
   const { m } = x;
   const epoque = epoqueDe(m);
   const numero = depuis?.epoque === epoque ? Math.min(depuis.numero, m.dernierRang("signaux")) : 0;
   const lignes = m.ctx.storage.transactionSync(() => {
-    if (numero) m.sql("UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee')", x.horloge(), Math.min(numero, rendus(m)));
+    if (numero) m.sql("UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee', 'message_a_lire')", x.horloge(), Math.min(numero, rendus(m)));
     return m.sql<Ligne>("SELECT id, genre, personne, conversation, message, donnees_c, cree_le FROM signaux WHERE id > ? ORDER BY id LIMIT ?", numero, SIGNAUX_MAX);
   });
   const signaux = await Promise.all(
