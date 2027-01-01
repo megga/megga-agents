@@ -18,6 +18,7 @@ export const TEXTES = {
   panne: "Nous vous répondrons dès que possible.",
   main: "Une personne de l'atelier va vous répondre.",
   identite: "Je suis l'assistant de l'atelier.",
+  gestes: "Consultez notre site, ou écrivez-nous.",
 };
 export const PLAFONDS = { tours_personne_jour: 50, tours_jour: 500, argent_jour: 1_000_000 };
 export const CONFIG_TOUR: ConfigEntreprise = { ...CONFIG, textes: TEXTES, plafonds: PLAFONDS };

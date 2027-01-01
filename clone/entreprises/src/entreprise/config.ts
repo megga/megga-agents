@@ -45,6 +45,8 @@ const PLAFONDS_DU_TOUR = ["tours_personne_jour", "tours_jour", "argent_jour"] as
 /** Les champs qui manquent pour servir un tour, nommés comme dans la configuration. */
 export const manques = (c: ConfigEntreprise): string[] => [
   ...TEXTES_DU_TOUR.filter((k) => !c.textes[k]).map((k) => `textes.${k}`),
+  // Un serveur en pause ou au repos clôt le tour par ce texte : dès qu'un rôle a des gestes, il est dû.
+  ...(!c.textes.gestes && Object.values(c.roles).some((g) => g.length) ? ["textes.gestes"] : []),
   ...PLAFONDS_DU_TOUR.filter((k) => c.plafonds[k] === undefined).map((k) => `plafonds.${k}`),
 ];
 
@@ -60,7 +62,7 @@ const DUREES = { fermeture_jours: 30, reprise_heures: 24, repli_heures: 2 };
 const TELEPHONE = /^\+[1-9]\d{6,14}$/;
 const COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 /** La forme d'un rôle et d'un geste, celle de `serveur_outils` : le nom d'un outil ne se lit que d'une façon et n'est jamais coupé. */
-const ROLE = /^[a-z]{1,40}$/;
+export const ROLE = /^[a-z]{1,40}$/;
 const GESTE = /^[A-Za-z0-9_-]{1,64}$/;
 const ROLE_ET_GESTE = 60;
 /** Un signe de commande, hors tabulation et retour à la ligne. */

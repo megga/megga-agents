@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { definition } from "../../commun/specialistes";
 import { consignes, dossier } from "../../entreprises/src/entreprise/consignes";
-import { FIL_SIGNES, PRIX_MODELE, reserveTour, SORTIE_MAX } from "../../entreprises/src/entreprise/plafonds";
+import { DEMANDES_MAX, FIL_SIGNES, GESTES_MAX, PRIX_MODELE, RESULTAT_SIGNES, reserveTour, SORTIE_MAX } from "../../entreprises/src/entreprise/plafonds";
 import { coutMaximal, lirePrix } from "../../passerelle/src/tresorerie";
 // @ts-ignore : le fichier tel qu'il est écrit.
 import PASSERELLE from "../../passerelle/wrangler.jsonc?raw";
@@ -35,8 +35,28 @@ describe("la réserve d'un tour", () => {
       }
   });
 
+  it("avec des gestes, couvre tous les appels du tour, résultats et demandes à leur borne", () => {
+    const schema = { type: "object", properties: Object.fromEntries(Array.from({ length: 30 }, (_, n) => [`champ_${n}`, { type: "string", description: "d".repeat(80) }])) };
+    const outils = Array.from({ length: 8 }, (_, n) => ({ nom: `t_visiteur__lire_${n}`, description: "x".repeat(420), schema }));
+    const fil: unknown[] = [{ role: "titulaire", blocs: [{ type: "texte", texte: "a".repeat(FIL_SIGNES - 60) }] }];
+    let cout = 0;
+    for (let n = 0; n <= GESTES_MAX; n++) {
+      cout += coutMaximal(PRIX_MODELE, JSON.stringify([consignes(CONFIG_TOUR, true), dossier({ maintenant: 0, langue: "fr" }), fil, outils]).length, SORTIE_MAX);
+      const blocs = Array.from({ length: n ? 1 : DEMANDES_MAX }, (_, i) => ({ type: "outil", id: `appel-${n}-${i}`.padEnd(40, "0"), nom: outils[0].nom, entree: { champ_1: "b".repeat(500) } }));
+      const erreur = "Not done: no more lookups for this reply. Answer with what you have.";
+      fil.push({ role: "clone", blocs: [{ type: "texte", texte: "c".repeat(SORTIE_MAX * 4 - JSON.stringify(blocs).length) }, ...blocs] });
+      // Le modèle prend tous ses gestes d'un coup, au premier échange.
+      fil.push({ role: "titulaire", blocs: blocs.map((b, i) => (!n && i < GESTES_MAX ? { type: "resultat", id: b.id, contenu: "r".repeat(RESULTAT_SIGNES - 2) } : { type: "resultat", id: b.id, contenu: erreur, erreur: true })) });
+    }
+    expect(reserveTour(CONFIG_TOUR, outils)).toBeGreaterThanOrEqual(cout);
+    expect(reserveTour(CONFIG_TOUR, outils)).toBeLessThan(1.2 * cout);
+    expect(reserveTour(CONFIG_TOUR, [])).toBe(reserveTour(CONFIG_TOUR));
+  });
+
   it("se calcule aussi pour un métier sorti du catalogue", () => {
     expect(reserveTour({ ...CONFIG_TOUR, metier: "metier-disparu" })).toBeGreaterThan(0);
+    const geste = [{ nom: "t_visiteur__lire", description: "", schema: {} }];
+    expect(reserveTour({ ...CONFIG_TOUR, metier: "metier-disparu" }, geste)).toBeGreaterThan(reserveTour(CONFIG_TOUR));
   });
 });
 

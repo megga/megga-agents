@@ -5,6 +5,7 @@
 // compare à ce qui est dépensé, plus une réserve pour chaque tour ouvert et une pour celui qui demande : des tours lancés ensemble
 // ne le dépassent pas d'un multiple. Un plafond plus petit que la réserve n'ouvre donc aucun tour.
 
+import type { OutilDef } from "../../../commun/modele";
 import { coutMaximal, type Prix } from "../../../passerelle/src/tresorerie";
 import { type ConfigEntreprise, TAILLE_MAX } from "./config";
 import { consignes } from "./consignes";
@@ -27,27 +28,52 @@ export const PRIX_MODELE: Prix = [0.35, 0.75, 0];
 /** Le dossier du tour et ce qui sépare les parties d'une requête. */
 const ENVELOPPE_SIGNES = 1_000;
 const ARRONDI = 1_000;
-const reserveSur = (signes: number) => Math.ceil(coutMaximal(PRIX_MODELE, signes + FIL_SIGNES + ENVELOPPE_SIGNES, SORTIE_MAX) / ARRONDI) * ARRONDI;
+const coutAppel = (signes: number) => coutMaximal(PRIX_MODELE, signes + FIL_SIGNES + ENVELOPPE_SIGNES, SORTIE_MAX);
+const arrondi = (cout: number) => Math.ceil(cout / ARRONDI) * ARRONDI;
+const reserveSur = (signes: number) => arrondi(coutAppel(signes));
+
+/** Les gestes qu'un tour peut appeler. Un appel du modèle de plus lit le dernier résultat : à revoir à la mesure. */
+export const GESTES_MAX = 3;
+/** Ce que le résultat d'un geste pèse au plus dans la requête, en JSON ; plus long, le geste échoue. */
+export const RESULTAT_SIGNES = 8_000;
+/** Les gestes demandés d'un coup, au plus : ceux qui passent GESTES_MAX reçoivent une erreur, qui se paie aussi. */
+export const DEMANDES_MAX = 2 * GESTES_MAX;
+/** Ce que chaque appel ajoute au suivant : ce que le modèle a écrit (quatre signes par jeton), et les erreurs à côté des résultats. */
+const ECHANGE_SIGNES = SORTIE_MAX * 4 + DEMANDES_MAX * 300;
 
 /**
  * Ce qu'un appel peut coûter au plus avec cette configuration, en millionièmes de dollar : ses consignes, l'historique et la réponse à
  * leur borne, au prix et à la règle de la passerelle (un jeton pour deux signes), arrondi au-dessus. C'est aussi ce que compte un appel
  * dont le coût ne revient pas ; celui qui coûte plus compte ce qu'il a coûté.
+ *
+ * Avec des gestes, la réserve couvre tous les appels possibles du tour : chacun relit le précédent, et les résultats s'ajoutent. Ils
+ * comptent tous comme arrivés dès le premier échange, le modèle pouvant tout demander d'un coup.
  */
-export function reserveTour(c: ConfigEntreprise): number {
+export function reserveTour(c: ConfigEntreprise, gestes: readonly OutilDef[] = []): number {
   let signes: number;
   try {
-    signes = JSON.stringify(consignes(c)).length;
+    signes = JSON.stringify(consignes(c, gestes.length > 0)).length;
   } catch {
     // Un métier sorti du catalogue : aucun appel ne partira (tour.ts, composer).
     signes = JSON.stringify(c).length;
   }
-  return reserveSur(signes);
+  if (!gestes.length) return reserveSur(signes);
+  const base = signes + JSON.stringify(gestes).length;
+  let cout = coutAppel(base);
+  for (let n = 1; n <= GESTES_MAX; n++) cout += coutAppel(base + GESTES_MAX * RESULTAT_SIGNES + n * ECHANGE_SIGNES);
+  return arrondi(cout);
 }
 
-/** La réserve gardée à la dernière ouverture d'un tour ; sans elle, celle de la plus grande configuration. */
-export const reserveDe = (m: Magasin): number => Number(m.reglage("reserve") ?? reserveSur(TAILLE_MAX));
-export const garderReserve = (m: Magasin, reserve: number): void => m.poser("reserve", reserve);
+/** Les réserves des tours ouverts, par tour : celles des rôles sans geste et des autres n'ont pas la même taille. */
+const reserves = (m: Magasin): Record<string, number> => JSON.parse(m.reglage("reserves") ?? "{}") as Record<string, number>;
+/** La réserve prise à l'ouverture de ce tour ; sans elle, celle de la plus grande configuration. */
+export const reserveDe = (m: Magasin, tour: number): number => reserves(m)[tour] ?? reserveSur(TAILLE_MAX);
+export const garderReserve = (m: Magasin, tour: number, reserve: number): void => m.poser("reserves", JSON.stringify({ ...reserves(m), [tour]: reserve }));
+/** Le tour est clos : sa réserve est rendue. */
+export function rendreReserve(m: Magasin, tour: number): void {
+  const { [tour]: _, ...reste } = reserves(m);
+  m.poser("reserves", JSON.stringify(reste));
+}
 
 /** Compter dans le jour, dans la transaction du fait compté. */
 export function compter(m: Magasin, maintenant: number, issue: string, canal: string, n = 1): void {
@@ -71,6 +97,9 @@ export function plafondAtteint(m: Magasin, p: ConfigEntreprise["plafonds"], rese
   const total = (issue: string) => compteurs.filter((c) => c.issue === issue).reduce((s, c) => s + c.n, 0);
   if (total("tour") >= (p.tours_jour ?? 0)) return "plafond_tours";
   const ouverts = m.sql<Record<"COUNT(*)", number>>("SELECT COUNT(*) FROM tours WHERE clos_le IS NULL")[0]["COUNT(*)"];
-  if (total("argent") + (ouverts + 1) * reserve > (p.argent_jour ?? 0)) return "plafond_argent";
+  // Chaque tour ouvert compte sa propre réserve ; un tour qui n'en a pas gardé compte celle de celui qui demande.
+  const prises = Object.values(reserves(m));
+  const enCours = prises.reduce((s, r) => s + r, 0) + Math.max(0, ouverts - prises.length) * reserve;
+  if (total("argent") + enCours + reserve > (p.argent_jour ?? 0)) return "plafond_argent";
   return null;
 }

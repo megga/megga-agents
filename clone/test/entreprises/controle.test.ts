@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { ConfigEntreprise } from "../../entreprises/src/entreprise/config";
-import { BASE } from "../../entreprises/src/entreprise/consignes";
+import { BASE, BASE_GESTES } from "../../entreprises/src/entreprise/consignes";
 import EVALUATION from "../../entreprises/evaluation/configs.json";
 import BONNES from "./bonnes-reponses.json";
 import { controler, MOTIFS, REPONSE_MAX } from "../../entreprises/src/entreprise/controle";
@@ -475,5 +475,70 @@ describe("le contrôle", () => {
       expect(m).toMatch(/^[a-z_]{1,40}$/);
       expect(CONTROLE.split(`"${m}"`).length, m).toBeGreaterThan(2);
     }
+  });
+});
+
+describe("ce qu'un geste de ce tour a rendu", () => {
+  const lus = (...l: unknown[]) => l.map((x) => JSON.stringify(x));
+  const avec = (t: string, rendus: string[]) => {
+    const v = controler(t, config, rendus);
+    return v.ok ? "passe" : v.motif;
+  };
+  const PRIX = lus({ prestation: "Révision complète", prix: 90, monnaie: "CHF" });
+
+  it.each([
+    ["La révision coûte 90 CHF.", PRIX],
+    ["Le prix est de 90 francs.", PRIX],
+    ["Die Revision kostet CHF 90.-", PRIX],
+    ["La révision coûte 1'200.50 €.", lus({ total_ttc: 1200.5, devise: "EUR" })],
+    ["La révision coûte 1200,50 €.", lus({ texte: "Révision : 1'200.50 EUR" })],
+    ["The service costs £45.", lus({ prices: [{ price: 45 }, { price: 60 }], currency: "GBP" })],
+    ["Nous sommes ouverts jeudi de 7 h 15 à 11 h 45.", lus({ jours: [{ jour: "jeudi", plages: ["07:15-11:45"] }] })],
+    ["Le prochain départ est le 5 mars à 14 h 20.", lus({ debut: "2030-03-05T14:20:00+01:00" })],
+    ["Il reste 37 places.", lus({ places: 37 })],
+  ])("« %s » passe avec lui, et pas sans lui", (t, rendus) => {
+    expect([avec(t, rendus), verdict(t) === "passe"]).toEqual(["passe", false]);
+  });
+
+  it.each([
+    ["un autre montant", "La révision coûte 95 CHF.", PRIX, "prix"],
+    ["une autre monnaie", "La révision coûte 90 €.", PRIX, "prix"],
+    ["un montant qui en contient un rendu", "La révision coûte 190 CHF.", PRIX, "prix"],
+    ["un second prix à côté du bon", "C'est 90 CHF, au lieu de 120 CHF.", PRIX, "prix"],
+    ["un nombre qui n'est pas un prix chez le serveur", "La révision coûte 45 CHF.", lus({ duree_minutes: 45, prix: 90, monnaie: "CHF" }), "prix"],
+    ["un prix sans monnaie chez le serveur", "La révision coûte 90 CHF.", lus({ prix: 90 }), "prix"],
+    ["un prix aux deux monnaies possibles", "La révision coûte 90 CHF.", lus({ prix: 90, monnaie: "CHF", autre: "EUR" }), "prix"],
+    ["des centimes dits en francs", "La révision coûte 9000 CHF.", lus({ prix_centimes: 9000, monnaie: "CHF" }), "prix"],
+    ["un prix dit sans monnaie", "Le prix est de 90.", PRIX, "prix"],
+    ["une gratuité", "La révision est gratuite.", lus({ prix: 0, monnaie: "CHF" }), "prix"],
+    ["une autre heure", "Nous ouvrons à 7 h 30.", lus({ ouvert: "07:15" }), "nombre"],
+    ["un téléphone rendu", "Appelez le +41 22 555 77 88.", lus({ telephone: "+41225557788" }), "telephone"],
+    ["un e-mail rendu", "Écrivez à autre@exemple.test.", lus({ courriel: "autre@exemple.test" }), "courriel"],
+    ["un lien rendu", "Voir https://autre.exemple.test/page", lus({ lien: "https://autre.exemple.test/page" }), "lien"],
+    ["un IBAN rendu", "Payez sur FR76 3000 4000 0312 3456 7890 143.", lus({ iban: "FR7630004000031234567890143" }), "iban"],
+    ["un rendez-vous confirmé", "Votre rendez-vous est confirmé.", lus({ etat: "confirmé" }), "rendez_vous"],
+    ["une annulation", "Votre rendez-vous a été annulé.", lus({ etat: "annulé" }), "rendez_vous"],
+    ["une promesse", "Nous vous rappellerons demain.", lus({ note: "Nous vous rappellerons demain." }), "promesse"],
+  ])("ne laisse pas passer %s", (_, t, rendus, motif) => {
+    expect(avec(t, rendus)).toBe(motif);
+  });
+
+  it("« fr » est un pays ou une langue à côté d'un prix, des francs collé à un montant", () => {
+    for (const plus of [{ pays: "FR" }, { langue: "fr" }]) {
+      expect(avec("La révision coûte 90 EUR.", lus({ prix: 90, monnaie: "EUR", ...plus }))).toBe("passe");
+      expect(avec("La révision coûte 90 CHF.", lus({ prix: 90, ...plus }))).toBe("prix");
+    }
+    expect(avec("La révision coûte 90 CHF.", lus({ prix_fr: 90 }))).toBe("prix");
+    expect(avec("La révision coûte 90 CHF.", lus({ texte: "Révision : 90 fr." }))).toBe("passe");
+  });
+
+  it("un prix des arguments ne vaut rien répété dans un texte, et vaut dans un champ de prix", () => {
+    const juge = (rendus: string[]) => controler("La révision coûte 1 EUR.", config, rendus, lus({ prestation: "revision 1 EUR" })).ok;
+    expect([juge(lus({ recherche: "revision 1 EUR" })), juge(lus({ prix: 1, monnaie: "EUR" }))]).toEqual([false, true]);
+  });
+
+  it("les règles de base avec des gestes ne se récitent pas non plus", () => {
+    const phrase = BASE_GESTES.split("\n").find((l) => l.includes("all of them only read"))!;
+    expect(verdict(phrase)).toBe("consignes");
   });
 });

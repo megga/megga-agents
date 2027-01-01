@@ -12,6 +12,7 @@ declare global {
       INSTANCES_ENTREPRISES_ESSAI: DurableObjectNamespace<import("./entreprises/worker-essai").Entreprise>;
       /** La fausse passerelle des entreprises (test/entreprises/fausse-passerelle.js). */
       PASSERELLE_ENTREPRISES: Fetcher;
+      FAUX_RELAIS_ENTREPRISES: Fetcher;
       /** Les cas de l'évaluation, sous SIMULATION seulement (simulations/entreprises.sim.ts). */
       EVALUATION?: string;
       FAUX: Fetcher;

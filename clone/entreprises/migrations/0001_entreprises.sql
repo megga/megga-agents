@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS actes (
   entreprise TEXT NOT NULL REFERENCES entreprises (id),
   acte TEXT NOT NULL CHECK (length(acte) BETWEEN 1 AND 40 AND acte NOT GLOB '*[^a-z_]*' AND length(CAST(acte AS BLOB)) = length(acte)),
   operateur TEXT NOT NULL CHECK (length(operateur) BETWEEN 1 AND 64 AND operateur NOT GLOB '*[^A-Za-z0-9_-]*' AND length(CAST(operateur AS BLOB)) = length(operateur)),
-  portee TEXT CHECK (portee IS NULL OR (length(portee) BETWEEN 1 AND 20 AND portee NOT GLOB '*[^a-z_]*' AND length(CAST(portee AS BLOB)) = length(portee))),
+  portee TEXT CHECK (portee IS NULL OR (length(portee) BETWEEN 1 AND 40 AND portee NOT GLOB '*[^a-z_]*' AND length(CAST(portee AS BLOB)) = length(portee))),
   le INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX IF NOT EXISTS actes_entreprise ON actes (entreprise);

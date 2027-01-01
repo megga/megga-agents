@@ -184,6 +184,11 @@ describe("les arguments", () => {
       { date: "14.01.2027", heure: "14h30", langue: "français" },
       { debut: "2027-01-14T14:30:00+01:00", fin: "2027-01-14T15:00:00+01:00" },
       { numero_dossier: "D-4821" },
+      // Les noms que le contrat conseille (docs/clone-agent/32-contrat-gestes.md), avec un numéro long.
+      { numero_dossier: "48213" },
+      { numero_dossier: "D-48213" },
+      { numero_commande: "482135" },
+      { numero_facture: "2030-00123" },
       { numero_dossier: "2026-00123" },
       { nom: "peeling", id: 12, name: "peeling" },
       { filtres: { jours: ["lundi", "mardi"], semaine: 3 } },

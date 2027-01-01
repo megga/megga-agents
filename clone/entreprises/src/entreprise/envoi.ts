@@ -20,6 +20,9 @@ export interface Personne {
   identifiant: string;
   empreinte: string;
   langue: string | null;
+  role: string;
+  /** Son nom de profil, chiffré : seul le sas des gestes le lit, pour ne pas le laisser partir. */
+  nom_c: string | null;
 }
 interface Conversation extends Record<string, SqlStorageValue> {
   personne: number;
@@ -34,15 +37,24 @@ export function conversationDe(m: Magasin, id: number): Conversation {
 }
 
 export async function personneDuTour(m: Magasin, id: number): Promise<Personne> {
-  const p = m.sql<{ canal: string; identifiant_e: string; identifiant_c: string; langue: string | null }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", id)[0];
+  const p = m.sql<{ canal: string; identifiant_e: string; identifiant_c: string; nom_c: string | null; langue: string | null }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", id)[0];
   if (!p) throw new Error("personne absente");
   return {
     canal: p.canal as Canal,
     identifiant: await m.d(p.identifiant_c, `personnes:${p.canal}:${p.identifiant_e}:identifiant`),
     empreinte: p.identifiant_e,
     langue: p.langue,
+    role: roleDe(m, p.canal, p.identifiant_e),
+    nom_c: p.nom_c,
   };
 }
+
+/** Le rôle de la personne, maintenant : il a pu changer depuis que le tour s'est ouvert. */
+export const roleDe = (m: Magasin, canal: string, empreinte: string): string => {
+  const p = m.sql<{ role: string }>("SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?", canal, empreinte)[0];
+  if (!p) throw new Error("personne absente");
+  return p.role;
+};
 
 /** Un canal sans fenêtre de réponse : le dernier entrant peut avoir tout âge. */
 const SANS_FENETRE = 0;

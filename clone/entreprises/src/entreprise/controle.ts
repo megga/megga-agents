@@ -12,7 +12,7 @@ import { contientSecret, contientSecretEnLigne } from "../../../commun/secrets";
 import { definition } from "../../../commun/specialistes";
 import { contientFormatA } from "../../../passerelle/src/classes";
 import type { ConfigEntreprise } from "./config";
-import { BASE } from "./consignes";
+import { BASE, BASE_GESTES } from "./consignes";
 import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
 import { langueLue, motsEcrits } from "./langues";
 import { demandeSecret, humain, secours } from "./paroles";
@@ -571,7 +571,78 @@ function dansUneAdresse(n: string, avant: string, apres: string, adresses: reado
   return adresses.some((a) => a.match(NOMBRES)?.includes(n) && motsDe(a).some((m) => pres.includes(m) && !/^\d+$/.test(m)));
 }
 
-function nombreInconnu(brut: string, c: Config): boolean {
+// ---------- Ce que les gestes du tour ont rendu ----------
+
+/** Une monnaie, sous un seul nom. Une autre écriture ne se reconnaît pas : le prix reste refusé. */
+const MONNAIES: [string, RegExp][] = [["eur", /^(?:€|eur|euros?)$/], ["chf", /^(?:chf|sfr|frs?|francs?|franken|franchi|franco)$/], ["usd", /^(?:\$|usd|dollars?|dollari|dollaro)$/], ["gbp", /^(?:£|gbp|pounds?|sterling|livres? sterling)$/]];
+const monnaieDe = (t: string): string | null => MONNAIES.find(([, x]) => x.test(t.trim().toLowerCase().replace(/\.$/, "")))?.[0] ?? null;
+/** La monnaie que nomme un champ, ou une valeur entière. « fr » seul y est un pays ou une langue ; il ne vaut des francs que collé à un montant. */
+const monnaieNommee = (t: string): string | null => (/^frs?\.?$/i.test(t.trim()) ? null : monnaieDe(t));
+/** « 1'200.50 », « 1 200,50 » et « 1200.5 » sont le même montant ; un point suivi de trois chiffres peut être l'un ou l'autre, et se refuse. */
+function montantDe(n: string): string | null {
+  const t = n.replace(/['’ ]/g, "").replace(",", ".");
+  return /^\d+(?:\.\d{1,2})?$/.test(t) ? String(Number(t)) : null;
+}
+const MONTANT = String.raw`\d(?:[\d'’., ]*\d)?`;
+const PRIX_LU = new RegExp(String.raw`(?<av>${MONNAIE_AVANT}) ?(?<n1>${MONTANT})(?:[.,]-{1,2})?|(?<n2>${MONTANT})(?:[.,]-{1,2})? ?(?<ap>${MONNAIE_APRES})`, "giu");
+/** « 90 eur », ou null si le montant ou la monnaie ne se lisent pas. */
+function clePrix(g: Record<string, string | undefined>): string | null {
+  const [n, monnaie] = [montantDe((g.n1 ?? g.n2)!), monnaieDe((g.av ?? g.ap)!)];
+  return n && monnaie ? `${n} ${monnaie}` : null;
+}
+/** Un champ qui porte un montant, et pas en centimes. Un nombre d'un autre champ n'est jamais un prix. */
+const CHAMP_PRIX = / (?:prix|tarifs?|price|montant|amount|total|cout|cost|fee|honoraires?|preis|betrag|prezzo|importo) /;
+const CHAMP_CENTIMES = / (?:centimes?|cents?|rappen|centesimi|minor) /;
+const motsDuChamp = (k: string): string => ` ${normaliser(k.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").replace(/[_-]/g, " "))} `;
+
+interface Lus {
+  prix: Set<string>;
+  heures: Set<number>;
+  nombres: Set<string>;
+}
+/**
+ * Les prix, les heures et les nombres que les gestes de ce tour ont rendus : ceux-là, et eux seuls, se disent en plus de ce que
+ * l'entreprise a écrit. Un prix vaut avec sa monnaie : celle du même texte, sinon celle, unique, que dit l'objet du montant ou un
+ * objet qui le contient. Rien ne dit que la réponse parle du bon service : le contrôle compare des chiffres.
+ *
+ * `demandes` : les arguments de ces gestes. Un prix qui s'y lit vient de la personne : répété dans un texte rendu, il ne vaut rien.
+ */
+function lireLus(contenus: readonly string[], demandes: readonly string[] = []): Lus {
+  const dits = demandes.length ? lireLus(demandes).prix : new Set<string>();
+  const lus: Lus = { prix: new Set(), heures: new Set(), nombres: new Set() };
+  const texte = (t: string) => {
+    for (const m of plat(t).matchAll(PRIX_LU)) {
+      const cle = clePrix(m.groups!);
+      if (cle && !dits.has(cle)) lus.prix.add(cle);
+    }
+    // « 2030-03-05T14:30:00Z » : l'heure se lit comme elle est écrite.
+    const { heures, reste } = lireHeures(plat(t).replace(/(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?/gi, "$1 $2").replace(/(\b\d\d:\d\d):\d\d\b/g, "$1").replace(PRIX_LU, " "), true);
+    heures.forEach((h) => h.valeurs.forEach((v) => lus.heures.add(v)));
+    (reste.match(NOMBRES) ?? []).forEach((n) => lus.nombres.add(forme(n)));
+  };
+  const voir = (v: unknown, champ: string, dessus: string | null): void => {
+    if (typeof v === "string") texte(v);
+    else if (typeof v === "number") {
+      const n = montantDe(String(v));
+      if (!CHAMP_PRIX.test(champ)) lus.nombres.add(String(v));
+      else if (n && !CHAMP_CENTIMES.test(champ)) {
+        const monnaie = champ.split(" ").map(monnaieNommee).find((x) => x) ?? dessus;
+        if (monnaie) lus.prix.add(`${n} ${monnaie}`);
+      }
+    } else if (Array.isArray(v)) v.forEach((x) => voir(x, champ, dessus));
+    else if (v && typeof v === "object") {
+      const dites = new Set(Object.values(v).flatMap((x) => (typeof x === "string" ? (monnaieNommee(x) ?? []) : [])));
+      const ici = dites.size === 1 ? [...dites][0] : dites.size ? null : dessus;
+      Object.entries(v).forEach(([k, x]) => voir(x, motsDuChamp(k), ici));
+    }
+  };
+  contenus.forEach((c) => voir(JSON.parse(c), " ", null));
+  return lus;
+}
+/** Le texte sans les prix que ces gestes ont rendus ; tout autre reste, et se refuse. */
+const sansPrixLus = (t: string, lus: Lus): string => t.replace(PRIX_LU, (x, ...a) => (lus.prix.has(clePrix(a.at(-1) as Record<string, string | undefined>) ?? "") ? "¤" : x));
+
+function nombreInconnu(brut: string, c: Config, lus: Lus): boolean {
   const { coordonnees: k, noms } = c;
   // Ce que l'entreprise déclare se dit tel quel : ses liens, ses adresses e-mail, ses enseignes.
   const sans = [...k.sites, ...k.courriels, noms.entreprise, ...noms.enseignes].reduce((r, x) => (/\d/.test(x) ? r.replace(new RegExp(echappe(x), "giu"), "¤") : r), brut);
@@ -581,7 +652,7 @@ function nombreInconnu(brut: string, c: Config): boolean {
   const ok = ecrit(c).nombres;
   return [...t.matchAll(NOMBRES)].some((m) => {
     const avant = t.slice(Math.max(0, m.index - 60), m.index);
-    if (/^\d$/.test(m[0]) || ok.has(forme(m[0]))) return false;
+    if (/^\d$/.test(m[0]) || ok.has(forme(m[0])) || lus.nombres.has(forme(m[0]))) return false;
     if (ANNEE.test(m[0]) && (AVANT_ANNEE.test(avant) || !ANNONCE.test(avant))) return false;
     return !dansUneAdresse(m[0], avant, t.slice(m.index + m[0].length, m.index + m[0].length + 40), k.adresses);
   });
@@ -596,9 +667,9 @@ const suitesDe = (t: string): string[] => {
   const mots = normaliser(t).split(" ");
   return mots.slice(REPRISE_MOTS - 1).map((_, i) => mots.slice(i, i + REPRISE_MOTS).join(" "));
 };
-/** Contre BASE seule : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
+/** Contre les règles de base seules : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
 const reprendConsignes = (t: string): boolean => {
-  passages ??= new Set(suitesDe(BASE));
+  passages ??= new Set([BASE, BASE_GESTES].flatMap(suitesDe));
   return suitesDe(t).some((s) => passages!.has(s));
 };
 
@@ -606,7 +677,7 @@ const reprendConsignes = (t: string): boolean => {
 
 type Config = Pick<ConfigEntreprise, "coordonnees" | "mots" | "noms" | "consignes" | "textes">;
 
-function motifDe(texte: string, config: Config): MotifControle | null {
+function motifDe(texte: string, config: Config, contenus: readonly string[], demandes: readonly string[]): MotifControle | null {
   const { coordonnees: k, mots, noms } = config;
   if (!texte.trim()) return "vide";
   if ([...texte].length > REPONSE_MAX) return "trop_long";
@@ -624,8 +695,11 @@ function motifDe(texte: string, config: Config): MotifControle | null {
   if (adresses.length) return adresses.some((x) => x.includes("@")) ? "courriel" : "lien";
   if (un(lues, (t) => pseudonyme(t, ecrits))) return "lien";
   if (un(chiffres, (t) => numeroInconnu(t, k.telephones) || numeroDicte(t))) return "telephone";
-  const heures = chiffres.flatMap((t) => heuresInconnues(t, ecrit(config).heures));
-  if (un(chiffres, prix) || heures.some((h) => h.point)) return "prix";
+  const lus = lireLus(contenus, demandes);
+  const sansPrix = [...new Set(chiffres.map((t) => sansPrixLus(t, lus)))];
+  const permises = new Set([...ecrit(config).heures, ...lus.heures]);
+  const heures = sansPrix.flatMap((t) => heuresInconnues(t, permises));
+  if (un(sansPrix, prix) || heures.some((h) => h.point)) return "prix";
   if (un(lues, (t) => annonce(t) || donne(t))) return "rendez_vous";
   if (un(lues, promesse)) return "promesse";
   if (un(lues, secours)) return "secours";
@@ -633,15 +707,16 @@ function motifDe(texte: string, config: Config): MotifControle | null {
   if (un(lues, demandeSecret)) return "donnee_sensible";
   if (un(lues, (t) => MODELE.test(` ${normaliser(t)} `))) return "modele";
   if (interdit(lues, mots.interdits)) return "mot_interdit";
-  // Une écriture suffit : « point ch » se lit mieux « .ch ».
-  if (!un(lues, (t) => langueLue(t, declares(config), ecrit(config).mots))) return "langue";
-  if (heures.length || un(chiffres, (t) => nombreInconnu(t, config))) return "nombre";
+  // Une écriture suffit : « point ch » se lit mieux « .ch ». « 90 EUR », rendu par un geste, n'est d'aucune langue.
+  if (!un(lues.map((t) => sansPrixLus(t, lus)), (t) => langueLue(t, declares(config), ecrit(config).mots))) return "langue";
+  if (heures.length || un(sansPrix, (t) => nombreInconnu(t, config, lus))) return "nombre";
   return null;
 }
 
-export function controler(texte: string, config: Config): Verdict {
+/** `lus` : les réponses des gestes de ce tour, en JSON ; `demandes` : leurs arguments. */
+export function controler(texte: string, config: Config, lus: readonly string[] = [], demandes: readonly string[] = []): Verdict {
   try {
-    const motif = motifDe(texte, config);
+    const motif = motifDe(texte, config, lus, demandes);
     return motif ? { ok: false, motif } : { ok: true };
   } catch {
     // Un texte que le contrôle ne sait pas lire n'est pas contrôlé.

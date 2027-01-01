@@ -8,22 +8,26 @@
 // code et refuse un second appel (test/entreprises/tour.test.ts).
 
 import { reponseEntreprise } from "../../../commun/autonomie";
-import type { Connu, Message, ReponseModele } from "../../../commun/modele";
+import type { Bloc, Connu, Message, ReponseModele } from "../../../commun/modele";
 import { empreintesDe, tirerSecret } from "../porte/routage";
 import { ATTENTE_MESSAGES, RECUS } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
 import { consignes, dossier, LANGUES } from "./consignes";
 import { controler, type MotifControle } from "./controle";
+import { avantDelai, DELAI } from "./delai";
 import { type Contexte, conversationDe, envoyer, type Personne, personneDuTour } from "./envoi";
+import { appelerGeste, type Demande, type GesteGarde, offerts, outilsDe } from "./gestes";
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin, type Scelle, type Texte } from "./magasin";
 import { donneesMain, echoir, fermer, marquerAttente, passerARepondre, type Raison } from "./main";
-import { compter, depenser, FIL_SIGNES, garderReserve, type Plafond, plafondAtteint, reserveDe, reserveTour, signesFil, SORTIE_MAX } from "./plafonds";
+import { compter, DEMANDES_MAX, depenser, FIL_SIGNES, garderReserve, GESTES_MAX, type Plafond, plafondAtteint, rendreReserve, reserveDe, reserveTour, signesFil, SORTIE_MAX } from "./plafonds";
 import { alerte, estStop } from "./regles";
 
 export const DELAI_MS = 90_000;
 /** Un tour resté ouvert plus longtemps a perdu son instance : bien au-delà du délai de l'appel. */
 export const BORNE_TOUR_MS = 3 * 60_000;
+/** Ce que les gestes et les appels qui les suivent laissent au tour pour écrire sa fin avant sa borne. */
+const MARGE_FIN_MS = 15_000;
 /** Après un redémarrage, un tour ouvert fait attendre le suivant ; son échéance revient voir. */
 const ATTENTE_TOUR_OUVERT_MS = 5_000;
 /** L'historique d'un tour, en messages (en signes : FIL_SIGNES) ; les plus anciens tombent les premiers. */
@@ -35,11 +39,11 @@ const ESSAIS_LECTURE = 5;
 /** Comment un tour s'est clos : son issue dans `tours`, et le compteur du jour. */
 export const ISSUES = [
   "repondu", "alerte", "stop", "config_incomplete", "plafond_personne", "plafond_tours", "plafond_argent", "panne", "delai", "plafond_passerelle",
-  "route_refusee", "identite", "retenu", "depasse", "main_prise", "coupure", "interrompu",
+  "route_refusee", "identite", "retenu", "gestes", "depasse", "main_prise", "coupure", "interrompu",
 ] as const;
 export type Issue = (typeof ISSUES)[number];
 
-type Regle = "alerte" | "panne" | "main" | "identite";
+type Regle = "alerte" | "panne" | "main" | "identite" | "gestes";
 interface Fin {
   issue: Issue;
   /** Le texte fixe de l'entreprise qui part, ou aucun. */
@@ -65,6 +69,8 @@ interface Tour {
   personne: number;
   vu: number;
   reprises: number;
+  /** Ce que ce tour a réservé à son ouverture. */
+  reserve: number;
   /** Les coupures de l'entreprise, relevées quand cet essai s'est mis à composer. */
   coupures?: number;
 }
@@ -128,6 +134,8 @@ async function lireTextes(m: Magasin, s: Situation, config: ConfigEntreprise): P
 }
 
 type Verdict = { faire: "rien" | "attendre" | "couper" | "marquer" | "composer" } | { faire: "clore"; fin: Fin };
+/** Un geste nécessaire ne peut pas partir : le texte de l'entreprise, et la main. */
+const sansGeste = (cout: number): Fin => ({ issue: "gestes", regle: "gestes", raison: "gestes", route: "maison", cout });
 const panne = (issue: Plafond | "panne" | "delai" | "plafond_passerelle" | "interrompu", cout: number, route?: string): Fin => ({ issue, regle: "panne", raison: issue, cout, route });
 
 /** Que faire de ce qui attend. L'ordre compte : une coupure arrête tout, et un mot d'alerte passe avant un tour ouvert et les plafonds. */
@@ -180,7 +188,8 @@ export async function ouvrir(x: Contexte, conversation: number, places: Places):
 async function tenter(x: Contexte, conversation: number, personne: number, p: Personne, config: ConfigEntreprise, s: Situation, lu: Lu, places: Places): Promise<Tour | Attente | null> {
   const { m } = x;
   const inchangee = () => JSON.stringify(situation(m, conversation)) === JSON.stringify(s);
-  const reserve = reserveTour(config);
+  // Les gestes sont ceux de l'ouverture : la composition n'en offre pas de plus chers que cette réserve.
+  const reserve = reserveTour(config, outilsDe(await offerts(m, config, p.role)));
   const ref = tirerSecret();
   let maintenant = 0;
   let v = { faire: "rien" } as Verdict;
@@ -211,12 +220,12 @@ async function tenter(x: Contexte, conversation: number, personne: number, p: Pe
       const vu = Math.max(...s.attente);
       const ligne = m.sql<{ id: number }>("INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id", ref, conversation, personne, vu, maintenant)[0];
       if (!ligne) throw new Relire();
-      const t: Tour = { id: ligne.id, ref, conversation, personne, vu, reprises: 0 };
+      const t: Tour = { id: ligne.id, ref, conversation, personne, vu, reprises: 0, reserve };
       m.sql("UPDATE messages SET tour = ? WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL", t.id, conversation);
       oublier(m, conversation, "tour");
       compter(m, maintenant, "tour", p.canal);
       if (v.faire === "composer") {
-        garderReserve(m, reserve);
+        garderReserve(m, t.id, reserve);
         echoir(m, conversation, "reprise", maintenant + BORNE_TOUR_MS, maintenant);
         return { tour: t };
       }
@@ -289,16 +298,20 @@ function ecrireFin(m: Magasin, t: Tour, f: Fin, scelles: Scelle[], mentionDue: b
 
 function clore(m: Magasin, t: Tour, f: Pick<Fin, "issue" | "route" | "cout">, canal: string, maintenant: number): void {
   // Un essai perdu a compté sa réserve à la reprise (reprendre) ; la ligne du tour porte le tout.
-  m.sql("UPDATE tours SET clos_le = ?, issue = ?, route = ?, cout = ? WHERE id = ? AND clos_le IS NULL", maintenant, f.issue, f.route ?? null, f.cout + t.reprises * reserveDe(m), t.id);
+  m.sql("UPDATE tours SET clos_le = ?, issue = ?, route = ?, cout = ? WHERE id = ? AND clos_le IS NULL", maintenant, f.issue, f.route ?? null, f.cout + t.reprises * t.reserve, t.id);
+  rendreReserve(m, t.id);
   oublier(m, t.conversation, "reprise");
   compter(m, maintenant, f.issue, canal);
   depenser(m, maintenant, f.cout);
 }
 
 /** Le tour est-il encore ouvert, et encore celui de cet essai ? Une reprise ou une prise de main a pu passer. */
-function verifier(m: Magasin, t: Tour): void {
+function ouvertEncore(m: Magasin, t: Tour): boolean {
   const o = m.sql<{ id: number; reprises: number }>("SELECT id, ouvert_le, reprises FROM tours WHERE conversation = ? AND clos_le IS NULL", t.conversation)[0];
-  if (o?.id !== t.id || o.reprises !== t.reprises) throw new Tardif();
+  return o?.id === t.id && o.reprises === t.reprises;
+}
+function verifier(m: Magasin, t: Tour): void {
+  if (!ouvertEncore(m, t)) throw new Tardif();
 }
 
 /** Le dernier message d'une conversation. */
@@ -357,7 +370,7 @@ async function conclure(x: Contexte, t: Tour, f: Fin, config: ConfigEntreprise, 
 
 /** Un essai dont le tour est déjà clos ou repris : celui qui l'a clos a compté la réserve, il reste ce qui la dépasse. */
 function compterTardif(x: Contexte, t: Tour, cout: number): void {
-  const plus = cout - reserveDe(x.m);
+  const plus = cout - t.reserve;
   if (plus <= 0) return;
   x.m.ctx.storage.transactionSync(() => {
     x.m.sql("UPDATE tours SET cout = cout + ? WHERE id = ?", plus, t.id);
@@ -435,20 +448,21 @@ async function envoyerApres(x: Contexte, conversation: number): Promise<void> {
  */
 export async function reprendre(x: Contexte, conversation: number): Promise<void> {
   const { m } = x;
-  const t = m.sql<Tour & Record<string, SqlStorageValue>>("SELECT id, ref, conversation, personne, vu, reprises FROM tours WHERE conversation = ? AND clos_le IS NULL", conversation)[0];
-  if (!t) return void oublier(m, conversation, "reprise");
+  const ouvert = m.sql<Omit<Tour, "reserve"> & Record<string, SqlStorageValue>>("SELECT id, ref, conversation, personne, vu, reprises FROM tours WHERE conversation = ? AND clos_le IS NULL", conversation)[0];
+  if (!ouvert) return void oublier(m, conversation, "reprise");
+  const t: Tour = { ...ouvert, reserve: reserveDe(m, ouvert.id) };
   const p = await personneDuTour(m, t.personne);
   const maintenant = x.horloge();
   const reprise = m.ctx.storage.transactionSync(() => {
     if (!m.ecrites("UPDATE tours SET reprises = reprises + 1 WHERE id = ? AND clos_le IS NULL AND reprises = 0", t.id)) return false;
     // L'essai perdu a peut-être coûté : il compte sa réserve.
-    depenser(m, maintenant, reserveDe(m));
+    depenser(m, maintenant, t.reserve);
     echoir(m, conversation, "reprise", maintenant + BORNE_TOUR_MS, maintenant);
     return true;
   });
   if (reprise) return composer(x, { ...t, reprises: 1 }, p);
   const config = await m.config();
-  await finir(x, t, manques(config).length ? { issue: "config_incomplete", raison: "config_incomplete", oblige: true, cout: reserveDe(m) } : panne("interrompu", reserveDe(m)), config, p);
+  await finir(x, t, manques(config).length ? { issue: "config_incomplete", raison: "config_incomplete", oblige: true, cout: t.reserve } : panne("interrompu", t.reserve), config, p);
 }
 
 // ---------- La composition ----------
@@ -484,24 +498,22 @@ function connus(c: ConfigEntreprise): Connu[] {
   ];
 }
 
-const DELAI = Symbol("délai");
-async function avantDelai<T>(appel: Promise<T>, delai: number): Promise<T | typeof DELAI> {
-  let minuteur: ReturnType<typeof setTimeout> | undefined;
-  // La réponse qui arrive après son délai n'est lue par personne ; son échec non plus.
-  appel.catch(() => undefined);
-  try {
-    return await Promise.race([appel, new Promise<typeof DELAI>((r) => (minuteur = setTimeout(() => r(DELAI), delai)))]);
-  } finally {
-    clearTimeout(minuteur);
-  }
+/** Ce que le tour a dépensé avec cet appel. Un coût qui ne se lit pas compte la réserve, qui couvre tout le tour : une dépense inconnue n'est jamais nulle. */
+const avec = (depense: number, t: Tour, r?: Partial<ReponseModele> | null): number =>
+  typeof r?.cout === "number" && Number.isFinite(r.cout) && r.cout >= 0 ? depense + Math.ceil(r.cout) : Math.max(depense, t.reserve);
+
+/** Les gestes demandés, si la réponse n'est que cela : bien formés, d'un modèle maison, pas plus que la borne. Sinon null. */
+function demandesDe(r: ReponseModele): Extract<Bloc, { type: "outil" }>[] | null {
+  if (r?.route !== "maison" || r.identite || r.motif?.startsWith("plafond") || r.arret !== "outils" || !Array.isArray(r.blocs) || typeof r.fil !== "string") return null;
+  const l = r.blocs.filter((b) => b.type === "outil");
+  return l.length && l.length <= DEMANDES_MAX && l.every((b) => typeof b.id === "string" && typeof b.nom === "string" && !!b.entree && typeof b.entree === "object" && !Array.isArray(b.entree)) ? l : null;
 }
 
-/** Le coût rendu, ou la réserve s'il ne se lit pas : une dépense inconnue n'est jamais nulle. */
-const coutDe = (m: Magasin, r: Partial<ReponseModele> | null | undefined): number => (typeof r?.cout === "number" && Number.isFinite(r.cout) && r.cout >= 0 ? Math.ceil(r.cout) : reserveDe(m));
-
-/** Lire la réponse de la passerelle. Seule une réponse finie, écrite par un modèle maison, sans appel d'outil, va au contrôle. */
-function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntreprise): Fin {
-  const cout = coutDe(m, r);
+/**
+ * Lire la réponse de la passerelle. Seule une réponse finie, écrite par un modèle maison, sans appel d'outil, va au contrôle. `lus` : ce
+ * que les gestes de ce tour ont rendu ; `dits` : ce que le modèle leur a demandé.
+ */
+function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntreprise, cout: number, lus: readonly string[], dits: readonly string[]): Fin {
   // La route d'abord : partie ailleurs, la demande a quitté ce que l'entreprise permet, quoi que dise la réponse.
   if (r?.route !== "maison") return { issue: "route_refusee", regle: "panne", raison: "route_refusee", oblige: true, route: r?.route === "exterieur" ? "exterieur" : "inconnue", cout };
   const route = "maison";
@@ -512,7 +524,7 @@ function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntrep
   const texte = r.blocs.map((b) => (b.type === "texte" ? b.texte : "")).join("\n").trim();
   if (!texte) return panne("panne", cout, route);
 
-  const v = controler(texte, config);
+  const v = controler(texte, config, lus, dits);
   if (!v.ok) return { issue: "retenu", regle: "main", raison: "controle", retenue: { texte, motif: v.motif }, route, cout };
   const recu = conversationDe(m, t.conversation);
   // La coupure ne se juge pas ici : l'écriture de fin la relit.
@@ -521,6 +533,31 @@ function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntrep
     regles: [], pause: false, controlee: v.ok,
   });
   return d.part ? { issue: "repondu", reponse: texte, route, cout } : { issue: "retenu", regle: "main", raison: "controle", retenue: { texte, motif: "decision" }, route, cout };
+}
+
+/** Un message est-il arrivé depuis l'ouverture du tour ? */
+const arriveDepuis = (m: Magasin, t: Tour): boolean => dernierDe(m, t.conversation) > t.vu;
+
+/** Appeler les gestes demandés, l'un après l'autre : un résultat par demande, une erreur pour celles qui passent `reste`. */
+async function mener(x: Contexte, t: Tour, p: Personne, gestes: readonly GesteGarde[], demandes: Extract<Bloc, { type: "outil" }>[], reste: number, connaissances: Connu[], debut: number): Promise<Extract<Bloc, { type: "resultat" }>[] | "fermer" | "quitter"> {
+  const { m } = x;
+  // La personne elle-même : ses arguments ne la nomment pas plus qu'une autre.
+  const d: Omit<Demande, "modele" | "arguments"> = {
+    tour: t.id, personne: p, offerts: gestes, limite: debut + BORNE_TOUR_MS - MARGE_FIN_MS,
+    connus: [
+      ...connaissances,
+      { valeur: p.identifiant, genre: /^\+?\d{7,15}$/.test(p.identifiant) ? "telephone" : "identifiant" },
+      ...(p.nom_c ? [{ valeur: await m.d(p.nom_c, `personnes:${p.canal}:${p.empreinte}:nom`), genre: "personne" as const }] : []),
+    ],
+    tient: () => ouvertEncore(m, t) && !perte(m, t) && !arriveDepuis(m, t),
+  };
+  const resultats: Extract<Bloc, { type: "resultat" }>[] = [];
+  for (const { id, nom, entree } of demandes) {
+    const r = reste-- > 0 ? await appelerGeste(x, { ...d, modele: nom, arguments: entree }) : { contenu: "Not done: no more lookups for this reply. Answer with what you have.", erreur: true as const };
+    if (typeof r === "string") return r;
+    resultats.push({ type: "resultat", id, ...r });
+  }
+  return resultats;
 }
 
 async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
@@ -533,25 +570,67 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
   }
   let f: Fin;
   let parti = false;
+  let cout = 0;
   try {
-    const maintenant = x.horloge();
+    const debut = x.horloge();
     const langue = p.langue?.slice(0, 2).toLowerCase() ?? null;
-    const systeme = consignes(config);
-    const variable = dossier({ maintenant, langue: langue && LANGUES.includes(langue) ? langue : null });
-    const nouveaux = await fil(m, t);
+    const variable = dossier({ maintenant: debut, langue: langue && LANGUES.includes(langue) ? langue : null });
+    const tous = await offerts(m, config, p.role);
+    // La liste ou la configuration a pu grandir depuis l'ouverture : ce que la réserve ne couvre pas ne s'offre pas.
+    const gestes = reserveTour(config, outilsDe(tous)) <= t.reserve ? tous : [];
+    const systeme = consignes(config, gestes.length > 0);
+    const outils = outilsDe(gestes);
+    let nouveaux = await fil(m, t);
+    const connaissances = connus(config);
     const [{ passerelle: titulaire }, tache] = await Promise.all([empreintesDe(env, m.entreprise), m.empreinteTour(t.ref)]);
-    // Rien n'attend entre cette relecture et l'appel : coupée ou reprise par un humain, l'entreprise ne fait plus rien composer.
-    verifier(m, t);
-    if (perte(m, t)) return await abandonner(x, t, { issue: "coupure", cout: 0 }, config, p);
-    parti = true;
-    const r = await avantDelai(
-      (async () => env.PASSERELLE.generer({ titulaire, tache, niveau: "strict", gamme: "standard", systeme, variable, outils: [], nouveaux, connus: connus(config), sortieMax: SORTIE_MAX }))(),
-      x.delai,
-    );
-    f = r === DELAI ? panne("delai", reserveDe(m)) : lireReponse(r, m, t, config);
+    const lus: string[] = [];
+    const dits: string[] = [];
+    let reste = GESTES_MAX;
+    let suite: string | undefined;
+    for (let n = 0; ; n++) {
+      // Rien n'attend entre cette relecture et l'appel : coupée ou reprise par un humain, l'entreprise ne fait plus rien composer.
+      verifier(m, t);
+      // Après un geste, un message arrivé depuis compte aussi : cette réponse ne partirait pas.
+      if (perte(m, t) || (n && arriveDepuis(m, t))) return await abandonner(x, t, { issue: "coupure", cout }, config, p);
+      const delai = n ? Math.min(x.delai, debut + BORNE_TOUR_MS - MARGE_FIN_MS - x.horloge()) : x.delai;
+      if (delai <= 0) {
+        f = panne("delai", cout);
+        break;
+      }
+      parti = true;
+      const r = await avantDelai(
+        (async () => env.PASSERELLE.generer({ titulaire, tache, niveau: "strict", gamme: "standard", systeme, variable, outils, nouveaux, connus: connaissances, sortieMax: SORTIE_MAX, ...(suite !== undefined && { fil: suite }) }))(),
+        delai,
+      );
+      parti = false;
+      if (r === DELAI) {
+        f = panne("delai", avec(cout, t));
+        break;
+      }
+      cout = avec(cout, t, r);
+      const demandes = gestes.length ? demandesDe(r) : null;
+      if (!demandes) {
+        f = lireReponse(r, m, t, config, cout, lus, dits);
+        break;
+      }
+      const resultats = n < GESTES_MAX ? await mener(x, t, p, gestes, demandes, reste, connaissances, debut) : "fermer";
+      if (resultats === "quitter") {
+        verifier(m, t);
+        return await abandonner(x, t, { issue: "coupure", cout }, config, p);
+      }
+      if (resultats === "fermer") {
+        f = sansGeste(cout);
+        break;
+      }
+      reste -= demandes.length;
+      dits.push(...demandes.map((b) => JSON.stringify(b.entree)));
+      lus.push(...resultats.flatMap((b) => (b.erreur ? [] : [b.contenu])));
+      nouveaux = [{ role: "titulaire", blocs: resultats }];
+      suite = r.fil;
+    }
   } catch (e) {
-    if (e instanceof Tardif) return;
-    f = panne("panne", parti ? reserveDe(m) : 0);
+    if (e instanceof Tardif) return compterTardif(x, t, cout);
+    f = panne("panne", parti ? avec(cout, t) : cout);
     await noter(x, "tour-en-panne", { erreur: nomDe(e) });
   }
   if (f.issue === "route_refusee") await noter(x, "route-refusee", { alerte: 1, route: f.route! });

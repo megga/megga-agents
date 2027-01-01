@@ -289,6 +289,12 @@
  },
  {
   "base": "instance",
+  "usage": "Renommer les lectures de la liste gardée, geste par geste",
+  "requete": "UPDATE serveur_outils SET lecture = ? WHERE role = ? AND liste = 'gardee' AND geste = ?",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=? AND geste=?)"
+ },
+ {
+  "base": "instance",
   "usage": "La personne d'un message, à chaque arrivée ; sous la portée `site` et sur la route d'essai, le canal est celui de la route",
   "requete": "SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?",
   "plan": "SEARCH personnes USING INDEX personnes_identifiant (canal=? AND identifiant_e=?)"
@@ -1096,5 +1102,59 @@
   "usage": "La mention qu'une coupure retient reste due",
   "requete": "UPDATE conversations SET mention_due = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND etat = 'a_envoyer' AND regle = 'mention')",
   "plan": "SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH messages USING INDEX messages_a_envoyer (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Une liste relue remplace celle qui attendait",
+  "requete": "DELETE FROM serveur_outils WHERE role = ? AND liste = 'attente'",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un geste de la liste qui attend",
+  "requete": "INSERT INTO serveur_outils (role, liste, geste, outil_c) VALUES (?, 'attente', ?, ?)",
+  "plan": "aucune lecture : une insertion de valeurs"
+ },
+ {
+  "base": "instance",
+  "usage": "Une relecture écrit l'état du serveur : attente posée, remplacée ou effacée",
+  "requete": "UPDATE serveurs SET etat = ?, attente = ?, ajouts = ?, maj_le = ? WHERE role = ?",
+  "plan": "SEARCH serveurs USING PRIMARY KEY (role=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La première lecture d'un rôle : en pause, en attente de l'accord",
+  "requete": "INSERT INTO serveurs (role, etat, empreinte, attente, cree_le, maj_le) VALUES (?1, 'pause', ?2, ?2, ?3, ?3)",
+  "plan": "aucune lecture : une insertion de valeurs"
+ },
+ {
+  "base": "instance",
+  "usage": "Le signal d'une liste qui a changé",
+  "requete": "INSERT INTO signaux (genre, donnees_c, prochain_le, cree_le) VALUES ('gestes_changes', ?1, ?2, ?2) RETURNING id",
+  "plan": "aucune lecture : une insertion de valeurs"
+ },
+ {
+  "base": "instance",
+  "usage": "La liste qui attend l'accord, au moment de le donner",
+  "requete": "SELECT geste, outil_c FROM serveur_outils WHERE role = ? AND liste = 'attente'",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "L'appel d'un geste, à sa fin",
+  "requete": "INSERT INTO appels_gestes (tour, geste, le, duree_ms, issue) VALUES (?, ?, ?, ?, ?)",
+  "plan": "aucune lecture : une insertion de valeurs"
+ },
+ {
+  "base": "instance",
+  "usage": "Une liste sans réponse, et le repos du serveur au seuil",
+  "requete": "UPDATE serveurs SET echecs = echecs + 1, repos_jusqu_a = CASE WHEN echecs + 1 >= ?1 THEN ?2 ELSE repos_jusqu_a END, maj_le = ?3 WHERE role = ?4",
+  "plan": "SEARCH serveurs USING PRIMARY KEY (role=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Une liste rendue remet les pannes à zéro",
+  "requete": "UPDATE serveurs SET echecs = 0, repos_jusqu_a = NULL, maj_le = ? WHERE role = ? AND echecs > 0",
+  "plan": "SEARCH serveurs USING PRIMARY KEY (role=?)"
  }
 ]
