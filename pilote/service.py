@@ -83,8 +83,25 @@ FENETRES = (1, 7, 30)  # les périodes du suivi, en jours
 SANTE = ("ok", "version", "revision", "config", "schema", "installation", "zone", "licence", "configuration")
 
 
+# Ce que MEGGA répond à un relevé qu'elle refuse (atelier/app.py, POST /pilotage/releve) : des phrases fixes, dites au journal.
+RAISONS = ("installation non reconnue", "requête rejouée",
+           "heure de la requête hors fenêtre : l'horloge de l'installation est-elle juste ?",
+           "relevé trop gros", "relevé trop profond", "relevé illisible", "relevé : nombre hors bornes",
+           "relevé : pilotage « suivi » ou « complet »", "relevé : état mal formé", "relevé : suivi mal formé",
+           "relevé : ordres mal formés")
+
+
 class PiloteErreur(RuntimeError):
-    pass
+    raison = ""  # d'un relevé refusé, quand c'est une des RAISONS
+
+
+def raison_dite(r: httpx.Response) -> str:
+    """La raison que MEGGA donne, mot pour mot une des RAISONS ; rien pour une autre réponse (celle d'un proxy)."""
+    try:
+        dite = r.json().get("erreur")
+    except (ValueError, AttributeError):
+        return ""
+    return dite if dite in RAISONS else ""
 
 
 def oui(valeur: str | None, nom: str, defaut: bool) -> bool:
@@ -763,7 +780,9 @@ class Pilote:
         except httpx.HTTPError as e:
             raise PiloteErreur(f"MEGGA injoignable ({type(e).__name__})") from e
         if r.status_code != 200:
-            raise avec_statut(PiloteErreur(f"MEGGA a refusé le relevé ({r.status_code}) : {r.text[:200]}"), r.status_code)
+            refus = avec_statut(PiloteErreur(f"MEGGA a refusé le relevé ({r.status_code}) : {r.text[:200]}"), r.status_code)
+            refus.raison = raison_dite(r)
+            raise refus
         try:
             d = r.json()
         except ValueError as e:
@@ -835,7 +854,8 @@ class Pilote:
             try:
                 await self.tour()
             except Exception as e:  # MEGGA injoignable, base en panne : le relevé suivant réessaie
-                log.warning("relevé en échec : %s", stockage.message(e))
+                raison = getattr(e, "raison", "")
+                log.warning("relevé en échec : %s%s", stockage.message(e), f" : {raison}" if raison else "")
             vivant()
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(arret.wait(), timeout=self.intervalle)
