@@ -26,10 +26,12 @@ export interface Route {
   methode: string;
   chemin: string;
   portee: Portee;
+  /** Le plus grand corps qu'elle lit ; sans lui, celui de la porte. */
+  corpsMax?: number;
   traiter(appel: Appel): Promise<Response>;
 }
 
-/** Les appels signés des entreprises (appels.ts). Les autres naissent avec leur sous-lot (E6, E7). */
+/** Les appels signés des entreprises (appels.ts). Les autres naissent avec leur sous-lot (E7). */
 export const ROUTES: readonly Route[] = APPELS;
 
 /** Ce que l'isolat garde d'une requête à l'autre. */
@@ -89,7 +91,7 @@ async function appeler(env: Env, ctx: ExecutionContext, requete: Request, route:
   }
   let corps: Uint8Array<ArrayBuffer>;
   try {
-    corps = await lireBorne(requete);
+    corps = await lireBorne(requete, route.corpsMax);
   } catch (e) {
     if (e instanceof Refus) return refuser("corps_trop_grand", erreur(e.message, e.statut));
     throw e;

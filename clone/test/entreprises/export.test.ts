@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { PAGE_LIGNES, PAGE_OCTETS, TABLES_EXPORT } from "../../entreprises/src/entreprise/export";
-import { aRepondre, type Equipe, equipe, HEURE_MS, rang, servi } from "./equipe";
+import { aRepondre, cle, type Equipe, equipe, HEURE_MS, rang, servi } from "./equipe";
 import { admin, type Json } from "./outils";
 import { TEXTES } from "./tours";
 
@@ -23,7 +23,7 @@ describe("l'export", () => {
   it("rend chaque table en clair, sans empreinte ni colonne chiffrée", async () => {
     const q = await equipe();
     const { personne, conversation } = await aRepondre(q);
-    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle." });
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle.", cle: cle() });
     await q.ecrire("stop", personne);
     await q.sql("UPDATE personnes SET nom_c = ?", await q.i.essaiSceller("Dominique", `personnes:essai:${(await q.sql("SELECT identifiant_e FROM personnes"))[0].identifiant_e}:nom`));
     await q.sql("UPDATE conversations SET detectes_c = 'c'");

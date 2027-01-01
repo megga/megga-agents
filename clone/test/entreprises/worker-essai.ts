@@ -17,6 +17,8 @@ import { purgerAppelsVus, purgerInstance, type Bilan } from "../../entreprises/s
 interface Reglages {
   heure?: number;
   delai?: number;
+  /** Ce qu'une route du site attend au plus. */
+  attente?: number;
   reelle?: boolean;
   pendant?: { reste: number; jouer: () => void };
 }
@@ -84,7 +86,7 @@ export class Entreprise extends DeProduction {
       if (r.pendant && --r.pendant.reste === 0) r.pendant.jouer();
       return r.heure ?? Date.now();
     };
-    super(ctx, env, { horloge, delai: () => r.delai ?? 5_000 });
+    super(ctx, env, { horloge, delai: () => r.delai ?? 5_000, attente: () => r.attente ?? 5_000 });
     this.#r = r;
   }
 

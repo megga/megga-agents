@@ -1,5 +1,6 @@
-// Les lectures. Celle des réponses depuis un rang (plan 26.E, « La voie de retour du site ») sert la route d'essai seule : présenter un
-// rang dit que tout ce qui le précède a été lu, et l'accusé n'avance que vers l'avant. Celles de l'équipe (E4) n'accusent rien.
+// Les lectures. Celle des réponses depuis un rang (plan 26.E, « La voie de retour du site ») sert le site (canaux/site.ts) et la route
+// d'essai : présenter un rang dit que tout ce qui le précède a été lu, et l'accusé n'avance que vers l'avant. Celles de l'équipe (E4)
+// n'accusent rien.
 
 import { type Canal, epoqueDe, personneDe, type Rang } from "./arrivee";
 import type { Contexte } from "./envoi";
@@ -23,48 +24,90 @@ export interface Lecture {
   en_cours: boolean;
 }
 
+/** Une page lue d'un trait, encore chiffrée. */
+export interface Page {
+  nombre: number;
+  en_cours: boolean;
+  rendre(clair: (c: string, ou: string) => Promise<string | null>): Promise<Lecture>;
+}
+
+/** Ce qu'une personne peut lire après un rang, ou null si elle n'est plus là. Rien n'attend : à lire dans la transaction d'un accusé. */
+export function lisibles(m: Magasin, personne: number, depuis: number): Page | null {
+  if (!m.sql("SELECT lu_rang FROM personnes WHERE id = ?", personne).length) return null;
+  const epoque = epoqueDe(m);
+  const ouverte = m.sql<{ id: number }>("SELECT id, etat FROM conversations WHERE personne = ? AND compte = ? AND etat <> 'close'", personne, "")[0];
+  const lignes = m.sql<{ id: number; auteur: string; genre: string; texte_c: string | null; le: number }>(
+    "SELECT m.id, m.auteur, m.genre, m.texte_c, m.le FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu') ORDER BY m.id LIMIT ?",
+    personne, depuis, LECTURE_MAX,
+  );
+  // Les échéances d'une conversation sont ce qu'elle attend : un regroupement, un tour ouvert, un envoi.
+  const en_cours = ouverte !== undefined && m.sql("SELECT genre FROM echeances WHERE conversation = ?", ouverte.id).length > 0;
+  return {
+    nombre: lignes.length,
+    en_cours,
+    rendre: async (clair) => ({
+      messages: await Promise.all(
+        lignes.map(async (x) => ({ rang: { epoque, numero: x.id }, auteur: x.auteur, genre: x.genre, texte: x.texte_c === null ? null : await clair(x.texte_c, `messages:${x.id}:texte`), le: x.le })),
+      ),
+      rang: { epoque, numero: lignes.at(-1)?.id ?? depuis },
+      en_cours,
+    }),
+  };
+}
+
+/** Tout ce qui précède ce rang a été lu : l'accusé avance, et l'entreprise n'a plus à savoir qu'un de ces messages attend. */
+function accuser(m: Magasin, personne: number, lu_rang: number, rang: number, maintenant: number): void {
+  m.sql("UPDATE messages SET etat = 'remis', maj_le = ? WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?) AND id > ? AND id <= ? AND sens = 'sortant' AND etat = 'envoye'", maintenant, personne, lu_rang, rang);
+  m.sql("UPDATE personnes SET lu_rang = ? WHERE id = ?", rang, personne);
+  m.sql("UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE personne = ? AND genre = 'message_a_lire' AND etat = 'a_remettre' AND message <= ?", maintenant, personne, rang);
+}
+const luRang = (m: Magasin, personne: number): number | undefined => m.sql<{ lu_rang: number }>("SELECT lu_rang FROM personnes WHERE id = ?", personne)[0]?.lu_rang;
+
+/** La lecture de la route d'essai. */
 export async function lire(m: Magasin, canal: Canal, l: { personne: string; rang: Rang | null }, maintenant: number): Promise<Lecture | { refus: "personne_inconnue" }> {
   const p = await personneDe(m, canal, l.personne);
   if (!p) return { refus: "personne_inconnue" };
-  const epoque = epoqueDe(m);
   // Un rang d'une autre époque désigne d'autres lignes : on relit du début. Un rang d'avance n'accuse pas ce qui n'existe pas encore.
-  const depuis = l.rang?.epoque === epoque ? Math.min(l.rang.numero, m.dernierRang("messages")) : 0;
-  const { lignes, en_cours } = m.ctx.storage.transactionSync(() => {
-    const ligne = m.sql<{ lu_rang: number }>("SELECT lu_rang FROM personnes WHERE id = ?", p.id)[0];
-    // Effacée depuis.
-    if (!ligne) return { lignes: null, en_cours: false };
-    const { lu_rang } = ligne;
-    if (depuis > lu_rang) {
-      m.sql("UPDATE messages SET etat = 'remis', maj_le = ? WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?) AND id > ? AND id <= ? AND sens = 'sortant' AND etat = 'envoye'", maintenant, p.id, lu_rang, depuis);
-      m.sql("UPDATE personnes SET lu_rang = ? WHERE id = ?", depuis, p.id);
-    }
-    const ouverte = m.sql<{ id: number }>("SELECT id, etat FROM conversations WHERE personne = ? AND compte = ? AND etat <> 'close'", p.id, "")[0];
-    return {
-      lignes: m.sql<{ id: number; auteur: string; genre: string; texte_c: string | null; le: number }>(
-        "SELECT m.id, m.auteur, m.genre, m.texte_c, m.le FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu') ORDER BY m.id LIMIT ?",
-        p.id, depuis, LECTURE_MAX,
-      ),
-      // Les échéances d'une conversation sont ce qu'elle attend : un regroupement, un tour ouvert, un envoi.
-      en_cours: ouverte !== undefined && m.sql("SELECT genre FROM echeances WHERE conversation = ?", ouverte.id).length > 0,
-    };
+  const depuis = l.rang?.epoque === epoqueDe(m) ? Math.min(l.rang.numero, m.dernierRang("messages")) : 0;
+  const page = m.ctx.storage.transactionSync(() => {
+    const lu_rang = luRang(m, p.id);
+    if (lu_rang !== undefined && depuis > lu_rang) accuser(m, p.id, lu_rang, depuis, maintenant);
+    return lisibles(m, p.id, depuis);
   });
-  if (!lignes) return { refus: "personne_inconnue" };
-  const messages = await Promise.all(
-    lignes.map(async (x) => ({ rang: { epoque, numero: x.id }, auteur: x.auteur, genre: x.genre, texte: x.texte_c === null ? null : await m.d(x.texte_c, `messages:${x.id}:texte`), le: x.le })),
-  );
-  return { messages, rang: { epoque, numero: messages.at(-1)?.rang.numero ?? depuis }, en_cours };
+  return page ? page.rendre((c, ou) => m.d(c, ou)) : { refus: "personne_inconnue" };
 }
 
-// ---------- L'équipe ----------
+/**
+ * D'où lire, pour le rang que le site présente : le présenter accuse. Au-delà du dernier accusé, il est ramené au plus grand message que
+ * cette personne pouvait lire : un rang trop grand n'accuse ni ne cache ce qui n'était pas encore parti. Sans rang de cette époque :
+ * le début, ou le dernier accusé. Nul si la personne n'est plus là.
+ */
+export function debutDe(m: Magasin, personne: number, rang: Rang | null, sinon: "debut" | "accuse", maintenant: number): number | null {
+  return m.ctx.storage.transactionSync(() => {
+    const lu_rang = luRang(m, personne);
+    if (lu_rang === undefined) return null;
+    if (rang?.epoque !== epoqueDe(m)) return sinon === "debut" ? 0 : lu_rang;
+    if (rang.numero <= lu_rang) return rang.numero;
+    const [{ dernier }] = m.sql<{ dernier: number | null }>(
+      "SELECT MAX(m.id) AS dernier FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.id <= ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu')",
+      personne, lu_rang, rang.numero,
+    );
+    if (dernier === null) return lu_rang;
+    accuser(m, personne, lu_rang, dernier, maintenant);
+    return dernier;
+  });
+}
 
-/** Déchiffrer pour une page. Une valeur illisible s'y rend vide, sans arrêter la lecture ; `noterIllisibles` dit combien. */
-function dechiffreur(x: Contexte) {
+/** Déchiffrer pour une page, du site ou de l'équipe. Une valeur illisible s'y rend vide, sans arrêter la lecture ; `noterIllisibles` dit combien. */
+export function dechiffreur(x: Contexte) {
   let illisibles = 0;
   return {
     clair: (c: string, ou: string): Promise<string | null> => x.m.d(c, ou).catch(() => (illisibles++, null)),
     noterIllisibles: async () => void (illisibles && (await noter(x, "lecture-illisible", { valeurs: illisibles }))),
   };
 }
+
+// ---------- L'équipe ----------
 
 /** Où reprendre la file : sous cette conversation, à l'heure qu'elle avait. */
 export interface Suite extends Rang {

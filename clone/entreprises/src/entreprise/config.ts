@@ -9,7 +9,8 @@ import { definition, specialiste } from "../../../commun/specialistes";
 
 /**
  * Une configuration gardée n'est plus jugée ni complétée à la lecture : un champ ajouté demande une version, et sa conversion. Les
- * textes `main` et `identite` (E2) sont entrés sans monter la version : aucune entreprise n'existait encore, et ils sont facultatifs.
+ * textes `main` et `identite` (E2), puis les plafonds `reponses_heure` et `alerte_lectures_jour` (E6), sont entrés sans monter la
+ * version : aucune entreprise n'existait encore, et ils sont facultatifs.
  */
 export const VERSION_CONFIG = 1;
 /**
@@ -34,8 +35,11 @@ export interface ConfigEntreprise {
   noms: { entreprise: string; enseignes: string[]; praticiens: string[]; equipe: string[] };
   mots: { alerte: string[]; interdits: string[] };
   textes: Partial<Record<(typeof TEXTES)[number], string>>;
-  /** Par jour ; `argent_jour` en millionièmes de dollar. */
-  plafonds: { tours_personne_jour?: number; tours_jour?: number; argent_jour?: number; envois_jour?: number };
+  /**
+   * Par jour ; `argent_jour` en millionièmes de dollar. `reponses_heure` : les réponses de l'équipe, par heure pleine.
+   * `alerte_lectures_jour` n'arrête rien : MEGGA est avertie (appels.ts).
+   */
+  plafonds: { tours_personne_jour?: number; tours_jour?: number; argent_jour?: number; envois_jour?: number; reponses_heure?: number; alerte_lectures_jour?: number };
   durees: { conversations_jours: number; fermeture_jours: number; reprise_heures: number; repli_heures: number };
 }
 
@@ -53,7 +57,11 @@ export const manques = (c: ConfigEntreprise): string[] => [
 const BORNES = { consignes: 20_000, texte: 2_000, nom: 120, mot: 80, adresse: 300, site: 300, roles: 20, gestes: 100, coordonnees: 100, noms: 300, mots: 2_000 };
 /** Une configuration entière, en octets : elle tient dans une ligne de la base et dans le corps d'une route d'administration. */
 export const TAILLE_MAX = 256 * 1024;
-const PLAFONDS = { tours_personne_jour: 10_000, tours_jour: 1_000_000, argent_jour: 10_000_000_000, envois_jour: 1_000_000 };
+const PLAFONDS = { tours_personne_jour: 10_000, tours_jour: 1_000_000, argent_jour: 10_000_000_000, envois_jour: 1_000_000, reponses_heure: 100_000, alerte_lectures_jour: 1_000_000 };
+/** Les plafonds que la configuration peut taire, avec leur valeur à l'usage : ils n'y entrent pas d'eux-mêmes. */
+export const PLAFONDS_TUS = { reponses_heure: 120, alerte_lectures_jour: 3_000 } as const;
+/** L'alerte se donne à chaque multiple : zéro n'en a pas. */
+const PLANCHER = (k: keyof typeof PLAFONDS) => (k === "alerte_lectures_jour" ? 1 : 0);
 /** Le repli d'une main que personne ne prend, en heures : le plus petit, le plus grand. */
 const REPLI_HEURES = [1, 168] as const;
 /** Les durées que la configuration peut taire, avec leur valeur. */
@@ -191,7 +199,7 @@ export function lireConfig(brut: unknown, zone: string): ConfigEntreprise {
     mots: { alerte: listeDeMots("alerte"), interdits: listeDeMots("interdits") },
     textes: Object.fromEntries(TEXTES.filter((k) => Object.hasOwn(textes, k)).map((k) => [k, texte(`textes.${k}`, textes[k], BORNES.texte)])),
     plafonds: Object.fromEntries(
-      (Object.keys(PLAFONDS) as (keyof typeof PLAFONDS)[]).filter((k) => Object.hasOwn(plafonds, k)).map((k) => [k, entier(`plafonds.${k}`, plafonds[k], 0, PLAFONDS[k])]),
+      (Object.keys(PLAFONDS) as (keyof typeof PLAFONDS)[]).filter((k) => Object.hasOwn(plafonds, k)).map((k) => [k, entier(`plafonds.${k}`, plafonds[k], PLANCHER(k), PLAFONDS[k])]),
     ),
     durees: {
       conversations_jours: parmi("durees.conversations_jours", duree.conversations_jours, CONVERSATIONS_JOURS),

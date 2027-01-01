@@ -6,7 +6,7 @@ import { verifierEnveloppe } from "../../commun/enveloppe";
 import { ESSAIS_SIGNAL } from "../../entreprises/src/entreprise/signaux";
 import { empreintesDe } from "../../entreprises/src/porte/routage";
 import { ADRESSE, HORAIRES, ouvrirPorteRelais, PRIX } from "./avec-gestes";
-import { aRepondre, AVEC_REPLI, type Equipe, equipe, HEURE_MS, rang, REPLI, servi } from "./equipe";
+import { aRepondre, AVEC_REPLI, cle, type Equipe, equipe, HEURE_MS, rang, REPLI, servi } from "./equipe";
 import { admin, type Json, MINUTE } from "./outils";
 import { ouvrirPorte, SECONDE, TEXTES } from "./tours";
 
@@ -544,7 +544,7 @@ describe("une main à prendre que personne ne reçoit", () => {
   it("répondre, qui prend la main, la clôt aussi ; celle d'une autre conversation attend toujours", async () => {
     const { q, conversation } = await oubliee();
     await aRepondre(q);
-    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour" });
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour", cle: cle() });
     expect((await etats(q)).map((x) => x.etat)).toEqual(["lu", "a_remettre"]);
   });
 

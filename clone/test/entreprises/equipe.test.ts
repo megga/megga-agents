@@ -7,9 +7,9 @@ import { LECTURE_MAX } from "../../entreprises/src/entreprise/lectures";
 import { LOT_MS } from "../../entreprises/src/porte/debit";
 import { ROUTES } from "../../entreprises/src/porte/entree";
 import { empreintesDe } from "../../entreprises/src/porte/routage";
-import { aRepondre, type Equipe, equipe, HEURE_MS, rang, servi } from "./equipe";
+import { aRepondre, cle, type Equipe, equipe, HEURE_MS, rang, servi } from "./equipe";
 import { admin, enRoutage, type Json, MINUTE } from "./outils";
-import { ouvrirPorte, TEXTES } from "./tours";
+import { ouvrirPorte, PLAFONDS, TEXTES } from "./tours";
 
 const REPONSE = "Nous sommes ouverts du mardi au samedi.";
 const FILE = { etat: "a_repondre" };
@@ -24,6 +24,8 @@ describe("un appel refusé", () => {
       "POST /v1/administration/effacer administration",
       ...["bloquer", "debloquer", "file", "messages", "personne", "prendre", "rendre", "repondre", "signaux"].map((r) => `POST /v1/equipe/${r} equipe`),
       "POST /v1/export export",
+      "POST /v1/site/ecrire site",
+      "POST /v1/site/lire site",
     ]);
   });
 
@@ -118,7 +120,8 @@ describe("un appel refusé", () => {
       ["messages", { conversation, depuis: { epoque: 1, numero: -1 } }, "rang"], ["messages", { conversation, depuis: { epoque: 1, numero: 1.5 } }, "rang"],
       ["prendre", { conversation }, "auteur"], ["prendre", { conversation, auteur: "camille@atelier.exemple" }, "auteur"], ["prendre", { conversation, auteur: "Camille Martin" }, "auteur"],
       ["rendre", { conversation, auteur: "x".repeat(65) }, "auteur"], ["repondre", { conversation, auteur: "camille@atelier.exemple", texte: "Bonjour" }, "auteur"],
-      ["repondre", { conversation, auteur: "camille", texte: " " }, "texte"], ["repondre", { conversation, auteur: "camille", texte: "x".repeat(4001) }, "texte"], ["repondre", { conversation, auteur: "camille" }, "texte"],
+      ["repondre", { conversation, auteur: "camille", texte: " " }, "texte"], ["repondre", { conversation, auteur: "camille", texte: "x".repeat(4001), cle: cle() }, "texte"], ["repondre", { conversation, auteur: "camille" }, "texte"],
+      ...[undefined, 1, "court", "x".repeat(65), "une clé avec des espaces"].map((c): [string, Json, string] => ["repondre", { conversation, auteur: "camille", texte: "Bonjour", cle: c }, "cle_rejeu"]),
       // La personne vient de l'enveloppe, et seulement là où la route en vise une.
       ["bloquer", {}, "personne"], ["personne", {}, "personne"], ["bloquer", { personne }, "champs", { personne }], ["file", FILE, "personne", { personne }], ["prendre", { conversation, auteur: "camille" }, "personne", { personne }],
     ];
@@ -133,7 +136,7 @@ describe("un appel refusé", () => {
     await aRepondre(a);
     const chezA = await aRepondre(a);
     const chezB = await aRepondre(b, "urgence chez nous");
-    for (const [route, plus] of [["messages", {}], ["prendre", { auteur: "camille" }], ["rendre", { auteur: "camille" }], ["repondre", { auteur: "camille", texte: "Bonjour" }]] as const) {
+    for (const [route, plus] of [["messages", {}], ["prendre", { auteur: "camille" }], ["rendre", { auteur: "camille" }], ["repondre", { auteur: "camille", texte: "Bonjour", cle: cle() }]] as const) {
       expect(await b.appeler(`/v1/equipe/${route}`, { conversation: chezA.conversation, ...plus })).toEqual(refus(404, "conversation_inconnue"));
       expect(await b.appeler(`/v1/equipe/${route}`, { conversation: rang(1, 2), ...plus })).toEqual(refus(404, "autre_epoque"));
     }
@@ -153,9 +156,9 @@ describe("un appel refusé", () => {
     const avant = console.log;
     console.log = (...l: unknown[]) => void lignes.push(l.join(" "));
     try {
-      await q.appeler("/v1/equipe/repondre", { conversation, auteur: "martine@atelier.exemple", texte: "une phrase à taire" });
+      await q.appeler("/v1/equipe/repondre", { conversation, auteur: "martine@atelier.exemple", texte: "une phrase à taire", cle: cle() });
       await q.appeler("/v1/equipe/bloquer", {}, { personne });
-      await q.appeler("/v1/equipe/repondre", { conversation, auteur: "martine", texte: "une phrase à taire" });
+      await q.appeler("/v1/equipe/repondre", { conversation, auteur: "martine", texte: "une phrase à taire", cle: cle() });
     } finally {
       console.log = avant;
     }
@@ -184,7 +187,7 @@ describe("prendre, répondre, rendre", () => {
   it("prend aussi la main de l'agent ; déjà prise, déjà rendue ou close : 409, et rien ne change", async () => {
     const q = await equipe();
     const { conversation } = await servi(q);
-    const geste = (route: string, auteur: string) => q.appeler(`/v1/equipe/${route}`, { conversation, auteur, ...(route === "repondre" && { texte: "Bonjour" }) });
+    const geste = (route: string, auteur: string) => q.appeler(`/v1/equipe/${route}`, { conversation, auteur, ...(route === "repondre" && { texte: "Bonjour", cle: cle() }) });
     expect(await geste("rendre", "camille")).toEqual(refus(409, "pas_prise"));
     expect((await geste("prendre", "camille")).statut).toBe(200);
     expect(await geste("prendre", "dominique")).toEqual(refus(409, "deja_prise"));
@@ -206,7 +209,7 @@ describe("prendre, répondre, rendre", () => {
     const q = await equipe();
     const { personne, conversation } = await aRepondre(q);
     q.heure += MINUTE;
-    const { statut, corps } = await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle." });
+    const { statut, corps } = await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle.", cle: cle() });
     expect([statut, corps]).toEqual([200, { message: rang(4), reprise_le: q.heure + 24 * HEURE_MS }]);
     await q.passer(0);
     expect(await q.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte, "Je vous appelle."]);
@@ -214,7 +217,7 @@ describe("prendre, répondre, rendre", () => {
     expect([await etat(q), (await passages(q)).at(-1)]).toEqual([{ etat: "humain", main_par: "camille", reprise_le: q.heure + 24 * HEURE_MS, mention_due: 0 }, { de: "a_repondre", vers: "humain", raison: "equipe", par: "camille" }]);
     // Une seconde réponse, d'une autre personne de l'équipe : la main reste à qui l'a prise, la reprise se repousse.
     q.heure += MINUTE;
-    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "dominique", texte: "À tout de suite." });
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "dominique", texte: "À tout de suite.", cle: cle() });
     await q.passer(0);
     expect([(await q.lus(personne)).at(-1), await etat(q), (await passages(q)).length]).toEqual(["À tout de suite.", { etat: "humain", main_par: "camille", reprise_le: q.heure + 24 * HEURE_MS, mention_due: 0 }, 2]);
     expect(await q.sql("SELECT dernier_le FROM conversations")).toEqual([{ dernier_le: q.heure }]);
@@ -226,7 +229,7 @@ describe("prendre, répondre, rendre", () => {
     await q.prevoir({ texte: REPONSE, porte: "compose" });
     const passage = q.passer();
     await q.attendre(1);
-    expect((await q.appeler("/v1/equipe/repondre", { conversation: rang(1), auteur: "camille", texte: "Bonjour, c'est Camille." })).statut).toBe(200);
+    expect((await q.appeler("/v1/equipe/repondre", { conversation: rang(1), auteur: "camille", texte: "Bonjour, c'est Camille.", cle: cle() })).statut).toBe(200);
     await ouvrirPorte("compose");
     await passage;
     await q.passer(0);
@@ -238,7 +241,7 @@ describe("prendre, répondre, rendre", () => {
     const q = await equipe();
     const { personne, conversation } = await aRepondre(q);
     await q.panneEnvoi(true);
-    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle." });
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle.", cle: cle() });
     await q.passer(0);
     await q.appeler("/v1/equipe/rendre", { conversation, auteur: "camille" });
     await q.panneEnvoi(false);
@@ -251,7 +254,7 @@ describe("prendre, répondre, rendre", () => {
     const { conversation } = await aRepondre(q);
     await q.sql("UPDATE conversations SET entrant_le = NULL");
     const avant = (await sortants(q)).length;
-    expect(await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour" })).toEqual(refus(409, "jamais_ecrit"));
+    expect(await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour", cle: cle() })).toEqual(refus(409, "jamais_ecrit"));
     expect([(await sortants(q)).length, (await etat(q)).etat]).toEqual([avant, "a_repondre"]);
   });
 
@@ -259,7 +262,7 @@ describe("prendre, répondre, rendre", () => {
     const q = await equipe();
     const { conversation } = await servi(q);
     await q.i.essaiAuChiffrement("messages:4:texte", [["UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_par = 'dominique', main_le = 1"]]);
-    expect((await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour" })).statut).toBe(200);
+    expect((await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour", cle: cle() })).statut).toBe(200);
     expect([(await etat(q)).main_par, (await sortants(q)).at(-1)!.auteur_ref]).toEqual(["dominique", "camille"]);
   });
 
@@ -267,12 +270,160 @@ describe("prendre, répondre, rendre", () => {
     const q = await equipe();
     const { conversation } = await aRepondre(q);
     await q.i.essaiAuChiffrement("messages:4:texte", [["UPDATE reglages SET valeur = '1' WHERE cle = 'coupe'"]]);
-    expect(await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour" })).toEqual(refus(409, "coupee"));
+    expect(await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour", cle: cle() })).toEqual(refus(409, "coupee"));
     expect([(await sortants(q)).length, (await etat(q)).etat]).toEqual([2, "a_repondre"]);
   });
 });
 
+describe("une réponse rejouée", () => {
+  const repondre = (q: Equipe, conversation: Json, c: string, plus: Json = {}) => q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle.", cle: c, ...plus });
+
+  it("la même clé rend le même message, et la reprise d'aujourd'hui ; rien ne s'écrit, la reprise ne bouge pas", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await aRepondre(q);
+    const c = cle();
+    const premiere = await repondre(q, conversation, c);
+    await q.passer(0);
+    await repondre(q, conversation, cle(), { texte: "Dans dix minutes." });
+    await q.passer(MINUTE);
+    const avant = [await sortants(q), await etat(q), await passages(q), await q.compteur("reponse_equipe")];
+    const reprise_le = (await etat(q)).reprise_le;
+    q.heure += MINUTE;
+    for (let n = 0; n < 2; n++) expect(await repondre(q, conversation, c)).toEqual({ statut: 200, corps: { message: premiere.corps.message, reprise_le } });
+    await q.passer();
+    expect([await sortants(q), await etat(q), await passages(q), await q.compteur("reponse_equipe")]).toEqual(avant);
+    expect((await q.lus(personne)).slice(2)).toEqual(["Je vous appelle.", "Dans dix minutes."]);
+  });
+
+  it("rejouée six fois ensemble, une seule réponse part", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await aRepondre(q);
+    const c = cle();
+    const r = await Promise.all(Array.from({ length: 6 }, () => repondre(q, conversation, c)));
+    expect(new Set(r.map((x) => JSON.stringify(x)))).toEqual(new Set([JSON.stringify({ statut: 200, corps: { message: rang(4), reprise_le: q.heure + 24 * HEURE_MS } })]));
+    await q.passer(0);
+    expect((await q.lus(personne)).slice(2)).toEqual(["Je vous appelle."]);
+  });
+
+  it("la conversation rendue, la personne bloquée ou la conversation fermée depuis : le même message, et la main ne se reprend pas", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await aRepondre(q);
+    const c = cle();
+    const { corps } = await repondre(q, conversation, c);
+    await q.passer(0);
+    const attendu = { statut: 200, corps: { message: corps.message, reprise_le: null } };
+    await q.appeler("/v1/equipe/rendre", { conversation, auteur: "camille" });
+    expect([await repondre(q, conversation, c), (await etat(q)).etat]).toEqual([attendu, "agent"]);
+    await q.appeler("/v1/equipe/bloquer", {}, { personne });
+    expect(await repondre(q, conversation, c)).toEqual(attendu);
+    await q.sql("UPDATE conversations SET etat = 'close', close_le = 1");
+    expect([await repondre(q, conversation, c), (await q.lus(personne)).length]).toEqual([attendu, 3]);
+    await q.i.couper();
+    expect(await repondre(q, conversation, c)).toEqual(refus(409, "coupee"));
+  });
+
+  it("la même clé sous un autre texte ou un autre auteur : 409 ; dans une autre conversation, elle est neuve", async () => {
+    const q = await equipe();
+    const { conversation } = await aRepondre(q);
+    const autre = await aRepondre(q);
+    const c = cle();
+    await repondre(q, conversation, c);
+    expect(await repondre(q, conversation, c, { texte: "Autre chose." })).toEqual(refus(409, "rejeu_different"));
+    expect(await repondre(q, conversation, c, { auteur: "dominique" })).toEqual(refus(409, "rejeu_different"));
+    expect((await repondre(q, autre.conversation, c)).statut).toBe(200);
+    expect((await q.sql("SELECT conversation FROM messages WHERE auteur = 'humain' ORDER BY id")).map((x) => x.conversation)).toEqual([conversation.numero, autre.conversation.numero]);
+  });
+
+  it("une coupure pendant que la réponse gardée se relit : 409", async () => {
+    const q = await equipe();
+    const { conversation } = await aRepondre(q);
+    const c = cle();
+    await repondre(q, conversation, c);
+    await q.passer(0);
+    await q.i.essaiAuDechiffrement("messages:4:texte", [["UPDATE reglages SET valeur = '1' WHERE cle = 'coupe'"]]);
+    expect(await repondre(q, conversation, c)).toEqual(refus(409, "coupee"));
+  });
+
+  it("un texte gardé qui ne se relit plus ne fait pas partir de second message", async () => {
+    const q = await equipe();
+    const { conversation } = await aRepondre(q);
+    const c = cle();
+    const { corps } = await repondre(q, conversation, c);
+    await q.passer(0);
+    await q.sql("UPDATE messages SET texte_c = 'abîmé' WHERE auteur = 'humain'");
+    expect(await repondre(q, conversation, c)).toEqual({ statut: 200, corps });
+    expect(await repondre(q, conversation, c, { auteur: "dominique" })).toEqual(refus(409, "rejeu_different"));
+    expect((await q.sql("SELECT COUNT(*) AS n FROM messages WHERE auteur = 'humain'"))[0].n).toBe(1);
+  });
+});
+
+describe("le plafond des réponses de l'équipe", () => {
+  const PLAFOND = { plafonds: { ...PLAFONDS, reponses_heure: 2 } };
+  const repondre = (q: Equipe, conversation: Json, c = cle()) => q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour", cle: c });
+  const alertes = async (q: Equipe, quoi: string) => (await q.i.essaiJournal((await empreintesDe(q.e, q.id)).passerelle)).map((l) => JSON.parse(l) as Json).filter((l) => l.entreprises === quoi);
+
+  it("par entreprise et par heure pleine ; au-delà rien ne s'écrit, et une seule ligne de journal par heure ; un rejeu ne compte pas", async () => {
+    const q = await equipe(PLAFOND);
+    const [a, b] = [await aRepondre(q), await aRepondre(q)];
+    const c = cle();
+    for (const r of [await repondre(q, a.conversation, c), await repondre(q, a.conversation, c), await repondre(q, b.conversation)]) expect(r.statut).toBe(200);
+    for (let n = 0; n < 3; n++) expect(await repondre(q, b.conversation)).toEqual(refus(429, "plafond_reponses"));
+    // Au plafond, la réponse déjà gardée se rejoue encore.
+    expect((await repondre(q, a.conversation, c)).statut).toBe(200);
+    expect([(await q.sql("SELECT COUNT(*) AS n FROM messages WHERE auteur = 'humain'"))[0].n, await q.compteur("reponse_equipe"), await q.compteur("appel_plafond_reponses")]).toEqual([2, 2, 3]);
+    expect(await alertes(q, "plafond-reponses")).toEqual([{ entreprises: "plafond-reponses", entreprise: expect.any(String), alerte: 1, cle: 1 }]);
+    q.heure += HEURE_MS;
+    for (const statut of [200, 200, 429, 429]) expect((await repondre(q, b.conversation)).statut).toBe(statut);
+    expect((await alertes(q, "plafond-reponses")).length).toBe(2);
+    await q.tomber();
+    expect((await repondre(q, b.conversation)).statut).toBe(429);
+  });
+
+  it("refusée au plafond, la réponse ne prend pas la main", async () => {
+    const q = await equipe({ plafonds: { ...PLAFONDS, reponses_heure: 0 } });
+    const { conversation } = await aRepondre(q);
+    expect([await repondre(q, conversation), (await etat(q)).etat]).toEqual([refus(429, "plafond_reponses"), "a_repondre"]);
+  });
+
+  it("envoyées ensemble, elles ne le dépassent pas ; sans réglage, 120", async () => {
+    const q = await equipe();
+    const { conversation } = await aRepondre(q);
+    await q.sql("INSERT INTO reglages (cle, valeur) VALUES ('reponses_heure', ?)", JSON.stringify({ heure: Math.floor(q.heure / HEURE_MS), n: 118, alerte: false }));
+    const r = await Promise.all(Array.from({ length: 5 }, () => repondre(q, conversation)));
+    expect(r.map((x) => x.statut).sort()).toEqual([200, 200, 429, 429, 429]);
+  });
+
+  it("les lectures en masse : une ligne de journal à chaque multiple franchi, et la lecture continue", async () => {
+    const q = await equipe({ plafonds: { ...PLAFONDS, alerte_lectures_jour: 5 } });
+    const { conversation } = await aRepondre(q);
+    const lire = (depuis?: Json) => q.appeler("/v1/equipe/messages", { conversation, ...(depuis && { depuis }) });
+    // Trois messages par page ; une page vide ne compte rien.
+    for (const [total, lignes] of [[3, 0], [6, 1], [9, 1], [12, 2]]) {
+      expect((await lire()).corps.messages.length).toBe(3);
+      expect((await lire(rang(3))).corps.messages.length).toBe(0);
+      expect([await q.compteur("messages_lus"), (await alertes(q, "lectures-en-masse")).length]).toEqual([total, lignes]);
+    }
+    expect(await alertes(q, "lectures-en-masse")).toEqual([6, 12].map((total) => ({ entreprises: "lectures-en-masse", entreprise: expect.any(String), alerte: 1, cle: 1, total })));
+    q.heure += 24 * HEURE_MS;
+    await lire();
+    expect((await alertes(q, "lectures-en-masse")).length).toBe(2);
+  });
+});
+
 describe("sous la main d'un humain", () => {
+  it("un mot d'alerte reçu avant la remise n'est plus à lire quand l'agent reprend", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await aRepondre(q);
+    await q.passer(MINUTE);
+    await q.ecrire("urgence encore", personne);
+    await q.passer(MINUTE);
+    await q.appeler("/v1/equipe/rendre", { conversation, auteur: "camille" });
+    await q.passer(MINUTE);
+    await q.ecrire("Bonjour", personne);
+    await q.passer();
+    expect([(await etat(q)).etat, (await sortants(q)).at(-1)?.auteur]).toEqual(["agent", "agent"]);
+  });
+
   it("un message se garde, son signal part une fois, et la main rendue n'ouvre aucun tour sur lui", async () => {
     const q = await equipe();
     const { personne, conversation } = await aRepondre(q);
@@ -317,13 +468,13 @@ describe("sous la main d'un humain", () => {
     const q = await equipe();
     const { personne, conversation } = await aRepondre(q);
     q.heure += MINUTE;
-    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle." });
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle.", cle: cle() });
     await q.passer();
     await q.ecrire("C'est une urgence", personne);
     await q.passer();
     expect(await q.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte, "Je vous appelle.", TEXTES.alerte]);
     // L'humain répond encore : la même prise, le texte ne se redit pas.
-    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "J'arrive." });
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "J'arrive.", cle: cle() });
     await q.ecrire("urgence", personne);
     await q.passer();
     expect((await q.lus(personne)).slice(4)).toEqual(["J'arrive."]);
@@ -368,7 +519,7 @@ describe("bloquer une personne", () => {
     await q.appeler("/v1/equipe/bloquer", {}, { personne });
     await q.passer(MINUTE);
     expect([await q.lus(personne), await q.sql("SELECT etat, motif FROM messages WHERE sens = 'sortant'"), (await etat(q)).mention_due]).toEqual([[], [{ etat: "retenu", motif: "bloquee" }, { etat: "retenu", motif: "bloquee" }], 1]);
-    expect(await q.appeler("/v1/equipe/repondre", { conversation: rang(1), auteur: "camille", texte: "Bonjour" })).toEqual(refus(409, "personne_bloquee"));
+    expect(await q.appeler("/v1/equipe/repondre", { conversation: rang(1), auteur: "camille", texte: "Bonjour", cle: cle() })).toEqual(refus(409, "personne_bloquee"));
   });
 
   it("débloquée sans conversation ni envoi programmé, elle part avec ses signaux ; sinon elle reste", async () => {
@@ -529,7 +680,7 @@ describe("les lectures de l'équipe", () => {
   it("les messages depuis un rang, close comprise ; un rang d'une autre époque relit du début", async () => {
     const q = await equipe();
     const { personne, conversation } = await aRepondre(q);
-    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle." });
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle.", cle: cle() });
     await q.passer(0);
     const lire = async (depuis?: Json) => (await q.appeler("/v1/equipe/messages", { conversation, ...(depuis && { depuis }) })).corps;
     const tout = await lire();

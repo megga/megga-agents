@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { empreintesDe } from "../../entreprises/src/porte/routage";
-import { aRepondre, type Equipe, equipe, HEURE_MS, servi } from "./equipe";
+import { aRepondre, cle, type Equipe, equipe, HEURE_MS, servi } from "./equipe";
 import { enRoutage } from "./outils";
 import { DEBUT, ouvrirPorte, SECONDE, TEXTES } from "./tours";
 
@@ -36,7 +36,7 @@ describe("la reprise", () => {
     const { conversation } = await servi(q);
     await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
     await q.passer(HEURE_MS / 2);
-    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour" });
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour", cle: cle() });
     await q.passer(HEURE_MS / 2);
     expect(await etats(q)).toEqual([{ id: 1, etat: "humain" }]);
     await q.passer(HEURE_MS / 2);
@@ -141,7 +141,7 @@ describe("la fermeture", () => {
     await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
     await q.passer(23 * HEURE_MS);
     expect((await q.sql("SELECT MAX(quand) AS nuit FROM echeances"))[0].nuit).toBeGreaterThan(q.heure);
-    expect((await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour" })).statut).toBe(200);
+    expect((await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour", cle: cle() })).statut).toBe(200);
   });
 
   it("plus d'un lot de mains tenues ne retient pas une conversation muette", async () => {

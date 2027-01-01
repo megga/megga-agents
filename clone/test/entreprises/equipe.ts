@@ -20,8 +20,10 @@ interface Cles {
   version: number;
 }
 export interface Plus {
-  /** La personne de l'enveloppe, sur le canal d'essai. */
+  /** La personne de l'enveloppe. */
   personne?: string;
+  /** Son canal ; sans lui, celui du site pour une route du site, celui d'essai pour les autres. */
+  canal?: string;
   /** La portée dont la clé et le secret servent ; sans elle, celle du chemin. */
   portee?: Portee;
   cles?: Partial<Cles>;
@@ -40,6 +42,8 @@ export interface Equipe extends AvecGestes {
   cles: Record<Portee, Cles>;
   memoire: Memoire;
   signer(chemin: string, corps?: Json | string, o?: Plus): Promise<Signe>;
+  /** La réponse de la porte, telle quelle. */
+  brut(a: Signe): Promise<Response>;
   envoyer(a: Signe): Promise<{ statut: number; corps: Json }>;
   appeler(chemin: string, corps?: Json | string, o?: Plus): Promise<{ statut: number; corps: Json }>;
   /** Les corps des signaux que le relais a reçus. */
@@ -61,14 +65,17 @@ export async function equipe(config: Partial<ConfigEntreprise> = {}): Promise<Eq
       const texte = typeof corps === "string" ? corps : JSON.stringify(corps);
       const e: Enveloppe = {
         v: 1, methode: "POST", chemin, cle: c.version, destinataire: s.id, id: `equipe-${String(++suivant).padStart(12, "0")}`, heure: s.heure, portee,
-        canal: o.personne === undefined ? "" : "essai", personne: o.personne ?? "", ...o.enveloppe,
+        canal: o.personne === undefined ? "" : (o.canal ?? (chemin.startsWith("/v1/site") ? "site" : "essai")), personne: o.personne ?? "", ...o.enveloppe,
       };
       const signe = await signer(e, new TextEncoder().encode(texte), c.secret);
       return { chemin, cle: c.cle, corps: o.recu ?? texte, entetes: o.sansEnveloppe ? {} : { "megga-enveloppe": signe.enveloppe, "megga-signature": signe.signature } };
     },
-    async envoyer(a: Signe) {
+    async brut(a: Signe) {
       await s.regler({ heure: s.heure });
-      const r = await appeler(s.e, ROUTES, q.memoire, { ...a, heure: () => s.heure });
+      return appeler(s.e, ROUTES, q.memoire, { ...a, heure: () => s.heure });
+    },
+    async envoyer(a: Signe) {
+      const r = await q.brut(a);
       return { statut: r.status, corps: (await r.json()) as Json };
     },
     appeler: async (chemin: string, corps?: Json | string, o?: Plus) => q.envoyer(await q.signer(chemin, corps, o)),
@@ -93,4 +100,6 @@ export async function servi(q: Equipe, texte = "Bonjour"): Promise<{ personne: s
   const [{ id }] = await q.sql("SELECT id FROM conversations ORDER BY id DESC LIMIT 1");
   return { personne, conversation: { epoque: 1, numero: id } };
 }
+/** La clé de rejeu d'une réponse de l'équipe, neuve à chaque fois. */
+export const cle = () => `reponse-${String(++suivant).padStart(12, "0")}`;
 export const rang = (numero: number, epoque = 1) => ({ epoque, numero });

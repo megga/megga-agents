@@ -9,9 +9,11 @@
 // nuit ferme une conversation muette ; jamais une conversation à répondre, ni une main prise avant l'heure de sa reprise.
 
 import { CANAUX } from "./arrivee";
+import { PLAFONDS_TUS } from "./config";
 import type { Contexte } from "./envoi";
+import { noter } from "./journal";
 import { Depasse, type Magasin, type Scelle } from "./magasin";
-import { compter, depenser, rendreReserve, reserveDe } from "./plafonds";
+import { admettreReponse, compter, depenser, rendreReserve, reserveDe } from "./plafonds";
 
 /** Pourquoi une conversation attend une réponse. `equipe` : un humain a pris la main de lui-même. */
 export const RAISONS = [
@@ -135,17 +137,25 @@ function passerAHumain(m: Magasin, p: Prise): boolean {
 /** L'heure où une main prise revient à l'agent si personne ne répond. */
 export const repriseDe = async (m: Magasin, maintenant: number): Promise<number> => maintenant + (await m.config()).durees.reprise_heures * HEURE;
 
-export type RefusReponse = "coupee" | "conversation_inconnue" | "close" | "personne_bloquee" | "jamais_ecrit" | "canal" | "texte";
+export type RefusReponse = "coupee" | "conversation_inconnue" | "close" | "personne_bloquee" | "jamais_ecrit" | "canal" | "texte" | "rejeu_different" | "plafond_reponses";
 
 /**
  * Un humain répond : la main passe à lui dans la même écriture, et l'alarme envoie. Déjà tenue, la main garde celui qui l'a prise. Ce qui
  * empêche de répondre se relit à l'écriture.
+ *
+ * Une réponse se reconnaît à sa clé (`rejeu`) dans sa conversation : rejouée, elle rend le même message et la reprise d'aujourd'hui, sans
+ * rien écrire ni reprendre la main, quoi qu'il soit arrivé depuis. Elle ne compte pas dans le plafond de l'heure.
  */
-export async function repondre({ m, horloge }: Contexte, r: { conversation: number; par: string; texte: string }): Promise<{ message: number; reprise_le: number } | { refus: RefusReponse }> {
+export async function repondre(
+  x: Contexte,
+  r: { conversation: number; par: string; texte: string; rejeu: string; cle: number },
+): Promise<{ message: number; reprise_le: number | null } | { refus: RefusReponse }> {
+  const { m, horloge } = x;
   const attente = await repriseDe(m, 0);
+  const { reponses_heure = PLAFONDS_TUS.reponses_heure } = (await m.config()).plafonds;
   const lire = () =>
-    m.sql<{ personne: number; etat: Etat; entrant_le: number | null; canal: string; role: string }>(
-      "SELECT c.personne, c.etat, c.entrant_le, p.canal, p.role FROM conversations c JOIN personnes p ON p.id = c.personne WHERE c.id = ?",
+    m.sql<{ personne: number; etat: Etat; entrant_le: number | null; reprise_le: number | null; canal: string; role: string }>(
+      "SELECT c.personne, c.etat, c.entrant_le, c.reprise_le, p.canal, p.role FROM conversations c JOIN personnes p ON p.id = c.personne WHERE c.id = ?",
       r.conversation,
     )[0];
   const juger = (): RefusReponse | null => {
@@ -158,28 +168,46 @@ export async function repondre({ m, horloge }: Contexte, r: { conversation: numb
     if (!Object.hasOwn(CANAUX, c.canal)) return "canal";
     return r.texte.length > CANAUX[c.canal as keyof typeof CANAUX].texte ? "texte" : null;
   };
+  const gardee = () => m.sql<{ id: number; auteur_ref: string; texte_c: string }>("SELECT id, auteur_ref, texte_c FROM messages WHERE conversation = ? AND rejeu = ?", r.conversation, r.rejeu)[0];
+  let deja: ReturnType<typeof gardee> | undefined;
   let refus: RefusReponse | null = null;
+  let aDire = false;
   const ecrite = await m.ecrire(
-    () => ((refus = juger()) ? [] : [{ table: "messages", texte: r.texte }]),
+    async () => {
+      deja = gardee();
+      // Illisible, le texte gardé compte pour le même : une seconde réponse ne part jamais.
+      const lu = deja && (await m.d(deja.texte_c, `messages:${deja.id}:texte`).catch(() => r.texte));
+      refus = m.coupee() ? "coupee" : deja ? (lu === r.texte && deja.auteur_ref === r.par ? null : "rejeu_different") : juger();
+      return refus || deja ? [] : [{ table: "messages", texte: r.texte }];
+    },
     ([scelle]) => {
-      if (juger() !== refus) throw new Depasse();
+      if (gardee()?.id !== deja?.id || (deja ? m.coupee() !== (refus === "coupee") : juger() !== refus)) throw new Depasse();
       if (refus) return null;
       const c = lire();
+      if (deja) return { message: deja.id, reprise_le: c.reprise_le };
       const maintenant = horloge();
+      const admission = admettreReponse(m, reponses_heure, maintenant);
+      if (admission !== "admise") {
+        aDire = admission === "premier_refus";
+        refus = "plafond_reponses";
+        return null;
+      }
       const reprise_le = maintenant + attente;
       if (c.etat !== "humain") passerAHumain(m, { conversation: r.conversation, par: r.par, reprise_le, maintenant });
       const message = m.rang(
         m.sql<{ id: number }>(
-          "INSERT INTO messages (conversation, personne, canal, sens, auteur, auteur_ref, texte_c, etat, le) VALUES (?, ?, ?, 'sortant', 'humain', ?, ?, 'a_envoyer', ?) RETURNING id",
-          r.conversation, c.personne, c.canal, r.par, scelle.c, maintenant,
+          "INSERT INTO messages (conversation, personne, canal, sens, auteur, auteur_ref, texte_c, etat, le, rejeu) VALUES (?, ?, ?, 'sortant', 'humain', ?, ?, 'a_envoyer', ?, ?) RETURNING id",
+          r.conversation, c.personne, c.canal, r.par, scelle.c, maintenant, r.rejeu,
         ),
         scelle,
       );
       m.sql("UPDATE conversations SET reprise_le = ?, dernier_le = ? WHERE id = ? AND etat = 'humain'", reprise_le, maintenant, r.conversation);
       echoir(m, r.conversation, "envoi", maintenant, maintenant);
+      compter(m, maintenant, "reponse_equipe", c.canal);
       return { message, reprise_le };
     },
   );
+  if (aDire) await noter(x, "plafond-reponses", { alerte: 1, cle: r.cle });
   return ecrite ?? { refus: refus! };
 }
 

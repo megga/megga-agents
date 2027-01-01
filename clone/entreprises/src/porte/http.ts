@@ -2,6 +2,8 @@
 
 /** Un corps au-delà n'est pas lu : un appel d'une entreprise en pèse bien moins. */
 export const CORPS_MAX = 64 * 1024;
+/** Celui d'une route du site : un message d'un visiteur y tient au large. */
+export const CORPS_SITE_MAX = 32 * 1024;
 /** Une route d'administration, dont « creer », qui porte une configuration entière (entreprise/config.ts, TAILLE_MAX). */
 export const CORPS_ADMIN_MAX = 512 * 1024;
 /** Et le temps de l'envoyer : la clé de l'opérateur est jugée avant, elle ne doit pas valoir longtemps après son retrait. */
@@ -29,8 +31,8 @@ export const erreur = (message: string, statut = 400, plus: Record<string, unkno
 /** Une route inconnue, et l'administration fermée : la même réponse, pour que l'une ne se distingue pas de l'autre. */
 export const introuvable = () => erreur("introuvable", 404);
 
-export function tropVite(): Response {
-  const r = erreur("trop de requêtes", 429);
+export function tropVite(plus: Record<string, unknown> = {}): Response {
+  const r = erreur("trop de requêtes", 429, plus);
   r.headers.set("retry-after", "60");
   return r;
 }
