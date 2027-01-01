@@ -51,6 +51,8 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from .journal import avec_statut
+
 MAGIE = b"MEGGA-SAUVEGARDE\n"
 FORMAT = 1
 ALG = "X25519-HKDF-SHA256-AES256GCM"
@@ -248,7 +250,7 @@ def _requete(methode: str, chemin: str, corps: bytes | None = None, entetes: dic
             raison = json.loads(e.read() or b"{}").get("erreur", "")
         except ValueError:
             raison = ""
-        raise ErreurSauvegarde(f"entrée des exports : {e.code} {str(raison)[:120]}") from None
+        raise avec_statut(ErreurSauvegarde(f"entrée des exports : {e.code} {str(raison)[:120]}"), e.code) from None
     except OSError as e:
         raise ErreurSauvegarde(f"entrée des exports injoignable ({type(e).__name__})") from None
 

@@ -289,7 +289,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         try:
             return await porte.etats(ident)
         except PorteErreur as e:  # l'état de la porte n'empêche pas de lister
-            log.warning("porte injoignable : %s", str(e)[:120])
+            log.warning("porte injoignable : %s", stockage.message(e))
             return None
 
     def zone_en_service(ident: str) -> str | None:
@@ -639,7 +639,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                 await bd(versions.mettre_en_service, ident, numero, courante)
             except Exception as e:
                 # L'annuaire sert déjà la nouvelle version : on le remet sur celle d'avant.
-                log.error("mise en service de %s v%s interrompue : %s", ident, numero, str(e)[:200])
+                log.error("mise en service de %s v%s interrompue : %s", ident, numero, stockage.message(e))
                 retabli = False
                 if avant is not None:
                     try:
@@ -681,13 +681,13 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             try:
                 await bd(versions.mettre_en_service, ident, numero, courante)
             except Exception as e:
-                log.error("mise en service de %s v%s interrompue : %s", ident, numero, str(e)[:200])
+                log.error("mise en service de %s v%s interrompue : %s", ident, numero, stockage.message(e))
                 raise Refus(500, "mise en service interrompue") from e
         try:
             ordre = await bd(canal.deposer, ident, "config", {"version": numero, "config": pilotages.config_a_envoyer(conf)}, qui.role,
                              qui.membre)
         except Exception as e:
-            log.error("ordre de %s v%s non déposé : %s", ident, numero, str(e)[:200])
+            log.error("ordre de %s v%s non déposé : %s", ident, numero, stockage.message(e))
             raise Refus(500, "version mise en service dans l'atelier, mais l'ordre n'est pas parti : relancez la mise en service") from e
         enregistree = await bd(canal.installations.cle, ident) is not None
         return {"client": ident, "version_en_service": numero, "retour": v["etat"] == "publiee",

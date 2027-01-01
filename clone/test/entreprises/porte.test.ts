@@ -2,6 +2,7 @@
 
 import { env, SELF } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MARQUE_ENTREPRISES } from "../../commun/relais";
 import type { Env } from "../../entreprises/src/env";
 import { DEPASSEMENTS_MAX, Depassements, MOTIFS } from "../../entreprises/src/porte/debit";
 import { type Appel, Memoire, type Route, ROUTES } from "../../entreprises/src/porte/entree";
@@ -367,7 +368,10 @@ describe("le vrai Worker", () => {
     expect(c.observability.logs.invocation_logs).toBe(false);
     expect(c.durable_objects.bindings).toEqual([{ name: "ENTREPRISES", class_name: "Entreprise" }]);
     expect(c.d1_databases.map((d: { binding: string }) => d.binding)).toEqual(["ROUTAGE"]);
-    expect([c.services, c.kv_namespaces, c.r2_buckets, c.queues, c.secrets_store_secrets, c.env]).toEqual(Array(6).fill(undefined));
+    // Deux autres Workers : celui qui tient les clés des modèles, et l'entrée des entreprises du relais, avec sa marque ; ni l'entrée des
+    // titulaires, ni leurs instances.
+    expect(c.services).toEqual([{ binding: "PASSERELLE", service: "megga-clone-passerelle", entrypoint: "Passerelle" }, { binding: "RELAIS", service: "megga-clone-relais", entrypoint: "RelaisEntreprises", props: { appelant: MARQUE_ENTREPRISES } }]);
+    expect([c.kv_namespaces, c.r2_buckets, c.queues, c.secrets_store_secrets, c.env]).toEqual(Array(5).fill(undefined));
     // Les noms des titulaires, cherchés dans tout le fichier, commentaires compris.
     for (const nom of ["CLE_SESSION", "CLE_ANNUAIRE", "CLE_ZONE_EUROPE", "CLE_ZONE_ETATS_UNIS", "CLE_ADMIN", "CLE_CONSOLE", "CLE_PONT", "STRIPE_CLE", "STRIPE_SIGNATURE", "TITULAIRES", "megga-clone-annuaire"]) expect(WRANGLER, nom).not.toMatch(new RegExp(`\\b${nom}\\b`));
     // Ses espaces de compte ne sont pas ceux des titulaires.

@@ -1,9 +1,15 @@
+import type { PasserelleRpc } from "../../commun/modele";
+import type { RelaisEntreprisesRpc } from "../../commun/relais";
 import type { Entreprise } from "./entreprise/instance";
 
 export interface Env {
   ENTREPRISES: DurableObjectNamespace<Entreprise>;
   /** La base de routage (migrations/) : qui peut entrer, et rien de ce qui se dit. */
   ROUTAGE: D1Database;
+  /** La passerelle des modèles, avec le relais la seule sortie de ce Worker. Un seul appel dans tout le code (src/entreprise/tour.ts). */
+  PASSERELLE: Pick<PasserelleRpc, "generer">;
+  /** L'entrée des entreprises du relais : seule voie vers le système d'une entreprise (src/entreprise/gestes.ts). */
+  RELAIS: RelaisEntreprisesRpc;
   /** Les refus d'avant le routage, par appelant (src/porte/debit.ts). */
   DEBIT_REFUS: RateLimit;
   /** Les appels faits avec une clé reconnue, refusés ou non, par entreprise. */

@@ -33,6 +33,10 @@ export async function environnement(plus: Partial<Env> = {}): Promise<Env> {
     CLES_ADMIN_ENTREPRISES: cles.join(","),
     ENTREPRISES: env.INSTANCES_ENTREPRISES_ESSAI as unknown as Env["ENTREPRISES"],
     ROUTAGE: env.ROUTAGE_ESSAI,
+    // La porte n'appelle jamais la passerelle : l'instance seule, par sa propre liaison (vitest.config.ts).
+    PASSERELLE: { generer: () => Promise.reject(new Error("la porte n'appelle pas la passerelle")) },
+    // Le relais non plus : l'instance seule.
+    RELAIS: new Proxy({}, { get: () => () => Promise.reject(new Error("la porte n'appelle pas le relais")) }) as unknown as Env["RELAIS"],
     DEBIT_REFUS: new FauxDebit(),
     DEBIT_ENTREPRISE: new FauxDebit(),
     DEBIT_ADMIN: new FauxDebit(),
@@ -72,9 +76,9 @@ export const CONFIG: ConfigEntreprise = {
 };
 
 /** Une entreprise créée ; ouverte, si l'essai le demande. */
-export async function creee(e: Env, o: { ouverte?: boolean; id?: string } = {}) {
+export async function creee(e: Env, o: { ouverte?: boolean; id?: string; config?: ConfigEntreprise } = {}) {
   const id = o.id ?? neuf();
-  const c = await admin(e, "creer", { entreprise: id, zone: "europe", config: CONFIG });
+  const c = await admin(e, "creer", { entreprise: id, zone: "europe", config: o.config ?? CONFIG });
   if (c.statut !== 200) throw new Error(`création : ${JSON.stringify(c)}`);
   if (o.ouverte) await admin(e, "ouvrir", { entreprise: id });
   return id;

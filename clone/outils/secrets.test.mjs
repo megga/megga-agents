@@ -171,3 +171,31 @@ test("--entreprises : une liste d'opérateurs mal formée n'est ni posée ni ré
     assert.ok(!r.sortie.includes(v));
   }
 });
+
+const LISTE_RELAIS = JSON.stringify([{ empreintes: [EMPREINTE("a")], adresse: "https://gestes.exemple.test/mcp", whatsapp: ["100000000000042"], instagram: [] }], null, 2);
+
+test("--liste-relais : la liste contrôlée est posée telle quelle sur le relais, sans s'afficher, et aucun autre Worker n'est lu ni touché", () => {
+  let r = lancer({ args: ["--liste-relais"], env: { ANTHROPIC_API_KEY: CLAUDE }, entree: `${LISTE_RELAIS}\n`, trace: true });
+  assert.equal(r.statut, 0, r.sortie);
+  assert.deepEqual(r.poses, { "relais-ENTREPRISES_RELAIS": LISTE_RELAIS });
+  for (const ligne of r.journal.trim().split("\n")) assert.match(ligne, /-c relais\/wrangler\.jsonc$/);
+  for (const v of ["exemple.test", "100000000000042", EMPREINTE("a")]) assert.ok(!r.sortie.includes(v) && !r.journal.includes(v));
+  rienAffiche(r);
+  r = lancer({ args: ["--liste-relais"], env: { EXISTANTS_relais: liste("ENTREPRISES_RELAIS") }, entree: "[]" });
+  assert.match(r.sortie, /posé, à la place de la liste d'avant/);
+});
+
+test("--liste-relais : une liste en faute, vide, ou un relais absent : rien n'est posé", () => {
+  const double = JSON.stringify([...JSON.parse(LISTE_RELAIS), { ...JSON.parse(LISTE_RELAIS)[0], empreintes: [EMPREINTE("b")] }]);
+  for (const entree of ["", "\n", "{", double]) {
+    const r = lancer({ args: ["--liste-relais"], entree });
+    assert.equal(r.statut, 1, r.sortie);
+    assert.deepEqual(r.poses, {});
+    assert.equal(r.journal, "");
+    assert.ok(!r.sortie.includes("exemple.test"));
+  }
+  const r = lancer({ args: ["--liste-relais"], env: { LISTE_EN_PANNE_relais: "1" }, entree: LISTE_RELAIS });
+  assert.equal(r.statut, 1);
+  assert.deepEqual(r.poses, {});
+  assert.equal(lancer({ args: ["--liste-relais", "--entreprises"], entree: LISTE_RELAIS }).statut, 2);
+});

@@ -20,20 +20,25 @@
 #    au hasard quand elles manquent, gardées sinon : changer la première perdrait l'adresse de chaque instance, changer la
 #    dernière rendrait leurs données illisibles. CLES_ADMIN_ENTREPRISES, la liste des opérateurs, se saisit ; vide, elle passe
 #    son tour.
+#  - Le relais (megga-clone-relais), à part : --liste-relais pose ENTREPRISES_RELAIS, la liste fermée des entreprises
+#    (relais/src/liste.ts), et rien d'autre. Elle se lit sur l'entrée standard (< <fichier>) et passe d'abord le contrôle
+#    d'outils/liste-relais.mjs : en faute, rien n'est posé. Elle remplace celle d'avant.
 # Les Workers doivent exister (un premier déploiement) et wrangler être connecté au compte de MEGGA Inc.
 set -euo pipefail
 set +x # jamais de trace : elle afficherait les valeurs
 
 nouvelles=0
 entreprises=0
+liste=0
 for a in "$@"; do
   case "$a" in
     --nouvelles-cles-console) nouvelles=1 ;;
     --entreprises) entreprises=1 ;;
-    *) echo "usage : secrets.sh [--nouvelles-cles-console | --entreprises]" >&2; exit 2 ;;
+    --liste-relais) liste=1 ;;
+    *) echo "usage : secrets.sh [--nouvelles-cles-console | --entreprises | --liste-relais]" >&2; exit 2 ;;
   esac
 done
-if [ "$nouvelles$entreprises" = 11 ]; then echo "--nouvelles-cles-console et --entreprises se lancent à part." >&2; exit 2; fi
+if [ $((nouvelles + entreprises + liste)) -gt 1 ]; then echo "--nouvelles-cles-console, --entreprises et --liste-relais se lancent à part." >&2; exit 2; fi
 
 cd "$(dirname "$0")"
 PORTE=(-c wrangler.jsonc)
@@ -88,6 +93,20 @@ if [ "$entreprises" = 1 ]; then
 fi
 
 RELAIS=(-c relais/wrangler.jsonc)
+
+# La liste fermée des entreprises, sur le relais, et rien d'autre.
+if [ "$liste" = 1 ]; then
+  nom=ENTREPRISES_RELAIS
+  # Un terminal coupe une ligne longue : la liste vient toujours d'un fichier ou d'un tube.
+  if [ -t 0 ]; then echo "$nom se lit sur l'entrée standard : secrets.sh --liste-relais < <fichier>" >&2; exit 2; fi
+  valeur=$(cat)
+  if ! printf '%s' "$valeur" | node outils/liste-relais.mjs; then echo "$nom : rien posé." >&2; exit 1; fi
+  poses=$(lister "${RELAIS[@]}")
+  printf '%s' "$valeur" | poser "$nom" "${RELAIS[@]}"
+  if pose "$poses" "$nom"; then echo "→ $nom posé, à la place de la liste d'avant"; else echo "→ $nom posé"; fi
+  exit 0
+fi
+
 porte=$(lister "${PORTE[@]}")
 passerelle=$(lister "${PASSERELLE[@]}")
 console=$(lister "${CONSOLE[@]}")

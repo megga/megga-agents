@@ -7,7 +7,7 @@
 | Worker | Rôle | Dossier |
 |---|---|---|
 | `megga-clone-passerelle` | la seule sortie vers un modèle : Claude par sa clé, Workers AI par la liaison `AI` (sans jeton) ; sans adresse publique | `clone/passerelle` |
-| `megga-clone-relais` | la seule sortie vers les services des titulaires (Google, lot C2.2) : le client OAuth de MEGGA par ses secrets ; sans adresse publique | `clone/relais` |
+| `megga-clone-relais` | la seule sortie vers les services des titulaires (Google, lot C2.2) : le client OAuth de MEGGA par ses secrets ; par une entrée à part, vers le système des entreprises et Meta ; sans adresse publique | `clone/relais` |
 | `megga-clone` | la porte (routes publiques et internes) et une instance par titulaire, en juridiction UE | `clone` |
 | `megga-clone-annuaire` | la base D1 de l'annuaire : identifiants opaques, pays, zone, offre ; jamais un nom ni un courriel en clair | `clone/migrations` |
 | `megga-clone-entreprises` | les entreprises (plan 26.E) : la porte et une instance par entreprise ; pas encore déployé, et sans adresse publique | `clone/entreprises` |
@@ -76,9 +76,9 @@ Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de 
 5. La vérification de MEGGA comme éditeur (Microsoft Partner Network) : sans elle, beaucoup d'annuaires d'entreprise refusent l'accord de leurs utilisateurs.
 6. Débrancher Outlook efface les jetons sans rien demander à Microsoft : sa seule révocation déconnecte le titulaire de tous ses appareils. Le titulaire peut retirer l'accès lui-même dans son compte Microsoft.
 
-## Les entreprises (plan 26.E, lot E1)
+## Les entreprises (plan 26.E, lots E1 à E3)
 
-Un Worker à part, `megga-clone-entreprises`, et sa base de routage. Aucun secret n'est partagé avec les titulaires. Toutes les commandes se lancent depuis `clone/`, wrangler connecté au compte de MEGGA Inc.
+Un Worker à part, `megga-clone-entreprises`, et sa base de routage. Aucun secret n'est partagé avec les titulaires. Il est relié à la passerelle des modèles et au relais, qui doivent donc être en ligne avant lui. Toutes les commandes se lancent depuis `clone/`, wrangler connecté au compte de MEGGA Inc.
 
 ### Une seule fois, dans cet ordre
 
@@ -100,6 +100,26 @@ Un Worker à part, `megga-clone-entreprises`, et sa base de routage. Aucun secre
    ```
 
    `CLE_ANNUAIRE_ENTREPRISES`, `CLE_EMPREINTES_ENTREPRISES` et `CLE_ZONE_ENTREPRISES_EUROPE` sont tirées au hasard quand elles manquent, et gardées sinon. `CLE_ANNUAIRE_ENTREPRISES` ne se remplace jamais : elle nomme les instances. `CLES_ADMIN_ENTREPRISES` se saisit (« Les opérateurs »).
+
+6. **La liste du relais**, après la création de chaque entreprise (« La liste du relais »). Sans elle, l'agent n'a aucun geste.
+
+### La liste du relais
+
+Le relais ne sort, pour une entreprise, que vers ce que dit cette liste : l'adresse de son serveur de gestes ([32-contrat-gestes.md](32-contrat-gestes.md)) et ses comptes de canal chez Meta. C'est un secret du relais, `ENTREPRISES_RELAIS`. Cloudflare ne le rend pas : le fichier se garde à part, hors du dépôt.
+
+```json
+[
+  { "empreintes": ["<empreinte du relais>"], "adresse": "https://<serveur>/<chemin>", "whatsapp": ["<identifiant du numéro>"], "instagram": ["<identifiant du compte>"] }
+]
+```
+
+Les quatre champs sont toujours là ; `whatsapp` et `instagram` valent `[]` sans canal. L'empreinte est celle que `empreintes <entreprise>` rend pour le relais. Une entreprise a deux empreintes pendant le changement de `CLE_EMPREINTES_ENTREPRISES`, dans le même élément.
+
+1. Déployer d'abord le relais, avec son entrée des entreprises (le workflow le fait dans cet ordre).
+2. Contrôler la liste, sans rien poser : `node outils/liste-relais.mjs < <fichier>`.
+3. La poser : `./secrets.sh --liste-relais < <fichier>`. Le même contrôle passe avant ; en faute, rien n'est posé.
+
+La liste posée remplace celle d'avant et sert aussitôt : le fichier porte donc toujours toutes les entreprises. Le Worker refait le contrôle, et une seule faute ferme la sortie de toutes : le journal du relais écrit alors `liste-en-faute`. Un secret tient dans 5 Ko, soit une vingtaine d'entreprises ; la commande dit la taille. Après un retour à une version d'avant du relais, reposer la liste.
 
 ### Les opérateurs
 
@@ -167,12 +187,49 @@ export ENTREPRISES_CLE_FICHIER=<fichier de la clé>
 | `emettre <entreprise> emis <fichier>` | une version de clés de la plateforme vers l'entreprise |
 | `retirer <entreprise> recu <portée> <version>`, `retirer <entreprise> emis <version>` | retire une version |
 | `empreintes <entreprise>` | rend les deux empreintes, celle de la passerelle et celle du relais |
+| `gestes <entreprise> <rôle>` | relit chez l'entreprise la liste des gestes d'un rôle : chaque geste avec sa description, ses deux schémas et son genre, les gestes absents, et l'empreinte à rendre sous `attente` |
+| `accorder <entreprise> <rôle> <empreinte> [lecture...]` | accepte cette liste, et n'offre à l'agent que les lectures nommées |
+| `essai <entreprise> ecrire <message> [personne]` | écrit à l'agent d'une entreprise à l'état `essai` et rend l'identifiant de la personne, à redonner pour continuer la conversation |
+| `essai <entreprise> lire <personne> [époque:numéro]` | rend les réponses, depuis un rang s'il est donné |
 | `effacer <entreprise> [--listes-videes]` | commence ou reprend l'effacement ; l'identifiant se retape |
 | `effacements` | les effacements à finir, avec leur étape |
 
 Aucune commande ne rend la configuration qui sert : garder le fichier, hors du dépôt, et repartir de lui pour la corriger. Les versions d'avant restent dans l'instance, chiffrées, jusqu'à l'effacement de l'entreprise.
 
-Chaque route se rejoue sans effet : une commande interrompue se relance telle quelle, sauf `emettre`.
+Chaque route se rejoue sans effet : une commande interrompue se relance telle quelle, sauf `emettre` et `essai ecrire`. Rejoués, l'un émet une version de plus, l'autre écrit le message une seconde fois.
+
+### Essayer un agent
+
+`essai` appelle le modèle de production : chaque réponse a un coût, sous les plafonds de l'entreprise. Des messages inventés seulement.
+
+1. `essai <entreprise> ecrire "<message>"` rend la personne. Une configuration qui ne suffit pas est refusée (409), avec ses champs manquants : les textes `mention`, `alerte`, `panne`, `main` et `identite`, le texte `gestes` dès qu'un rôle a un geste, les plafonds `tours_personne_jour`, `tours_jour` et `argent_jour`. Au-delà de vingt messages ou de 12 000 signes en attente dans une conversation, comptés comme dans la requête au modèle, le suivant est refusé (429).
+2. `essai <entreprise> lire <personne>` rend les réponses et un rang. Tant que `en_cours` est vrai, relire. Présenter le rang (`<époque>:<numéro>`) rend la suite, et note comme lu ce qui le précède.
+
+Un mot d'alerte, une panne, un plafond atteint ou une réponse retenue par le contrôle passe la conversation à l'entreprise : l'agent n'y répond plus. Tant que personne de l'équipe ne l'a prise, un mot d'alerte y fait encore partir le texte `alerte`, une fois par passage de main, sans modèle ni dépense ; la conversation reste à répondre. Le plan n'a pas cette règle ; Julien l'a décidée le 31.12.2026. Écrire sans personne commence une autre conversation. Une fois ouverte, l'entreprise n'a plus cette commande (404) : l'essai se fait dans une seconde entreprise.
+
+### Accepter les gestes d'un rôle
+
+L'entreprise a posé ses clés (`emettre <entreprise> emis`), elle est dans la liste du relais, et sa configuration donne des gestes au rôle.
+
+1. `gestes <entreprise> <rôle>` relit la liste. Lire chaque description et chaque schéma : `accorder` les accepte tels quels.
+2. `accorder <entreprise> <rôle> <empreinte> <lecture> [lecture...]`, avec l'empreinte rendue sous `attente`. Un geste qui n'est pas nommé est accepté sans être offert à l'agent. Si la liste a changé entre les deux commandes, l'accord est refusé (409) : la relire.
+
+Un geste ajouté attend un nouvel accord et les autres servent. Un geste modifié ou retiré met le serveur du rôle en pause : l'agent répond alors par le texte `gestes` de l'entreprise et lui passe la main quand il a besoin d'un geste. Chaque accord renomme toutes les lectures. Pour en ajouter ou en retirer une sans que la liste ait changé, rejouer `accorder` avec l'empreinte rendue sous `empreinte` et toutes les lectures voulues.
+
+### Le passage planifié et le journal
+
+Toutes les cinq minutes, le Worker vérifie l'alarme de chaque entreprise en service. À 3 h 23 UTC, il purge la base de routage. Le journal ne porte que des issues, des nombres et, sur chaque ligne d'une instance, l'empreinte de l'entreprise (`empreintes` la rend). À surveiller :
+
+| Ligne | Ce qu'elle dit |
+|---|---|
+| `route-refusee`, `alerte: 1` | la passerelle a répondu par un autre chemin que les modèles maison ; la réponse est jetée. Couper l'entreprise et chercher pourquoi |
+| `configuration-incomplete` | une configuration changée ne suffit plus à servir ; la conversation attend l'entreprise |
+| `tour-en-panne`, `echeance-en-panne`, `alarme-en-panne` | une erreur, par son seul nom ; l'échéance revient d'elle-même |
+| `envoi-en-panne` | une réponse écrite n'est pas partie ; l'alarme y revient |
+| `echeance-non-repoussee` | une échéance en erreur n'a pas pu être remise à plus tard : la base de l'instance n'écrit plus |
+| `alarme-non-posee` | le réveil d'une instance n'a pas pu être vérifié ; la requête ou le passage suivant réessaie |
+| `purge-en-panne` | une purge de la nuit a échoué, nommée par `purge` ; elle repasse la nuit suivante. Sans empreinte, c'est celle de la base de routage |
+| `filet-en-panne`, `passage-en-panne` | des entreprises que le passage n'a pas pu réveiller, ou un passage qui a échoué en entier |
 
 ### Remettre des clés à une entreprise
 
@@ -191,7 +248,7 @@ Aucune valeur ne passe par un e-mail, une messagerie ni un ticket. Un fichier pe
 Deux versions au plus sont actives par portée, et deux dans l'autre sens.
 
 1. Émettre la nouvelle version, et la remettre comme ci-dessus.
-2. Vérifier que l'entreprise l'emploie.
+2. Vérifier que l'entreprise l'emploie. Dans l'autre sens (`emis`), qu'elle l'a posée à côté de l'ancienne : l'instance signe avec la plus ancienne version active, et passe à la nouvelle à l'étape 3.
 3. Retirer l'ancienne (`retirer`). L'instance la refuse aussitôt, la porte au plus tard une minute après.
 
 ### Une émission interrompue
@@ -206,7 +263,7 @@ npx wrangler d1 execute megga-entreprises-annuaire --remote -c entreprises/wrang
 
 ### Changer CLE_EMPREINTES_ENTREPRISES
 
-Elle tire les deux empreintes de chaque entreprise : la changer les change toutes. Les deux listes fermées de MEGGA, celle de la passerelle (E2b) et celle du relais (E3), portent donc l'ancienne et la nouvelle le temps du changement. Avant E2b, aucune liste n'existe : l'étape 3 suffit.
+Elle tire les deux empreintes de chaque entreprise : la changer les change toutes. Les deux listes fermées de MEGGA, celle de la passerelle (E2b) et celle du relais (E3), portent donc l'ancienne et la nouvelle le temps du changement. Avant E2b, seule celle du relais existe.
 
 1. Tirer la nouvelle clé dans un fichier, hors du dépôt, et calculer les nouvelles empreintes de chaque entreprise (le calcul d'`empreintesDe`, `clone/entreprises/src/porte/routage.ts`) :
 
@@ -215,7 +272,7 @@ Elle tire les deux empreintes de chaque entreprise : la changer les change toute
    node -e 'const [f, id] = process.argv.slice(1), cle = require("fs").readFileSync(f, "utf8"); for (const usage of ["passerelle", "relais"]) console.log(usage, require("crypto").createHmac("sha256", cle).update(usage + ":" + id).digest("hex"))' <fichier> <entreprise>
    ```
 
-2. Les ajouter aux deux listes, à côté des anciennes.
+2. Les ajouter aux deux listes, à côté des anciennes. Dans celle du relais, dans le tableau `empreintes` de la même entreprise.
 3. Poser la clé : `npx wrangler secret put CLE_EMPREINTES_ENTREPRISES -c entreprises/wrangler.jsonc < <fichier>`, puis détruire le fichier.
 4. Vérifier avec `empreintes <entreprise>` qu'elles sont les mêmes, puis retirer les anciennes des deux listes.
 
@@ -225,10 +282,10 @@ Elle doit être coupée. `effacer` se rejoue et reprend à l'étape notée, que 
 
 1. `couper <entreprise>`, puis `effacer <entreprise>` : ses canaux et ses clés quittent la base de routage. Étape `garde`.
 2. Une minute plus tard (`reste_ms` dit combien il manque), `effacer <entreprise>` de nouveau : l'instance est vidée. Étape `listes`.
-3. Retirer l'entreprise de la liste de la passerelle et de celle du relais, à la main ; `empreintes` rend encore ses empreintes. Avant E2b, il n'y a rien à retirer.
+3. Retirer l'entreprise de la liste de la passerelle et de celle du relais, à la main ; `empreintes` rend encore ses empreintes. Avant E2b, seule celle du relais est à changer.
 4. `effacer <entreprise> --listes-videes` : l'opérateur dit les deux listes vidées, et la réponse porte `"fini":true`.
 
-L'identifiant de l'entreprise ne part jamais. Ses actes et ses mesures sont prévus pour 400 jours, mais rien ne les purge encore : la purge n'est appelée par aucun déclencheur dans ce lot. La base de routage et celle de l'instance gardent aussi 30 jours d'historique de restauration, où une donnée effacée peut rester lisible : la documentation de Cloudflare ne dit pas qu'un effacement le vide.
+L'identifiant de l'entreprise ne part jamais. Ses actes et ses mesures restent 400 jours, puis le passage de la nuit les purge. La base de routage et celle de l'instance gardent aussi 30 jours d'historique de restauration, où une donnée effacée peut rester lisible : la documentation de Cloudflare ne dit pas qu'un effacement le vide.
 
 Rien ne le finit seul : relire `effacements` avant de refermer l'administration.
 

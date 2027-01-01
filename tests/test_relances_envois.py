@@ -373,6 +373,15 @@ def test_un_nom_piege_reste_une_donnee(monde):
     assert not re.search(r"\bn0000|\br0000", ctx + texte)  # aucun identifiant
 
 
+def test_la_question_garde_les_noms_et_le_contexte_les_cite(monde):
+    """Le courtier lit les emojis et les chevrons simples ; le Contexte, lu par le modèle, cite les noms sans ces chevrons."""
+    monde.fenetre()
+    poser(monde.gestion, E1, "Anna ❤\ufe0f ‹Keller›", "Villa ‹Olie› 1\ufe0f\u20e3")
+    run(monde.r.echeance(time.time()))
+    assert textes(monde) == [nettoyer("As-tu une réponse d’Anna ❤\ufe0f ‹Keller› pour « Villa ‹Olie› 1\ufe0f\u20e3 » ?")]
+    assert "\n- client « Anna ❤\ufe0f Keller », bien « Villa Olie 1\ufe0f\u20e3 »\n" in run(monde.r.contexte(GREG))
+
+
 def test_le_client_et_le_bien_ne_se_melangent_pas():
     n = {"texte": "Relancer @[client:r00000000a1] pour Studio pour deux", "texte_lu": "Relancer Anne pour Tous pour Studio pour deux"}
     assert relances.client_et_bien(n) == ("Anne pour Tous", "Studio pour deux")
@@ -451,6 +460,18 @@ def test_la_reponse_du_courtier_est_notee(outil, monde):
     assert g.puts[-1] == ("PUT", "/clients/recherches/r00000000a2/envois/7", {"rappel": demain}) and dit.startswith("Relance déplacée au ")
     run(f("Marc", contexte(), bien="6Z6E-4ZR5", repondu=True))
     assert g.puts[-1] == ("PUT", "/clients/recherches/r00000000a1/envois/5", {"repondu": True})
+
+
+@pytest.mark.parametrize("nom, affiche, morceau", [("An\u200bna ‹Keller›", "Anna Keller", "Anna"),
+                                                   ("Dupont\u00admartin", "Dupontmartin", "Dupont")])
+def test_le_nom_que_l_outil_affiche_retrouve_son_client(outil, nom, affiche, morceau):
+    f, g = outil
+    g.recherches[0]["client"], g.recherches[1]["client"] = {"nom": nom}, {}
+    dit = run(f(affiche, contexte(), bien="Villa contemporaine", repondu=True))
+    assert g.puts[-1][1] == "/clients/recherches/r00000000a1/envois/4" and f" : {affiche}, « Villa contemporaine »" in dit
+    for autre in (morceau, "ce client"):  # un morceau, ou ce que l'outil écrit à la place d'un nom qui manque
+        with pytest.raises(ValueError, match="aucun client de ce nom"):
+            run(f(autre, contexte(), bien="Villa contemporaine", repondu=True))
 
 
 def test_ce_que_l_outil_refuse_sans_rien_ecrire(outil):

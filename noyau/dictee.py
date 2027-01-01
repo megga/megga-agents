@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 import httpx
 
 from .garde import Debit
+from .journal import avec_statut
 from .tour import en_echec
 
 log = logging.getLogger("megga")
@@ -119,7 +120,7 @@ async def jeton(voie, duree: int = DUREE_S) -> str:
     except httpx.HTTPError as e:
         raise JetonRefuse(f"ElevenLabs injoignable ({type(e).__name__})") from None
     if r.status_code >= 400:
-        raise JetonRefuse(f"ElevenLabs {r.status_code}")
+        raise avec_statut(JetonRefuse(f"ElevenLabs {r.status_code}"), r.status_code)
     try:
         donne = r.json().get("token")
     except (ValueError, AttributeError):

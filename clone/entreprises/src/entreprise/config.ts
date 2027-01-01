@@ -7,10 +7,17 @@
 
 import { definition, specialiste } from "../../../commun/specialistes";
 
-/** Une configuration gardée n'est plus jugée ni complétée à la lecture : un champ ajouté demande une version, et sa conversion. */
+/**
+ * Une configuration gardée n'est plus jugée ni complétée à la lecture : un champ ajouté demande une version, et sa conversion. Les
+ * textes `main` et `identite` (E2) sont entrés sans monter la version : aucune entreprise n'existait encore, et ils sont facultatifs.
+ */
 export const VERSION_CONFIG = 1;
-/** Les textes fixes que l'entreprise peut donner. */
-export const TEXTES = ["mention", "alerte", "panne", "sans_texte", "gestes", "repli"] as const;
+/**
+ * Les textes fixes que l'entreprise peut donner. Ceux d'un tour (E2) : `mention` part avant le premier message automatique ;
+ * `alerte` répond à un mot d'alerte ; `panne`, à une panne ou à un plafond ; `main`, quand le contrôle retient la réponse ;
+ * `identite`, quand la passerelle a remplacé une réponse qui nommait sa technique.
+ */
+export const TEXTES = ["mention", "alerte", "panne", "main", "identite", "sans_texte", "gestes", "repli"] as const;
 /** Combien de jours une conversation close se garde. */
 export const CONVERSATIONS_JOURS = [30, 90, 180, 365, 730] as const;
 /** Après combien de jours sans message une conversation se ferme, et d'heures une main prise revient à l'agent (E4). */
@@ -32,6 +39,17 @@ export interface ConfigEntreprise {
   durees: { conversations_jours: number; fermeture_jours: number; reprise_heures: number; repli_heures: number };
 }
 
+/** Ce qu'un tour exige de la configuration : sans l'un de ces champs, aucun modèle n'est appelé (tour.ts). */
+const TEXTES_DU_TOUR = ["mention", "alerte", "panne", "main", "identite"] as const;
+const PLAFONDS_DU_TOUR = ["tours_personne_jour", "tours_jour", "argent_jour"] as const;
+/** Les champs qui manquent pour servir un tour, nommés comme dans la configuration. */
+export const manques = (c: ConfigEntreprise): string[] => [
+  ...TEXTES_DU_TOUR.filter((k) => !c.textes[k]).map((k) => `textes.${k}`),
+  // Un serveur en pause ou au repos clôt le tour par ce texte : dès qu'un rôle a des gestes, il est dû.
+  ...(!c.textes.gestes && Object.values(c.roles).some((g) => g.length) ? ["textes.gestes"] : []),
+  ...PLAFONDS_DU_TOUR.filter((k) => c.plafonds[k] === undefined).map((k) => `plafonds.${k}`),
+];
+
 const BORNES = { consignes: 20_000, texte: 2_000, nom: 120, mot: 80, adresse: 300, site: 300, roles: 20, gestes: 100, coordonnees: 100, noms: 300, mots: 2_000 };
 /** Une configuration entière, en octets : elle tient dans une ligne de la base et dans le corps d'une route d'administration. */
 export const TAILLE_MAX = 256 * 1024;
@@ -44,7 +62,7 @@ const DUREES = { fermeture_jours: 30, reprise_heures: 24, repli_heures: 2 };
 const TELEPHONE = /^\+[1-9]\d{6,14}$/;
 const COURRIEL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
 /** La forme d'un rôle et d'un geste, celle de `serveur_outils` : le nom d'un outil ne se lit que d'une façon et n'est jamais coupé. */
-const ROLE = /^[a-z]{1,40}$/;
+export const ROLE = /^[a-z]{1,40}$/;
 const GESTE = /^[A-Za-z0-9_-]{1,64}$/;
 const ROLE_ET_GESTE = 60;
 /** Un signe de commande, hors tabulation et retour à la ligne. */

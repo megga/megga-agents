@@ -38,6 +38,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError, IntegrityError, InvalidRequestError
 from sqlalchemy.pool import NullPool
 
+from .journal import decrire
+
 log = logging.getLogger("megga.stockage")
 
 # Le format des exports. 2 (phase 2 de la base chez Cloudflare) : l'en-tête nomme les tables exportées, et une ligne de
@@ -187,10 +189,9 @@ def moteur(url: str) -> Engine:
         return _MOTEURS[url]
 
 
-def message(e: BaseException, longueur: int = 200) -> str:
-    """Le texte d'une erreur pour un journal. Une erreur de la base ne dit que son type et sa contrainte : son texte cite
-    des valeurs (le DETAIL de Postgres, « Key (personne)=(+41...) already exists »), que hide_parameters ne couvre pas."""
-    return genre(e) if isinstance(e, DBAPIError) else str(e)[:longueur]
+def message(e: BaseException) -> str:
+    """Une erreur pour un journal : sa classe, son statut, sa cause et l'endroit, jamais son texte (noyau/journal.py)."""
+    return decrire(e)
 
 
 def genre(e: BaseException) -> str:

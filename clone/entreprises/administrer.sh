@@ -27,6 +27,10 @@ usage : administrer.sh <commande>
   retirer <entreprise> recu <portée> <version>
   retirer <entreprise> emis <version>
   empreintes <entreprise>
+  gestes <entreprise> <rôle>
+  accorder <entreprise> <rôle> <empreinte> [lecture...]
+  essai <entreprise> ecrire <message> [personne]
+  essai <entreprise> lire <personne> [époque:numéro]
   cle-operateur <identifiant> <fichier de sortie>
 zone : europe, etats-unis. portée : site, equipe, administration, export.
 Dans l'environnement : ENTREPRISES_URL, l'adresse du Worker ; ENTREPRISES_CLE_FICHIER, le chemin de la clé de l'opérateur.
@@ -65,6 +69,11 @@ entreprise_valide() {
 portee_valide() {
   case "$1" in site | equipe | administration | export) ;; *) refuser "Portée refusée : site, equipe, administration ou export." ;; esac
 }
+personne_valide() { [[ "$1" =~ ^[A-Za-z0-9_-]{43}$ ]] || refuser "Personne refusée : l'identifiant rendu au premier message."; }
+rang_valide() { [[ "$1" =~ ^[0-9]{1,9}:[0-9]{1,15}$ ]] || refuser "Rang refusé : <époque>:<numéro>, tels que la lecture les a rendus."; }
+role_valide() { [[ "$1" =~ ^[a-z]{1,40}$ ]] && ! air_de_secret "$1" || refuser "Rôle refusé : 1 à 40 minuscules, un rôle de la configuration."; }
+empreinte_valide() { [[ "$1" =~ ^[0-9a-f]{64}$ ]] || refuser "Empreinte refusée : celle que « gestes » a rendue sous « attente »."; }
+geste_valide() { [[ "$1" =~ ^[A-Za-z0-9_-]{1,64}$ ]] && ! air_de_secret "$1" || refuser "Geste refusé : 1 à 64 lettres, chiffres, tirets et tirets bas, et rien qui ressemble à un secret."; }
 version_valide() { [[ "$1" =~ ^[1-9][0-9]{0,8}$ ]] || refuser "Version refusée : un nombre entier, à partir de 1."; }
 # Le nom seul est regardé : un dossier temporaire peut porter une longue suite de caractères.
 sortie_valide() {
@@ -74,7 +83,7 @@ sortie_valide() {
 }
 
 # Ce que rend le Worker, sans les caractères qui commandent un terminal.
-montrer() { printf '%s\n' "$1" | LC_ALL=C tr -d '\000-\010\013-\037\177'; }
+montrer() { printf '%s\n' "$1" | LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed $'s/\302[\200-\237]//g'; }
 
 lire_adresse() {
   base=${ENTREPRISES_URL-}
@@ -113,11 +122,12 @@ confirmer() {
   [ "$saisie" = "$2" ] || echouer "Rien n'a été fait : l'identifiant ne correspond pas."
 }
 
-# Le corps JSON, à partir de paires champ et valeur : version est un nombre, listes_videes un booléen.
+# Le corps JSON, à partir de paires champ et valeur : version est un nombre, listes_videes un booléen, rang deux nombres, lectures une liste.
 corps_de() {
   node -e '
     const a = process.argv.slice(1), o = {};
-    for (let i = 0; i < a.length; i += 2) o[a[i]] = a[i] === "version" ? Number(a[i + 1]) : a[i] === "listes_videes" ? true : a[i + 1];
+    const rang = (v) => { const [epoque, numero] = v.split(":").map(Number); return { epoque, numero }; };
+    for (let i = 0; i < a.length; i += 2) o[a[i]] = a[i] === "version" ? Number(a[i + 1]) : a[i] === "listes_videes" ? true : a[i] === "lectures" ? a[i + 1].split(" ").filter(Boolean) : a[i] === "rang" ? rang(a[i + 1]) : a[i + 1];
     process.stdout.write(JSON.stringify(o));' -- "$@"
 }
 
@@ -276,6 +286,48 @@ case "$commande" in
     lire_adresse
     lire_cle
     executer GET effacements
+    ;;
+  gestes)
+    nombre 2 "$@"
+    entreprise_valide "$1"
+    role_valide "$2"
+    lire_adresse
+    lire_cle
+    executer POST gestes "$(corps_de entreprise "$1" role "$2")"
+    ;;
+  accorder)
+    [ "$#" -ge 3 ] || nombre 3 "$@"
+    entreprise_valide "$1"
+    role_valide "$2"
+    empreinte_valide "$3"
+    champs=(entreprise "$1" role "$2" empreinte "$3")
+    shift 3
+    for geste in "$@"; do geste_valide "$geste"; done
+    champs+=(lectures "$*")
+    lire_adresse
+    lire_cle
+    executer POST accorder "$(corps_de "${champs[@]}")"
+    ;;
+  essai)
+    [ "$#" = 4 ] || nombre 3 "$@"
+    entreprise_valide "$1"
+    champs=(entreprise "$1")
+    case "$2" in
+      ecrire)
+        [ -n "$3" ] || refuser "Le message est vide."
+        champs+=(texte "$3")
+        if [ "$#" = 4 ]; then personne_valide "$4"; champs+=(personne "$4"); fi
+        ;;
+      lire)
+        personne_valide "$3"
+        champs+=(personne "$3")
+        if [ "$#" = 4 ]; then rang_valide "$4"; champs+=(rang "$4"); fi
+        ;;
+      *) refuser "Usage refusé : ecrire ou lire." ;;
+    esac
+    lire_adresse
+    lire_cle
+    executer POST essai "$(corps_de "${champs[@]}")"
     ;;
   emettre | retirer)
     [ "$#" -ge 2 ] || nombre 3 "$@"

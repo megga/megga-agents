@@ -352,7 +352,9 @@ def contexte_du_tour(fuseau: str | None, contexte=None):
             except Exception as e:
                 import logging
 
-                logging.getLogger("megga").warning("contexte illisible : %s", str(e)[:200])
+                from .stockage import message
+
+                logging.getLogger("megga").warning("contexte illisible : %s", message(e))
                 extra = ""
             if extra:
                 lignes.append(extra)

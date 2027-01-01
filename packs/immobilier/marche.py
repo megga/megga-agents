@@ -24,6 +24,8 @@ from urllib.parse import urlparse
 import httpx
 from agno.run import RunContext
 
+from noyau.journal import avec_statut
+from noyau.stockage import message as _message
 from noyau.typographie import nettoyer
 
 from . import carnet as carnets
@@ -74,7 +76,7 @@ class Portails:
         except httpx.HTTPError as e:
             raise ValueError(f"la recherche ne répond pas ({type(e).__name__})") from e
         if r.status_code >= 400:
-            raise ValueError(f"la recherche répond {r.status_code}")
+            raise avec_statut(ValueError(f"la recherche répond {r.status_code}"), r.status_code)
         return r.json()
 
     async def chercher(self, requete: str, nombre: int) -> list[dict]:
@@ -205,7 +207,7 @@ class Marche:
         reponses = await asyncio.gather(*(self.s.portails.chercher(q, 10 if mode == "avancee" else 15) for q in qs), return_exceptions=True)
         echecs = [r for r in reponses if isinstance(r, Exception)]
         if len(echecs) == len(reponses):
-            raise ValueError(str(echecs[0]))
+            raise ValueError(str(echecs[0])) from echecs[0]
         vus, sur = set(), []
         for x in (x for r in reponses if not isinstance(r, Exception) for x in r):
             if isinstance(x, dict) and sur_site(x.get("url"), les_sites) and x["url"] not in vus:
@@ -574,7 +576,7 @@ class Marche:
             try:
                 await (self.executer_veille if l["genre"] == "veille" else self.executer_zone)(l, maintenant)
             except Exception as e:  # une veille en échec n'arrête pas les autres ; elle repasse à son heure
-                logging.getLogger("megga").error("veille %s en échec : %s", l["id"], str(e)[:200])
+                logging.getLogger("megga").error("veille %s en échec : %s", l["id"], _message(e))
         return await asyncio.to_thread(s.veilles.prochaine)
 
     async def prevenir(self, personne: str, messages: list[dict], usage: str, annonce: str) -> None:
