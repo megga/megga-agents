@@ -150,4 +150,4 @@ MEGGA ne retire donc jamais l'ancienne avant que l'entreprise ait confirmé l'é
 
 ## Les signaux
 
-La plateforme remettra des signaux par `POST` à la même adresse suivie de `/signaux`, avec les mêmes en-têtes. L'enveloppe aura ce chemin et le même destinataire. Cette route est réservée : ce qu'elle porte s'écrit avec le lot E4, et rien ne l'appelle avant.
+La plateforme remet des signaux par `POST` à la même adresse suivie de `/signaux`, avec les mêmes en-têtes. Le corps n'est pas du JSON-RPC. L'enveloppe a ce chemin et le même destinataire, l'adresse sans `/signaux`. Sa portée, son canal et sa personne sont vides. Ce que porte un signal et ce que le serveur répond sont dans [33-contrat-routes.md](33-contrat-routes.md).

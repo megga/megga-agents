@@ -2,13 +2,14 @@
 // l'entreprise et les appels déjà vus.
 //
 // Au départ, la plus ancienne version active signe : pendant une rotation, l'entreprise tient la nouvelle avant que MEGGA retire
-// l'ancienne. À l'arrivée, toutes les versions actives de la portée valent. Aucune route ne reçoit encore d'appel signé (E4).
+// l'ancienne. À l'arrivée, toutes les versions actives de la portée valent (appels.ts sert les routes).
 
 import { type Enveloppe, FENETRE_MS, type RefusEnveloppe, signer, verifierEnveloppe } from "../../../commun/enveloppe";
 import type { AppelSigne } from "../../../commun/relais";
 import type { Env } from "../env";
 import { empreintesDe, tirerSecret } from "../porte/routage";
 import type { Magasin } from "./magasin";
+import { purgerAppelsVus } from "./purges";
 
 /** Ce qu'un appel vu se garde après son heure : la fenêtre où il serait encore admis, et une marge. */
 export const GARDE_VUS_MS = FENETRE_MS + 60_000;
@@ -26,7 +27,9 @@ export const aUneCle = (m: Magasin): boolean => cles(m, "emis", "").length > 0;
 /** À qui l'appel part, et pour qui. `adresse` : celle que le relais rend maintenant, jamais une autre. */
 export interface Depart {
   adresse: string;
-  /** Le rôle de la personne. */
+  /** Une route sous cette adresse ; le destinataire reste l'adresse. */
+  route?: string;
+  /** Le rôle de la personne ; vide quand l'appel n'en concerne aucune. */
   role: string;
   /** La personne de la conversation ; absente quand l'appel n'en concerne aucune. */
   personne?: { canal: string; identifiant: string };
@@ -41,7 +44,7 @@ export async function signerAppel({ m, env, horloge }: { m: Magasin; env: Env; h
   const [secret, entree, { relais }] = await Promise.all([m.d(cle.secret_c, `${ou}:secret`), m.d(cle.cle_c, `${ou}:cle`), empreintesDe(env, m.entreprise)]);
   const corps = new TextEncoder().encode(d.corps);
   const e: Enveloppe = {
-    v: 1, methode: "POST", chemin: new URL(d.adresse).pathname, cle: cle.version, destinataire: d.adresse, id: tirerSecret(), heure: horloge(),
+    v: 1, methode: "POST", chemin: new URL(d.adresse).pathname + (d.route ?? ""), cle: cle.version, destinataire: d.adresse, id: tirerSecret(), heure: horloge(),
     portee: d.role, canal: d.personne?.canal ?? "", personne: d.personne?.identifiant ?? "",
   };
   return { entreprise: relais, cle: entree, ...(await signer(e, corps, secret)), corps };
@@ -65,5 +68,7 @@ export async function recevoirAppel(m: Magasin, a: Arrivee, maintenant: number):
   if (v.enveloppe.portee !== a.portee) return { refus: "portee" };
   // L'heure de l'enveloppe, pas celle de l'arrivée : un appel daté en avance reste admis plus longtemps, sa trace aussi.
   const neuf = m.ctx.storage.transactionSync(() => m.sql("INSERT INTO appels_vus (id, le) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id", v.enveloppe.id, v.enveloppe.heure).length === 1);
+  // Un lot, pas davantage : l'alarme fait le reste, et note une purge en panne.
+  purgerAppelsVus(m.ctx.storage, maintenant, GARDE_VUS_MS, 1);
   return neuf ? v : { refus: "deja_vu" };
 }

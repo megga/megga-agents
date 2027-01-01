@@ -6,6 +6,7 @@
 
 import type { Env } from "../env";
 import { administrer, estAdministration } from "./administration";
+import { APPELS } from "./appels";
 import { cleAppelant, CompteDesRefus, debitEntreprise, Depassements, type Motif } from "./debit";
 import { clePresentee, erreur, introuvable, lireBorne, Refus, tropVite } from "./http";
 import { type Entree, formeCle, type Portee, Routage, sha256 } from "./routage";
@@ -28,8 +29,8 @@ export interface Route {
   traiter(appel: Appel): Promise<Response>;
 }
 
-/** Les appels signés des entreprises : aucun encore, ils naissent avec leur sous-lot (E4, E6, E7). */
-export const ROUTES: readonly Route[] = [];
+/** Les appels signés des entreprises (appels.ts). Les autres naissent avec leur sous-lot (E6, E7). */
+export const ROUTES: readonly Route[] = APPELS;
 
 /** Ce que l'isolat garde d'une requête à l'autre. */
 export class Memoire {
@@ -97,8 +98,8 @@ async function appeler(env: Env, ctx: ExecutionContext, requete: Request, route:
   if (!formeCle(cle)) return refuser("cle_forme", inconnue());
   const trouvee = await memoire.routage.trouverCle(env, await sha256(cle), horloge);
   if (!trouvee) return refuser("cle_inconnue", inconnue());
-  // La clé est reconnue : tout ce qui suit compte sous son entreprise, jamais sous l'appelant, que d'autres partagent peut-être.
-  if (!(await debitEntreprise(env, trouvee.entreprise.id))) {
+  // La clé est reconnue : tout ce qui suit compte sous son entreprise et sa portée, jamais sous l'appelant, que d'autres partagent peut-être.
+  if (!(await debitEntreprise(env, trouvee.entreprise.id, trouvee.portee))) {
     noter("debit_entreprise");
     return tropVite();
   }

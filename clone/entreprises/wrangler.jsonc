@@ -36,7 +36,7 @@
   // routage.
   "triggers": { "crons": ["*/5 * * * *", "23 3 * * *"] },
   // Le débit (src/porte/debit.ts), sous des espaces de compte propres à ce Worker : les refus par appelant, les appels d'une
-  // clé reconnue par entreprise, l'administration par adresse. Des valeurs de départ, à revoir à la mesure.
+  // clé reconnue par entreprise et par portée, l'administration par adresse. Des valeurs de départ, à revoir à la mesure.
   "ratelimits": [
     { "name": "DEBIT_REFUS", "namespace_id": "2001", "simple": { "limit": 20, "period": 60 } },
     { "name": "DEBIT_ENTREPRISE", "namespace_id": "2002", "simple": { "limit": 600, "period": 60 } },

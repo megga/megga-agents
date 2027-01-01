@@ -4200,6 +4200,7 @@ export default {
     if (url.host === "outils.example" && url.pathname === "/mcp") return serveurOutils(corps, requete.headers.get("mcp-session-id"));
     if (/(^|\.)(taches|pirate)\.example$/.test(url.host)) return serveurTaches(url, requete.method, corps, requete.headers);
     if (url.host === "serveur.exemple.test" && url.pathname === "/mcp") return serveurEntreprise(JSON.parse(corps));
+    if (url.host === "serveur.exemple.test" && url.pathname === "/mcp/signaux") return new Response(null, { status: 204 });
     if (url.host === "composio.example") return faussesApplis(url, requete.method, corps, requete.headers);
     if (url.host === "api.stripe.com" || url.host === "api.notion.com") return faussesApplicationsCle(url, requete.method, requete.headers);
     if (url.host === "coda.io") return fauxCoda(url, requete.method, requete.headers, corps);

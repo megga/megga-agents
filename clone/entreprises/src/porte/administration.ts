@@ -447,6 +447,7 @@ async function essai(d: Demande) {
       if (e.refus === "config_incomplete") throw new Refus(`configuration incomplète pour un tour : ${e.champs.join(", ")}`, 409, { champs: e.champs });
       if (e.refus === "texte") throw new Refus(`texte : de 1 à ${MESSAGE_MAX} signes`);
       if (e.refus === "trop_de_messages") throw new Refus(`trop de messages en attente dans cette conversation (${ATTENTE_MESSAGES} messages ou ${FIL_SIGNES} signes) : lire, puis écrire de nouveau`, 429);
+      if (e.refus === "personne_bloquee") throw new Refus("personne bloquée", 409);
       throw e.refus === "pas_prete" ? aFinir() : inconnue();
     }
     // Le message est gardé : l'acte s'écrit d'abord, quoi que rende la suite.

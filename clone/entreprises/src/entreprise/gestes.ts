@@ -93,7 +93,7 @@ export function garderGestes(role: string, adresse: string, annonces: readonly G
 }
 
 /** Un appel au relais, borné. Une exception est une panne : le relais rend ses refus. */
-async function joindre<T extends object>(x: Contexte, reste: number, appel: () => Promise<T | { refus: RefusSortie }>): Promise<T | { refus: RefusSortie }> {
+export async function joindre<T extends object>(x: Contexte, reste: number, appel: () => Promise<T | { refus: RefusSortie }>): Promise<T | { refus: RefusSortie }> {
   // Le temps du tour est passé : personne n'attendrait la réponse.
   if (reste <= 0) return { refus: "delai" };
   try {
@@ -124,6 +124,13 @@ async function lireListe(x: Contexte, role: string, reste: () => number, tient: 
 const signalees = (m: Magasin): Record<string, string[] | undefined> => JSON.parse(m.reglage("gestes_signales") ?? "{}") as Record<string, string[]>;
 const garderSignalees = (m: Magasin, role: string, l: string[]): void => m.poser("gestes_signales", JSON.stringify({ ...signalees(m), [role]: l }));
 
+/** Les signaux d'une liste changée qui attendent encore pour ce rôle. */
+async function changesDe(m: Magasin, role: string): Promise<number[]> {
+  const l = m.sql<{ id: number; donnees_c: string }>("SELECT id, donnees_c FROM signaux WHERE etat = 'a_remettre' AND genre = 'gestes_changes'");
+  const lus = await Promise.all(l.map(async (s) => ({ id: s.id, role: await m.d(s.donnees_c, `signaux:${s.id}:donnees`).then((t) => (JSON.parse(t) as { role: string }).role, () => null) })));
+  return lus.filter((s) => s.role === role).map((s) => s.id);
+}
+
 /**
  * Mettre l'état du serveur à jour d'après la liste relue. Des ajouts attendent et le reste sert ; tout autre écart met en pause ; la
  * liste gardée revenue efface l'attente. La comparaison porte sur les gestes que la configuration donne encore au rôle : un geste
@@ -144,12 +151,15 @@ async function suivre(x: Contexte, role: string, config: ConfigEntreprise, relue
   };
   let vu = await lire();
   let attente: [string, string][] = [];
+  /** Le signal de ce rôle qui n'est pas encore parti : le neuf le remplace, MEGGA n'a que la dernière liste à lire. */
+  let remplaces: number[] = [];
   if (!vu.tel)
     await m.ecrire(
       async () => {
         vu = await lire();
         const { etat, voulu } = vu;
         const signaler = etat && voulu.attente && !signalees(m)[role]?.includes(voulu.attente);
+        remplaces = signaler ? await changesDe(m, role) : [];
         attente = voulu.attente ? await Promise.all(relue.map(async (g): Promise<[string, string]> => [g.nom, await m.c(JSON.stringify(g), lien(role, g.nom))])) : [];
         return signaler ? [{ table: "signaux", texte: JSON.stringify({ role, empreinte: voulu.attente, ajouts: voulu.ajouts === 1 }) }] : [];
       },
@@ -163,6 +173,7 @@ async function suivre(x: Contexte, role: string, config: ConfigEntreprise, relue
         if (vu.etat) m.sql("UPDATE serveurs SET etat = ?, attente = ?, ajouts = ?, maj_le = ? WHERE role = ?", voulu.etat, voulu.attente, voulu.ajouts, maintenant, role);
         else m.sql("INSERT INTO serveurs (role, etat, empreinte, attente, cree_le, maj_le) VALUES (?1, 'pause', ?2, ?2, ?3, ?3)", role, annoncee, maintenant);
         if (!signal) return;
+        for (const id of remplaces) m.sql("DELETE FROM signaux WHERE id = ? AND etat = 'a_remettre'", id);
         m.rang(m.sql<{ id: number }>("INSERT INTO signaux (genre, donnees_c, prochain_le, cree_le) VALUES ('gestes_changes', ?1, ?2, ?2) RETURNING id", signal.c, maintenant), signal);
         garderSignalees(m, role, [...(signalees(m)[role] ?? []), voulu.attente!].slice(-SIGNALEES_MAX));
       },
@@ -309,7 +320,8 @@ export async function appelerGeste(x: Contexte, d: Demande): Promise<Rendu> {
     await noter(x, "geste-en-panne", { erreur: nomDe(e) });
     return dire("refus", "panne");
   } finally {
-    if (x.m.prete()) x.m.sql("INSERT INTO appels_gestes (tour, geste, le, duree_ms, issue) VALUES (?, ?, ?, ?, ?)", d.tour, geste.nom, debut, Math.max(0, x.horloge() - debut), issue);
+    // Rien pour un tour effacé entre-temps.
+    if (x.m.prete()) x.m.sql("INSERT INTO appels_gestes (tour, geste, le, duree_ms, issue) SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM tours WHERE id = ?1)", d.tour, geste.nom, debut, Math.max(0, x.horloge() - debut), issue);
   }
 }
 

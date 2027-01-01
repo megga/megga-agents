@@ -15,7 +15,7 @@ import { type ConfigEntreprise, manques } from "./config";
 import { consignes, dossier, LANGUES } from "./consignes";
 import { controler, type MotifControle } from "./controle";
 import { avantDelai, DELAI } from "./delai";
-import { type Contexte, conversationDe, envoyer, type Personne, personneDuTour } from "./envoi";
+import { type Contexte, conversationDe, envoyer, existe, type Personne, personneDuTour } from "./envoi";
 import { appelerGeste, type Demande, type GesteGarde, offerts, outilsDe } from "./gestes";
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin, type Scelle, type Texte } from "./magasin";
@@ -39,7 +39,7 @@ const ESSAIS_LECTURE = 5;
 /** Comment un tour s'est clos : son issue dans `tours`, et le compteur du jour. */
 export const ISSUES = [
   "repondu", "alerte", "stop", "config_incomplete", "plafond_personne", "plafond_tours", "plafond_argent", "panne", "delai", "plafond_passerelle",
-  "route_refusee", "identite", "retenu", "gestes", "depasse", "main_prise", "coupure", "interrompu",
+  "route_refusee", "identite", "retenu", "gestes", "depasse", "main_prise", "bloquee", "effacee", "coupure", "interrompu",
 ] as const;
 export type Issue = (typeof ISSUES)[number];
 
@@ -431,12 +431,12 @@ async function abandonner(x: Contexte, t: Tour, f: Pick<Fin, "issue" | "route" |
   if (alertee) await envoyerApres(x, t.conversation);
 }
 
-/** Envoyer aussitôt. Un envoi qui échoue garde son échéance : l'alarme y revient. */
+/** Envoyer aussitôt. Un envoi qui échoue garde son échéance : l'alarme y revient. Une conversation effacée n'a plus rien à envoyer. */
 async function envoyerApres(x: Contexte, conversation: number): Promise<void> {
   try {
     await envoyer(x, conversation);
   } catch (e) {
-    await noter(x, "envoi-en-panne", { erreur: nomDe(e) });
+    if (!x.m.prete() || existe(x.m, conversation)) await noter(x, "envoi-en-panne", { erreur: nomDe(e) });
   }
 }
 
@@ -526,6 +526,8 @@ function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntrep
 
   const v = controler(texte, config, lus, dits);
   if (!v.ok) return { issue: "retenu", regle: "main", raison: "controle", retenue: { texte, motif: v.motif }, route, cout };
+  // Clos par un humain, un blocage ou un effacement, le tour n'a plus rien à écrire ; la conversation n'est peut-être plus là.
+  verifier(m, t);
   const recu = conversationDe(m, t.conversation);
   // La coupure ne se juge pas ici : l'écriture de fin la relit.
   const d = reponseEntreprise({
