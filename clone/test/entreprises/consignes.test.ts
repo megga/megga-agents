@@ -103,13 +103,21 @@ describe("le métier face à un visiteur", () => {
   });
 
   it("la forme qu'il demande pour un bien passe le contrôle, dans les quatre langues qu'il lit", () => {
-    const rendus = [JSON.stringify({ total: biens.length, autres_monnaies: 0, biens, suite: false })];
+    const rendus = [JSON.stringify({ nombre: 14, autres_monnaies: 0, biens, suite: false })];
     for (const ligne of [
       "VT-201 à 1 250 000 CHF, un appartement de 3 chambres à Inventis, 118 m²",
       "VT-201 at CHF 1 250 000, an apartment with 3 bedrooms in Inventis, 118 m²",
       "VT-201 für CHF 1 250 000, eine Wohnung mit 3 Schlafzimmern in Inventis, 118 m²",
       "VT-201 a CHF 1 250 000, un appartamento con 3 camere a Inventis, 118 m²",
       "Deux biens correspondent à votre recherche.\nVT-206 à 960 000 CHF, une maison de 4 chambres à Valfictif\nVT-207 à 690 000 CHF, un appartement de 2 chambres à Valfictif, 84 m²\nLequel voulez-vous voir de plus près ?",
+      "14 biens correspondent.\nVT-201 à 1 250 000 CHF, un appartement de 3 chambres à Inventis, 118 m²",
+      "14 appartements correspondent.",
+      "14 properties match your search.\nVT-201 at CHF 1 250 000, an apartment with 3 bedrooms in Inventis, 118 m²",
+      "14 apartments match.",
+      "14 Objekte entsprechen Ihrer Suche.",
+      "14 Objekte passen.",
+      "14 immobili corrispondono.",
+      "VT-201, 3 bedrooms, 118 m²\nVT-206, 4 bedrooms, surface not given",
       "Rien ne correspond à ce budget pour le moment. Voulez-vous que je cherche aussi dans une autre commune ?",
       "Je ne trouve pas cette référence. Pouvez-vous la vérifier ?",
     ]) expect(controler(ligne, AGENCE, rendus), ligne).toEqual({ ok: true });

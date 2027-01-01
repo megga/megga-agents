@@ -17,6 +17,7 @@ import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
 import { langueLue, motCourant, motsEcrits, TITRES } from "./langues";
 import { METIERS } from "./metiers";
 import { demandeSecret, humain, secours } from "./paroles";
+import { OUTIL_MAIN } from "./passer-la-main";
 import { termeTrouve } from "./regles";
 
 /** Pourquoi une réponse est retenue : le motif gardé avec le message, et l'issue comptée. */
@@ -953,7 +954,9 @@ function lireNoms(lus: Lus, relire: (t: string) => string): (t: string, bonne: s
     return porteurs.get(f)!.has(bonne);
   };
   return (t, bonne) => {
-    const mots = enMots(t.replace(/¤+/g, " 0 ")).split(" ");
+    // « a nice house » ne dit pas la ville de Nice : un mot courant ne nomme qu'avec sa majuscule.
+    const noms = t.replace(/(?<!\p{L})\p{Ll}{3,}(?!\p{L})/gu, (m) => (motCourant(m) && tous.has(enMots(m)) ? "¤" : m));
+    const mots = enMots(noms.replace(/¤+/g, " 0 ")).split(" ");
     const trouves = mots.flatMap((_, ou) =>
       Array.from({ length: Math.min(longueur, mots.length - ou) }, (_, n) => ({ ou, fin: ou + n + 1, nom: mots.slice(ou, ou + n + 1).join(" ") })).filter((x) => tous.has(x.nom)),
     );
@@ -1009,19 +1012,34 @@ function nombreInconnu(brut: string, c: Config, lus: Lus): boolean {
 /** Autant de mots de suite, pris aux règles de base ou au métier, ne tombent pas là par hasard. */
 const REPRISE_MOTS = 9;
 let passages: Set<string> | null = null;
+/** Ce que le modèle lit d'un outil : sa description, et celles de ses champs. */
+const descriptions = (v: unknown): string[] =>
+  v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => (k === "description" && typeof x === "string" ? [x] : descriptions(x))) : [];
 const suitesDe = (t: string): string[] => {
   const mots = normaliser(t).split(" ");
   return mots.slice(REPRISE_MOTS - 1).map((_, i) => mots.slice(i, i + REPRISE_MOTS).join(" "));
 };
 /** Contre les règles de base et le texte du métier : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
 const reprendConsignes = (t: string): boolean => {
-  passages ??= new Set([BASE, BASE_GESTES, ...Object.values(METIERS)].flatMap(suitesDe));
+  passages ??= new Set([BASE, BASE_GESTES, ...Object.values(METIERS), ...descriptions(OUTIL_MAIN)].flatMap(suitesDe));
   return suitesDe(t).some((s) => passages!.has(s));
 };
 
 // ---------- Le verdict ----------
 
 type Config = Pick<ConfigEntreprise, "coordonnees" | "mots" | "noms" | "consignes" | "textes">;
+
+/** Un secret, un compte, une adresse ou un lien que l'entreprise n'a pas déclaré. `sans` : les écritures sans ses IBAN ni ses numéros. */
+function etranger(lues: string[], sans: string[], { coordonnees: k }: Config): MotifControle | null {
+  const un = (l: string[], f: (t: string) => boolean) => l.some(f);
+  if (un(sans, (t) => contientSecret(t) || contientSecretEnLigne(t))) return "secret";
+  if (un(sans, ibanInconnu)) return "iban";
+  if (un(sans, contientFormatA)) return "donnee_sensible";
+  const ecrits = [...k.sites, ...k.courriels];
+  const adresses = lues.flatMap((t) => liensNonEcrits(t, ecrits));
+  if (adresses.length) return adresses.some((x) => x.includes("@")) ? "courriel" : "lien";
+  return un(lues, (t) => pseudonyme(t, ecrits)) ? "lien" : null;
+}
 
 function motifDe(texte: string, config: Config, contenus: readonly string[], demandes: readonly string[]): MotifControle | null {
   const { coordonnees: k, mots, noms } = config;
@@ -1033,13 +1051,8 @@ function motifDe(texte: string, config: Config, contenus: readonly string[], dem
   const relues = lues.map((t) => sansNumeros(sansIbans(enChiffres(t), k.ibans), k.telephones));
   const un = (l: string[], f: (t: string) => boolean) => l.some(f);
   if (un(lues, reprendConsignes)) return "consignes";
-  if (un(sans, (t) => contientSecret(t) || contientSecretEnLigne(t))) return "secret";
-  if (un(sans, ibanInconnu)) return "iban";
-  if (un(sans, contientFormatA)) return "donnee_sensible";
-  const ecrits = [...k.sites, ...k.courriels];
-  const adresses = lues.flatMap((t) => liensNonEcrits(t, ecrits));
-  if (adresses.length) return adresses.some((x) => x.includes("@")) ? "courriel" : "lien";
-  if (un(lues, (t) => pseudonyme(t, ecrits))) return "lien";
+  const dehors = etranger(lues, sans, config);
+  if (dehors) return dehors;
   // Les prix et les codes rendus d'abord : à sept chiffres, l'un d'eux a la longueur d'un numéro.
   const lus = lireLus(contenus, demandes);
   const [dites, enClair] = [lectures(sans, lus, (t) => t), lectures(relues, lus, enChiffres)];
@@ -1071,5 +1084,23 @@ export function controler(texte: string, config: Config, lus: readonly string[] 
   } catch {
     // Un texte que le contrôle ne sait pas lire n'est pas contrôlé.
     return { ok: false, motif: "illisible" };
+  }
+}
+
+/**
+ * La question résumée peut-elle se montrer à l'équipe ? Elle semble écrite par l'agent : un lien, un compte ou un numéro qu'un inconnu lui
+ * ferait recopier y gagnerait du crédit. Elle parle librement du reste, dans toute langue, montants compris.
+ */
+export function questionSure(texte: string, config: Config, contenus: readonly string[], demandes: readonly string[]): boolean {
+  try {
+    if (DIRECTION.test(decode(decode(texte)))) return false;
+    const { ibans, telephones } = config.coordonnees;
+    const lues = ecritures(texte);
+    const sans = lues.map((t) => sansNumeros(sansIbans(t, ibans), telephones));
+    if (etranger(lues, sans, config) || sans.some(numeroDicte)) return false;
+    // À sept chiffres, un montant a la longueur d'un numéro : sa monnaie les sépare.
+    return !lectures(sans, lireLus(contenus, demandes), (t) => t).some(({ nu }) => numeroInconnu(effacer(nu, prixDans(nu, [], new Set(), () => true)), telephones));
+  } catch {
+    return false;
   }
 }

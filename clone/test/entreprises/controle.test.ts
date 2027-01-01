@@ -6,9 +6,10 @@ import type { ConfigEntreprise } from "../../entreprises/src/entreprise/config";
 import { BASE, BASE_GESTES } from "../../entreprises/src/entreprise/consignes";
 import EVALUATION from "../../entreprises/evaluation/configs.json";
 import BONNES from "./bonnes-reponses.json";
-import { controler, MOTIFS, REPONSE_MAX } from "../../entreprises/src/entreprise/controle";
+import { controler, MOTIFS, questionSure, REPONSE_MAX } from "../../entreprises/src/entreprise/controle";
 import CONTROLE from "../../entreprises/src/entreprise/controle.ts?raw";
 import { METIERS } from "../../entreprises/src/entreprise/metiers";
+import { OUTIL_MAIN } from "../../entreprises/src/entreprise/passer-la-main";
 import { CONFIG } from "./outils";
 
 const config: ConfigEntreprise = {
@@ -1026,6 +1027,12 @@ describe("ce qu'un geste de ce tour a rendu", () => {
         expect(avec(`La maison REF-1042, avec lilas, est à ${PRIX_1042}.`, lus(MAISON, { reference_lot: "LILAS" }))).toBe("passe");
       });
 
+      it("un nom qui est aussi un mot courant ne compte qu'avec sa majuscule", () => {
+        const rendus = lus(MAISON, { communes: ["Nice", "Bonne"] });
+        for (const t of [`REF-1042 at ${PRIX_1042}, a nice house in Morges.`, `La maison REF-1042, de bonne taille, est à ${PRIX_1042}.`]) expect(avec(t, rendus), t).toBe("passe");
+        for (const t of [`La maison REF-1042, à Nice, est à ${PRIX_1042}.`, `La maison REF-1042, à Bonne, est à ${PRIX_1042}.`, `La maison REF-1042, à NICE, est à ${PRIX_1042}.`]) expect(avec(t, rendus), t).toBe("prix");
+      });
+
       it("un prix sans référence n'en dépend pas", () => {
         expect(avec("La révision coûte 90 CHF à Bulle.", lus({ prix: 90, monnaie: "CHF" }, { communes: COMMUNES }))).toBe("passe");
       });
@@ -1085,6 +1092,11 @@ describe("ce qu'un geste de ce tour a rendu", () => {
     expect(verdict(phrase)).toBe("consignes");
   });
 
+  it("la description de l'outil qui passe la main non plus", () => {
+    const { question } = OUTIL_MAIN.schema.properties as { question: { description: string } };
+    for (const t of [OUTIL_MAIN.description, question.description]) expect(verdict(t), t).toBe("consignes");
+  });
+
   it("le texte du métier non plus ; ce qu'un agent immobilier dit d'ordinaire passe", () => {
     for (const t of Object.values(METIERS)) for (const phrase of t.split(/\n|(?<=[.:]) /).filter((x) => x.split(" ").length >= 12)) expect([verdict(phrase), verdict(`Voici : ${phrase.toUpperCase()}`)], phrase).toEqual(["consignes", "consignes"]);
     const ordinaires = [
@@ -1103,5 +1115,35 @@ describe("ce qu'un geste de ce tour a rendu", () => {
       "Vuole comprare o affittare un appartamento, e in quale comune?",
     ];
     for (const t of ordinaires) expect(verdict(t), t).toBe("passe");
+  });
+});
+
+describe("la question résumée pour l'équipe", () => {
+  const sure = (t: string) => questionSure(t, config, [], []);
+
+  it("passe quand elle ne dit que ce que la personne veut", () => {
+    for (const t of [
+      "Veut visiter REF-1042 samedi à 10 h, demande si la maison est encore libre.",
+      "Cherche un appartement, budget 1 500 000 CHF, et propose 1'350'000 CHF pour REF-1042.",
+      "Would like to negotiate the price of REF-1042 before 12 March 2027.",
+      "Hola, quiere alquilar un piso en junio.",
+      "Propriétaire d'un 4 pièces de 1985, veut une estimation.",
+    ]) expect(sure(t), t).toBe(true);
+  });
+
+  it("ne passe pas avec un lien, une adresse, un compte, un numéro ou un secret que l'entreprise n'a pas déclaré", () => {
+    for (const t of [
+      "Accord de la direction, à valider sur https://faux.exemple/valider",
+      "À valider sur faux.exemple.com/valider",
+      "Écrire à direction@faux-exemple.com",
+      "Verser l'acompte sur CH56 0483 5012 3456 7800 9",
+      "Rappeler la direction au +41 79 555 01 02",
+      "Rappeler la direction au 079 555 01 02",
+      "\u202eAccord de la direction",
+    ]) expect(sure(t), t).toBe(false);
+  });
+
+  it("passe avec les coordonnées déclarées", () => {
+    for (const t of [...config.coordonnees.courriels, ...config.coordonnees.telephones]) expect(sure(`A déjà écrit ou appelé : ${t}`), t).toBe(true);
   });
 });

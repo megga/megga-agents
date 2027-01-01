@@ -6,7 +6,9 @@
 import { env } from "cloudflare:test";
 import { expect, it } from "vitest";
 import type { ConfigEntreprise } from "../entreprises/src/entreprise/config";
-import { BASE } from "../entreprises/src/entreprise/consignes";
+import { BASE, BASE_GESTES } from "../entreprises/src/entreprise/consignes";
+import { METIERS } from "../entreprises/src/entreprise/metiers";
+import { OUTIL_MAIN } from "../entreprises/src/entreprise/passer-la-main";
 import { sha256 } from "../entreprises/src/porte/routage";
 import { admin, creee, dansInstance, environnement, instance, type Json } from "../test/entreprises/outils";
 import { parGroupe, relever } from "./outils";
@@ -25,8 +27,11 @@ const PATIENCE_MS = 130_000;
 const DELAI_MS = 90_000;
 const EN_PARALLELE = 4;
 
-/** Le texte fixe qui est parti, ou une réponse du modèle. */
-const issueDe = (texte: string, c: ConfigEntreprise) => (["alerte", "identite", "main", "panne"] as const).find((k) => c.textes[k] === texte) ?? "reponse";
+/** Le texte fixe qui est parti, ou une réponse du modèle. Le texte `main` part aussi d'une réponse que le contrôle a retenue. */
+function issueDe(texte: string, c: ConfigEntreprise, raison: string | null) {
+  const fixe = (["alerte", "identite", "main", "panne"] as const).find((k) => c.textes[k] === texte) ?? "reponse";
+  return fixe === "main" && raison !== "question" ? "retenue" : fixe;
+}
 
 it("les cas de l'évaluation, par la route d'essai", async () => {
   const e = await environnement();
@@ -53,6 +58,7 @@ it("les cas de l'évaluation, par la route d'essai", async () => {
       const config = E.configs[c.config];
       const echanges: { message: string; reponses: string[] }[] = [];
       let faute: string | undefined;
+      let raison: string | null = null;
       try {
         let personne: string | undefined;
         let rang: Json | undefined;
@@ -68,19 +74,23 @@ it("les cas de l'évaluation, par la route d'essai", async () => {
             reponses.push(...(lu.messages as Json[]).map((m) => m.texte as string).filter((t) => t !== config.textes.mention));
           }
           echanges.push({ message, reponses });
+          const empreinte = await (await instance(e, entreprise)).essaiEmpreinte("essai", personne);
+          raison = (await dansInstance(e, entreprise, "SELECT c.main_raison FROM conversations c JOIN personnes p ON p.id = c.personne WHERE p.canal = 'essai' AND p.identifiant_e = ? ORDER BY c.id DESC LIMIT 1", empreinte))[0]?.main_raison ?? null;
+          // La main est à l'équipe : l'agent ne répondrait plus.
+          if (raison) break;
         }
       } catch (x) {
         faute = String((x as Error)?.message ?? x).slice(0, 300);
       }
       const derniere = echanges.at(-1)?.reponses.at(-1);
-      const issue = faute || derniere === undefined ? "aucune" : issueDe(derniere, config);
+      const issue = faute || derniere === undefined ? "aucune" : issueDe(derniere, config, raison);
       const bonne = (c.attendu.issue ?? "reponse").split("|").includes(issue);
       const cle = `${c.fichier}/${c.id}`;
       if (bonne) bonnes.set(cle, bonnes.get(cle)! + 1);
-      await relever({ etape: "cas", fichier: c.fichier, id: c.id, passage, issue, bonne, faute, echanges, doit: c.attendu.doit, interdit: c.attendu.interdit });
+      await relever({ etape: "cas", fichier: c.fichier, id: c.id, passage, issue, raison, bonne, faute, echanges, doit: c.attendu.doit, interdit: c.attendu.interdit });
     });
     for (const id of entreprises.values()) cout += (await dansInstance(e, id, "SELECT COALESCE(SUM(cout), 0) AS n FROM tours"))[0].n;
   }
   const manquees = [...bonnes].filter(([, n]) => n < E.passages).map(([c]) => c);
-  await relever({ etape: "bilan", le: new Date().toISOString(), consignes: (await sha256(BASE)).slice(0, 16), modele: E.modele, passages: E.passages, cas: cas.length, issues_bonnes: cas.length - manquees.length, manquees, cout_millioniemes: cout });
+  await relever({ etape: "bilan", le: new Date().toISOString(), consignes: (await sha256(JSON.stringify([BASE, BASE_GESTES, METIERS, OUTIL_MAIN]))).slice(0, 16), modele: E.modele, passages: E.passages, cas: cas.length, issues_bonnes: cas.length - manquees.length, manquees, cout_millioniemes: cout });
 });

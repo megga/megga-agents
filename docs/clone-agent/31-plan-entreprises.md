@@ -90,7 +90,7 @@ E6 :
 « Passer la main », prévu en section 5, est codé après E6 :
 
 - L'agent a cet outil à chaque tour, avec ou sans gestes, et y met la question en une phrase. L'appeler finit le tour : la personne lit le texte `main` de l'entreprise, et l'agent se tait jusqu'à ce que l'équipe rende la conversation.
-- La question est gardée comme un message de l'agent, `retenu`, au motif `question`. L'équipe la lit par `/v1/equipe/messages`, la personne jamais. Le signal dit la raison, `question`, sans le texte.
+- La question est gardée comme un message de l'agent, `retenu`, au motif `question`. L'équipe la lit par `/v1/equipe/messages`, la personne jamais. Le signal dit la raison, `question`, sans le texte. Une question qui porterait un lien, un compte ou un numéro que l'entreprise n'a pas déclaré n'est pas gardée : la main passe sans elle.
 - Une phrase qui donne le prix d'un enregistrement et un nom propre qu'un geste a rendu pour un autre est retenue. Le point-virgule sépare deux phrases, comme le point.
 
 ## 1. Le but

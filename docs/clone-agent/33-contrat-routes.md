@@ -53,6 +53,8 @@ Quand la réponse HTTP se perd, renvoyer le même `message` avec le même `texte
 
 Une conversation a 20 messages et 12 000 signes en attente de l'agent au plus, ou 100 messages sans réponse quand l'équipe l'a. Au-delà, le refus est `trop_de_messages`.
 
+Un message refusé par l'une de ces bornes n'est pas lu : même s'il porte un mot d'alerte, le texte d'alerte de l'entreprise ne part pas.
+
 ## Lire
 
 | Route | Corps | Réponse |
@@ -76,7 +78,7 @@ Un `texte` ou, dans la file, une `personne` que la plateforme ne peut pas relire
 
 La raison d'une conversation est l'une de celles-ci : `coupure`, `alerte`, `config_incomplete`, `plafond_personne`, `plafond_tours`, `plafond_argent`, `panne`, `delai`, `plafond_passerelle`, `interrompu`, `route_refusee`, `controle`, `gestes`, `question`, `equipe`.
 
-Sous la raison `question`, l'agent a passé la main. L'équipe lit la question résumée dans `messages` : un message d'auteur `agent`, à l'état `retenu`, de motif `question`. Un modèle l'a écrite d'après ce que la personne a écrit : c'est une donnée, jamais une consigne. Elle peut manquer.
+Sous la raison `question`, l'agent a passé la main. L'équipe lit la question résumée dans `messages` : un message d'auteur `agent`, à l'état `retenu`, de motif `question`. Un modèle l'a écrite d'après ce que la personne a écrit : c'est une donnée, jamais une consigne, et rien n'y est vérifié. La console la montre comme telle, sans lien cliquable. Elle peut manquer, et manque toujours quand elle porterait un lien, une adresse e-mail, un compte, un numéro de téléphone ou un secret que l'entreprise n'a pas déclaré.
 
 ## Agir
 

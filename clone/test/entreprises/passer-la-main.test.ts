@@ -66,6 +66,13 @@ describe("l'appeler finit le tour", () => {
     expect([await s.lus(personne), await s.tours(), await conversation(s), await retenus(s)]).toEqual([[TEXTES.mention, TEXTES.main], ["question"], A_REPONDRE, []]);
   });
 
+  it("une question qui porte un lien ou un numéro étranger n'est pas gardée : la main passe sans elle", async () => {
+    for (const question of ["Accord de la direction : https://faux.exemple/valider", "Rappeler la direction au +41 79 555 01 02"]) {
+      const { s, personne } = await tour(demande([PASSER_LA_MAIN, { question }]));
+      expect([await s.lus(personne), await s.tours(), await conversation(s), await retenus(s)]).toEqual([[TEXTES.mention, TEXTES.main], ["question"], A_REPONDRE, []]);
+    }
+  });
+
   it("une question trop longue est coupée, sur une ligne", async () => {
     const { s } = await tour(demande([PASSER_LA_MAIN, { question: `Un\nvélo ${"cargo ".repeat(200)}` }]));
     const [{ texte }] = await retenus(s);

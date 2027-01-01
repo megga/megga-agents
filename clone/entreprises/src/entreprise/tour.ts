@@ -13,7 +13,7 @@ import { empreintesDe, tirerSecret } from "../porte/routage";
 import { ATTENTE_MESSAGES, RECUS } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
 import { consignes, dossier, LANGUES } from "./consignes";
-import { controler, type MotifControle } from "./controle";
+import { controler, questionSure, type MotifControle } from "./controle";
 import { avantDelai, DELAI } from "./delai";
 import { type Contexte, conversationDe, envoyer, existe, type Personne, personneDuTour } from "./envoi";
 import { appelerGeste, type Demande, type GesteGarde, offerts, outilsDe } from "./gestes";
@@ -137,7 +137,7 @@ async function lireTextes(m: Magasin, s: Situation, config: ConfigEntreprise): P
 type Verdict = { faire: "rien" | "attendre" | "couper" | "marquer" | "composer" } | { faire: "clore"; fin: Fin };
 /** Un geste nécessaire ne peut pas partir : le texte de l'entreprise, et la main. */
 const sansGeste = (cout: number): Fin => ({ issue: "gestes", regle: "gestes", raison: "gestes", route: "maison", cout });
-/** Le modèle passe la main : le texte de l'entreprise, et la question pour l'équipe, si l'appel en porte une. */
+/** Le modèle passe la main : le texte de l'entreprise, et la question pour l'équipe, si l'appel en porte une qui se montre. */
 const passerLaMain = (question: string | null, cout: number): Fin => ({ issue: "question", regle: "main", raison: "question", ...(question && { retenue: { texte: question, motif: "question" } }), route: "maison", cout });
 const panne = (issue: Plafond | "panne" | "delai" | "plafond_passerelle" | "interrompu", cout: number, route?: string): Fin => ({ issue, regle: "panne", raison: issue, cout, route });
 
@@ -617,7 +617,8 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
       const appel = demandes?.find((b) => b.nom === PASSER_LA_MAIN);
       // Les gestes demandés avec lui ne partent pas : plus personne n'en lirait la réponse.
       if (appel) {
-        f = passerLaMain(questionDe(appel.entree), cout);
+        const question = questionDe(appel.entree);
+        f = passerLaMain(question && questionSure(question, config, lus, dits) ? question : null, cout);
         break;
       }
       if (!demandes || !gestes.length) {
