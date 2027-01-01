@@ -95,7 +95,8 @@ describe("l'accueil", () => {
     expect(fil.filter((e) => e.cartes).map((e) => e.cartes[0].genre)).toEqual(["mission", "compte", "portrait", "autonomie"]);
     // Les cartes ne portent que des genres et des identifiants ; les messages sont chiffrés en base.
     const lignes = await brut(titulaire, "SELECT texte_c, cartes FROM echanges");
-    expect(JSON.stringify(lignes)).not.toMatch(/factures|Marc|Gmail/);
+    // Un texte scellé est fait de lettres au hasard, qui peuvent former « Marc » : seul le reste se lit.
+    expect(JSON.stringify(lignes).replace(/"c1\.[\w-]+"/g, "")).not.toMatch(/factures|Marc|Gmail/);
 
     // Les mesures du parcours, des nombres seulement, dans le relevé de MEGGA.
     const compteurs = Object.fromEntries((await brut(titulaire, "SELECT nom, valeur FROM compteurs")).map((c) => [c.nom, c.valeur]));
