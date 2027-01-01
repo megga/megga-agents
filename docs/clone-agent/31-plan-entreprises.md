@@ -1,6 +1,6 @@
 # 31. Le plan : une entreprise sur le moteur du clone (26.E)
 
-Plan du 25.12.2026, relu par Thomas le 26.12.2026. Au 01.01.2027, E0 à E4 sont fusionnés dans `main` et rien n'est en ligne.
+Plan du 25.12.2026, relu par Thomas le 26.12.2026. Au 01.01.2027, E0 à E4 et E6 sont fusionnés dans `main` et rien n'est en ligne.
 
 Il est tiré d'une lecture seule de `main` (d4611007), des PR ouvertes, et de la documentation officielle de Cloudflare et de Meta, lue le même jour. Une vérification l'a ensuite relu contre le code, les pages et les PR, et ses corrections sont dans ce texte. Chaque constat de code porte son fichier et sa ligne. Ce qui n'a pas pu être vérifié est marqué « non vérifié » et repris en section 12.
 
@@ -17,10 +17,11 @@ Thomas a relu ce plan le 26.12.2026. Son avis, que Julien a accepté en entier l
 | E2 | [831](https://github.com/megga/megga-agents/pull/831) | 01.01.2027 | `f1356d8d5` |
 | E3 | [833](https://github.com/megga/megga-agents/pull/833) | 01.01.2027 | `e54466233` |
 | E4 | [837](https://github.com/megga/megga-agents/pull/837) | 01.01.2027 | `14ed10299` |
+| E6 | [843](https://github.com/megga/megga-agents/pull/843) | 01.01.2027 | `2ee074b94` |
 
 Les dates sont à l'heure suisse. Ces fusions ne déploient rien. L'identifiant de la base de routage vaut encore zéro dans `clone/entreprises/wrangler.jsonc`, l'administration y est fermée, et la route « ouvrir » refuse en production jusqu'à E2b.
 
-La section 7 fait relire E0, E2 et E3 par Thomas avant leur fusion. Il était absent et aucune de ces PR ne porte sa relecture : elle reste à faire. E6 passe avant E5, parce qu'un site ouvrira sans doute avant Instagram : il est codé et attend sa fusion. La suite est E5, avec E2b à côté.
+La section 7 fait relire E0, E2 et E3 par Thomas avant leur fusion. Il était absent et aucune de ces PR ne porte sa relecture : elle reste à faire. E6 est passé avant E5, parce qu'un site ouvrira sans doute avant Instagram. La suite est E5, avec E2b à côté.
 
 Le reste de ce texte est celui du 26.12.2026. Ses renvois au code datent de `d4611007` et des lignes ont bougé depuis. Là où il diffère de ce qui suit, le code fait foi.
 
@@ -62,6 +63,7 @@ E4 :
 - Le contrat est dans [33-contrat-routes.md](33-contrat-routes.md).
 - La prise de main retient tout ce qui n'était pas parti, textes fixes compris, même celui qui a clos un tour juste avant.
 - Un mot d'alerte écrit pendant qu'un humain tient la conversation fait partir le texte d'alerte de l'entreprise, une fois par prise. La main reste à l'humain (Julien, 01.01.2027).
+- Un mot d'alerte passe le plafond du jour et les 100 messages sans réponse, une fois par passage de main (Julien, 01.01.2027). Les débits d'une minute valent pour lui aussi. Au-delà du plafond du jour, 500 passent par jour (`alertes_site_jour`, réglable par entreprise ; Julien, 01.01.2027).
 - Un `message_recu` en attente est remplacé par le suivant, sous un rang neuf, et désigne toujours le premier message non vu. Sans cela, un message arrivé pendant la remise du précédent n'aurait plus eu de signal.
 - Un export écrit un signal par table. Seuls le rang et la suite de la dernière page rendue, présentés ensemble, continuent un export, sous la même version de la clé, pendant 24 heures et jusqu'à sa dernière page.
 - Un signal de plus, `personne_effacee`. Lire les signaux ne clôt ni lui, ni `export_commence`.
@@ -85,6 +87,12 @@ E6 :
 - Un seul `message_a_lire` attend par conversation, et il désigne le dernier message parti. La lecture du visiteur le clôt dans la transaction de son accusé ; lire les signaux ne le clôt pas.
 - Trois limites d'E4 sont levées ici. Une réponse de l'équipe porte une clé et ne part qu'une fois ; le schéma passe à la version 2 pour elle. L'entreprise envoie 120 réponses de l'équipe par heure au plus. MEGGA est avertie quand 3 000 messages sont lus en un jour par l'équipe. Les deux nombres sont des hypothèses, réglables par entreprise (`reponses_heure`, `alerte_lectures_jour`).
 - Le dernier passage de main se lit seul, au lieu de tous ceux de la conversation.
+
+« Passer la main », prévu en section 5, est codé après E6 :
+
+- L'agent a cet outil à chaque tour, avec ou sans gestes, et y met la question en une phrase. L'appeler finit le tour : la personne lit le texte `main` de l'entreprise, et l'agent se tait jusqu'à ce que l'équipe rende la conversation.
+- La question est gardée comme un message de l'agent, `retenu`, au motif `question`. L'équipe la lit par `/v1/equipe/messages`, la personne jamais. Le signal dit la raison, `question`, sans le texte. Une question qui porterait un lien, un compte ou un numéro que l'entreprise n'a pas déclaré n'est pas gardée : la main passe sans elle.
+- Une phrase qui donne le prix d'un enregistrement et un nom propre qu'un geste a rendu pour un autre est retenue. Le point-virgule sépare deux phrases, comme le point.
 
 ## 1. Le but
 

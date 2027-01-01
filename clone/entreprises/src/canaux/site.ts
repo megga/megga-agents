@@ -10,7 +10,8 @@ import { PLAFONDS_TUS } from "../entreprise/config";
 import type { Contexte } from "../entreprise/envoi";
 import { debutDe, dechiffreur, type Lecture, lisibles, type Page } from "../entreprise/lectures";
 import type { Magasin } from "../entreprise/magasin";
-import { totalDuJour } from "../entreprise/plafonds";
+import { noter } from "../entreprise/journal";
+import { premierRefusSite, totalDuJour } from "../entreprise/plafonds";
 
 const CANAL = "site";
 /** L'identifiant que le site donne à un visiteur : trop long pour être un numéro de téléphone, ou se deviner. */
@@ -179,24 +180,35 @@ export interface Ecrit {
 /** Garder le message d'un visiteur, puis attendre que sa conversation n'ait plus rien en cours. Rejoué, le même message attend de même. */
 export async function ecrire(x: Contexte, e: Ecrit): Promise<({ message: Rang } & Lecture) | { refus: RefusArrivee | "coupee" }> {
   const { m, horloge, debits } = x;
-  const { messages_site_jour = PLAFONDS_TUS.messages_site_jour } = (await m.config()).plafonds;
+  const { messages_site_jour = PLAFONDS_TUS.messages_site_jour, alertes_site_jour = PLAFONDS_TUS.alertes_site_jour } = (await m.config()).plafonds;
+  const recus = () => totalDuJour(m, horloge(), "recu", CANAL);
+  // Au-delà du plafond des messages, seuls des mots d'alerte passent : le même compte sert aux deux.
+  const alertePasse = () => recus() < messages_site_jour + alertes_site_jour;
   const connue = await personneDe(m, CANAL, e.personne);
   if (m.coupee()) return { refus: "coupee" };
   // L'accusé d'abord : il ne vise que ce qui était parti quand le visiteur a écrit.
   const depuis = (connue && debutDe(m, connue.id, e.depuis, "accuse", horloge())) ?? 0;
+  let auDela = false;
   const garde = await arriver(
     m, CANAL,
     {
       texte: e.texte, personne: e.personne, canal_le: e.le, externe: e.message,
       // Ce que le jour a gardé se compte dans l'écriture du message (arrivee.ts).
       debit: {
-        refuse: (neuve) => debits.refuse(e.personne, neuve, horloge()) ?? (totalDuJour(m, horloge(), "recu", CANAL) >= messages_site_jour ? "plafond_messages" : null),
+        refuse: (neuve) => {
+          auDela = recus() >= messages_site_jour;
+          return debits.refuse(e.personne, neuve, horloge()) ?? (auDela ? "plafond_messages" : null);
+        },
+        alertePasse,
         ecrit: (neuve) => debits.ecrit(e.personne, neuve, horloge()),
       },
     },
     horloge,
   );
   if ("refus" in garde) return garde;
+  // Un mot d'alerte est passé au-delà du plafond du jour : MEGGA l'apprend comme d'un refus (appels.ts).
+  if (auDela && premierRefusSite(m, horloge())) await noter(x, "plafond-messages", { alerte: 1 });
+  if (auDela && !alertePasse() && premierRefusSite(m, horloge(), "plafond_alertes")) await noter(x, "plafond-alertes", { alerte: 1 });
   // Son tour part pendant que la requête attend.
   await x.lancer();
   const p = await personneDe(m, CANAL, e.personne);

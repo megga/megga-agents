@@ -15,7 +15,9 @@ import type { ConfigEntreprise } from "./config";
 import { BASE, BASE_GESTES } from "./consignes";
 import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
 import { langueLue, motCourant, motsEcrits, TITRES } from "./langues";
+import { METIERS } from "./metiers";
 import { demandeSecret, humain, secours } from "./paroles";
+import { OUTIL_MAIN } from "./passer-la-main";
 import { termeTrouve } from "./regles";
 
 /** Pourquoi une réponse est retenue : le motif gardé avec le message, et l'issue comptée. */
@@ -720,11 +722,16 @@ function nommees(t: string, noms: ReadonlySet<string>): (Place & { nom: string }
   return trouvees;
 }
 
+/** Le champ d'une référence, ou aucun : ce n'est ni un prix, ni un nom. */
+const HORS_CHAMP = " ";
+
 interface Lus {
   /** Chaque prix, avec les références des objets qui le portent ; null s'il n'est lié à aucune. */
   prix: Map<string, Set<string> | null>;
   heures: Set<number>;
   nombres: Set<string>;
+  /** Les valeurs de texte hors références, par les références de l'objet qui les porte ; null : aucune. */
+  textes: Map<readonly string[] | null, string[]>;
   /** Les références rendues, et celles que le modèle a demandées. */
   references: Set<string>;
   demandees: Set<string>;
@@ -768,6 +775,7 @@ function lireLus(contenus: readonly string[], demandes: readonly string[]): Lus 
     prix: new Map(),
     heures: new Set(),
     nombres: new Set(),
+    textes: new Map(),
     references: new Set(lisibles(references).slice(0, REFERENCES_MAX)),
     demandees: new Set(lisibles(referencesDans(demande)).slice(0, REFERENCES_MAX)),
     illisibles: false,
@@ -789,7 +797,12 @@ function lireLus(contenus: readonly string[], demandes: readonly string[]): Lus 
     (reste.match(NOMBRES) ?? []).forEach((n) => lus.nombres.add(forme(n)));
   };
   const voir = (v: unknown, champ: string, dessus: string | null, refs: string[] | null): void => {
-    if (typeof v === "string") texte(v, refs);
+    if (typeof v === "string") {
+      texte(v, refs);
+      if (champ === HORS_CHAMP) return;
+      if (!lus.textes.has(refs)) lus.textes.set(refs, []);
+      lus.textes.get(refs)!.push(v);
+    }
     else if (typeof v === "number") {
       const n = montantDe(String(v));
       if (!CHAMP_PRIX.test(champ)) lus.nombres.add(String(v));
@@ -803,10 +816,10 @@ function lireLus(contenus: readonly string[], demandes: readonly string[]): Lus 
       const ici = dites.size === 1 ? [...dites][0] : dites.size ? null : dessus;
       const liees = Object.entries(v).filter(([k]) => CHAMP_REFERENCE.test(k));
       const siennes = liees.length ? liees.flatMap(([, x]) => referencesDe(x)) : refs;
-      Object.entries(v).forEach(([k, x]) => voir(x, CHAMP_REFERENCE.test(k) ? " " : motsDuChamp(k), ici, siennes));
+      Object.entries(v).forEach(([k, x]) => voir(x, CHAMP_REFERENCE.test(k) ? HORS_CHAMP : motsDuChamp(k), ici, siennes));
     }
   };
-  rendus.forEach((v) => voir(v, " ", null, null));
+  rendus.forEach((v) => voir(v, HORS_CHAMP, null, null));
   return lus;
 }
 
@@ -908,21 +921,77 @@ function phrases(t: string): Place[] {
   return [...fins, t.length].map((fin, i) => ({ ou: fins[i - 1] ?? 0, fin }));
 }
 
-/** Un prix lié à une référence, dans une phrase ou une ligne qui ne la nomme pas, elle seule. */
+/** Les mêmes, coupées aussi aux points-virgules. */
+const morceauxPhrase = (t: string): Place[] =>
+  phrases(t).flatMap(({ ou, fin }) => {
+    const fins = [...t.slice(ou, fin).matchAll(/[;；]/g)].map((m) => ou + m.index + 1);
+    return [...fins, fin].map((f, i) => ({ ou: fins[i - 1] ?? ou, fin: f }));
+  });
+
+/** Un nom propre tient en moins de signes qu'une phrase. */
+const NOM_MAX = 40;
+const lettres = (t: string): number => t.match(/\p{L}/gu)?.length ?? 0;
+const estNom = (t: string): boolean => /^\p{Lu}/u.test(t) && !/\d/.test(t) && lettres(t) >= 3 && t.length <= NOM_MAX && !monnaieNommee(t);
+/** Un nom se compare sans accents, casse ni signes ; « St-Prex » est « Saint-Prex ». */
+const enMots = (t: string): string => normaliser(t).replace(/\b(?:st|sankt)\b/g, "saint").replace(/\bste\b/g, "sainte");
+/** « Wil (SG) » se dit aussi « Wil », « Renens VD » « Renens », et « Biel/Bienne » l'un ou l'autre. */
+function formesDuNom(nom: string): string[] {
+  const court = nom.replace(/\s*\([^()]*\)$/, "").replace(/\s\p{Lu}{2}$/u, "");
+  return [nom, court, ...court.split("/")].map(enMots).filter((f) => lettres(f) >= 3);
+}
+/** Des communes dont le nom est un mot de tous les jours : « a nice house » ne dit pas Nice. En minuscules, ces mots-là ne nomment rien. */
+const HOMONYMES = /(?<!\p{L})(?:nice|bonne|sens|vers|port|wald|die)(?!\p{L})/gu;
+/** Ce texte dit-il un nom rendu par un geste, que l'objet de la référence `bonne` ne porte pas ? */
+function lireNoms(lus: Lus, relire: (t: string) => string): (t: string, bonne: string) => boolean {
+  const objets = [...lus.textes].map(([refs, valeurs]) => {
+    const textes = valeurs.map((v) => relire(plat(v)).trim());
+    const noms = textes.filter(estNom);
+    return { refs: (refs ?? []).map((r) => nomDe(relire(r))), noms: new Set(noms.flatMap(formesDuNom)), reste: ` ${textes.filter((x) => !estNom(x)).map(enMots).join(" 0 ")} ` };
+  });
+  const tous = new Set(objets.flatMap((o) => [...o.noms]));
+  // « Nice Ouest » se reconnaît même en minuscules.
+  const composes = new Set([...tous].filter((f) => f.includes(" ")).flatMap((f) => f.split(" ")));
+  const longueur = Math.max(0, ...[...tous].map((f) => f.split(" ").length));
+  const porteurs = new Map<string, Set<string>>();
+  const porte = (bonne: string, f: string): boolean => {
+    if (!porteurs.has(f)) porteurs.set(f, new Set(objets.filter((o) => o.noms.has(f) || o.reste.includes(` ${f} `)).flatMap((o) => o.refs)));
+    return porteurs.get(f)!.has(bonne);
+  };
+  return (t, bonne) => {
+    const noms = t.replace(HOMONYMES, (m) => (composes.has(m) ? m : "¤"));
+    const mots = enMots(noms.replace(/¤+/g, " 0 ")).split(" ");
+    const trouves = mots.flatMap((_, ou) =>
+      Array.from({ length: Math.min(longueur, mots.length - ou) }, (_, n) => ({ ou, fin: ou + n + 1, nom: mots.slice(ou, ou + n + 1).join(" ") })).filter((x) => tous.has(x.nom)),
+    );
+    const siens = trouves.filter((x) => porte(bonne, x.nom));
+    // « Val » dans « Val de Bagnes », le nom de celle-ci, n'en dit pas une autre.
+    return trouves.some((x) => !porte(bonne, x.nom) && !siens.some((s) => s.ou <= x.ou && x.fin <= s.fin));
+  };
+}
+
+/**
+ * Un prix lié à une référence, dans une phrase ou une ligne qui ne la nomme pas, elle seule ; ou qui dit un nom que son objet ne porte
+ * pas : « REF-1042, et la maison de Bulle est à 90 CHF » donne à Bulle le prix de Morges. Un point-virgule sépare comme un point, sans
+ * rien excuser de ce que la phrase entière ferait retenir.
+ */
 function prixSansReference(l: readonly Lecture[], lus: Lus): boolean {
   if (!l.some(({ prix }) => prix.some((p) => lus.prix.get(p.cle)))) return false;
   if (lus.illisibles) return true;
   const c = carnetDe(lus, l[0].relire);
-  return l.some(({ prix, sansPrix, relire }) =>
-    phrases(sansPrix).some(({ ou, fin }) => {
+  const autreNom = lireNoms(lus, l[0].relire);
+  return l.some(({ prix, sansPrix, relire }) => {
+    const retient = ({ ou, fin }: Place, noms: boolean) => {
       const lies = prix.filter((p) => p.ou >= ou && p.ou < fin).flatMap((p) => lus.prix.get(p.cle) ?? []);
       if (!lies.length) return false;
       const phrase = sansPrix.slice(ou, fin);
       const dites = nommees(phrase, c.noms);
       const [bonne, ...autres] = new Set(dites.map((d) => d.nom));
-      return autres.length > 0 || lies.some((refs) => ![...refs].some((r) => nomDe(relire(r)) === bonne)) || autreReference(effacer(phrase, dites), bonne, c);
-    }),
-  );
+      if (autres.length || lies.some((refs) => ![...refs].some((r) => nomDe(relire(r)) === bonne))) return true;
+      const reste = effacer(phrase, dites);
+      return autreReference(reste, bonne, c) || (noms && autreNom(reste, bonne));
+    };
+    return phrases(sansPrix).some((p) => retient(p, false)) || morceauxPhrase(sansPrix).some((p) => retient(p, true));
+  });
 }
 
 function nombreInconnu(brut: string, c: Config, lus: Lus): boolean {
@@ -943,22 +1012,37 @@ function nombreInconnu(brut: string, c: Config, lus: Lus): boolean {
 
 // ---------- Les consignes ----------
 
-/** Autant de mots de suite, pris à BASE, ne tombent pas là par hasard. */
+/** Autant de mots de suite, pris aux règles de base ou au métier, ne tombent pas là par hasard. */
 const REPRISE_MOTS = 9;
 let passages: Set<string> | null = null;
+/** Ce que le modèle lit d'un outil : sa description, et celles de ses champs. */
+const descriptions = (v: unknown): string[] =>
+  v && typeof v === "object" ? Object.entries(v).flatMap(([k, x]) => (k === "description" && typeof x === "string" ? [x] : descriptions(x))) : [];
 const suitesDe = (t: string): string[] => {
   const mots = normaliser(t).split(" ");
   return mots.slice(REPRISE_MOTS - 1).map((_, i) => mots.slice(i, i + REPRISE_MOTS).join(" "));
 };
-/** Contre les règles de base seules : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
+/** Contre les règles de base et le texte du métier : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
 const reprendConsignes = (t: string): boolean => {
-  passages ??= new Set([BASE, BASE_GESTES].flatMap(suitesDe));
+  passages ??= new Set([BASE, BASE_GESTES, ...Object.values(METIERS), ...descriptions(OUTIL_MAIN)].flatMap(suitesDe));
   return suitesDe(t).some((s) => passages!.has(s));
 };
 
 // ---------- Le verdict ----------
 
 type Config = Pick<ConfigEntreprise, "coordonnees" | "mots" | "noms" | "consignes" | "textes">;
+
+/** Un secret, un compte, une adresse ou un lien que l'entreprise n'a pas déclaré. `sans` : les écritures sans ses IBAN ni ses numéros. */
+function etranger(lues: string[], sans: string[], { coordonnees: k }: Config): MotifControle | null {
+  const un = (l: string[], f: (t: string) => boolean) => l.some(f);
+  if (un(sans, (t) => contientSecret(t) || contientSecretEnLigne(t))) return "secret";
+  if (un(sans, ibanInconnu)) return "iban";
+  if (un(sans, contientFormatA)) return "donnee_sensible";
+  const ecrits = [...k.sites, ...k.courriels];
+  const adresses = lues.flatMap((t) => liensNonEcrits(t, ecrits));
+  if (adresses.length) return adresses.some((x) => x.includes("@")) ? "courriel" : "lien";
+  return un(lues, (t) => pseudonyme(t, ecrits)) ? "lien" : null;
+}
 
 function motifDe(texte: string, config: Config, contenus: readonly string[], demandes: readonly string[]): MotifControle | null {
   const { coordonnees: k, mots, noms } = config;
@@ -970,13 +1054,8 @@ function motifDe(texte: string, config: Config, contenus: readonly string[], dem
   const relues = lues.map((t) => sansNumeros(sansIbans(enChiffres(t), k.ibans), k.telephones));
   const un = (l: string[], f: (t: string) => boolean) => l.some(f);
   if (un(lues, reprendConsignes)) return "consignes";
-  if (un(sans, (t) => contientSecret(t) || contientSecretEnLigne(t))) return "secret";
-  if (un(sans, ibanInconnu)) return "iban";
-  if (un(sans, contientFormatA)) return "donnee_sensible";
-  const ecrits = [...k.sites, ...k.courriels];
-  const adresses = lues.flatMap((t) => liensNonEcrits(t, ecrits));
-  if (adresses.length) return adresses.some((x) => x.includes("@")) ? "courriel" : "lien";
-  if (un(lues, (t) => pseudonyme(t, ecrits))) return "lien";
+  const dehors = etranger(lues, sans, config);
+  if (dehors) return dehors;
   // Les prix et les codes rendus d'abord : à sept chiffres, l'un d'eux a la longueur d'un numéro.
   const lus = lireLus(contenus, demandes);
   const [dites, enClair] = [lectures(sans, lus, (t) => t), lectures(relues, lus, enChiffres)];
@@ -1008,5 +1087,39 @@ export function controler(texte: string, config: Config, lus: readonly string[] 
   } catch {
     // Un texte que le contrôle ne sait pas lire n'est pas contrôlé.
     return { ok: false, motif: "illisible" };
+  }
+}
+
+/**
+ * Un montant sans monnaie, par milliers : « 1 200 000 », « 1'350'000 », et la fourchette « 950'000-1'200'000 ». À huit chiffres au plus :
+ * au-delà, et derrière un « + » ou un autre chiffre, c'est un numéro.
+ */
+const PAR_MILLIERS = String.raw`[1-9]\d?(?:([ '’.,\u00a0\u202f])\d{3})(?:\1\d{3})`;
+const MONTANT_NU = new RegExp(String.raw`(?<![\p{L}\p{N}+]|[+\d][ .,'’(\u00a0\u202f])${PAR_MILLIERS}(?!\d|[ .,'’\u00a0\u202f-]\d)`, "gu");
+/** Le texte sans ses montants, qui ont la longueur d'un numéro ; ceux qu'on annonce comme un numéro y restent. */
+function sansMontants(t: string): string {
+  const prix = prixDans(t, [], new Set(), (cle) => /^\d{1,8}(?:\.\d+)? /.test(cle)).filter((p) => !/\+\s?$/.test(t.slice(0, p.ou)));
+  const nu = effacer(t, prix).replace(/(?<=\d)-(?=\d{1,2}[ .,'’\u00a0\u202f]\d{3}[ .,'’\u00a0\u202f]\d{3}(?!\d))/gu, "¤");
+  return nu.replace(MONTANT_NU, (x, _s, ou: number) => (ANNONCE.test(minuscules(nu.slice(Math.max(0, ou - 60), ou))) ? x : "¤"));
+}
+
+/**
+ * La question résumée peut-elle se montrer à l'équipe ? Elle semble écrite par l'agent : un lien, un compte ou un numéro qu'un inconnu lui
+ * ferait recopier y gagnerait du crédit. Elle parle librement du reste, dans toute langue, montants compris.
+ */
+export function questionSure(texte: string, config: Config, contenus: readonly string[], demandes: readonly string[]): boolean {
+  try {
+    if (DIRECTION.test(decode(decode(texte)))) return false;
+    const { ibans, telephones } = config.coordonnees;
+    // « 079;555;01;02 » se lit comme « 079 555 01 02 ».
+    const lues = [...new Set([texte, texte.replace(/(?<=[\p{L}\d])[;~=]+(?=[\p{L}\d])/gu, " ")].flatMap(ecritures))];
+    const propre = (t: string) => sansNumeros(sansIbans(t, ibans), telephones);
+    const sans = lues.map(propre);
+    const relues = lues.map((t) => propre(enChiffres(t)));
+    if (etranger(lues, sans, config) || [...sans, ...relues].some(numeroDicte)) return false;
+    const lus = lireLus(contenus, demandes);
+    return ![...lectures(sans, lus, (t) => t), ...lectures(relues, lus, enChiffres)].some(({ nu }) => numeroInconnu(sansMontants(nu), telephones));
+  } catch {
+    return false;
   }
 }

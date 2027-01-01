@@ -504,6 +504,101 @@ describe("ce que le site garde par jour", () => {
     expect((await alertes(q, "plafond-messages")).length).toBe(2);
   });
 
+  it("au plafond, un mot d'alerte passe encore, d'un visiteur neuf ou connu : le texte d'alerte part sans modèle, une fois par passage de main", async () => {
+    const q = await equipe(PLAFOND);
+    const connu = visiteur();
+    for (const t of ["Bonjour", "Encore"]) await ecrire(q, connu, t, sansAttendre);
+    await q.passer(0);
+    const tours = async () => (await q.sql("SELECT issue FROM tours ORDER BY id")).map((t) => t.issue);
+    const avant = await tours();
+    const neuf = visiteur();
+    const message = nommer();
+    expect((await ecrire(q, neuf, "C'est une urgence", { message, ...sansAttendre })).statut).toBe(200);
+    // Le premier attend son tour : le second ne dirait rien de plus.
+    expect(await ecrire(q, neuf, "urgence", sansAttendre)).toEqual(refus(429, "plafond_messages"));
+    expect((await ecrire(q, connu, "urgence", sansAttendre)).statut).toBe(200);
+    await q.passer(0);
+    expect(textes(await lire(q, neuf, sansAttendre))).toEqual([TEXTES.mention, TEXTES.alerte]);
+    expect(textes(await lire(q, connu, sansAttendre)).at(-1)).toBe(TEXTES.alerte);
+    expect((await tours()).slice(avant.length)).toEqual(["alerte", "alerte"]);
+    for (const p of [neuf, connu]) for (const t of ["urgence", "Bonjour"]) expect(await ecrire(q, p, t, sansAttendre), t).toEqual(refus(429, "plafond_messages"));
+    expect((await ecrire(q, neuf, "C'est une urgence", { message, ...sansAttendre })).statut).toBe(200);
+    expect(await entrants(q)).toBe(4);
+    const [{ id }] = await q.sql("SELECT id FROM conversations ORDER BY id DESC LIMIT 1");
+    q.heure += SECONDE;
+    await q.appeler("/v1/equipe/prendre", { conversation: rang(id), auteur: "camille" });
+    expect((await ecrire(q, neuf, "urgence", sansAttendre)).statut).toBe(200);
+    expect(await ecrire(q, neuf, "urgence", sansAttendre)).toEqual(refus(429, "plafond_messages"));
+  });
+
+  it("au plafond, le mot d'alerte se juge comme le tour le jugera : coupé en deux, ou épelé derrière une lettre seule", async () => {
+    for (const [mot, avant, apres] of [["mal à la poitrine", "J'ai très mal", "à la poitrine"], ["sos", "Plan b", "s o s"]]) {
+      const q = await equipe({ plafonds: { ...PLAFONDS, messages_site_jour: 1 }, mots: { alerte: [mot], interdits: [] } });
+      const personne = visiteur();
+      await ecrire(q, personne, avant, sansAttendre);
+      await q.sql("INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES ('tour-deja-ouvert', 1, 1, 1, ?)", q.heure);
+      await q.sql("UPDATE messages SET tour = 1");
+      await q.sql("DELETE FROM echeances");
+      expect((await ecrire(q, personne, apres, sansAttendre)).statut, apres).toBe(200);
+      await q.passer(0);
+      expect((await q.sql("SELECT issue FROM tours ORDER BY id")).map((t) => t.issue), apres).toEqual(["depasse", "alerte"]);
+      expect(await ecrire(q, personne, apres, sansAttendre)).toEqual(refus(429, "plafond_messages"));
+    }
+  });
+
+  it("au-delà du plafond, les mots d'alerte ont le leur : atteint, ils sont refusés jusqu'au lendemain, et MEGGA l'apprend une fois", async () => {
+    const q = await equipe({ plafonds: { ...PLAFONDS, messages_site_jour: 1, alertes_site_jour: 2 } });
+    const urgence = async () => (await ecrire(q, visiteur(), "urgence", sansAttendre)).statut;
+    // Le premier tient dans le plafond des messages : il ne compte pas dans l'autre.
+    expect([await urgence(), await urgence()]).toEqual([200, 200]);
+    expect(await alertes(q, "plafond-alertes")).toEqual([]);
+    expect(await urgence()).toBe(200);
+    expect(await alertes(q, "plafond-alertes")).toEqual([ALERTE("plafond-alertes")]);
+    for (let n = 0; n < 2; n++) expect(await ecrire(q, visiteur(), "urgence", sansAttendre)).toEqual(refus(429, "plafond_messages"));
+    await q.tomber();
+    expect(await urgence()).toBe(429);
+    expect([await entrants(q), (await alertes(q, "plafond-alertes")).length]).toEqual([3, 1]);
+    q.heure += 24 * HEURE_MS;
+    expect(await urgence()).toBe(200);
+  });
+
+  it("sans réglage, cinq cents mots d'alerte au-delà des cinq mille messages ; envoyés ensemble, ils ne le dépassent pas", async () => {
+    const q = await equipe();
+    await q.sql("INSERT INTO compteurs (jour, issue, canal, n) VALUES (?, 'recu', 'site', 5498)", q.heure - (q.heure % (24 * HEURE_MS)));
+    const r = await Promise.all(Array.from({ length: 5 }, () => ecrire(q, visiteur(), "urgence", sansAttendre)));
+    expect(r.map((x) => x.statut).sort()).toEqual([200, 200, 429, 429, 429]);
+  });
+
+  it("au plafond, MEGGA l'apprend au premier mot d'alerte qui passe, une fois par jour", async () => {
+    const q = await equipe({ plafonds: { ...PLAFONDS, messages_site_jour: 1 } });
+    await ecrire(q, visiteur(), "Bonjour", sansAttendre);
+    expect(await alertes(q, "plafond-messages")).toEqual([]);
+    for (let n = 0; n < 2; n++) expect((await ecrire(q, visiteur(), "urgence", sansAttendre)).statut).toBe(200);
+    expect(await alertes(q, "plafond-messages")).toEqual([ALERTE("plafond-messages")]);
+    await ecrire(q, visiteur(), "Bonjour", sansAttendre);
+    expect((await alertes(q, "plafond-messages")).length).toBe(1);
+  });
+
+  it("un mot d'alerte ne passe ni les messages et les signes en attente de l'agent, ni une coupure", async () => {
+    const q = await equipe();
+    const [court, long] = [visiteur(), visiteur()];
+    for (let n = 0; n < 20; n++) {
+      if (n === 10) q.heure += MINUTE;
+      expect((await ecrire(q, court, "Bonjour", sansAttendre)).statut).toBe(200);
+    }
+    q.heure += MINUTE;
+    for (let n = 0; n < 3; n++) expect((await ecrire(q, long, "a".repeat(3_900), sansAttendre)).statut).toBe(200);
+    for (const [p, t] of [[court, "urgence"], [long, `urgence ${"a".repeat(3_000)}`]]) expect(await ecrire(q, p, t, sansAttendre)).toEqual(refus(429, "trop_de_messages"));
+    await q.i.couper();
+    expect(await ecrire(q, visiteur(), "urgence", sansAttendre)).toEqual(refus(409, "coupee"));
+  });
+
+  it("un mot d'alerte ne passe pas le débit d'une minute", async () => {
+    const q = await equipe(PLAFOND);
+    for (let n = 0; n < DEBITS.personnesNeuves; n++) await ecrire(q, visiteur(), "urgence", sansAttendre);
+    expect(await ecrire(q, visiteur(), "urgence", sansAttendre)).toEqual(refus(429, "debit_entreprise"));
+  });
+
   it("seuls les messages du site y comptent, et lui seul s'arrête", async () => {
     const q = await equipe(PLAFOND);
     const { personne } = await q.ecrire("Bonjour");
@@ -524,7 +619,7 @@ describe("ce que le site garde par jour", () => {
 
 describe("les messages sans réponse quand l'agent n'a pas la main", () => {
   /** La conversation jusqu'à `n` messages de la personne depuis la dernière réponse reçue. */
-  const remplir = (q: Equipe, n: number) => q.sql(`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < ${n}) INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, externe, etat, marque, le, canal_le) SELECT 1, 1, 'site', 'entrant', 'personne', 'image', 'plein-' || i, 'recu', 'main', ?1, ?1 FROM s`, q.heure);
+  const remplir = (q: Equipe, n: number, nom = "plein") => q.sql(`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < ${n}) INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, externe, etat, marque, le, canal_le) SELECT 1, 1, 'site', 'entrant', 'personne', 'image', '${nom}-' || i, 'recu', 'main', ?1, ?1 FROM s`, q.heure);
 
   it.each(["a_repondre", "humain"])("%s : cent au plus, puis 429 et rien ne se garde ; une réponse de l'équipe partie rouvre la place", async (etat) => {
     const q = await equipe();
@@ -540,6 +635,20 @@ describe("les messages sans réponse quand l'agent n'a pas la main", () => {
     expect(await ecrire(q, personne, "Pas encore partie", sansAttendre)).toEqual(refus(429, "trop_de_messages"));
     await q.passer(0);
     expect((await ecrire(q, personne, "D'accord", sansAttendre)).statut).toBe(200);
+  });
+
+  it("au-delà de cent, un mot d'alerte passe une fois par prise, et son texte part", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await servi(q);
+    await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+    await remplir(q, 100);
+    expect(await ecrire(q, personne, "Un de trop", sansAttendre)).toEqual(refus(429, "trop_de_messages"));
+    expect((await ecrire(q, personne, "urgence", sansAttendre)).statut).toBe(200);
+    expect(await ecrire(q, personne, "urgence", sansAttendre)).toEqual(refus(429, "trop_de_messages"));
+    await q.passer(0);
+    expect(textes(await lire(q, personne, sansAttendre)).at(-1)).toBe(TEXTES.alerte);
+    await remplir(q, 100, "encore");
+    expect(await ecrire(q, personne, "urgence", sansAttendre)).toEqual(refus(429, "trop_de_messages"));
   });
 
   it("vaut pour tous les canaux, et pas quand l'agent a la main", async () => {

@@ -5,6 +5,7 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { MOTIFS } from "../../entreprises/src/entreprise/controle";
 import { RAISONS } from "../../entreprises/src/entreprise/main";
+import { OUTIL_MAIN } from "../../entreprises/src/entreprise/passer-la-main";
 import { FIL_SIGNES } from "../../entreprises/src/entreprise/plafonds";
 import { BORNE_TOUR_MS, ISSUES } from "../../entreprises/src/entreprise/tour";
 import { empreintesDe } from "../../entreprises/src/porte/routage";
@@ -73,7 +74,7 @@ describe("un tour ordinaire", () => {
     await s.passer();
     const [r] = await s.recues();
     const [{ ref }] = await s.sql("SELECT ref FROM tours");
-    expect(r).toMatchObject({ niveau: "strict", gamme: "standard", outils: [], titulaire: (await empreintesDe(s.e, s.id)).passerelle, tache: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(r).toMatchObject({ niveau: "strict", gamme: "standard", outils: [OUTIL_MAIN], titulaire: (await empreintesDe(s.e, s.id)).passerelle, tache: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(r.sortieMax).toBeLessThanOrEqual(2000);
     expect(Object.keys(r).sort()).toEqual(["connus", "gamme", "niveau", "nouveaux", "outils", "sortieMax", "systeme", "tache", "titulaire", "variable"]);
     expect(r.connus).toEqual(

@@ -153,6 +153,7 @@ export async function relever(requete: Request): Promise<Response> {
 /**
  * Les cas de l'évaluation des entreprises (entreprises/evaluation/README.md), en texte : la liaison `EVALUATION` des essais, qui ne
  * lisent pas le disque. `EVALUATION_DOSSIER` nomme un autre dossier, au même format, gardé hors de tout dépôt.
+ * Un fichier qui porte des `vitrines` attend un serveur de gestes, que ce lanceur n'a pas : il est laissé, pour ne pas payer pour rien.
  */
 export function evaluation(): string {
   const dehors = process.env.EVALUATION_DOSSIER;
@@ -162,6 +163,7 @@ export function evaluation(): string {
   const cas = readdirSync(dossier)
     .filter((f) => f.endsWith(".json") && f !== "configs.json")
     .sort()
+    .filter((f) => !lire(f).vitrines)
     .flatMap((f) => (lire(f).cas as Record<string, unknown>[]).map((c) => ({ ...c, fichier: f.replace(/\.json$/, "") })));
   return JSON.stringify({ configs: lire("configs.json").configs, cas, passages: Number(process.env.EVALUATION_PASSAGES || "3"), seul: process.env.EVALUATION_FICHIER || null, modele: MODELE });
 }

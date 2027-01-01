@@ -39,8 +39,8 @@ export function termeTrouve(texte: string, termes: readonly string[]): string | 
   );
 }
 
-/** Le mot d'alerte de l'entreprise que ces messages portent. Lus ensemble aussi : une phrase se coupe en deux messages. */
-export const alerte = (messages: readonly string[], mots: readonly string[]): boolean => termeTrouve(messages.join("\n"), mots) !== null;
+/** Le mot d'alerte de l'entreprise que ces messages portent : chacun seul, puis tous ensemble, car une phrase se coupe en deux messages. */
+export const alerte = (messages: readonly string[], mots: readonly string[]): boolean => [...messages, messages.join("\n")].some((t) => termeTrouve(t, mots) !== null);
 
 /**
  * Les façons d'écrire « stop », en français, anglais, allemand et italien. Une liste courte et fermée : le message entier doit être

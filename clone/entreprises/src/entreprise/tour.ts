@@ -10,16 +10,17 @@
 import { reponseEntreprise } from "../../../commun/autonomie";
 import type { Bloc, Connu, Message, ReponseModele } from "../../../commun/modele";
 import { empreintesDe, tirerSecret } from "../porte/routage";
-import { ATTENTE_MESSAGES, RECUS } from "./arrivee";
+import { clair, RECUS, SANS_BORNE, sansReponse } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
 import { consignes, dossier, LANGUES } from "./consignes";
-import { controler, type MotifControle } from "./controle";
+import { controler, questionSure, type MotifControle } from "./controle";
 import { avantDelai, DELAI } from "./delai";
 import { type Contexte, conversationDe, envoyer, existe, type Personne, personneDuTour } from "./envoi";
 import { appelerGeste, type Demande, type GesteGarde, offerts, outilsDe } from "./gestes";
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin, type Scelle, type Texte } from "./magasin";
 import { donneesMain, echoir, fermer, marquerAttente, passerARepondre, type Raison } from "./main";
+import { OUTIL_MAIN, PASSER_LA_MAIN, questionDe } from "./passer-la-main";
 import { compter, DEMANDES_MAX, depenser, FIL_SIGNES, garderReserve, GESTES_MAX, type Plafond, plafondAtteint, rendreReserve, reserveDe, reserveTour, signesFil, SORTIE_MAX } from "./plafonds";
 import { alerte, estStop } from "./regles";
 
@@ -32,14 +33,12 @@ const MARGE_FIN_MS = 15_000;
 const ATTENTE_TOUR_OUVERT_MS = 5_000;
 /** L'historique d'un tour, en messages (en signes : FIL_SIGNES) ; les plus anciens tombent les premiers. */
 const FIL_MESSAGES = 30;
-/** Les messages relus à la recherche d'un mot d'alerte : l'attente à sa borne, et celles des tours jetés avant elle. */
-const SANS_REPONSE_MAX = 3 * ATTENTE_MESSAGES;
 const ESSAIS_LECTURE = 5;
 
 /** Comment un tour s'est clos : son issue dans `tours`, et le compteur du jour. */
 export const ISSUES = [
   "repondu", "alerte", "stop", "config_incomplete", "plafond_personne", "plafond_tours", "plafond_argent", "panne", "delai", "plafond_passerelle",
-  "route_refusee", "identite", "retenu", "gestes", "depasse", "main_prise", "bloquee", "effacee", "coupure", "interrompu",
+  "route_refusee", "identite", "retenu", "gestes", "question", "depasse", "main_prise", "bloquee", "effacee", "coupure", "interrompu",
 ] as const;
 export type Issue = (typeof ISSUES)[number];
 
@@ -50,9 +49,9 @@ interface Fin {
   regle?: Regle;
   /** La conversation passe à l'entreprise, sous cette raison. */
   raison?: Raison;
-  /** La réponse du modèle, contrôlée ; ou retenue, avec son motif. */
+  /** La réponse du modèle, contrôlée ; ou retenue, avec son motif. La question d'un tour qui passe la main se garde ainsi, pour l'équipe. */
   reponse?: string;
-  retenue?: { texte: string; motif: MotifControle | "decision" };
+  retenue?: { texte: string; motif: MotifControle | "decision" | "question" };
   /**
    * Vaut même si la personne a écrit depuis : une route refusée et une configuration incomplète passent toujours la main. Un mot
    * d'alerte arrivé entre-temps se lit alors à la fin (relisant), aucun autre tour ne viendra le juger.
@@ -85,25 +84,6 @@ const oublier = (m: Magasin, conversation: number, genre: string) => m.sql("DELE
 
 // ---------- L'ouverture ----------
 
-interface Entrant {
-  id: number;
-  texte_c: string;
-}
-/**
- * Les messages de la personne restés sans réponse, du plus ancien au plus récent : ceux qui attendent, et ceux d'un tour jeté. Ni ceux
- * d'avant la dernière réponse reçue, ni ceux d'avant la dernière remise de la main : un humain les avait.
- */
-function sansReponse(m: Magasin, conversation: number, attente: number[]): Entrant[] {
-  const remise = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? -1;
-  let repondu = false;
-  const lus: Entrant[] = [];
-  for (const l of m.sql<{ id: number; sens: string; texte_c: string | null; etat: string; le: number }>("SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id < ? ORDER BY id DESC LIMIT ?", conversation, SANS_BORNE, SANS_REPONSE_MAX)) {
-    if (l.sens === "sortant") repondu ||= RECUS.includes(l.etat);
-    else if (l.texte_c !== null && (attente.includes(l.id) || (!repondu && l.le > remise))) lus.unshift({ id: l.id, texte_c: l.texte_c });
-  }
-  return lus;
-}
-
 /** Ce dont l'ouverture dépend, lu d'un trait. */
 function situation(m: Magasin, conversation: number) {
   const { etat, mention_due } = conversationDe(m, conversation);
@@ -120,8 +100,6 @@ function situation(m: Magasin, conversation: number) {
 }
 type Situation = ReturnType<typeof situation>;
 
-const clair = (m: Magasin, l: Entrant[]): Promise<string[]> => Promise.all(l.map((e) => m.d(e.texte_c, `messages:${e.id}:texte`)));
-
 /** Ce que les règles sans modèle disent des textes, lus une seule fois par ouverture. */
 interface Lu {
   alerte: boolean;
@@ -136,6 +114,8 @@ async function lireTextes(m: Magasin, s: Situation, config: ConfigEntreprise): P
 type Verdict = { faire: "rien" | "attendre" | "couper" | "marquer" | "composer" } | { faire: "clore"; fin: Fin };
 /** Un geste nécessaire ne peut pas partir : le texte de l'entreprise, et la main. */
 const sansGeste = (cout: number): Fin => ({ issue: "gestes", regle: "gestes", raison: "gestes", route: "maison", cout });
+/** Le modèle passe la main : le texte de l'entreprise, et la question pour l'équipe, si l'appel en porte une qui se montre. */
+const passerLaMain = (question: string | null, cout: number): Fin => ({ issue: "question", regle: "main", raison: "question", ...(question && { retenue: { texte: question, motif: "question" } }), route: "maison", cout });
 const panne = (issue: Plafond | "panne" | "delai" | "plafond_passerelle" | "interrompu", cout: number, route?: string): Fin => ({ issue, regle: "panne", raison: issue, cout, route });
 
 /** Que faire de ce qui attend. L'ordre compte : une coupure arrête tout, et un mot d'alerte passe avant un tour ouvert et les plafonds. */
@@ -253,8 +233,6 @@ function textesDeFin(f: Fin, config: ConfigEntreprise, mentionDue: boolean, p: P
   const messages = [visible(f) && mentionDue ? config.textes.mention! : null, f.retenue?.texte ?? null, part ?? null].filter((t) => t !== null);
   return [...messages.map((texte) => ({ table: "messages" as const, texte })), ...(f.raison ? [{ table: "signaux" as const, texte: donneesMain(p.canal, p.identifiant, f.raison) }] : [])];
 }
-
-const SANS_BORNE = Number.MAX_SAFE_INTEGER;
 
 /**
  * La fin d'un tour, d'un bloc : la mention d'abord, la réponse, le passage de main, la clôture, la dépense. Ce qui part ne s'écrit
@@ -502,7 +480,7 @@ function connus(c: ConfigEntreprise): Connu[] {
 const avec = (depense: number, t: Tour, r?: Partial<ReponseModele> | null): number =>
   typeof r?.cout === "number" && Number.isFinite(r.cout) && r.cout >= 0 ? depense + Math.ceil(r.cout) : Math.max(depense, t.reserve);
 
-/** Les gestes demandés, si la réponse n'est que cela : bien formés, d'un modèle maison, pas plus que la borne. Sinon null. */
+/** Les outils demandés, si la réponse n'est que cela : bien formés, d'un modèle maison, pas plus que la borne. Sinon null. */
 function demandesDe(r: ReponseModele): Extract<Bloc, { type: "outil" }>[] | null {
   if (r?.route !== "maison" || r.identite || r.motif?.startsWith("plafond") || r.arret !== "outils" || !Array.isArray(r.blocs) || typeof r.fil !== "string") return null;
   const l = r.blocs.filter((b) => b.type === "outil");
@@ -581,7 +559,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
     // La liste ou la configuration a pu grandir depuis l'ouverture : ce que la réserve ne couvre pas ne s'offre pas.
     const gestes = reserveTour(config, outilsDe(tous)) <= t.reserve ? tous : [];
     const systeme = consignes(config, gestes.length > 0);
-    const outils = outilsDe(gestes);
+    const outils = [...outilsDe(gestes), OUTIL_MAIN];
     let nouveaux = await fil(m, t);
     const connaissances = connus(config);
     const [{ passerelle: titulaire }, tache] = await Promise.all([empreintesDe(env, m.entreprise), m.empreinteTour(t.ref)]);
@@ -610,8 +588,15 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
         break;
       }
       cout = avec(cout, t, r);
-      const demandes = gestes.length ? demandesDe(r) : null;
-      if (!demandes) {
+      const demandes = demandesDe(r);
+      const appel = demandes?.find((b) => b.nom === PASSER_LA_MAIN);
+      // Les gestes demandés avec lui ne partent pas : plus personne n'en lirait la réponse.
+      if (appel) {
+        const question = questionDe(appel.entree);
+        f = passerLaMain(question && questionSure(question, config, lus, dits) ? question : null, cout);
+        break;
+      }
+      if (!demandes || !gestes.length) {
         f = lireReponse(r, m, t, config, cout, lus, dits);
         break;
       }
