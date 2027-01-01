@@ -73,7 +73,7 @@ Toutes sous `/atelier`, jeton en `Authorization: Bearer …`.
 | `POST /clients/{id}/versions` | tous | `{base?, changements}` : un brouillon |
 | `POST /clients/{id}/gabarit` | tous | `{gabarit, nom_agent?, base?}` : un brouillon d'après un modèle par métier |
 | `POST /clients/{id}/versions/{v}/essai` | tous | `{message, conversation?}` : la réponse de l'agent |
-| `POST /clients/{id}/versions/{v}/activer` | tous | `{forcer?, elargir?}` : mise en service ou retour. Une version qui donne à un rôle, à l'agent sans rôles ou aux personnes par API un connecteur de plus que celle en service est refusée à MEGGA (`409`, la liste dans `details`), même avec `forcer`, sauf `elargir: true` ; un connecteur neuf pour le client ne compte que pour l'API. Les deux sont réservés à MEGGA |
+| `POST /clients/{id}/versions/{v}/activer` | tous | `{forcer?, elargir?}` : mise en service ou retour. Une version qui donne à un rôle, à l'agent sans rôles ou aux personnes par API un connecteur de plus que celle en service est refusée à MEGGA (`409`, la liste dans `details`), même avec `forcer`, sauf `elargir: true` ; un connecteur neuf pour le client compte aussi, sauf s'il ne va qu'au gestionnaire. Les deux sont réservés à MEGGA |
 | `POST /clients/{id}/reprise` | MEGGA | `{gere_par_megga}` : reprendre ou rendre la main |
 | `POST /clients/{id}/jetons` | MEGGA | un jeton pour le client |
 | `DELETE /clients/{id}/jetons` | MEGGA | retire ses jetons |

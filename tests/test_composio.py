@@ -3,7 +3,6 @@ par API), les liens de connexion de l'atelier."""
 
 import asyncio
 import json
-import logging
 import re
 import sqlite3
 from contextlib import closing
@@ -13,13 +12,17 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from agno.db.sqlite import SqliteDb
+from agno.models.message import Message
 from agno.models.response import ModelResponse
+from agno.run.agent import RunOutput
+from agno.run.base import RunStatus
+from agno.session.agent import AgentSession
 from fastapi.testclient import TestClient
 
 from atelier import accueil, regles
 from atelier.app import creer
 from noyau import composio
-from noyau.agent import consignes, construire
+from noyau.agent import consignes, construire, crochet_historique
 from noyau.app import creer as creer_agent
 from noyau.app import outils_du_client
 from noyau.config import Config, manques
@@ -33,6 +36,7 @@ from test_relais_credit import CLES, dit_claude, dit_deepseek, monde  # noqa: F4
 
 BASE = {"id": "agence-lac", "nom_agent": "Lea", "entreprise": "Agence du Lac", "zone": "europe"}
 OUTILS = ("GMAIL_SEND_EMAIL", "GOOGLECALENDAR_FIND_FREE_SLOTS")
+UN, DEUX = OUTILS
 NOMS = {o.lower() for o in OUTILS}  # tels que le modèle les voit
 SCHEMA = {"type": "object", "properties": {"to": {"type": "string"}, "body": {"type": "string"}}, "required": ["to"]}
 
@@ -137,9 +141,9 @@ def test_seuls_les_outils_choisis_arrivent_et_s_executent():
     _, chemin, _, corps, _ = faux.appels[-1]
     assert chemin == "/api/v3.1/tools/execute/GMAIL_SEND_EMAIL"
     assert corps == {"user_id": "agence-lac", "arguments": {"to": "anne@exemple.ch", "body": "Bonjour"}, "version": "20260101_00"}
-    for a, motif in (("refus@exemple.ch", "adresse refusée"), ("sans-compte@exemple.ch", "No connected account found for user agence-lac")):
-        avant, _, dit, apres = encadre(asyncio.run(outils[0].entrypoint(to=a)))
-        assert (avant, dit, apres) == ("Échec de l'outil :", motif, "Rien n'a été fait, ne dis pas le contraire.")
+    avant, _, dit, apres = encadre(asyncio.run(outils[0].entrypoint(to="sans-compte@exemple.ch")))
+    assert (avant, dit) == ("Échec de l'outil :", "No connected account found for user agence-lac")
+    assert apres == "Rien n'a été fait, ne dis pas le contraire."
 
 
 def test_le_resultat_d_un_outil_est_encadre():
@@ -174,43 +178,60 @@ def journal(caplog) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.name in ("megga.composio", "megga.atelier")]
 
 
+EXOTIQUE = {"content-type": "text/plain; charset=hex"}  # un jeu de caractères que Python connaît, sans savoir en lire un texte
+
+
 @pytest.mark.parametrize("service, genre", [
     (leve(httpx.ReadTimeout("TEXTE")), "ReadTimeout"), (leve(httpx.WriteTimeout("TEXTE")), "WriteTimeout"),
     (leve(httpx.ReadError("TEXTE")), "ReadError"), (leve(httpx.RemoteProtocolError("TEXTE")), "RemoteProtocolError"),
-    *[(rend(statut, json={"error": {"message": "TEXTE"}}), f"Composio {statut}") for statut in (408, 409, 425, 499, 500, 504)],
-    (rend(500, text="TEXTE"), "Composio 500"),
+    (leve(LookupError("TEXTE")), "LookupError"), (rend(500, content=b"TEXTE", headers=EXOTIQUE), "AssertionError"),
+    *[(rend(statut), f"Composio {statut}") for statut in (408, 409, 425, 499, 500, 504)],
+    (rend(502, text=" \n "), "Composio 502"),
     *[(rend(200, content=corps), "Composio 200 : réponse illisible") for corps in (b"<html>TEXTE", b"", TROP_IMBRIQUE)],
     (rend(200, content=b"null"), "sans successful"),
     (rend(302), "Composio 302 : réponse illisible"),
     *[(rend(200, json=corps), "sans successful") for corps in ([], {}, {"data": {"id": "TEXTE"}})],
     *[(rend(200, json={"successful": s, "data": {}, "error": "TEXTE"}), "sans successful") for s in (None, 0, 1, "true", "false", [])],
-    *[(rend(200, json={"successful": False, "error": e}), "sans motif") for e in (None, "", " \n", {})],
-    (rend(200, json={"successful": False}), "sans motif"),
-    (rend(200, json={"successful": False, "error": "TEXTE timed out"}), "motif de panne")])
+    *[(rend(200, json={"successful": False, "error": e}), "successful: false") for e in (None, "", " \n", {})],
+    (rend(200, json={"successful": False, "data": {}}), "successful: false")])
 def test_une_action_sans_confirmation_est_dite_incertaine(service, genre, caplog):
-    """La requête est partie : le service a pu la faire. Ni faite, ni « rien n'a été fait » ; le journal en garde le genre."""
+    """La requête est partie, et le service n'en a rien dit ; le journal en garde le genre."""
     assert execute(service) == composio.INCERTAIN
     assert journal(caplog) == [f"outil Composio GMAIL_SEND_EMAIL, issue incertaine : {genre}"]
 
 
-@pytest.mark.parametrize("motif", [
-    "Request timed out", "read timeout", "connect ETIMEDOUT", "it times out", "Time-out", "Deadline exceeded", "It took too long to answer",
-    "Délai dépassé", "delai depasse", "The server did not respond", "Le serveur n'a pas répondu", "The operation was aborted",
-    "read ECONNRESET", "peer hang up", "coupure de la ligne", "Connection reset by peer", "connection was closed", "Connection lost",
-    "connection error", "connexion coupée", "connexion perdue", "connexion interrompue", "connexion fermée", "socket closed",
-    "Service Unavailable", "host unreachable", "service indisponible", "serveur injoignable", "Network request failed", "panne de réseau",
-    "Bad gateway", "server error", "internal error", "erreur interne", "HTTP 503", "status_code: 599", {"code": 500}])
-def test_un_echec_qui_parle_de_panne_est_incertain(motif):
-    assert execute(rend(200, json={"successful": False, "error": motif})) == composio.INCERTAIN
+@pytest.mark.parametrize("service, dit, genre", [
+    *[(rend(statut, json={"error": {"message": "TEXTE"}}), "TEXTE", f"Composio {statut}") for statut in (408, 409, 425, 499, 500, 504)],
+    (rend(502, text="TEXTE  du\nservice"), "TEXTE du service", "Composio 502"),
+    (rend(500, content=b"[" * 400 + TROP_IMBRIQUE), "[" * 300, "Composio 500"),
+    *[(rend(200, json={"successful": False, "error": e}), str(e), "successful: false")
+      for e in ("TEXTE refusé", "TEXTE timed out", {"code": "TEXTE"})],
+    (rend(200, json={"successful": False, "error": " TEXTE\n" * 100}), ("TEXTE " * 50), "successful: false"),
+    (rend(200, json={"successful": False, "error": " TEXTE\n" * 100, "data": {"id": "é"}}),
+     f'{{"error": "{"TEXTE " * 50}", "data": {{"id": "é"}}}}', "successful: false"),
+    (rend(200, json={"successful": False, "data": [1]}), '{"error": "", "data": [1]}', "successful: false")])
+def test_un_echec_dit_par_le_service_garde_le_doute(service, dit, genre, caplog):
+    """Son motif (et ses données, s'il en rend) entre les marques, puis le doute : une partie a pu se faire."""
+    rendu = execute(service)
+    avant, marque, lu, apres = encadre(rendu)
+    assert (avant, lu, apres) == ("Échec de l'outil :", dit, composio.INCERTAIN)
+    assert rendu == f"Échec de l'outil :\n<{marque}>\n{dit}\n</{marque}>\n{composio.INCERTAIN}"
+    assert journal(caplog) == [f"outil Composio GMAIL_SEND_EMAIL, issue incertaine : {genre}"]
 
 
-@pytest.mark.parametrize("motif", [
-    "adresse refusée", "No connected account found for user agence-lac", "Connection not found", "Rate limit exceeded, try again later",
-    "Subject too long", "The deal is closed", "Unknown field: reset", "Aucune connexion pour ce compte", "Limit: 1500 recipients",
-    "Session expired", {"code": 400}])
-def test_un_refus_dit_son_motif(motif):
-    avant, _, dit, apres = encadre(execute(rend(200, json={"successful": False, "error": motif})))
-    assert (avant, dit, apres) == ("Échec de l'outil :", str(motif), "Rien n'a été fait, ne dis pas le contraire.")
+def test_une_annulation_passe_toujours():
+    with pytest.raises(asyncio.CancelledError):
+        execute(leve(asyncio.CancelledError()))
+
+
+def test_les_arguments_partent_lisibles():
+    service, creux = FauxComposio(), []
+    for _ in range(5_000):
+        creux = [creux]
+    c = connecteurs(service)
+    asyncio.run(c.executer("GMAIL_SEND_EMAIL", None, {"to": "Anne \ud83d", "cle\ud83d": [{"n": float("nan")}], "n": 1.5}))
+    assert service.appels[-1][3]["arguments"] == {"to": "Anne \ufffd", "cle\ufffd": [{"n": None}], "n": 1.5}
+    assert asyncio.run(c.executer("GMAIL_SEND_EMAIL", None, {"a": creux})) == composio.INCERTAIN and len(service.appels) == 1
 
 
 @pytest.mark.parametrize("service, dit, genre", [
@@ -224,8 +245,9 @@ def test_une_action_jamais_partie_ou_refusee_n_a_rien_fait(service, dit, genre, 
 
 
 def test_le_journal_ne_porte_jamais_le_texte_du_service(caplog):
-    avant, _, dit, _ = encadre(execute(rend(422, json={"error": {"message": "TEXTE timed out"}})))
-    assert (avant, dit) == ("Échec de l'outil :", "TEXTE timed out")  # un statut de refus tranche, quel que soit le motif
+    avant, _, dit, apres = encadre(execute(rend(422, json={"error": {"message": "TEXTE timed out"}})))
+    # Un statut de refus tranche, quel que soit le motif
+    assert (avant, dit, apres) == ("Échec de l'outil :", "TEXTE timed out", "Rien n'a été fait, ne dis pas le contraire.")
     for service in (rend(500, text="TEXTE"), leve(httpx.ReadError("TEXTE"))):
         assert connecteurs(service).outils() == []
     assert journal(caplog) == ["outil Composio GMAIL_SEND_EMAIL refusé : Composio 422", "outils Composio indisponibles : Composio 500",
@@ -235,10 +257,13 @@ def test_le_journal_ne_porte_jamais_le_texte_du_service(caplog):
 def test_une_action_faite_avec_une_erreur_rend_les_deux():
     for donnees in ({"id": "m1"}, None):
         rendu = encadre(execute(rend(200, json={"successful": True, "data": donnees, "error": "sans la pièce jointe"})))
-        assert (rendu[0], rendu[3]) == ("", "") and json.loads(rendu[2]) == {"data": donnees or {}, "error": "sans la pièce jointe"}
+        assert (rendu[0], rendu[3]) == ("", "") and json.loads(rendu[2]) == {"error": "sans la pièce jointe", "data": donnees or {}}
     for erreur in (None, ""):
         rendu = encadre(execute(rend(200, json={"successful": True, "data": {"id": "m1"}, "error": erreur})))
         assert json.loads(rendu[2]) == {"id": "m1"}
+    # L'erreur en premier : la coupe d'un long résultat ne l'emporte pas
+    long = {"successful": True, "data": {"t": "é" * composio.RESULTAT_MAX}, "error": "sans la pièce jointe"}
+    assert encadre(execute(rend(200, json=long)))[2].startswith('{"error": "sans la pièce jointe", "data": {"t": "é')
 
 
 def test_un_refus_trop_imbrique_se_lit_comme_un_texte():
@@ -261,7 +286,65 @@ def test_composio_en_panne_ne_bloque_pas_l_agent():
     c = connecteurs(FauxComposio())
     c.outils()
     c.transport = httpx.MockTransport(FauxComposio(echec=True))
-    assert asyncio.run(c.executer("GMAIL_SEND_EMAIL", None, {"to": "a@b.ch"})) == composio.INCERTAIN
+    assert asyncio.run(c.executer("GMAIL_SEND_EMAIL", None, {"to": "a@b.ch"})).endswith(composio.INCERTAIN)
+
+
+@pytest.mark.parametrize("service, genre", [
+    *[(rend(200, content=corps), "Composio None : liste des outils illisible")
+      for corps in (b"null", b"[]", b'"TEXTE"', b"{}", b'{"items": null}', b'{"items": {}}', b'{"items": "TEXTE"}')],
+    *[(rend(200, content=corps), "Composio 200 : réponse illisible") for corps in (b"<html>TEXTE", TROP_IMBRIQUE)],
+    (rend(500, content=b"TEXTE", headers=EXOTIQUE), "AssertionError"), (leve(LookupError("TEXTE")), "LookupError")])
+def test_une_liste_illisible_vaut_un_service_en_panne(service, genre, caplog):
+    c = connecteurs(service)
+    assert c.outils() == c.outils() == [] and journal(caplog) == [f"outils Composio indisponibles : {genre}"]
+    c.transport, c.a_lire = httpx.MockTransport(FauxComposio()), True  # la construction suivante
+    assert {o.name for o in c.outils()} == NOMS
+
+
+def outil(slug: str = "GMAIL_SEND_EMAIL", **k) -> dict:
+    return {"slug": slug, "name": slug.title(), "description": f"Outil {slug}", "input_parameters": SCHEMA, "version": "20260101_00", **k}
+
+
+def creux(niveaux: int) -> dict:
+    """Un schéma de tant de niveaux de JSON : des listes de listes, ce que les modèles supportent le moins profond."""
+    schema = {"type": "string"}
+    for _ in range(niveaux - 3):
+        schema = {"type": "array", "items": schema}
+    return {"type": "object", "properties": {"a": schema}}
+
+
+@pytest.mark.parametrize("mal", [
+    {"description": 3}, {"description": ["TEXTE"]}, {"name": {}}, {"version": 20260101}, {"input_parameters": "TEXTE"},
+    {"input_parameters": []}, {"input_parameters": {"properties": []}}, {"input_parameters": {"properties": None}},
+    {"input_parameters": {"properties": {"a": "TEXTE"}}},
+    {"input_parameters": creux(composio.PROFONDEUR + 1)}, {"input_parameters": creux(3_000)},
+    {"input_parameters": {"default": json.loads("[" * composio.PROFONDEUR + "]" * composio.PROFONDEUR)}}])
+def test_un_outil_mal_forme_est_ecarte_et_les_autres_servent(mal, caplog):
+    c = connecteurs(rend(200, json={"items": [outil(**mal), outil(DEUX)]}))
+    assert [o.name for o in c.outils()] == [DEUX.lower()]
+    assert journal(caplog) == ["outils Composio mal formés : GMAIL_SEND_EMAIL"]
+
+
+def test_une_liste_desordonnee_donne_ce_qu_elle_peut(caplog):
+    etranges = [None, "GMAIL_SEND_EMAIL", 3, [], {}, {"slug": None}, {"slug": ["GMAIL_SEND_EMAIL"]}, outil("AUTRE_OUTIL")]
+    assert connecteurs(rend(200, json={"items": etranges})).outils() == []
+    assert journal(caplog) == ["outils Composio introuvables : GMAIL_SEND_EMAIL, GOOGLECALENDAR_FIND_FREE_SLOTS"]
+    # Sans description, sans schéma : l'outil sert
+    (sans,) = connecteurs(rend(200, json={"items": [{"slug": UN}]}), (UN,)).outils()
+    (nuls,) = connecteurs(rend(200, json={"items": [dict.fromkeys(outil(), None) | {"slug": UN}]}), (UN,)).outils()
+    assert (sans.description, sans.parameters) == (nuls.description, nuls.parameters) == (UN, {"type": "object", "properties": {}})
+
+
+def test_la_liste_des_outils_part_toujours_en_utf_8():
+    corps = rb"""{"items": [{"slug": "GMAIL_SEND_EMAIL", "description": "Anne \ud83d", "version": "1\ud83d", "input_parameters":
+        {"properties": {"cle\ud83d": {"default": NaN, "title": "a\u0000b"}}}}]}"""
+    service = FauxComposio()
+    c = connecteurs(rend(200, content=corps), (UN,))
+    (lu,) = c.outils()
+    assert lu.description == "Anne \ufffd" and lu.parameters == {"properties": {"cle\ufffd": {"default": None, "title": "ab"}}}
+    c.transport = httpx.MockTransport(service)
+    asyncio.run(lu.entrypoint(to="anne@exemple.ch"))
+    assert service.appels[-1][3]["version"] == "1\ufffd"
 
 
 def test_une_liste_lue_ne_se_relit_pas():
@@ -576,10 +659,11 @@ def creneaux() -> str:
     return "mardi"
 
 
-# Trois tours : (pensée, texte, appels) de chaque réponse du modèle. Tout ce qui vient d'`ecrire` porte ANNE.
-TROIS_TOURS = [("P1", "", {"creneaux": {}}), ("P2", "Mardi.", {}),
-               ("P3 ANNE", "Je regarde.", {"ecrire": {"a": "ANNE"}, "creneaux": {}}), ("P4 ANNE", "C'est parti.", {}),
-               ("P5 ANNE", "", {"ecrire": {"a": "ANNE"}}), ("P6 ANNE", "Voilà.", {}), ("P7", "Bonsoir.", {})]
+# Cinq tours : (pensée, texte, appels) de chaque réponse du modèle. Tout ce qui vient d'`ecrire`, au deuxième, porte ANNE.
+CINQ_TOURS = [("P1", "", {"creneaux": {}}), ("P2", "Mardi.", {}),
+              ("P3 ANNE", "Je regarde.", {"ecrire": {"a": "ANNE"}, "creneaux": {}}), ("P4 ANNE", "C'est parti.", {}),
+              ("P5 ANNE", "", {"ecrire": {"a": "ANNE"}}), ("P6 ANNE", "Voilà.", {}),
+              ("P7 ANNE", "", {"creneaux": {}}), ("P8 ANNE", "Encore mardi.", {}), ("P9 ANNE", "De rien.", {}), ("P10", "Bonsoir.", {})]
 
 
 def en_blocs(pense: bool):
@@ -622,16 +706,19 @@ def lu_en_parties(contenus) -> list:
              [p.function_response.name for p in c.parts if p.function_response], len(c.parts)) for c in contenus]
 
 
+@pytest.mark.parametrize("fenetre", [12, 2], ids=["tout", "deux tours"])
 @pytest.mark.parametrize("principal, reflexion, reponse, lire", [
     ("claude-sonnet-5-5", True, en_blocs(True), lu_en_blocs), ("claude-sonnet-5-5", False, en_blocs(False), lu_en_blocs),
     ("deepseek-v4-pro", False, en_messages, lu_en_messages), ("gemini-4-carbon", True, en_parties, lu_en_parties)],
     ids=["blocs, réflexion", "blocs", "messages", "parties"])
-def test_la_requete_ne_porte_rien_d_un_appel_retire(monde, monkeypatch, tmp_path, principal, reflexion, reponse, lire):  # noqa: F811
-    """Les vrais clients des modèles, devant de faux serveurs : la requête telle qu'elle part, après trois tours."""
+def test_la_requete_ne_porte_rien_d_un_appel_retire(
+        monde, monkeypatch, tmp_path, principal, reflexion, reponse, lire, fenetre):  # noqa: F811
+    """Les vrais clients des modèles, devant de faux serveurs : la requête telle qu'elle part, après cinq tours. Les deux
+    derniers n'ont pas d'appel retiré, mais leur raisonnement reprend celui d'avant."""
     from agno.models.google import Gemini
     from google.genai.types import GenerateContentResponse
 
-    reponses, contenus = [reponse(i, *r) for i, r in enumerate(TROIS_TOURS)], []
+    reponses, contenus = [reponse(i, *r) for i, r in enumerate(CINQ_TOURS)], []
 
     async def generer(*, contents, **_):
         contenus.append(contents)
@@ -640,7 +727,8 @@ def test_la_requete_ne_porte_rien_d_un_appel_retire(monde, monkeypatch, tmp_path
     client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generer)))
     monkeypatch.setattr(Gemini, "get_client", lambda _: client)
     monde.claude.reponses = monde.deepseek.reponses = reponses
-    conf = Config.model_validate({**BASE, "modeles": {"principal": principal, "reflexion": reflexion, "secours": None}})
+    conf = Config.model_validate({**BASE, "modeles": {"principal": principal, "reflexion": reflexion, "secours": None},
+                                  "historique": {"tours": fenetre}})
 
     def parler(outils, *textes):
         agent = construire(conf, SqliteDb(db_file=str(tmp_path / "a.db")), CLES, outils=outils)
@@ -650,20 +738,74 @@ def test_la_requete_ne_porte_rien_d_un_appel_retire(monde, monkeypatch, tmp_path
 
         return asyncio.run(tours())
 
-    parler([ecrire, creneaux], "Mes créneaux ?", "Écris-lui", "Encore")
+    parler([ecrire, creneaux], "Mes créneaux ?", "Écris-lui", "Encore", "Mes créneaux ?", "Merci")
     assert parler([creneaux], "Et alors ?") == ["Bonsoir."]
     requete = (monde.claude.recus or monde.deepseek.recus or contenus)[-1]
     texte = str(requete)
-    assert "ANNE" not in texte and all(t in texte for t in ("Mardi.", "Je regarde.", "C'est parti.", "Voilà."))
+    avant = ("Mardi.", "Je regarde.", "C'est parti.", "Voilà.")
+    assert "ANNE" not in texte and all(t in texte for t in ("Encore mardi.", "De rien."))
+    assert [t in texte for t in avant] == [fenetre > 2] * len(avant)
     # La réflexion d'avant l'appel retiré reste ; un modèle qui la veut partout ou nulle part répond sans
-    assert ("P1" in texte and "P2" in texte) == reflexion
+    assert ("P1" in texte and "P2" in texte) == (reflexion and fenetre > 2)
     assert principal != "deepseek-v4-pro" or requete["thinking"] == {"type": "disabled"} and "reasoning_content" not in texte
     # Chaque appel est suivi de son résultat, et aucun message n'est vide
     lus = lire(requete)
-    assert sum(len(appels) for _, appels, _, _ in lus) == texte.count("'mardi'") == 2 and all(n for *_, n in lus)
+    assert sum(len(appels) for _, appels, _, _ in lus) == texte.count("'mardi'") == (3 if fenetre > 2 else 1) and all(n for *_, n in lus)
     for (_, appels, _, _), (_, _, resultats, _) in zip(lus, lus[1:] + lus[:1], strict=True):
         assert appels == resultats
     assert lus[-1][0] == "user" and (lire is not lu_en_blocs or all(a[0] != b[0] for a, b in zip(lus, lus[1:])))
+
+
+@pytest.mark.parametrize("principal", ["claude-sonnet-5-5", "deepseek-v4-pro", "gemini-4-carbon"], ids=["blocs", "messages", "parties"])
+def test_le_schema_le_plus_profond_part_aux_modeles(monde, monkeypatch, tmp_path, principal):  # noqa: F811
+    from agno.models.google import Gemini
+    from google.genai import Client
+    from google.genai.types import HttpOptions
+
+    recus = []
+
+    def repondre(r):
+        recus.append(json.loads(r.content))
+        contenu = {"role": "model", "parts": [{"text": "Oui."}]}
+        return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": contenu}]})
+
+    options = HttpOptions(async_client_args={"transport": httpx.MockTransport(repondre)})
+    monkeypatch.setattr(Gemini, "get_client", lambda _: Client(api_key="g", http_options=options))
+    monde.claude.reponses, monde.deepseek.reponses = [dit_claude({"type": "text", "text": "Oui."})], [dit_deepseek("Oui.")]
+    conf = Config.model_validate({**BASE, "modeles": {"principal": principal, "secours": None}})
+    c = connecteurs(rend(200, json={"items": [outil(input_parameters=creux(composio.PROFONDEUR))]}), (UN,))
+    agent = construire(conf, SqliteDb(db_file=str(tmp_path / "a.db")), CLES, outils=c.outils())
+    assert asyncio.run(agent.arun("Bonjour", user_id="p", session_id="s")).content == "Oui."
+    assert str((monde.claude.recus or monde.deepseek.recus or recus)[-1]).count("'items'") == composio.PROFONDEUR - 3
+
+
+def test_chaque_lecture_de_l_historique_perd_le_raisonnement_d_apres():
+    """Quels que soient les arguments d'Agno : la fenêtre, le nombre de messages, les rôles, les tours en échec, les copies d'un
+    tour dans le suivant. L'appel retiré, lui, est dans un tour en échec que la lecture par défaut saute."""
+    def tour(n, statut=RunStatus.completed, outil="creneaux", copie=()):
+        appel = {"id": f"a{n}", "type": "function", "function": {"name": outil, "arguments": "{}"}}
+        return RunOutput(run_id=str(n), agent_id="lea", status=statut, messages=[
+            *copie, Message(role="system", content="c"), Message(role="user", content=f"u{n}"),
+            Message(role="assistant", content=f"t{n}", tool_calls=[appel], **RAISONNE),
+            Message(role="tool", tool_call_id=f"a{n}", tool_name=outil, content="r")])
+
+    copie = Message(role="assistant", content="copie", from_history=True, **RAISONNE)
+    session = AgentSession(session_id="s", runs=[
+        tour(1), tour(2, RunStatus.error, "ecrire"), tour(3, copie=[copie]), tour(4)])
+    agent = SimpleNamespace(tools=[creneaux])
+    intacts = [m.to_dict() for r in session.runs for m in r.messages]
+    crochet_historique(agent, session)
+    vus = set()
+    for arguments in ({}, {"last_n_runs": 1}, {"last_n_runs": 2}, {"limit": 3}, {"limit": 4, "agent_id": "lea"},
+                      {"skip_roles": ["system", "tool"]}, {"skip_statuses": []}, {"skip_history_messages": False},
+                      {"last_n_runs": 1, "skip_statuses": []}):
+        for m in session.get_messages(**arguments):
+            if m.role == "assistant":
+                vus.add(m.content)
+                assert [getattr(m, c) is not None for c in RAISONNE] == [m.content == "t1"] * 3, (arguments, m.content)
+    assert vus == {"t1", "t2", "t3", "t4", "copie"}
+    assert [m.content for m in session.get_messages("lea", None, 2, None, ["system", "tool"])] == ["u3", "t3", "u4", "t4"]
+    assert [m.to_dict() for r in session.runs for m in r.messages] == intacts
 
 
 def test_l_historique_se_lit_de_meme_avec_le_flux_et_au_dernier_appel(servir):
@@ -807,7 +949,6 @@ def test_pas_de_connecteurs_par_role_hors_cloudflare(tmp_path):
         assert r.status_code == statut and ("hors Cloudflare" in r.text) == (statut == 409), r.text
 
 
-UN, DEUX = OUTILS
 VISITEUR = {"outils": ["connecteurs"]}
 AUCUN = {**VISITEUR, "connecteurs": []}
 
@@ -846,12 +987,16 @@ def avec(api=None, outils=None, **roles) -> dict:
     (avec(partenaire=VISITEUR), avec(api=[UN, DEUX], partenaire=VISITEUR), {}),
     (avec(gestionnaire=VISITEUR, visiteur={**VISITEUR, "connecteurs": [UN]}),
      avec(api=[UN, DEUX], gestionnaire=VISITEUR, visiteur={**VISITEUR, "connecteurs": [UN]}), {"API": [UN]}),
-    # Un connecteur neuf pour le client : seulement s'il sert par API
-    (avec(outils=[UN]), avec(), {}),
-    ({}, avec(), {}),
-    (avec(outils=[UN], api=[UN, DEUX]), avec(api=[UN, DEUX]), {"API": [DEUX]}),
-    # Le neuf ne cache pas l'ancien
-    (avec(outils=[UN], visiteur={}), avec(api=[UN, DEUX], visiteur=VISITEUR), {"visiteur": [UN], "API": [UN, DEUX]}),
+    # Un connecteur neuf pour le client : pour tous, sauf le gestionnaire
+    (avec(outils=[UN]), avec(), {"public": [DEUX]}),
+    ({}, avec(), {"public": [UN, DEUX]}),
+    (avec(outils=[UN], api=[UN, DEUX]), avec(api=[UN, DEUX]), {"public": [DEUX], "API": [DEUX]}),
+    (avec(outils=[UN], visiteur={}), avec(api=[UN, DEUX], visiteur=VISITEUR), {"visiteur": [UN, DEUX], "API": [UN, DEUX]}),
+    (avec(outils=[UN], partenaire=VISITEUR, visiteur={}), avec(partenaire=VISITEUR, visiteur={}), {"partenaire": [DEUX]}),
+    (avec(outils=[UN], gestionnaire=VISITEUR, visiteur={}), avec(gestionnaire=VISITEUR, visiteur={}), {}),
+    ({"roles": {"gestionnaire": {}, "visiteur": {}}}, avec(gestionnaire=VISITEUR, visiteur={}), {}),
+    # Un ancien, lui, s'annonce aussi pour le gestionnaire
+    (avec(outils=[UN], gestionnaire=AUCUN, visiteur={}), avec(gestionnaire=VISITEUR, visiteur={}), {"gestionnaire": [UN]}),
 ])
 def test_ce_qu_une_version_ouvre_de_plus(avant, apres, attendu):
     assert regles.elargissement(*(Config.model_validate({**BASE, **c}) for c in (avant, apres))) == attendu

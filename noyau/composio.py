@@ -42,13 +42,12 @@ PAGES_COMPTES = 10  # pages lues au plus avant de supprimer des comptes
 DELAI_DEBRANCHER = 25.0  # secondes en tout : moins que l'attente de la console (lib/accueil.ts), qui ne coupe pas avant
 DELAI_LISTE = 10.0  # secondes, pour la liste lue au démarrage : un Composio lent ne retarde pas l'agent
 RESULTAT_MAX = 20000  # caractères rendus au modèle ; au-delà, tronqué
+# Ce que l'agent lit d'un outil de la liste, et sa forme (ou null) ; et les niveaux de JSON de son schéma : un vrai en a moins
+# de vingt, les clients des modèles en supportent 255 au moins.
+CHAMPS = {"slug": str, "name": str, "description": str, "version": str, "input_parameters": dict}
+PROFONDEUR = 50
 # Les statuts d'un refus : rien n'a été fait. Tout autre (408, 409, 425, 499, un 5xx) laisse un doute.
 REFUS = frozenset({400, 401, 402, 403, 404, 405, 406, 410, 413, 415, 422, 429})
-# Un motif de délai, de coupure, d'indisponibilité ou de 5xx, en anglais ou en français : l'action a pu se faire quand même.
-PANNE = re.compile(
-    r"time[sd]?\W?out|deadline|too long to|d[ée]lai|not respond|pas répondu|"
-    r"aborted|econn|hang up|coupure|(?:conne(?:ct|x)ion|socket).{0,20}(?:reset|closed|lost|error|coup|perdu|interromp|ferm)|"
-    r"unavailable|unreachable|indisponible|injoignable|network|réseau|gateway|(?:server|internal) error|erreur interne|\b5\d\d\b", re.I)
 # Ce que l'agent lit quand il a des connecteurs : ils agissent dans les vrais comptes de l'entreprise. Le gestionnaire, puis
 # tous les autres (partenaire, visiteur, agent sans rôles) : noyau/agent.py, consignes.
 CONSIGNES = (
@@ -99,7 +98,7 @@ class ComposioErreur(Exception):
 
     def __init__(self, statut: int | None, texte: str, recu: bool = False):
         super().__init__(f"Composio {statut}" if recu else f"Composio {statut} : {texte}")
-        self.statut, self.texte = statut, texte
+        self.statut, self.texte, self.recu = statut, texte, recu
 
 
 def genre(e: Exception) -> str:
@@ -127,6 +126,33 @@ def _reponse(r: httpx.Response) -> dict:
         raise ComposioErreur(r.status_code, "réponse illisible") from e
 
 
+def _propre(v: Any) -> Any:
+    """Sans la moitié d'un emoji, seule, ni un NaN : Python les lit dans un JSON, et ne les renvoie pas."""
+    from .stockage import assainir
+
+    return assainir(v, True)[0]
+
+
+def _tient(v: Any, niveaux: int = PROFONDEUR) -> bool:
+    """Ce JSON n'a pas plus de niveaux d'objets et de listes que cela."""
+    if not isinstance(v, (dict, list)):
+        return True
+    return niveaux > 0 and all(_tient(x, niveaux - 1) for x in (v.values() if isinstance(v, dict) else v))
+
+
+def _bien_forme(o: dict) -> bool:
+    """Un outil de la liste qu'Agno sait donner aux modèles."""
+    if any(o.get(k) is not None and not isinstance(o[k], forme) for k, forme in CHAMPS.items()):
+        return False
+    schema = o.get("input_parameters") or {}
+    champs = schema.get("properties", {})
+    return isinstance(champs, dict) and all(isinstance(c, dict) for c in champs.values()) and _tient(schema)
+
+
+def _court(motif: Any) -> str:
+    return " ".join(str(motif or "").split())[:300]
+
+
 def _motif(texte: str) -> str:
     """Le message d'un refus de Composio, court (son corps JSON, ou le texte brut) ; « » s'il n'en dit rien."""
     try:
@@ -135,14 +161,12 @@ def _motif(texte: str) -> str:
         texte = (erreur.get("message") if isinstance(erreur, dict) else erreur) or lu.get("message") or texte
     except (ValueError, AttributeError):
         pass
-    return " ".join(str(texte).split())[:300]
+    return _court(texte)
 
 
 def _encadre(texte: str) -> str:
     """Un texte venu du service, tel que le modèle le lit : entre deux marques tirées à chaque appel (CONSIGNES)."""
-    from .stockage import assainir
-
-    texte, _ = assainir(texte)  # la moitié d'un emoji, seule : permise en JSON, pas en UTF-8
+    texte = _propre(texte)
     marque = f"resultat-{secrets.token_hex(6)}"
     return f"<{marque}>\n{texte[:RESULTAT_MAX]}\n</{marque}>" + ("\n[tronqué]" if len(texte) > RESULTAT_MAX else "")
 
@@ -153,24 +177,23 @@ def _echec(motif: str, sans_motif: str = "refus du service") -> str:
     return f"Échec de l'outil :{dit}Rien n'a été fait, ne dis pas le contraire."
 
 
-def _incertain(slug: str, quoi: str) -> str:
+def _incertain(slug: str, quoi: str, dit: str = "") -> str:
+    """Un outil dont rien ne dit s'il a agi : ce que le service en a dit, s'il a dit quelque chose, puis INCERTAIN."""
     log.warning("outil Composio %s, issue incertaine : %s", slug, quoi)
-    return INCERTAIN
+    return f"Échec de l'outil :\n{_encadre(dit)}\n{INCERTAIN}" if dit else INCERTAIN
 
 
 def _resultat(slug: str, corps: Any) -> str:
-    """Ce que le modèle lit d'un outil exécuté : les données (avec l'erreur, si le service en dit une), ou le refus dit en clair ;
-    INCERTAIN si le service n'a pas dit ce qu'il en a fait."""
+    """Ce que le modèle lit de la réponse du service : les données, avec l'erreur s'il en dit une. L'erreur passe en premier, la
+    coupe d'un long résultat ne l'emporte pas."""
     fait = corps.get("successful") if isinstance(corps, dict) else None
     if not isinstance(fait, bool):
         return _incertain(slug, "sans successful")
     donnees, erreur = corps.get("data") or {}, corps.get("error")
     if fait:
-        return _encadre(json.dumps({"data": donnees, "error": erreur} if erreur else donnees, ensure_ascii=False))
-    motif = str(erreur or "").strip()
-    if not motif or PANNE.search(motif):
-        return _incertain(slug, "motif de panne" if motif else "sans motif")
-    return _echec(motif)
+        return _encadre(json.dumps({"error": erreur, "data": donnees} if erreur else donnees, ensure_ascii=False))
+    motif = _court(erreur)
+    return _incertain(slug, "successful: false", json.dumps({"error": motif, "data": donnees}, ensure_ascii=False) if donnees else motif)
 
 
 class Composio:
@@ -190,33 +213,39 @@ class Composio:
                 with httpx.Client(transport=self.transport, timeout=DELAI_LISTE) as c:
                     corps = _reponse(c.get(f"{API}/tools", headers=_entetes(self.cle),
                                            params={"tool_slugs": ",".join(self.reglage.outils), "limit": len(self.reglage.outils)}))
-            except (ComposioErreur, httpx.HTTPError) as e:
+                if not isinstance(corps, dict) or not isinstance(corps.get("items"), list):
+                    raise ComposioErreur(None, "liste des outils illisible")
+            except Exception as e:  # quelle qu'elle soit, l'agent sert sans ses connecteurs
                 log.warning("outils Composio indisponibles : %s", genre(e))
                 return []
-            trouves = {o["slug"]: o for o in corps.get("items") or [] if o.get("slug") in self.reglage.outils}
+            trouves = {o["slug"]: o for o in corps["items"] if isinstance(o, dict) and o.get("slug") in self.reglage.outils}
             if manquants := [s for s in self.reglage.outils if s not in trouves]:
                 log.warning("outils Composio introuvables : %s", ", ".join(manquants))
-            self._schemas = [trouves[s] for s in self.reglage.outils if s in trouves]
+            if faux := [s for s, o in trouves.items() if not _bien_forme(o)]:
+                log.warning("outils Composio mal formés : %s", ", ".join(faux))
+            self._schemas = [_propre({k: trouves[s].get(k) for k in CHAMPS}) for s in self.reglage.outils if s in trouves and s not in faux]
         return self._schemas or []
 
     async def executer(self, slug: str, version: str | None, arguments: dict) -> str:
-        corps = {"user_id": self.utilisateur, "arguments": arguments}
-        if version:
-            corps["version"] = version
+        """Ce que le modèle lit d'un outil. Rien ne se lève ici, sauf une annulation du tour : « rien n'a été fait » pour un refus
+        reconnu ou une connexion jamais ouverte, sinon le doute."""
         try:
+            corps = {"user_id": self.utilisateur, "arguments": _propre(arguments)}
+            if version:
+                corps["version"] = version
             async with httpx.AsyncClient(transport=self.transport, timeout=DELAI) as c:
                 lu = _reponse(await c.post(f"{API}/tools/execute/{slug}", headers=_entetes(self.cle), json=corps))
+            return _resultat(slug, lu)
         except ComposioErreur as e:
             if e.statut not in REFUS:
-                return _incertain(slug, genre(e))
+                return _incertain(slug, genre(e), _motif(e.texte) if e.recu else "")
             log.warning("outil Composio %s refusé : %s", slug, genre(e))  # un compte non connecté, un argument faux
             return _echec(_motif(e.texte))
-        except httpx.HTTPError as e:
-            if not isinstance(e, JAMAIS_PARTI):
-                return _incertain(slug, genre(e))
+        except JAMAIS_PARTI as e:
             log.warning("outil Composio %s en échec : %s", slug, genre(e))
             return _echec("", "le service est injoignable")
-        return _resultat(slug, lu)
+        except Exception as e:
+            return _incertain(slug, genre(e))
 
     def outils(self, choisis: tuple[str, ...] | None = None) -> list:
         """Les outils pour Agno, un par outil choisi ; aucun si Composio ne répond pas (l'agent sert sans eux). `choisis` :

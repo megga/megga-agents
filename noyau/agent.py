@@ -245,19 +245,24 @@ def crochet_contexte(run_output) -> None:
 RAISONNEMENT = ("reasoning_content", "redacted_reasoning_content", "provider_data")
 
 
-def sans_outils_retires(messages: list, noms: set[str]) -> list:
+def sans_outils_retires(messages: list, noms: set[str], tous: list) -> list:
     """Les messages d'avant, sans les appels d'un outil hors de `noms` ni leurs résultats (toujours juste après) : un appel
-    sans son résultat serait refusé par le fournisseur. Le texte reste ; dès le premier appel retiré, les réponses perdent leur
-    raisonnement, qui le reprend. Des copies : ces messages sont ceux de la session."""
-    gardes, retires, coupe = [], set(), False
+    sans son résultat serait refusé par le fournisseur. Le texte reste ; les réponses d'après le premier appel retiré de la
+    session (`tous` ses messages) perdent leur raisonnement, qui le reprend, même quand lui n'est plus relu. Des copies : ces
+    messages sont ceux de la session."""
+    def permis(m) -> list[dict]:
+        return [a for a in m.tool_calls or [] if (a.get("function") or {}).get("name") in noms]
+
+    premier = next((i for i, m in enumerate(tous) if len(permis(m)) < len(m.tool_calls or [])), len(tous))
+    coupes = {id(m) for m in tous[premier:]}
+    gardes, retires = [], set()
     for m in messages:
         if m.role == "tool" and m.tool_call_id in retires:
             continue
         if m.role == "assistant":
-            appels = [a for a in m.tool_calls or [] if (a.get("function") or {}).get("name") in noms]
+            appels = permis(m)
             retires = {a.get("id") for a in m.tool_calls or [] if a not in appels}
-            coupe = coupe or bool(retires)
-            if coupe:
+            if id(m) in coupes:
                 if not appels and not m.content:
                     continue
                 appels = [{k: v for k, v in a.items() if k != "thought_signature"} for a in appels]
@@ -273,7 +278,9 @@ def crochet_historique(agent, session) -> None:
 
     def relire(*a, **k) -> list:
         # update_user_memory : l'outil qu'Agno ajoute lui-même (enable_agentic_memory)
-        return sans_outils_retires(lire(*a, **k), {"update_user_memory", *(getattr(o, "name", None) or o.__name__ for o in agent.tools)})
+        noms = {"update_user_memory", *(getattr(o, "name", None) or o.__name__ for o in agent.tools)}
+        # Toute la session, avec ce qu'une lecture d'Agno saute d'office : les tours en échec, les messages repris d'un autre tour
+        return sans_outils_retires(lire(*a, **k), noms, lire(skip_statuses=[], skip_history_messages=False))
 
     session.get_messages = relire
 

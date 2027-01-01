@@ -112,8 +112,8 @@ def verifier_zone(conf: Config, zone_en_service: str | None) -> None:
 
 
 def elargissement(avant: Config, apres: Config) -> dict[str, list[str]]:
-    """Ce que `apres` ouvre de plus qu'`avant`, {qui: [connecteurs]} : à un rôle ou à l'agent sans rôles (« public »), ceux que
-    le client avait déjà ; aux personnes venues par API (« API »), les neufs aussi."""
+    """Ce que `apres` ouvre de plus qu'`avant`, {qui: [connecteurs]} : à un rôle, à l'agent sans rôles (« public ») ou aux
+    personnes venues par API (« API »). Un connecteur neuf pour le client compte aussi, sauf chez le gestionnaire."""
     def recus(conf: Config, nom: str) -> tuple[str, ...]:
         roles = conf.les_roles()
         role = roles.get(nom) or roles.get("visiteur")  # un rôle absent est servi comme un visiteur (noyau/roles.py)
@@ -122,7 +122,7 @@ def elargissement(avant: Config, apres: Config) -> dict[str, list[str]]:
     roles = {**avant.les_roles(), **apres.les_roles()}
     noms = [n for n in ("gestionnaire", "partenaire", "visiteur") if n in roles or n == "visiteur"] if roles else [PUBLIC]
     eus = avant.composio.outils if avant.composio is not None else ()
-    plus = {n: [s for s in recus(apres, n) if s in eus and s not in recus(avant, n)] for n in noms}
+    plus = {n: [s for s in recus(apres, n) if s not in recus(avant, n) and (n != "gestionnaire" or s in eus)] for n in noms}
     # Par API, le rôle de visiteur, ou l'agent sans rôles (noyau/roles.py)
     par_api = [s for s in recus(apres.par_api(), "visiteur") if s not in recus(avant.par_api(), "visiteur")]
     return {qui: siens for qui, siens in {**plus, "API": par_api}.items() if siens}
