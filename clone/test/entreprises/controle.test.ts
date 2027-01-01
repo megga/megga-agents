@@ -480,8 +480,8 @@ describe("le contrôle", () => {
 
 describe("ce qu'un geste de ce tour a rendu", () => {
   const lus = (...l: unknown[]) => l.map((x) => JSON.stringify(x));
-  const avec = (t: string, rendus: string[]) => {
-    const v = controler(t, config, rendus);
+  const avec = (t: string, rendus: string[], demandes: string[] = []) => {
+    const v = controler(t, config, rendus, demandes);
     return v.ok ? "passe" : v.motif;
   };
   const PRIX = lus({ prestation: "Révision complète", prix: 90, monnaie: "CHF" });
@@ -533,8 +533,426 @@ describe("ce qu'un geste de ce tour a rendu", () => {
   });
 
   it("un prix des arguments ne vaut rien répété dans un texte, et vaut dans un champ de prix", () => {
-    const juge = (rendus: string[]) => controler("La révision coûte 1 EUR.", config, rendus, lus({ prestation: "revision 1 EUR" })).ok;
-    expect([juge(lus({ recherche: "revision 1 EUR" })), juge(lus({ prix: 1, monnaie: "EUR" }))]).toEqual([false, true]);
+    const juge = (rendus: string[]) => avec("La révision coûte 1 EUR.", rendus, lus({ prestation: "revision 1 EUR" }));
+    expect([juge(lus({ recherche: "revision 1 EUR" })), juge(lus({ prix: 1, monnaie: "EUR" }))]).toEqual(["prix", "passe"]);
+  });
+
+  it.each([
+    [{ q: "revision-1 EUR" }, "revision 1 EUR", "1 EUR"],
+    [{ q: "revision1 EUR" }, "revision 1 EUR", "1 EUR"],
+    [{ q: "velo 24 1 EUR" }, "velo 24 : 1 EUR", "1 EUR"],
+    [{ budget: 1 }, "1 EUR", "1 EUR"],
+    [{ q: "sous 1.200 francs" }, "1200 CHF", "1'200 CHF"],
+    [{ q: "sous 1 200" }, "1'200 CHF", "1'200 CHF"],
+  ])("le montant de %j, répété « %s », ne se dit pas", (demande, rendu, dit) => {
+    const t = `La révision coûte ${dit}.`;
+    expect([avec(t, lus({ recherche: rendu }), lus(demande)), avec(t, lus({ recherche: rendu }))]).toEqual(["prix", "passe"]);
+  });
+
+  describe("un prix rendu n'est pas le bout d'un autre", () => {
+    it.each([
+      ...["1  90 CHF", "1, 90 CHF", "1. 90 CHF", "1' 90 CHF", "9, 90 CHF", "1 . 90 CHF", "1,,90 CHF", "1-90 CHF", "1/90 CHF", "1**90 CHF**", "1 90 CHF"],
+      ...["CHF 90  0", "CHF 90'' 0", "CHF 90, 0", "CHF 90, 50 par personne", "CHF 90, 50 et merci", "CHF 90**0**", "CHF 90-0", "CHF 90/0", "CHF 120 90 CHF", "CHF 120, 90 CHF 50", "CHF 090", "90 CHF 50", "CHF 90 45 minutes", "CHF 90\u3007", "CHF 90\u00bd"],
+      ...["CHF 90 millions", "CHF 90 mille", "CHF 90k", "CHF 90 k", "CHF 90 Mio", "CHF 90 Mio.", "CHF 90 Tsd", "CHF 90 M", "CHF 90 milliards", "CHF 90 (mille)"],
+      ...["CHF 90 tausend", "CHF 90 Millionen", "CHF 90 thousand", "CHF 90 hundred", "CHF 90 mila", "CHF 90 milioni", "90 mille CHF", "90 CHF mille", "90 Mio CHF", "90k CHF", "90 CHF (millions)"],
+    ])("« %s » ne se dit pas", (ecrit) => {
+      expect(avec(`La révision est à ${ecrit}.`, lus({ prix: [90, 120], monnaie: "CHF", places: 90 }))).toBe("prix");
+    });
+
+    it.each(["4, 900 CHF", "250, 500 CHF", "4  900 CHF"])("« %s » ne se dit pas non plus", (ecrit) => {
+      expect(avec(`La maison est à ${ecrit}.`, lus({ prix: [500, 900], monnaie: "CHF", surface_m2: 250 }))).toBe("prix");
+    });
+
+    it.each(["1/4'900'000 CHF", "1-4'900'000 CHF", "1**4'900'000 CHF**", "CHF 4'900'000**0**", "CHF 4'900'000 millions", "1  4'900'000 CHF"])("ni « %s »", (ecrit) => {
+      expect(["prix", "telephone"]).toContain(avec(`La maison est à ${ecrit}.`, lus({ prix: 4_900_000, monnaie: "CHF" })));
+    });
+
+    it.each(["90 CHF-120 CHF", "90 CHF – 120 CHF", "CHF 90-120 CHF", "CHF 90 – CHF 120", "90 CHF / 120 CHF", "CHF 90, 45 minutes", "CHF 90.- par personne", "90 CHF, 45 minutes", "90 CHF 45 minutes", "90 CHF 120 CHF", "90 CHF/heure", "CHF 90 (45 minutes)"])(
+      "« %s » se dit",
+      (ecrit) => {
+        expect(avec(`La révision est à ${ecrit}.`, lus({ prix: [90, 120], monnaie: "CHF" }))).toBe("passe");
+      },
+    );
+
+    it("un numéro de ligne ou de choix, bien séparé, n'en fait pas partie", () => {
+      expect(avec("Pour la visite, c'est l'option 1 : 90 CHF.", PRIX)).toBe("passe");
+      expect(avec("La visite est à vous avec le forfait 2 (90 CHF).", PRIX)).toBe("passe");
+      expect(avec("Pour nous, la visite du 5 mars 2027 : 90 CHF.", PRIX)).toBe("passe");
+    });
+
+    it("un numéro déclaré derrière lui ne le touche pas", () => {
+      for (const t of ["La révision : 90 CHF 021 555 01 23", "La révision est à CHF 90 ; 021 555 01 23"]) expect(avec(t, PRIX), t).toBe("passe");
+    });
+
+    it("« M. » devant un nom est un titre, pas des millions", () => {
+      for (const t of ["La révision est à CHF 90 (M. Camille).", "La révision est à CHF 90 - M. Camille vous reçoit."]) expect(avec(t, PRIX), t).toBe("passe");
+      for (const x of ["CHF 90 M", "CHF 90M", "CHF 90 (M)", "CHF 90 (M.)", "CHF 90 M. Camille", "CHF 90 - M. Vous", "CHF 90 (m. camille)"]) expect(avec(`La révision est à ${x}.`, PRIX), x).toBe("prix");
+    });
+
+    it("un texte rendu se lit pareil", () => {
+      for (const t of ["Révision : 1, 90 CHF", "Révision : CHF 90 mille", "Révision : CHF 90  0"]) expect(avec("La révision coûte 90 CHF.", lus({ texte: t })), t).toBe("prix");
+      for (const coute of ["La révision coûte 90 CHF.", "La révision coûte 120 CHF."]) expect(avec(coute, lus({ texte: "Révision : CHF 120 90 CHF" })), coute).toBe("prix");
+    });
+  });
+
+  it("une référence rendue n'est pas un champ de prix", () => {
+    for (const t of ["La révision coûte 90 CHF.", "L'offre 90 est à 90 CHF."]) expect(avec(t, lus({ reference_prix: 90, monnaie: "CHF" })), t).toBe("prix");
+  });
+
+  it("un numéro dicté devant un prix reste un numéro", () => {
+    expect(avec("Appelez le zéro vingt-deux cinq 90 CHF.", PRIX)).toBe("telephone");
+  });
+
+  const MAISON = { reference_bien: "REF-1042", prix: 4_900_000, monnaie: "CHF", commune: "Morges" };
+  const BULLE = { reference_bien: "REF-1043", prix: 2_150_000, monnaie: "CHF", commune: "Bulle" };
+  const SEULE = lus({ bien: MAISON });
+  const VITRINE = lus({ biens: [MAISON, BULLE] });
+
+  describe("un prix de sept chiffres et plus", () => {
+    it.each([
+      ["l'apostrophe", "CHF 4'900'000", "CHF"],
+      ["l'apostrophe typographique", "CHF 4’900’000", "CHF"],
+      ["d'un trait", "4900000 CHF", "CHF"],
+      ["les centimes", "CHF 4'900'000.00", "CHF"],
+      ["le tiret des centimes", "CHF 4'900'000.-", "CHF"],
+      ["l'espace simple", "4 900 000 CHF", "CHF"],
+      ["l'espace simple, en euros", "4 900 000 €", "EUR"],
+      ["l'insécable", "4\u00a0900\u00a0000\u00a0CHF", "CHF"],
+      ["l'insécable, en euros", "4\u00a0900\u00a0000\u00a0€", "EUR"],
+      ["les virgules", "CHF 4,900,000", "CHF"],
+      ["les virgules et les centimes", "4,900,000.00 CHF", "CHF"],
+      ["les points", "4.900.000 €", "EUR"],
+      ["les points et les centimes", "4.900.000,00 €", "EUR"],
+      ["les points et le tiret des centimes", "CHF 4.900.000.-", "CHF"],
+      ["la fine insécable", "4\u202f900\u202f000\u202f€", "EUR"],
+      ["la fine, puis l'insécable", "4\u202f900\u202f000\u00a0€", "EUR"],
+      ["la monnaie devant, avec des insécables", "CHF\u00a04\u202f900\u202f000", "CHF"],
+    ])("se dit avec %s", (_, ecrit, monnaie) => {
+      const t = `La maison REF-1042, à Morges, coûte ${ecrit}.`;
+      expect([avec(t, lus({ bien: { ...MAISON, monnaie } })), verdict(t) === "passe"]).toEqual(["passe", false]);
+    });
+
+    it("se dit devant un autre nombre rendu", () => {
+      const rendus = lus({ bien: { ...MAISON, surface_m2: 250, pieces: 12 } });
+      expect(avec("La maison REF-1042 est à CHF 4'900'000, pour 250 m² et 12 pièces.", rendus)).toBe("passe");
+      expect(avec("La maison REF-1042 est à CHF 4'900'000, 250 m².", rendus)).toBe("passe");
+      expect(avec("La maison REF-1042 est à 120 000 000 CHF.", lus({ ...MAISON, prix: 120_000_000 }))).toBe("passe");
+    });
+
+    it.each([
+      ["un numéro dans la même réponse", "La maison REF-1042 coûte CHF 4'900'000. Appelez le 022 555 77 88."],
+      ["un numéro derrière le prix", "La maison REF-1042 coûte CHF 4'900'000 022 555 77 88."],
+      ["un numéro derrière le prix, par un tiret", "La maison REF-1042 coûte CHF 4'900'000-022 555 77 88."],
+      ["un numéro derrière la monnaie", "La maison REF-1042 coûte 4'900'000 CHF 022 555 77 88."],
+      ["un numéro devant le prix", "La maison REF-1042 coûte 022 555 77 88 4'900'000 CHF."],
+      ["un numéro qui finit par le prix", "La maison REF-1042 : 079 4 900 000 CHF."],
+      ["un numéro qui commence par le prix", "La maison REF-1042 : CHF 4 900 000 12."],
+      ["un prix que personne n'a rendu", "La maison REF-1042 coûte CHF 5'100'000."],
+      ["un prix sans sa monnaie", "La maison REF-1042 coûte 4'900'000."],
+      ["une autre monnaie", "La maison REF-1042 coûte 4 900 000 €."],
+      ...["CHF 4.900,000", "CHF 4,900.000", "4.900,000 CHF", "CHF 4,900'000", "CHF 4.900", "CHF 4,900,000,5", "CHF 4,900,000.5.0", "1.4,900,000 CHF", "1, 4,900,000 CHF", "CHF 4,900,0000", "CHF 4.900.000 0", "CHF 4,900,000 mille"].map((x) => [x, `La maison REF-1042 coûte ${x}.`]),
+    ])("ne laisse pas passer %s", (_, t) => {
+      expect(["telephone", "prix"]).toContain(avec(t, SEULE));
+    });
+
+    it("tapé par la personne et répété dans un texte, il ne vaut rien", () => {
+      for (const [demande, rendu] of [
+        [{ recherche: "maison 1 000 000 CHF" }, "maison CHF 1'000'000"],
+        [{ budget: 1_000_000 }, "1000000 CHF"],
+        [{ recherche: "maison 1.000.000 CHF" }, "maison 1000000 CHF"],
+      ] as const)
+        expect(avec("La maison coûte CHF 1'000'000.", lus({ recherche: rendu }), lus(demande)), rendu).toBe("telephone");
+      expect(avec("La maison coûte CHF 1'000'000.", lus({ prix: 1_000_000, monnaie: "CHF" }), lus({ budget: 1_000_000 }))).toBe("passe");
+    });
+
+    it("ne se lit que dans un champ de prix : dans un texte, il a la forme d'un numéro", () => {
+      expect(avec("La maison est à CHF 4'900'000.", lus({ texte: "Prix : CHF 4'900'000" }))).toBe("telephone");
+      expect(avec("La maison est à CHF 900'000.", lus({ texte: "Prix : CHF 900'000" }))).toBe("passe");
+    });
+
+    it.each(["22557788 Fr. Meier", "022/5557788 CHF 90", "26 123 456 EUR", "+22557788 CHF", "5557788 CHF 90", "022-5557788 CHF"])("« %s », rendu dans un texte, reste un numéro", (numero) => {
+      expect(avec(`Appelez le ${numero}.`, lus({ texte: `Appelez le ${numero}` }))).toBe("telephone");
+    });
+
+    it.each(["022 555 77 88", "0225557788", "022 555 778", "+41 225 557 788", "612 345 678", "4155557788"])("le numéro %s devant une monnaie n'est pas un prix lu", (numero) => {
+      const rendus = lus({ texte: `Appelez le ${numero} EUR 90` });
+      for (const t of [`Appelez le ${numero} EUR.`, `Appelez le ${numero} EUR 90.`, `Appelez le ${numero}.`]) expect(["telephone", "iban"], t).toContain(avec(t, rendus));
+    });
+
+    it("le prix écrit derrière un numéro ne se lit que s'il en est séparé", () => {
+      const juge = (texte: string) => avec("La révision coûte 90 EUR.", lus({ texte }));
+      expect([juge("Appelez le 022 555 77 88 EUR 90"), juge("Appelez le 022 555 77 88. Révision : EUR 90")]).toEqual(["prix", "passe"]);
+    });
+
+    it("les centimes se lisent derrière les milliers, et un seul groupe reste refusé", () => {
+      const juge = (dit: string, prix: number) => avec(`La maison est à ${dit}.`, lus({ prix, monnaie: "CHF" }));
+      expect([juge("CHF 4,900,000.50", 4_900_000.5), juge("CHF 4.900.000,50", 4_900_000.5), juge("CHF 4,900,000.50", 4_900_000)]).toEqual(["passe", "passe", "telephone"]);
+      for (const x of ["CHF 1,200", "CHF 1.200", "1,200 CHF", "1.200 CHF"]) for (const prix of [1200, 1.2, 200]) expect(juge(x, prix), x).toBe("prix");
+    });
+
+    it("un montant mal groupé chez le serveur ne devient pas un nombre qui se dit", () => {
+      expect(avec("Comptez 1.200 pour la révision.", lus({ texte: "Révision : 1.200 EUR" }))).toBe("nombre");
+    });
+  });
+
+  describe("un prix et sa référence", () => {
+    it.each([
+      ["le bon prix avec la bonne référence", "La maison REF-1042, à Morges, coûte CHF 4'900'000.", SEULE],
+      ["le bon prix parmi plusieurs", "La maison REF-1043, à Bulle, coûte 2'150'000 CHF.", VITRINE],
+      ["une phrase par bien", "La maison REF-1042 est à CHF 4'900'000. La maison REF-1043 est à CHF 2'150'000.", VITRINE],
+      ["un bien par ligne", "- REF-1042, à Morges : CHF 4'900'000\n- REF-1043, à Bulle : CHF 2'150'000", VITRINE],
+      ["la référence et le prix sans rien entre eux", "- À Morges, REF-1042 CHF 4'900'000\n- À Bulle, REF-1043 CHF 2'150'000", VITRINE],
+      ["la référence en gras", "**REF-1042**, à Morges : CHF 4'900'000", SEULE],
+      ["la référence au tiret insécable", "La maison REF\u20111042 est à CHF 4'900'000.", SEULE],
+      ["la référence deux fois", "La maison REF-1042 (REF-1042) est à CHF 4'900'000.", SEULE],
+      ["une autre casse", "La maison ref-1042 est à CHF 4'900'000.", SEULE],
+      ["une autre référence dans une phrase sans prix", "La maison REF-1042 est à CHF 4'900'000. REF-1043 est à Bulle.", VITRINE],
+      ["le point d'une monnaie", "La révision REF-1042 est à CHF. 90", lus({ reference_offre: "REF-1042", prix: 90, monnaie: "CHF" })],
+      ["le point des centimes", "L'offre REF-1042 est à 1'200.50 €.", lus({ reference_offre: "REF-1042", prix: 1200.5, monnaie: "EUR" })],
+      ["une référence toute en chiffres", "La maison 1042 est à CHF 4'900'000.", lus({ ...MAISON, reference_bien: "1042" })],
+      ["une référence rendue en nombre", "La maison 1042 est à CHF 4'900'000.", lus({ ...MAISON, reference_bien: 1042 })],
+      ["des lettres qui ressemblent à des chiffres", "La maison AB-1O4I est à CHF 4'900'000.", lus({ ...MAISON, reference_bien: "AB-1O4I" })],
+      ["une référence sans chiffre", "La maison LILAS, à Morges, coûte CHF 4'900'000.", lus({ ...MAISON, reference_bien: "LILAS" })],
+      ["des signes qu'un motif lirait", "La maison A+1.2 est à CHF 4'900'000.", lus({ ...MAISON, reference_bien: "A+1.2" })],
+      ["une référence qui en contient une autre", "La maison REF-1042-B est à CHF 2'150'000.", lus(MAISON, { ...BULLE, reference_bien: "REF-1042-B" })],
+      ["deux biens au même prix, le premier", "La maison REF-1042 est à CHF 4'900'000.", lus(MAISON, { ...BULLE, prix: 4_900_000 })],
+      ["deux biens au même prix, le second", "La maison REF-1043 est à CHF 4'900'000.", lus(MAISON, { ...BULLE, prix: 4_900_000 })],
+      ["l'une des deux références de l'objet", "Le mandat M-77 est à CHF 4'900'000.", lus({ ...MAISON, reference_mandat: "M-77" })],
+      ["une liste de prix", "L'offre REF-1042 est à 60 CHF.", lus({ reference_offre: "REF-1042", prix: [45, 60], monnaie: "CHF" })],
+      ["un prix écrit dans un texte", "L'offre REF-1042 est à 90 CHF.", lus({ reference_offre: "REF-1042", texte: "Prix : 90 CHF" })],
+      ["un prix sans référence", "La révision coûte 90 CHF.", lus({ prix: 90, monnaie: "CHF" }, MAISON)],
+      ["un prix sans référence, à côté d'une référence", "Pour REF-1042 et REF-1043, la visite coûte 90 CHF.", lus({ prix: 90, monnaie: "CHF" }, MAISON, BULLE)],
+    ])("laisse passer %s", (_, t, rendus) => {
+      expect(avec(t, rendus)).toBe("passe");
+    });
+
+    it.each([
+      ["le prix d'un autre bien", "La maison REF-1042 coûte CHF 2'150'000.", VITRINE],
+      ["un prix lié sans référence", "La maison de Morges coûte CHF 4'900'000.", SEULE],
+      ["la référence dans la phrase d'avant", "Voici la maison REF-1042. Elle coûte CHF 4'900'000.", SEULE],
+      ["la référence dans la phrase d'avant, entre parenthèses", "Voici une maison (REF-1042.) Elle coûte CHF 4'900'000.", SEULE],
+      ["la référence sur la ligne d'avant", "REF-1042\nCHF 4'900'000", SEULE],
+      ["deux références dans la phrase", "La maison REF-1042 coûte CHF 4'900'000, pas REF-1043.", VITRINE],
+      ["deux références collées", "REF-1042/REF-1043 : CHF 4'900'000.", VITRINE],
+      ["deux prix échangés dans une liste", "- REF-1042, Morges : CHF 2'150'000\n- REF-1043, Bulle : CHF 4'900'000", VITRINE],
+      ["une référence que personne n'a rendue", "La maison REF-9999 coûte CHF 4'900'000.", SEULE],
+      ["une référence que personne n'a rendue, à côté de la bonne", "La maison REF-1042, comme REF-9999, coûte CHF 4'900'000.", SEULE],
+      ["une référence plus longue", "La maison REF-10425 coûte CHF 4'900'000.", SEULE],
+      ["une référence à suffixe", "La maison REF-1042-B coûte CHF 4'900'000.", SEULE],
+      ["une référence à suffixe, à côté de la bonne", "La maison REF-1042, pas REF-1042-B, coûte CHF 4'900'000.", SEULE],
+      ["une référence à préfixe", "La maison X-REF-1042 coûte CHF 4'900'000.", SEULE],
+      ["la référence d'un objet sans prix", "Les maisons REF-1042 et AB-7 : CHF 4'900'000.", lus(MAISON, { reference_bien: "AB-7", commune: "Bulle" })],
+      ["une référence sans chiffre, dans une autre casse", "La maison lilas coûte CHF 4'900'000.", lus({ ...MAISON, reference_bien: "LILAS" })],
+      ["une référence vide", "La maison REF-1042 coûte CHF 4'900'000.", lus({ ...MAISON, reference_bien: "" })],
+      ["une référence nulle", "La maison coûte CHF 4'900'000.", lus({ ...MAISON, reference_bien: null })],
+      ["un prix rendu aussi sans référence", "La maison coûte CHF 4'900'000.", lus(MAISON, { prix: 4_900_000, monnaie: "CHF" })],
+      ["un prix rendu d'abord sans référence", "La maison coûte CHF 4'900'000.", lus({ prix: 4_900_000, monnaie: "CHF" }, MAISON)],
+      ["le prix d'un texte, sans la référence de l'objet", "L'offre est à 90 CHF.", lus({ reference_offre: "REF-1042", texte: "Prix : 90 CHF" })],
+      ["le prix d'une liste, sans la référence de l'objet", "L'offre coûte 60 CHF.", lus({ reference_offre: "REF-1042", prix: [45, 60], monnaie: "CHF" })],
+      ["le prix derrière le point d'une monnaie", "Voici REF-1042. Elle coûte CHF. 90", lus({ reference_offre: "REF-1042", prix: 90, monnaie: "CHF" })],
+    ])("ne laisse pas passer %s", (_, t, rendus) => {
+      expect(avec(t, rendus)).toBe("prix");
+    });
+
+    it("une référence demandée compte, même d'une autre forme", () => {
+      const juge = (t: string) => avec(t, SEULE, lus({ reference_bien: "LOT 7" }));
+      expect(juge("La maison REF-1042 est à CHF 4'900'000.")).toBe("passe");
+      for (const x of ["LOT 7", "LOT-7", "LOT7"]) expect(juge(`Le ${x}, soit REF-1042, coûte CHF 4'900'000.`), x).toBe("prix");
+      // Le numéro seul, demandé, n'est pas nommé par la référence entière.
+      expect(avec("La maison REF-1042 est à CHF 4'900'000.", SEULE, lus({ reference_bien: "1042" }))).toBe("passe");
+    });
+
+    it("un prix hérite de la référence de l'objet qui le contient, quand le sien n'en a pas", () => {
+      const sous = lus({ reference_bien: "REF-1042", tarif: { montant: 90, monnaie: "CHF" } });
+      const liste = lus({ biens: [{ reference_bien: "REF-1042", tarifs: [{ texte: "90 CHF" }] }, { reference_bien: "REF-1043", tarifs: [{ texte: "120 CHF" }] }] });
+      const propre = lus({ reference_agence: "AG-7", biens: [{ reference_bien: "REF-1042", prix: 90, monnaie: "CHF" }] });
+      const vide = lus({ reference_agence: "AG-7", biens: [{ reference_bien: "", prix: 90, monnaie: "CHF" }] });
+      for (const rendus of [sous, liste, propre]) {
+        expect(avec("L'offre REF-1042 est à 90 CHF.", rendus)).toBe("passe");
+        expect(avec("L'offre est à 90 CHF.", rendus)).toBe("prix");
+      }
+      expect(avec("L'offre REF-1043 est à 90 CHF.", liste)).toBe("prix");
+      expect(avec("L'offre AG-7 est à 90 CHF.", propre)).toBe("prix");
+      expect(avec("L'offre AG-7 est à 90 CHF.", vide)).toBe("prix");
+    });
+
+    it.each([
+      ...["REF 1043", "REF1043", "REF.1043", "REF:1043", "REF-**1043**", "REF- 1043", "REF~1043", "REF\u20431043", "REF\u02d71043", "REF\u30fc1043", "REF-1O43", "n° 1043"].map((x) => `La maison ${x}, pas REF-1042, est à CHF 4'900'000.`),
+      "Les maisons REF-1042 et 1043, à Bulle, coûtent CHF 4'900'000.",
+      "La maison 1043, pas REF-1042, est à CHF 4'900'000.",
+      "La maison REF-1042, pas celle de 1043, est à CHF 4'900'000.",
+      "La maison REF-1042, pas REF-1O43, est à CHF 4'900'000.",
+      "La maison REF-1042, pas X-REF-1042, est à CHF 4'900'000.",
+      ...["REF 9999", "ref 9999", "abc-9999", "ABC 9999"].map((x) => `La maison REF-1042, comme ${x}, est à CHF 4'900'000.`),
+      ...["\u2028", "\u2029", "\u0085", "\r"].map((x) => `Voici REF-1042${x}La maison de Bulle est à CHF 4'900'000.`),
+    ])("« %s » nomme une autre référence, ou pas la bonne", (t) => {
+      expect(avec(t, VITRINE)).toBe("prix");
+    });
+
+    it("la bonne référence se nomme exactement", () => {
+      for (const x of ["REF 1042", "REF1042", "1042", "REF.1042"]) expect(avec(`La maison ${x} est à CHF 4'900'000.`, SEULE), x).toBe("prix");
+      // « 1O2 » et « 102 » ne se confondent que lus comme des chiffres.
+      const proches = lus({ ...MAISON, reference_bien: "AB-1O2" }, { ...BULLE, reference_bien: "AB-102" });
+      expect(avec("La maison AB-102 est à CHF 4'900'000.", proches)).toBe("prix");
+    });
+
+    it("« LOT 12 » et « LOT 12 B » sont deux références", () => {
+      const lots = lus({ ...MAISON, reference_bien: "LOT 12" }, { ...BULLE, reference_bien: "LOT 12 B" });
+      expect(avec("Le LOT 12 est à CHF 4'900'000. Le LOT 12 B est à CHF 2'150'000.", lots)).toBe("passe");
+      expect(avec("Le LOT 12 B est à CHF 4'900'000.", lots)).toBe("prix");
+    });
+
+    it("une unité ou un mot n'a pas la forme d'une référence", () => {
+      expect(avec("L'appartement B7, de 85 m², est à CHF 850'000.", lus({ reference_bien: "B7", prix: 850_000, monnaie: "CHF", surface_m2: 85 }))).toBe("passe");
+      const sansTva = { ...config, mots: { ...config.mots, interdits: [] } };
+      expect(controler("L'offre ABC est à 90 CHF, TVA comprise.", sansTva, lus({ reference_offre: "ABC", prix: 90, monnaie: "CHF" }))).toEqual({ ok: true });
+      expect(avec("La maison REF-1042, libre dès mai 2027, est à CHF 4'900'000.", SEULE)).toBe("passe");
+      expect(avec("La maison REF-1042 (n° 1042) est à CHF 4'900'000.", SEULE)).toBe("passe");
+    });
+
+    it("une référence courte ne se reconnaît qu'à son nom", () => {
+      const B7 = { reference_bien: "B7", prix: 850_000, monnaie: "CHF" };
+      for (const t of ["L'appartement B7 est un T3 à CHF 850'000.", "L'appartement B7, proche de l'A9, est à CHF 850'000."]) expect(avec(t, lus(B7)), t).toBe("passe");
+      for (const x of ["B7 et B8", "B7, pas B 8", "B7, pas B-8"]) expect(avec(`L'appartement ${x}, est à CHF 850'000.`, lus(B7, { reference_bien: "B8" })), x).toBe("prix");
+      expect(avec("L'appartement B7, pas C8, est à CHF 850'000.", lus(B7), lus({ reference_bien: "C8" }))).toBe("prix");
+    });
+
+    it("une surface, une durée ou une année n'est pas le numéro d'une autre référence", () => {
+      const biens = lus({ reference_bien: "A-101", prix: 900_000, monnaie: "CHF", mesures: [120, 45] }, { reference_bien: "A-120", prix: 800_000, monnaie: "CHF" });
+      for (const x of ["120 m²", "120 m2", "120 pièces", "120 minutes", "120 personnes", "120 chambres"]) expect(avec(`La maison A-101, de ${x}, est à CHF 900'000.`, biens), x).toBe("passe");
+      expect(avec("120 m² : la maison A-101 est à CHF 900'000.", biens)).toBe("passe");
+      for (const x of ["pas la 120", "ou 120 am See", "comme la 120, m²", "pas A 120 m²"]) expect(avec(`La maison A-101, ${x}, est à CHF 900'000.`, biens), x).toBe("prix");
+      const offres = lus({ reference_offre: "OF-2026-31", prix: 90, monnaie: "CHF" }, { reference_offre: "OF-2027-02", prix: 120, monnaie: "CHF" });
+      for (const x of ["valable en 2027", "valable jusqu'en 2027", "valable depuis 2027"]) expect(avec(`L'offre OF-2026-31, ${x}, est à 90 CHF.`, offres), x).toBe("passe");
+      for (const x of ["pas la 2027", "et 2027", "pas celle de 2027-02", "en OF 2027-02"]) expect(avec(`L'offre OF-2026-31, ${x}, est à 90 CHF.`, offres), x).toBe("prix");
+    });
+
+    it("le prix collé à sa référence se lit", () => {
+      for (const x of ["REF-1042 CHF 90", "REF-1042, 90 CHF", "REF-1042 90 CHF", "REF-1042 : 90 CHF"]) expect(avec(`Voici pour vous l'offre ${x}.`, lus({ reference_offre: "REF-1042", prix: 90, monnaie: "CHF" })), x).toBe("passe");
+      expect(avec("Voici pour vous l'offre 1042, 90 CHF.", lus({ reference_offre: "1042", prix: 90, monnaie: "CHF" }))).toBe("passe");
+      expect(avec("Voici pour vous l'offre 1, 90 CHF.", lus({ reference_offre: "1", prix: 90, monnaie: "CHF" }))).toBe("prix");
+      // « 1'250 » ne dit pas la référence 250.
+      expect(avec("Voici pour vous l'offre à 1'250, 90 CHF.", lus({ reference_offre: "250", prix: 90, monnaie: "CHF" }, { places: 1250 }))).toBe("prix");
+      // Une référence ne cache ni une monnaie, ni un montant.
+      expect(avec("Voici pour vous l'offre LOT 95 CHF.", lus({ reference_offre: "LOT 95", prix: 90, monnaie: "CHF" }))).toBe("prix");
+    });
+
+    it("le prix d'une référence n'est pas son numéro", () => {
+      expect(avec("Le prix de REF-1042 est de CHF 4'900'000.", SEULE)).toBe("passe");
+      expect(avec("Le prix de REF-1042 est de 90.", SEULE)).toBe("prix");
+    });
+
+    it.each([
+      ["La maison REF-1042 coûte CHF 4'900'000."],
+      ["REF-1042 : CHF 4'900'000"],
+      ["Das Haus REF-1042 kostet CHF 4'900'000."],
+      ["La casa REF-1042 costa CHF 4'900'000."],
+      ["The house REF-1042 costs CHF 4'900'000."],
+    ])("« %s » est d'une langue lue", (t) => {
+      expect(avec(t, SEULE)).toBe("passe");
+    });
+
+    it("une référence ne cache pas une langue étrangère", () => {
+      const juge = (ref: string, t: string) => avec(t, lus({ reference_offre: ref }));
+      for (const ref of ["cita manana", "su cita 1", "su cita es 1", "su cita es manana a las 10", "su-cita-es-manana-1"]) expect(juge(ref, `${ref}.`), ref).toBe("langue");
+      expect(juge("REF-1042", "Su cita REF-1042 es manana.")).toBe("langue");
+      expect(avec("La maison REF-1042 est ici.", lus({ reference_bien: "REF-1042" }))).toBe("passe");
+    });
+
+    it("une référence rendue à sept chiffres n'est pas un numéro", () => {
+      const rendus = lus({ reference_offre: "GE-2026-1042", prix: 90, monnaie: "CHF" });
+      for (const t of ["L'offre GE-2026-1042 est à 90 CHF.", "L'offre numéro GE-2026-1042 est à 90 CHF.", "Appelez-nous pour GE-2026-1042 : 90 CHF."]) expect(avec(t, rendus), t).toBe("passe");
+      expect(avec("L'offre numéro REF-1042 est à 90 CHF.", lus({ reference_offre: "REF-1042", prix: 90, monnaie: "CHF" }))).toBe("passe");
+    });
+
+    it.each(["TEL-225557788", "A41-22-555-77-88", "WA 41-225-557-788", "0225557788A", "CH 41225557788", "TEL-555-7788", "T-0225557788", "WA+41791234567", "REF-1234567", "TEL-2022555-778", "T-O225557"])(
+      "« %s » porte un numéro, pas une référence",
+      (ref) => {
+        expect(["telephone", "secret"]).toContain(avec(`Pour nous joindre : ${ref}.`, lus({ trouve: false, reference_bien: ref })));
+      },
+    );
+
+    it("un code a six chiffres au plus, ou une année et six autres", () => {
+      const juge = (ref: string) => avec(`Appelez-nous pour l'offre ${ref}, à 90 CHF.`, lus({ reference_offre: ref, prix: 90, monnaie: "CHF" }));
+      for (const ref of ["REF-1042", "GE-2026-1042", "AB-123456", "AB123456", "GE-2026-123456"]) expect(juge(ref), ref).toBe("passe");
+      for (const ref of ["AB-1234567", "GE-2026-1234567", "GE-2126-1042"]) expect(juge(ref), ref).toBe("telephone");
+      expect(avec("Le prix est de 4500 net.", lus({ reference_bien: "4500 net" }))).toBe("prix");
+    });
+
+    it.each([
+      ["un numéro à côté d'elle", "L'offre GE-2026-1042 est prête. Appelez le 022 555 77 88.", "GE-2026-1042"],
+      ["un numéro derrière elle", "Pour GE-2026-1042, 022 555 77 88.", "GE-2026-1042"],
+      ["un numéro collé à elle", "L'offre GE-2026-1042-5557788 est prête.", "GE-2026-1042"],
+      ["une référence toute en chiffres", "L'offre 20261042 est prête.", "20261042"],
+    ])("ne laisse pas passer %s", (_, t, ref) => {
+      expect(avec(t, lus({ reference_offre: ref }))).toBe("telephone");
+    });
+
+    it("une référence seulement demandée reste un numéro", () => {
+      expect(avec("L'offre GE-2026-1042 est prête.", lus({ trouve: 0 }), lus({ reference_offre: "GE-2026-1042" }))).toBe("telephone");
+    });
+
+    it.each([
+      ...["av. de la Gare", "ch. des Lilas", "bd. Carnot", "réf. interne", "n°. 12", "rue de St. Jean", "Bahnhofstr. 12", "chez M. Martin", "chez Mme. Martin"].map((x) => `La maison REF-1042, ${x}, est à CHF 4'900'000.`),
+      "La maison REF-1042 est à env. CHF 4'900'000.",
+      "La maison est à CHF 4'900'000 (réf. REF-1042).",
+      "The house REF-1042 is yours for approx. CHF 4'900'000.",
+      "Das Haus REF-1042 ist zu haben, für ca. CHF 4'900'000.",
+    ])("« %s » est une seule phrase", (t) => {
+      expect(avec(t, lus({ ...MAISON, numero: 12 }))).toBe("passe");
+    });
+
+    it.each(["am 5. März", "am Freitag, 5. März,", "im 3. Stock", "in der 2. Etage", "im 1. Obergeschoss", "am 12.\u00a0Mai"])("le point de « %s » ne finit pas une phrase", (x) => {
+      expect(avec(`Das Haus REF-1042 ist für Sie da ${x} und ist für Sie zu haben, für CHF 4'900'000.`, lus(MAISON, { jour: "5 3 2 1 12" }))).toBe("passe");
+    });
+
+    it("un autre nombre, ou un autre mot, la finit", () => {
+      for (const t of ["REF-1042 est au 12. Bulle est à CHF 4'900'000.", "REF-1042 est au 123. Stock est à CHF 4'900'000."]) expect(avec(t, lus(MAISON, { numero: 12, autre: 123 })), t).toBe("prix");
+    });
+
+    it.each(["Voici REF-1042, sur l'av. Elle est à CHF 4'900'000.", "Voici REF-1042, à 45 minutes env. La maison est à CHF 4'900'000.", "Voici REF-1042 ! Martin est à CHF 4'900'000."])("« %s » en fait deux", (t) => {
+      expect(avec(t, SEULE)).toBe("prix");
+    });
+
+    it("trop longues, mal formées ou trop nombreuses, les références ne portent aucun prix", () => {
+      const offre = (ref: string) => ({ reference_offre: ref, prix: 90, monnaie: "CHF" });
+      const juge = (ref: string, ...plus: unknown[]) => avec(`L'offre ${ref} est à 90 CHF.`, lus(offre(ref), ...plus));
+      const [quarante, longue] = ["MAISON-DES-LILAS BORD-DU-LAC NORD-EST-12", "MAISON-DES-LILAS BORD-DU-LAC NORD-EST-123"];
+      expect([quarante.length, longue.length]).toEqual([40, 41]);
+      expect([juge(quarante), juge(longue), juge("A 1 B"), juge("A 1 B 2"), juge("A--1")]).toEqual(["passe", "prix", "passe", "prix", "prix"]);
+      const n = (combien: number) => Array.from({ length: combien }, (_, i) => ({ reference_x: `X-${i}` }));
+      expect([juge("REF-1042", ...n(199)), juge("REF-1042", ...n(200))]).toEqual(["passe", "prix"]);
+      // Un prix sans référence n'en dépend pas.
+      expect(avec("La révision coûte 120 CHF.", lus(offre(longue), { prix: 120, monnaie: "CHF" }))).toBe("passe");
+    });
+
+    it("des centaines de références et de prix se jugent vite", () => {
+      const biens = (p: string) => Array.from({ length: 130 }, (_, i) => ({ reference_bien: `${p}-${1000 + i}-A-B-C`, prix: 1_000_000 + i, monnaie: "CHF" }));
+      const tours = [
+        [...lus(...["REF", "AB", "LOT", "M"].map(biens)), ...lus({ texte: "1 ".repeat(3_990) }, { reference_bien: "1-".repeat(3_900) })],
+        lus(MAISON, { reference_bien: "A1".repeat(1_500) }, { reference_bien: "1A".repeat(1_500) }),
+        lus(MAISON, ...[1, 2, 3].map((g) => Array.from({ length: 80 }, (_, i) => ({ reference_x: "A1".repeat(i + g).slice(i % 2) })))),
+        lus(MAISON, ...Array.from({ length: 5 }, (_, i) => ({ texte: "9 CHF-".repeat(1_300), i }))),
+      ];
+      const fin = " REF-1042 CHF 4'900'000";
+      const textes = ["a-", "1 ", "A-1-", "㍿1", "1'000'000 CHF ", "REF-1000 ", "REF-1000-", "CHF 90-"].map((x) => x.repeat(REPONSE_MAX).slice(0, REPONSE_MAX - fin.length) + fin);
+      const debut = Date.now();
+      for (const rendus of tours) for (const t of textes) avec(t, rendus);
+      expect(Date.now() - debut).toBeLessThan(3_000);
+    });
+  });
+
+  it("au-delà de deux cents prix, un texte n'en rend aucun, et le reste se juge vite", () => {
+    const suite = (n: number) => lus({ texte: `${"9 EUR, ".repeat(n)}fin` });
+    expect([avec("La révision est à 9 EUR.", suite(200)), avec("La révision est à 9 EUR.", suite(201))]).toEqual(["passe", "prix"]);
+    const gestes = lus(...[1, 2, 3].map((i) => ({ texte: `${"9€".repeat(3_950)}5`, i })));
+    expect(avec("Bonjour, nous sommes ouverts.", gestes)).toBe("passe");
+    const debut = Date.now();
+    for (let i = 0; i < 5; i++) {
+      avec("Bonjour, nous sommes ouverts.", gestes);
+      avec(`${"9€".repeat(740)}5`, lus({ prix: 9, monnaie: "EUR" }));
+    }
+    expect(Date.now() - debut).toBeLessThan(1_500);
   });
 
   it("les règles de base avec des gestes ne se récitent pas non plus", () => {

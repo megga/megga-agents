@@ -40,7 +40,7 @@ from packs.immobilier.catalogue import Catalogue
 from packs.immobilier.gestion import GestionErreur
 from packs.immobilier.marche import Marche, Portails
 from pilote import image as images
-from pilote.service import Installation, Pilote, PiloteErreur
+from pilote.service import RAISONS, Installation, Pilote, PiloteErreur
 from test_journal_outils import ADRESSE, ERREUR, REFUS, lance, sans_valeurs, sortie  # noqa: F401
 from test_lot6_pilote import CLE_INSTALLATION
 
@@ -530,6 +530,41 @@ def test_le_releve_du_pilote(caplog):
 
     asyncio.run(essai())
     assert une_ligne(caplog, "relevé en échec : ").startswith("PiloteErreur (")
+
+
+@pytest.mark.parametrize("reponse,dit", [
+    *(({"json": {"erreur": raison}}, f" : {raison}") for raison in RAISONS),
+    ({"json": {"erreur": ERREUR}}, ""), ({"json": {"erreur": f"{RAISONS[0]} {ERREUR}"}}, ""), ({"json": {"erreur": [ERREUR]}}, ""),
+    ({"json": [ERREUR]}, ""), ({"text": ERREUR}, ""),
+])
+def test_la_raison_d_un_releve_refuse(caplog, reponse, dit):
+    """Le journal du pilote dit la raison que MEGGA donne, quand c'est une de ses phrases ; sinon, le statut seul."""
+    async def essai():
+        arret, p = asyncio.Event(), Pilote.__new__(Pilote)
+        p.mode, p.accord, p.maj, p.intervalle = "suivi", True, SimpleNamespace(kube=None, actif=False), 0.01
+        p.base, p.cle, p.url = SimpleNamespace(id="exemple"), CLE_INSTALLATION, "http://megga"
+        p.transport = httpx.MockTransport(lambda r: httpx.Response(401, **reponse))
+
+        async def tour():
+            arret.set()
+            await p.appeler("/pilotage/releve", {})
+
+        p.tour = tour
+        await p.tourner(arret)
+
+    asyncio.run(essai())
+    assert re.fullmatch(r"PiloteErreur 401 \([\w./-]+:\d+\)" + re.escape(dit), une_ligne(caplog, "relevé en échec : "))
+
+
+def test_les_raisons_sont_celles_de_megga():
+    """Chaque phrase que l'atelier dit au pilote (POST /pilotage/releve) est connue du pilote, mot pour mot."""
+    dites = {"installation non reconnue"}
+    for fichier in ("atelier/app.py", "atelier/pilotage.py", "noyau/pilotage.py"):
+        for n in ast.walk(ast.parse((RACINE / fichier).read_text(encoding="utf-8"))):
+            if (isinstance(n, ast.Call) and ast.unparse(n.func).endswith("PilotageRefuse") and isinstance(n.args[0], ast.Constant)
+                    and n.args[0].value.startswith(("heure", "requête rejouée", "relevé"))):
+                dites.add(n.args[0].value)
+    assert set(RAISONS) == dites
 
 
 def test_le_journal_d_un_ordre(caplog):

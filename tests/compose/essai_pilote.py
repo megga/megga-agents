@@ -232,7 +232,7 @@ def parcours(essai: Essai) -> None:
     print("MEGGA révoque la clé : les relevés sont refusés")
     code, d = essai.atelier("DELETE", f"/atelier/clients/{CLIENT}/installation")
     assert code == 200 and d["revoquee"] is True
-    essai.attendre("le pilote est refusé", lambda: "relevé en échec : PiloteErreur 401 " in essai.compose("logs", "--tail", "20", "pilote"), 60)
+    essai.attendre("le pilote est refusé", lambda: "installation non reconnue" in essai.compose("logs", "--tail", "20", "pilote"), 60)
     print("Essai réussi.")
 
 
