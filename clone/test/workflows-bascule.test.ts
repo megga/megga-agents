@@ -209,7 +209,7 @@ describe("la migration de la colonne", () => {
       const q = "SELECT id, workflow, etape, etat, etat_c, cree_le, maj_le FROM workflows";
       const avant = await lignes(titulaire, q);
       await lignes(titulaire, "ALTER TABLE workflows DROP COLUMN specialiste");
-      await lignes(titulaire, "UPDATE reglages SET valeur = ? WHERE cle = 'schema'", String(VERSION_SCHEMA - 1));
+      await lignes(titulaire, "UPDATE reglages SET valeur = ? WHERE cle = 'schema'", "42");
       for (let i = 0; i < 2; i++) {
         await runInDurableObject(await instanceDe(env, titulaire, "europe"), async (o, etat) => {
           etat.storage.sql.exec(SCHEMA);

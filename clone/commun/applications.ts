@@ -6,7 +6,7 @@
 import { CHAMPS_FERMES, champsControles, ECRITURES_CONTROLEES } from "./ecritures";
 import { FAMILLES, type FamilleApplications } from "./familles-applications";
 import { batirForme, type DeclarationForme } from "./formes";
-import { APPLICATIONS, ApplicationsInvalides, lieu, type FichierApplication } from "./tables-applications";
+import { APPLICATIONS, ApplicationsInvalides, lieu, type Controle, type FichierApplication, type Provenance } from "./tables-applications";
 import type { OutilTiers, ReponseTiers } from "./tiers";
 
 /**
@@ -166,6 +166,17 @@ export interface ApplicationCle {
    * `list_ids` de `create_email_campaign` chez Brevo). Seulement une entrée de LISTES_OUVERTES, qu'il faut aussi déclarer ici.
    */
   listesOuvertes?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Chaque écriture porte l'identifiant du « oui » du titulaire (l'agence : l'en-tête `megga-accord`), que l'instance calcule
+   * après ce « oui » (src/titulaire/instance.ts, trancherUn) et que l'intégration lit dans son contexte (`oui`). Sans lui, une
+   * écriture est refusée par l'instance, puis par le Worker, avant tout réseau ; une lecture n'en porte jamais. Une application
+   * qui ne le demande pas ne le reçoit pas. Rien à voir avec `accord`, la page d'accord d'un éditeur.
+   */
+  exigeOui?: boolean;
+  /** Qui a dit le texte d'une écriture, par action (tables-applications.ts, Provenance). */
+  provenances?: Readonly<Record<string, Provenance>>;
+  /** La lecture qui juge une écriture avant sa proposition, par action (tables-applications.ts, Controle). */
+  controles?: Readonly<Record<string, Controle>>;
 }
 
 /**
@@ -372,6 +383,9 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
       if ((d.actionsExclues ?? []).includes(action)) refus("action réservée aux workflows et exclue", "actionsDesWorkflows", action);
       if (!Object.values(f.coupes ?? {}).some((c) => c.cle === true && c.outil === action)) refus("action réservée aux workflows sans sa coupe", "actionsDesWorkflows", action);
     }
+    // Un contrôle est une autre action, offerte, qui n'a pas elle-même de contrôle.
+    for (const [action, c] of Object.entries(d.controles ?? {}))
+      if (Object.hasOwn(d.controles ?? {}, c.action) || [...(d.actionsExclues ?? []), ...(d.actionsDesWorkflows ?? [])].includes(c.action)) refus("action de contrôle refusée", "controles", action);
     for (const [action, r] of Object.entries(d.relus ?? {})) for (const [champ, v] of Object.entries(r)) if (!(RELUS as readonly string[]).includes(v)) refus(`règle « ${v} » inconnue`, "relus", action, champ);
     l.push(
       Object.freeze({
@@ -398,6 +412,9 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
         ...(d.actionsAuPlancher ? { actionsAuPlancher: d.actionsAuPlancher } : {}),
         ...(d.accord ? { accord: true } : {}),
         ...(d.listesOuvertes ? { listesOuvertes: d.listesOuvertes } : {}),
+        ...(d.exigeOui ? { exigeOui: true } : {}),
+        ...(d.provenances ? { provenances: d.provenances } : {}),
+        ...(d.controles ? { controles: d.controles } : {}),
       }),
     );
   }
@@ -629,8 +646,8 @@ export interface ApplicationsRpc {
    * « www. » près (adresseJumelle), dans un second appel à ce seul hôte : `adresse` est alors l'adresse adoptée.
    */
   accord(d: { application: string; adresse: string }): Promise<{ point: string | null; adresse?: string }>;
-  /** Faire une action avec la clé du titulaire. */
-  executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }): Promise<ReponseTiers>;
+  /** Faire une action avec la clé du titulaire. `oui` : pour une écriture d'une application qui l'exige (exigeOui), elle seule. */
+  executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; oui?: string }): Promise<ReponseTiers>;
   /** Les avis de licence des intégrations portées, tels que leurs licences les demandent. */
   licences(): Promise<string>;
 }
@@ -640,6 +657,9 @@ export interface ApplicationsRpc {
  * Bâti en fin de module : tableCle lit adresseSure, et ses constantes, plus haut.
  */
 export const APPLICATIONS_CLE: readonly ApplicationCle[] = tableCle(APPLICATIONS);
+
+/** La forme de l'identifiant du « oui » (ApplicationCle.exigeOui), contrôlée par le relais et par le Worker. */
+export const IDENTIFIANT_OUI = /^[A-Za-z0-9_-]{16,80}$/;
 
 export const applicationCle = (id: string): ApplicationCle | undefined => APPLICATIONS_CLE.find((a) => a.id === id);
 ecrituresCleFermees(APPLICATIONS_CLE);

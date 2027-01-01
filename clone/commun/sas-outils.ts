@@ -78,7 +78,7 @@ export function genreTiers(o: OutilTiers, c?: ServeurCatalogue): Genre {
  */
 const VERBES_LECTURE = new Set([
   "LIST", "GET", "FETCH", "SEARCH", "FIND", "READ", "RETRIEVE", "COUNT", "CHECK", "VIEW", "SHOW", "DESCRIBE", "LOOKUP", "QUERY",
-  "LIRE", "LISTER", "CHERCHER", "TROUVER", "OBTENIR", "VOIR", "AFFICHER", "CONSULTER", "COMPTER",
+  "LIRE", "LISTER", "CHERCHER", "TROUVER", "OBTENIR", "VOIR", "AFFICHER", "CONSULTER", "COMPTER", "CONTROLER",
 ]);
 const VERBES_ECRITURE = new Set([
   "SEND", "CREATE", "UPDATE", "DELETE", "REMOVE", "PUT", "ADD", "INVITE", "SHARE", "PUBLISH", "EXECUTE", "ARCHIVE", "MOVE",

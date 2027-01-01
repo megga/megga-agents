@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "application": "agence",
+  "cle": {
+    "rang": 23,
+    "nom": "Agence",
+    "famille": "b",
+    "genreCle": "CUSTOM_AUTH",
+    "champs": [
+      {
+        "nom": "adresse",
+        "secret": false,
+        "sorte": "adresse"
+      },
+      {
+        "nom": "cle",
+        "secret": true,
+        "forme": {
+          "genre": "signes",
+          "alphabet": [
+            "majuscules",
+            "minuscules",
+            "chiffres"
+          ],
+          "signes": [
+            "_",
+            "-"
+          ],
+          "longueur": [
+            32,
+            200
+          ]
+        }
+      }
+    ],
+    "sujet": "real estate agency: client searches, notes, listings and their photos",
+    "logo": "agence",
+    "hotes": [],
+    "hoteDe": "adresse",
+    "actionsAuPlancher": [
+      "enregistrer_proprietaire",
+      "enregistrer_mandat"
+    ],
+    "exigeOui": true,
+    "provenances": {
+      "ajouter_note": {
+        "champ": "venu_de",
+        "titulaire": "courtier",
+        "dehors": "dehors"
+      },
+      "completer_note": {
+        "champ": "venu_de",
+        "titulaire": "courtier",
+        "dehors": "dehors"
+      }
+    },
+    "controles": {
+      "creer_annonce": {
+        "action": "controler_annonce",
+        "sans": [
+          "reference_bien"
+        ],
+        "exige": {
+          "prix": [
+            "monnaie"
+          ]
+        }
+      },
+      "modifier_annonce": {
+        "action": "controler_annonce"
+      },
+      "masquer_annonce": {
+        "action": "controler_annonce",
+        "sauf": {
+          "masquer": true
+        },
+        "exige": {
+          "masquer": [
+            "version"
+          ]
+        },
+        "signal": "public"
+      }
+    }
+  }
+}

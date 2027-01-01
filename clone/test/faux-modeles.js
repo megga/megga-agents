@@ -2828,7 +2828,12 @@ const APPLIS_DEFAUT = {
   w17Recurrentes: null,
   // A9 : Toggl Track (tgEntrees : le corps entier de la recherche du rapport ; tgMoi : celui du compte, la vérification).
   tgEntrees: null, tgMoi: null, tgLimite: false,
+  // Le système de l'agence (fauxAgence) : agRendus, la réponse d'un geste ({ geste: {...} }) à la place de la sienne ; agSuite,
+  // ce que rendent les prochains appels d'un geste, dans l'ordre : un statut, « perdu » (le geste est fait, la réponse est une
+  // page HTML en 502), « erreur » (isError), « arguments » (-32602) ou « ordinaire ».
+  agRendus: {}, agSuite: [],
 };
+let accordsAgence = new Map();
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
 let applis = { ...APPLIS_DEFAUT };
@@ -3442,6 +3447,54 @@ async function fauxGhost(url, methode, entetes, corps) {
     return json({ pages: [{ id: "6762f0a1b2c3d4e5f6a7b8e0", uuid: "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f60", title: x.title ?? "", slug: "page", html: x.html ?? "", status: x.status ?? "draft", url: `https://${GHOST.hote}/p/2d3e4f5a/`, created_at: "2026-12-16T10:00:00.000Z" }] }, 201);
   }
   return erreurGhost(404, "NotFoundError", "Resource not found");
+}
+/** Le système d'une agence, à l'adresse du titulaire (chemin compris), et sa clé. */
+const AGENCE = { hote: "courtiers.agence-essai.ch", cle: "cle-essai-agence-0123456789-abcdefghij" };
+const AGENCE_ECRIT = /^(enregistrer|supprimer|ajouter|completer|ranger|creer|retirer|restaurer|modifier|masquer|archiver|ordonner)_/;
+/** Ce que rend chaque geste sans réglage : des dossiers d'essai. */
+const AGENCE_RENDUS = {
+  lister_recherches: { recherches: [{ recherche: "r0a1b2c3d4e", nom: "Lovelace", prenom: "Ada", statut: "active", cree: "2026-12-01T10:00:00.000Z", modifie: "2026-12-01T10:00:00.000Z", resume: "Villa, Lutry" }], suite: null },
+  lire_recherche: { trouve: true, recherche: "r0a1b2c3d4e", client: { nom: "Lovelace", prenom: "Ada", direct: true }, criteres: { communes: ["Lutry"] }, suivi: { statut: "active" } },
+  lire_correspondances: { trouve: true, sans_critere: false, a_verifier: [], nombre: 0, suite: null, biens: [] },
+  lister_notes: {
+    trouve: true,
+    notes: [{ note: "n0a1b2c3d4e5f", debut: "Visite de la villa, toiture à revoir", venu_de: "courtier", biens: ["LUT-1"], recherches: [{ recherche: "r0a1b2c3d4e", nom: "Ada Lovelace" }], groupe: { groupe: "g0a1b2c3d4e5f", nom: "Visites" }, autres_liens: 0 }],
+    groupes: [{ groupe: "g0a1b2c3d4e5f", nom: "Visites" }], autres_groupes: 0, suite: null,
+  },
+  lire_note: { trouve: true, note: "n0a1b2c3d4e5f", corbeille: false, biens: [], recherches: [], suite: null, passages: [{ sorte: "texte", venu_de: "courtier", le: "2026-12-01T10:00:00.000Z", texte: "Visite de la villa,\n toiture à revoir" }] },
+  lister_annonces: { nombre: 0, suite: null, annonces: [] },
+  lire_annonce: { trouve: true, reference_bien: "LUT-1", version: 3 },
+  lire_bien_prive: { trouve: true, reference_bien: "LUT-1", version_proprietaire: 1, version_mandat: 1 },
+  controler_annonce: { trouve: true, peut_partir: true, relecture_a_faire: true, refus: [], a_verifier: [] },
+  lister_medias: { trouve: true, reference_bien: "LUT-1", version: 3, sienne: true, photos: [{ fichier: "f0a1b2c3d4e5f6a7b", octets: 10, largeur: 4, hauteur: 3 }], videos: [], documents: [] },
+};
+/**
+ * Le faux système de l'agence : un JSON-RPC à « /v1/courtier ». La clé, puis le geste ; une écriture demande l'en-tête
+ * `megga-accord` (403 sans lui), n'est faite qu'une fois par identifiant, et rend alors sa première réponse avec `deja`.
+ */
+function fauxAgence(url, methode, entetes, corps) {
+  if (methode !== "POST" || url.pathname !== "/v1/courtier") return new Response("introuvable", { status: 404 });
+  if (applis.panne) return pageHtml(502);
+  if (applis.retiree || entetes.get("authorization") !== `Bearer ${AGENCE.cle}`) return new Response(null, { status: 401 });
+  const d = JSON.parse(corps);
+  const rendre = (result) => json({ jsonrpc: "2.0", id: d.id, result });
+  if (d.method === "tools/list") return rendre({ tools: [] });
+  const { name, arguments: args } = d.params;
+  const rang = applis.agSuite.findIndex((x) => x.geste === name);
+  const suite = rang < 0 ? "ordinaire" : applis.agSuite.splice(rang, 1)[0].rend;
+  if (typeof suite === "number") return new Response(null, { status: suite });
+  const ecrit = AGENCE_ECRIT.test(name);
+  const accord = entetes.get("megga-accord");
+  if (ecrit && !/^[A-Za-z0-9_-]{16,80}$/.test(accord ?? "")) return new Response(null, { status: 403 });
+  if (suite === "arguments") return json({ jsonrpc: "2.0", id: d.id, error: { code: -32602, message: "commune : texte attendu" } });
+  if (suite === "erreur") return rendre({ isError: true, content: [{ type: "text", text: "Les dossiers n'ont pas répondu." }] });
+  let rendu = applis.agRendus[name] ?? AGENCE_RENDUS[name] ?? { fait: true };
+  if (ecrit) {
+    const deja = accordsAgence.get(accord);
+    if (deja) rendu = deja.demande === corps ? { ...deja.rendu, deja: true } : { fait: false, motif: "accord_deja_employe" };
+    else if (rendu.fait) accordsAgence.set(accord, { demande: corps, rendu });
+  }
+  return suite === "perdu" ? pageHtml(502) : rendre({ content: [], structuredContent: rendu });
 }
 function editeursLot(url, methode, entetes, corps) {
   const e = LOT_CLE[url.host];
@@ -4074,6 +4127,7 @@ export default {
         ecrituresCle = [];
         pandadocDocs = pandadocDefaut();
         wpArticles = [];
+        accordsAgence = new Map();
       }
       return json(applis);
     }
@@ -4176,7 +4230,7 @@ export default {
       return requete.method === "PUT" ? televersement(url, octets, requete.headers.get("content-range"), requete.headers.get("authorization")) : msErreur(405);
     }
     const corps = await requete.text();
-    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.has("megga-enveloppe") ? { enveloppe: requete.headers.get("megga-enveloppe"), signature: requete.headers.get("megga-signature"), cle: requete.headers.get("authorization") } : {}), ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}) });
+    journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.has("megga-enveloppe") ? { enveloppe: requete.headers.get("megga-enveloppe"), signature: requete.headers.get("megga-signature"), cle: requete.headers.get("authorization") } : {}), ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}), ...(requete.headers.has("megga-accord") ? { accord: requete.headers.get("megga-accord") } : {}) });
     if (env.NOM === "e2e" && (url.pathname === "/token" || url.pathname === "/revoke")) return google(url.pathname, new URLSearchParams(corps));
     if (env.NOM === "garde-sortie") return new Response("sortie interdite", { status: 403 });
     if ((url.pathname === "/v1/messages" || url.pathname.endsWith("/chat/completions")) && retenu(corps)) {
@@ -4210,6 +4264,7 @@ export default {
     if (FORMBRICKS.hotes.includes(url.host)) return fauxFormbricks(url, requete.method, requete.headers);
     if (url.host === GHOST.hote) return fauxGhost(url, requete.method, requete.headers, corps);
     if (url.host === TOGGL.hote) return fauxToggl(url, requete.method, requete.headers, corps);
+    if (url.host === AGENCE.hote) return fauxAgence(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_CLE, url.host)) return editeursLot(url, requete.method, requete.headers, corps);
     if (url.host === PANDADOC.hote) return fauxPandaDoc(url, requete.method, requete.headers, corps);
     if (Object.hasOwn(LOT_B, url.host)) return editeursB(url, requete.method, requete.headers, corps);

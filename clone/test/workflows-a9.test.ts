@@ -190,7 +190,7 @@ describe("A9 : la famille, le geste et le graphe, relus au chargement", () => {
 describe("A9 : les fichiers des deux applications", () => {
   it("Harvest et Toggl ferment la liste importée ; Harvest épinglé à sa version ; Toggl sans version", () => {
     // Les trois de W19 les suivent (test/workflows-w19-*.test.ts).
-    expect(FICHIERS_APPLICATIONS.slice(-14, -12).map(([n]) => n)).toEqual(["harvest", "toggl"]);
+    expect(FICHIERS_APPLICATIONS.slice(-15, -13).map(([n]) => n)).toEqual(["harvest", "toggl"]);
     expect((harvestOutils as Json).version).toBe("20261216_00");
     expect((harvestOutils as Json).outils.map((o: Json) => o.slug)).toEqual(["HARVEST_REPORT_TIME_BY_CLIENT"]);
     expect(GESTES.get(GESTE)!.applications.toggl.version).toBeUndefined();
@@ -206,8 +206,8 @@ describe("A9 : les fichiers des deux applications", () => {
     expect(tg.champs).toEqual([{ nom: "secret_text", secret: true }]);
     expect(tg.hoteDe).toBeUndefined();
     expect(tg.actionsExclues).toBeUndefined();
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-1)).toBe("toggl");
-    expect(APPLICATIONS_CLE.length).toBe(22);
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-2)).toBe("toggl");
+    expect(APPLICATIONS_CLE.length).toBe(23);
     expect(cleValide(tg, TG.cle)).toBe(true);
     for (const cle of [{ secret_text: "court" }, { secret_text: `${TG.cle.secret_text}:api_token` }, { ...TG.cle, autre: "x" }, {}]) expect(cleValide(tg, cle as never), JSON.stringify(cle)).toBe(false);
   });

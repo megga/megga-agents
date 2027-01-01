@@ -11,6 +11,12 @@ export const TRACES_JOURS = 30;
 /** Les étapes d'une trace au plus : au-delà, rien n'est écrit (une boucle sans fin ne remplit pas l'instance). */
 export const ETAPES_MAX = 200;
 
+/**
+ * Le nom de l'étape, décidée « lu », d'un contenu reçu sans outil de lecture : un texte transmis ou une pièce jointe au message,
+ * la raison d'un workflow rédigée d'après un contenu lu. La demande suivante la compte comme une lecture (moteur.ts, filALu).
+ */
+export const CONTENU_RECU = "recu:lire";
+
 /** « question » : le modèle a posé une question à choix (lot G) ; une demande arrêtée finit par « fin », décision « arret ». */
 export type GenreEtape = "tour" | "outil" | "reprise" | "fin" | "question";
 
@@ -20,7 +26,7 @@ export interface Etape {
   /** L'agent qui travaille : 1, le clone ; un autre, celui à qui il a confié. */
   agent: number;
   genre: GenreEtape;
-  /** Le nom d'un outil de MEGGA (un outil tiers : « service:genre »), d'un palier ou d'un déclencheur : des identifiants seulement. */
+  /** Le nom d'un outil de MEGGA (un outil tiers : « service:genre » ; CONTENU_RECU), d'un palier ou d'un déclencheur : des identifiants seulement. */
   nom?: string;
   decision?: string;
   debut?: number;

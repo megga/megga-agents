@@ -1,9 +1,9 @@
 // Le moteur d'un Worker d'applications (sous-lot 26.4, docs/clone-agent/27-applications-a-cle.md) : il fait tourner des
-// intégrations libres (licence MIT, applications/LICENCES.md) et celles que MEGGA écrit (applications/sources/pipedrive),
-// avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
+// intégrations libres (licence MIT, applications/LICENCES.md) et celles que MEGGA écrit (applications/sources/pipedrive,
+// applications/sources/agence), avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
 // connaît aucun titulaire.
 
-import { actionPermise, champsExclusDe, descriptionDe, lectureDecrite, listeOuverte, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, champsExclusDe, descriptionDe, IDENTIFIANT_OUI, lectureDecrite, listeOuverte, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
 import { champRefuse, operationOdoo, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
@@ -462,8 +462,11 @@ function arguments_(a: Action, nom: string, app: ApplicationCle, e: Record<strin
 /** Une adresse de serveur que les actions ne doivent jamais joindre : elles ne tournent pas dans la plateforme d'origine. */
 const SERVEUR = { apiUrl: "https://invalide.example/", publicUrl: "https://invalide.example/", token: "" };
 
-/** Le contexte d'une action, au plus juste : sa clé, ses champs, une mémoire le temps d'un appel, aucun fichier. */
-function contexte(auth: unknown, propsValue: Record<string, unknown>) {
+/**
+ * Le contexte d'une action, au plus juste : sa clé, ses champs, une mémoire le temps d'un appel, aucun fichier. `oui` :
+ * l'identifiant du « oui » du titulaire, pour une écriture d'une application qui l'exige (ApplicationCle.exigeOui).
+ */
+function contexte(auth: unknown, propsValue: Record<string, unknown>, oui?: string) {
   const memoire = new Map<string, unknown>();
   const refuse = async () => {
     throw new Error("non disponible");
@@ -471,6 +474,7 @@ function contexte(auth: unknown, propsValue: Record<string, unknown>) {
   return {
     auth,
     propsValue,
+    ...(oui !== undefined ? { oui } : {}),
     store: { get: async (k: string) => memoire.get(k) ?? null, put: async (k: string, v: unknown) => (memoire.set(k, v), v), delete: async (k: string) => void memoire.delete(k) },
     files: { write: refuse },
     server: SERVEUR,
@@ -535,7 +539,7 @@ function lisible(r: unknown): string | null {
  */
 export type VuSortie = { panne: boolean; statut?: number; fin?: AbortSignal; tropGrande?: boolean };
 
-export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>, vu?: VuSortie): Promise<ReponseTiers> {
+export async function executer(i: Integration, a: ApplicationCle, nom: string, cle: Cle, e: Record<string, unknown>, vu?: VuSortie, oui?: string): Promise<ReponseTiers> {
   if (!NOM.test(nom) || exclue(a, nom)) throw new Error("outil tiers inconnu");
   // Seulement une action offerte au sas : la même règle que la liste, actions ajoutées et exclues de l'application comprises.
   if (!outils(i, a).some((o) => o.nom === nom)) throw new Error("outil tiers inconnu");
@@ -544,6 +548,9 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   // Une application en lecture seule (Stripe) : seulement une lecture ou une recherche, quoi que demande l'instance. Le
   // Worker tient la règle lui-même, en plus du sas.
   if (a.lectureSeule && action.classification !== "READ" && action.classification !== "SEARCH") throw new Error("outil tiers inconnu");
+  // L'identifiant du « oui » (ApplicationCle.exigeOui) : exigé de chaque écriture de cette application, à sa forme ; jamais
+  // pour une lecture, ni pour une application qui ne le demande pas. Rien n'est parti.
+  if (a.exigeOui && !lue ? oui === undefined || !IDENTIFIANT_OUI.test(oui) : oui !== undefined) throw new Error("demande invalide");
   let props: Record<string, unknown>;
   try {
     props = arguments_(action, nom, a, e);
@@ -559,7 +566,7 @@ export async function executer(i: Integration, a: ApplicationCle, nom: string, c
   if (valeurs !== undefined) return { texte: valeurs, erreur: true };
   let r: unknown;
   try {
-    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props)), fin);
+    r = await avecDelai(action.run(contexte(valeurAuth(a, cle), props, oui)), fin);
   } catch (x) {
     const propre = statutDe(x);
     // Une erreur sans statut : celui de la dernière réponse que la sortie a vue, s'il dit une erreur.
