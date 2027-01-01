@@ -53,7 +53,7 @@ Quand la réponse HTTP se perd, renvoyer le même `message` avec le même `texte
 
 Une conversation a 20 messages et 12 000 signes en attente de l'agent au plus, ou 100 messages sans réponse quand l'équipe l'a. Au-delà, le refus est `trop_de_messages`.
 
-Un message refusé par l'une de ces bornes n'est pas lu : même s'il porte un mot d'alerte, le texte d'alerte de l'entreprise ne part pas.
+Un message qui fait partir le texte d'alerte de l'entreprise passe quand même `plafond_messages` et les 100 messages sans réponse. Il passe une fois par passage de main : le mot d'alerte suivant est refusé comme un autre. Il ne passe ni les débits d'une minute, ni les 20 messages et 12 000 signes en attente de l'agent, ni une coupure. Un message refusé n'est pas lu, et son mot d'alerte ne fait alors rien partir.
 
 ## Lire
 

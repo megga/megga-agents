@@ -7,6 +7,9 @@
 // Quand l'agent n'a pas la main, une règle reste : un mot d'alerte fait partir le texte d'alerte de l'entreprise, une fois par passage
 // de main, que la conversation attende une réponse ou qu'un humain la tienne. La main ne bouge pas pour autant. Julien l'a décidé les
 // 31.12.2026 et 01.01.2027. Le texte s'écrit ici, avec le message qui l'appelle, et l'alarme l'envoie.
+//
+// Un message qui fait partir ce texte passe aussi le plafond du jour et la borne des messages sans réponse (Julien, 01.01.2027). Celui
+// d'après, dans le même passage de main, n'en ferait partir aucun : il est refusé. Le débit d'une minute vaut pour tous.
 
 import type { RefusDebit } from "../canaux/site";
 import { tirerSecret } from "../porte/routage";
@@ -28,7 +31,7 @@ export const MESSAGE_MAX = 4_000;
 
 /**
  * Ce qu'une conversation peut avoir en attente d'un tour, en messages (en signes : FIL_SIGNES, comptés comme l'historique) ; au-delà,
- * un message se refuse avant d'être écrit.
+ * un message se refuse avant d'être écrit, mot d'alerte ou non : le tour qui vient lit ceux qui attendent.
  */
 export const ATTENTE_MESSAGES = 20;
 /** Les messages d'une conversation que l'agent ne tient pas, depuis le dernier que la personne a reçu ; au-delà, de même. */
@@ -151,33 +154,42 @@ export async function arriver(m: Magasin, canal: Canal, a: Message, horloge: () 
         arret = lu === null || lu === a.texte ? { rang: garde.id } : { refus: "rejeu_different" };
         return [];
       }
-      const debit = a.debit?.refuse(!connue);
-      if (debit) {
+      const debit = a.debit?.refuse(!connue) ?? null;
+      if (debit && debit !== "plafond_messages") {
         arret = { refus: debit };
         return [];
       }
-      scelle = connue ? null : await m.c(identifiant, `personnes:${canal}:${empreinte}:identifiant`);
       // Les arrivées s'écrivent l'une après l'autre : rien ne s'ajoute à l'attente d'ici à l'écriture.
       const ouverte = connue ? ouverteDe(connue.id) : undefined;
       const attente = ouverte ? await enAttente(m, ouverte.id) : [];
-      const tenue = ouverte && ouverte.etat !== "agent";
-      if ((tenue && pleine(m, ouverte.id)) || attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + signesFil(t), signesFil(a.texte)) > FIL_SIGNES) {
-        arret = { refus: "trop_de_messages" };
+      const tenue = ouverte && ouverte.etat !== "agent" ? ouverte.id : null;
+      if (attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + signesFil(t), signesFil(a.texte)) > FIL_SIGNES) {
+        arret = { refus: debit ?? "trop_de_messages" };
         return [];
       }
       coupee = m.coupee();
+      const borne = debit ?? (tenue !== null && pleine(m, tenue) ? "trop_de_messages" : null);
+      const config = !coupee && (borne || tenue !== null) ? await m.config() : null;
+      let dire = false;
+      if (config?.textes.alerte && config.textes.mention) {
+        const { mots } = config;
+        // À l'agent, son tour dira le texte. Un mot d'alerte qui attend déjà ce tour suffit.
+        dire = tenue !== null ? await alerteADire(m, tenue, a.texte, mots.alerte) : alerte([...attente, a.texte], mots.alerte) && !alerte(attente, mots.alerte);
+      }
+      if (borne && !dire) {
+        arret = { refus: borne };
+        return [];
+      }
+      scelle = connue ? null : await m.c(identifiant, `personnes:${canal}:${empreinte}:identifiant`);
       stop = stopNeuf();
       etat = ouverte?.etat;
       regles = [];
       let fixes: Texte[] = [];
-      if (ouverte && etat !== "agent" && !coupee) {
-        const { textes, mots } = await m.config();
-        if (textes.alerte && textes.mention && (await alerteADire(m, ouverte.id, a.texte, mots.alerte))) {
-          const relue = m.sql<{ mention_due: number }>("SELECT personne, etat, mention_due FROM conversations WHERE id = ?", ouverte.id)[0];
-          if (!relue) throw new Depasse();
-          regles = relue.mention_due ? ["mention", "alerte"] : ["alerte"];
-          fixes = regles.map((r) => ({ table: "messages", texte: textes[r]! }));
-        }
+      if (config && tenue !== null && dire) {
+        const relue = m.sql<{ mention_due: number }>("SELECT personne, etat, mention_due FROM conversations WHERE id = ?", tenue)[0];
+        if (!relue) throw new Depasse();
+        regles = relue.mention_due ? ["mention", "alerte"] : ["alerte"];
+        fixes = regles.map((r) => ({ table: "messages", texte: config.textes[r]! }));
       }
       return [
         { table: "messages", texte: a.texte },
