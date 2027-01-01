@@ -1,8 +1,8 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 
-// Le support en ligne (Réglages › Aide, « Contacter le support ») : le panneau d'Intercom s'ouvre au nom du titulaire, sur un
-// jeton que la console signe et qu'Intercom vérifie avec la même clé. Il ne dit que ce que l'équipe lit déjà d'une demande :
+// Le support en ligne (« Contacter le support », dans l'Aide d'un clone et dans celle de l'espace d'une entreprise) : le
+// panneau d'Intercom s'ouvre au nom du compte, sur un jeton que la console signe et qu'Intercom vérifie avec la même clé. Il ne dit que ce que l'équipe lit déjà d'une demande :
 // l'identifiant de support (lib/clone-support.ts), l'adresse et le prénom ; jamais l'identifiant du compte ni celui du clone.
 //  - INTERCOM_ESPACE : l'espace de MEGGA chez Intercom, public (il est dans l'adresse du script) ;
 //  - INTERCOM_CLE_IDENTITE : la clé qui signe, un secret (hebergement/secrets.sh). Elle ne sort jamais d'ici.
@@ -21,7 +21,7 @@ function reglages(env: Env): { espace: string; cle: string } | null {
 
 export const supportBranche = (env: Env = process.env): boolean => reglages(env) !== null;
 
-/** Ce qu'il faut à la page pour ouvrir le support au nom de ce titulaire (un JWT en HS256) ; null s'il n'est pas branché. */
+/** Ce qu'il faut à la page pour ouvrir le support au nom de ce compte (un JWT en HS256) ; null s'il n'est pas branché. */
 export function accesSupport(qui: { identifiant: string; courriel: string; prenom: string }, env: Env = process.env, maintenant = Date.now()): { espace: string; jeton: string } | null {
   const r = reglages(env);
   if (!r) return null;

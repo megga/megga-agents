@@ -1,9 +1,11 @@
-import { compteOnglet, enteteCompte } from "./compte-onglet";
+import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
+import { compteOnglet } from "./compte-onglet";
 
-// « Contacter le support » (Réglages, Aide) : le panneau d'Intercom, par-dessus le logiciel. Son script ne se charge qu'au clic,
-// une fois par page, et le titulaire n'y est dit que par le jeton que la console signe (api/clone/support), jamais en clair. Le
-// panneau vit dans la page, hors de la fenêtre des Réglages : fermer les Réglages le laisse ouvert. Il part avec le compte, à
-// toute sortie (oublierSaisie, etats.tsx), quand la session expire et à l'arrivée d'un autre compte (coquille.tsx).
+// « Contacter le support » (l'Aide d'un clone, et celle de l'espace d'une entreprise) : le panneau d'Intercom, par-dessus
+// l'écran. Son script ne se charge qu'au clic, une fois par page, et le client n'y est dit que par le jeton que la console signe
+// (api/clone/support, api/accueil/[client]/support), jamais en clair. Le panneau vit dans la page, hors de la fenêtre des
+// Réglages : la fermer le laisse ouvert. Il part avec le compte, à toute sortie (oublierSaisie, etats.tsx), quand la session
+// expire ou que l'accès est retiré, et à l'arrivée d'un autre compte (coquille.tsx).
 
 type Messenger = ((geste: string, ...reste: unknown[]) => void) & { q?: unknown[] };
 declare global {
@@ -12,6 +14,10 @@ declare global {
   }
 }
 
+/** Qui ouvre le support, et la route de son jeton. */
+export type Demandeur = { compte: string | null; route: string };
+const ROUTE_CLONE = "/api/clone/support";
+
 /** Le script, le jeton et l'ouverture, en tout : au-delà, le bouton ouvre l'e-mail. */
 const DELAI_MS = 8_000;
 /** Un jeton vaut une heure (lib/support-en-ligne.ts) : renouvelé avant, et au clic s'il a vieilli pendant une veille. */
@@ -19,8 +25,8 @@ const RENOUVELER_MS = 45 * 60_000;
 /** Le cookie du Messenger, sept jours sinon : pas plus que le jeton. */
 const SESSION_MS = 3_600_000;
 
-/** Le Messenger démarré dans cette page : pour quel compte, l'heure de son jeton, son thème. */
-let demarre: { compte: string | null; le: number; theme: string } | null = null;
+/** Le Messenger démarré dans cette page : pour qui, l'heure de son jeton, son thème. */
+let demarre: (Demandeur & { le: number; theme: string }) | null = null;
 let script: Promise<void> | null = null;
 let renouvellement: ReturnType<typeof setInterval> | undefined;
 let ouvert = false;
@@ -32,14 +38,19 @@ let bouton: HTMLElement | null = null;
 
 const messenger: Messenger = (...a) => window.Intercom?.(...a);
 
-/** Le thème affiché, dans les mots du Messenger (data-theme-clone, preferences.ts). */
-function themeAffiche(): string {
-  const t = document.documentElement.dataset.themeClone;
+/** Le thème affiché, dans les mots du Messenger : celui du logiciel, ou celui de la console (app/layout.tsx). */
+function themeAffiche(route: string): string {
+  const { theme, themeClone: t } = document.documentElement.dataset;
+  if (route !== ROUTE_CLONE) return theme === "douce" ? "dark" : "light";
   return t === "sombre" ? "dark" : t === "systeme" ? "system" : "light";
 }
 
-async function lireAcces(signal?: AbortSignal): Promise<{ espace: string; jeton: string }> {
-  const r = await fetch("/api/clone/support", { method: "POST", headers: enteteCompte(), signal });
+/** La session fermée, l'accès retiré ou le support débranché : le panneau ne reste pas ouvert. */
+class Refuse extends Error {}
+
+async function lireAcces({ compte, route }: Demandeur, signal?: AbortSignal): Promise<{ espace: string; jeton: string }> {
+  const r = await fetch(route, { method: "POST", headers: compte ? { [ENTETE_COMPTE]: compte } : {}, signal });
+  if ([401, 403, 404].includes(r.status)) throw new Refuse(`support : ${r.status}`);
   if (!r.ok) throw new Error(`support : ${r.status}`);
   return (await r.json()) as { espace: string; jeton: string };
 }
@@ -73,9 +84,9 @@ function surOuverture() {
 }
 
 /** Redémarrer avec un jeton neuf un Messenger déjà démarré ne fait que le mettre à jour. */
-function demarrer({ espace, jeton }: { espace: string; jeton: string }, compte: string | null) {
-  const theme = themeAffiche();
-  demarre = { compte, le: Date.now(), theme };
+function demarrer({ espace, jeton }: { espace: string; jeton: string }, qui: Demandeur) {
+  const theme = themeAffiche(qui.route);
+  demarre = { ...qui, le: Date.now(), theme };
   messenger("boot", {
     api_base: "https://api-iam.intercom.io",
     app_id: espace,
@@ -93,26 +104,31 @@ function demarrer({ espace, jeton }: { espace: string; jeton: string }, compte: 
   renouvellement = setInterval(() => void renouveler(), RENOUVELER_MS);
 }
 
-/** Un jeton neuf. La session fermée, la route répond 401 : « Session expirée » s'affiche et le support s'arrête (etats.tsx). */
+/** Un jeton neuf, ou l'arrêt s'il est refusé. Une panne passe : le suivant sera demandé. */
 async function renouveler() {
   const d = demarre;
-  if (!d || d.compte !== compteOnglet()) return;
-  const acces = await lireAcces().catch(() => null);
-  if (!acces || demarre !== d) return;
-  d.le = Date.now();
-  messenger("update", { intercom_user_jwt: acces.jeton });
+  if (!d) return;
+  try {
+    const acces = await lireAcces(d);
+    if (demarre !== d) return;
+    d.le = Date.now();
+    messenger("update", { intercom_user_jwt: acces.jeton });
+  } catch (e) {
+    if (e instanceof Refuse && demarre === d) oublierSupport();
+  }
 }
 
-async function ouvrir(compte: string | null, signal: AbortSignal) {
+async function ouvrir(qui: Demandeur, signal: AbortSignal) {
   if (!demarre || Date.now() - demarre.le >= RENOUVELER_MS) {
-    const acces = await lireAcces(signal);
+    const acces = await lireAcces(qui, signal);
     await charger(acces.espace);
     if (signal.aborted) return;
-    demarrer(acces, compte);
+    demarrer(acces, qui);
   } else {
-    if (demarre.theme !== themeAffiche()) {
-      demarre.theme = themeAffiche();
-      messenger("update", { theme_mode: demarre.theme });
+    const theme = themeAffiche(qui.route);
+    if (demarre.theme !== theme) {
+      demarre.theme = theme;
+      messenger("update", { theme_mode: theme });
     }
     // Rouvert sans attendre, mais la session se vérifie : elle a pu être fermée d'un autre appareil.
     void renouveler();
@@ -123,14 +139,14 @@ async function ouvrir(compte: string | null, signal: AbortSignal) {
   });
 }
 
-async function tenter(compte: string | null, arret: AbortController): Promise<boolean> {
+async function tenter(qui: Demandeur, arret: AbortController): Promise<boolean> {
   let minuteur: ReturnType<typeof setTimeout> | undefined;
   const arrete = new Promise<never>((_, rate) => {
     arret.signal.addEventListener("abort", () => rate(new Error("support : arrêté")));
     minuteur = setTimeout(() => arret.abort(), DELAI_MS);
   });
   try {
-    await Promise.race([ouvrir(compte, arret.signal), arrete]);
+    await Promise.race([ouvrir(qui, arret.signal), arrete]);
     return true;
   } catch {
     // Un départ l'a arrêtée et a tout effacé : l'e-mail n'a pas à s'ouvrir.
@@ -144,9 +160,8 @@ async function tenter(compte: string | null, arret: AbortController): Promise<bo
 }
 
 /** Ouvre le support ; `depuis` retrouve le focus à la fermeture. False : pas ouvert à temps, et il ne s'ouvrira pas plus tard. */
-export async function ouvrirSupport(depuis: HTMLElement): Promise<boolean> {
-  const compte = compteOnglet();
-  oublierSupportDesAutres(compte);
+export async function ouvrirSupport(depuis: HTMLElement, qui: Demandeur = { compte: compteOnglet(), route: ROUTE_CLONE }): Promise<boolean> {
+  oublierSupportDesAutres(qui.compte);
   bouton = depuis;
   if (ouvert) {
     messenger("show");
@@ -155,9 +170,9 @@ export async function ouvrirSupport(depuis: HTMLElement): Promise<boolean> {
   if (enCours) return enCours.issue;
   if (!navigator.onLine) return false;
   const arret = new AbortController();
-  const ouverture = { compte, arret, issue: Promise.resolve(false) };
+  const ouverture = { compte: qui.compte, arret, issue: Promise.resolve(false) };
   enCours = ouverture;
-  ouverture.issue = tenter(compte, arret);
+  ouverture.issue = tenter(qui, arret);
   return ouverture.issue;
 }
 

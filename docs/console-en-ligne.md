@@ -22,8 +22,8 @@ Aucun secret ne passe par Claude ni par le dépôt : chacun se saisit en masqué
 | `INTERNE_TOKEN` | le jeton des routes internes (`/interne/vider`, `/interne/exporter`, `/interne/inviter`), tiré d'`ADMIN_TOKEN` et du nom `console` | l'objet |
 | `MEGGA_RECOPIE`, `DATABASE_URL`, `MEGGA_SAUVEGARDES_CLE` | sous l'option B seulement : la base locale recopiée par Litestream, la clé publique des exports | l'objet |
 | `ATELIER_JETON` | secret, facultatif : le jeton MEGGA de l'atelier | `secrets.sh` |
-| `INTERCOM_ESPACE` | l'espace du support en ligne des clones (Réglages › Aide), public | `wrangler.jsonc` |
-| `INTERCOM_CLE_IDENTITE` | secret, facultatif : la clé qui signe l'identité du titulaire au support en ligne ; sans elle, « Contacter le support » ouvre l'e-mail | `secrets.sh` |
+| `INTERCOM_ESPACE` | l'espace du support en ligne (l'Aide des clones et celle des entreprises), public | `wrangler.jsonc` |
+| `INTERCOM_CLE_IDENTITE` | secret, facultatif : la clé qui signe l'identité du client au support en ligne ; sans elle, « Contacter le support » ouvre l'e-mail | `secrets.sh` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secrets, facultatifs : « Continuer avec Google » (connexion des clients) | `secrets.sh` |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | secrets, facultatifs : « Continuer avec Microsoft » (`common` sans locataire) | `secrets.sh` |
 | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_APP_ID` | secrets, facultatifs : « Continuer avec Apple » ; la clé .p8 par l'environnement (`APPLE_PRIVATE_KEY="$(cat AuthKey_….p8)" ./secrets.sh`) | `secrets.sh` |
@@ -66,7 +66,7 @@ console/hebergement/secrets.sh
 
 - `BETTER_AUTH_SECRET` est tiré au hasard et remis à wrangler par un tube, sans s'afficher. Si le Worker en a déjà un, le script le garde : le remplacer déconnecte tout le monde. Pour le remplacer quand même : `secrets.sh --nouveau-secret`.
 - `ADMIN_TOKEN` puis `ATELIER_JETON` se demandent en saisie masquée. Un champ vide passe son tour, et le secret déjà posé reste. Le script les reprend aussi de son environnement, ou de son entrée (une ligne chacun, dans cet ordre), sans les afficher.
-- `INTERCOM_CLE_IDENTITE` se demande en dernier, après les réglages de connexion. La poser allume le support en ligne des clones au prochain démarrage du conteneur : voir « Avant de poser `INTERCOM_CLE_IDENTITE` ».
+- `INTERCOM_CLE_IDENTITE` se demande en dernier, après les réglages de connexion. La poser allume le support en ligne, pour les clones et les entreprises, au prochain démarrage du conteneur : voir « Avant de poser `INTERCOM_CLE_IDENTITE` ».
 - `ADMIN_TOKEN` est le jeton d'administration de la console, le sien, pas celui de la porte : les routes `/admin/console/…` et le jeton interne du conteneur en dépendent. Le garder aussi dans le trousseau du Mac, pour les routes d'administration :
   ```bash
   security add-generic-password -a megga-console -s megga-console-admin -w
@@ -104,8 +104,8 @@ Le jeton signé ne protège les conversations que si l'espace Intercom l'exige. 
 
 1. Settings > Channels > Messenger > General, « Keep your Messenger secure » : `app.megga.ai` seul dans les domaines de confiance. Vide, n'importe quel site peut afficher le Messenger de MEGGA.
 2. Settings > Data > People : « Require verified updates » sur `email` et `name`, pour que seul le jeton les change.
-3. Poser la clé, puis ouvrir le support depuis un vrai compte. L'onglet Security du Messenger montre les jetons refusés.
-4. Settings > Channels > Messenger > Security : exiger les jetons (« Enforce permanently »), aussi pour iOS et Android. **Sur le web, cela ne se défait pas.** Faire les étapes 3 et 4 à la suite : entre les deux, qui connaît l'adresse ou l'identifiant `MG-…` d'un titulaire peut lire ses échanges avec le support.
+3. Poser la clé (Settings > Workspace > Security > Messenger, « Messenger API Secret »), puis ouvrir le support depuis un vrai clone et depuis l'espace d'une entreprise. Une mauvaise clé se voit : Intercom refuse le jeton, et le bouton ouvre l'e-mail au bout de 8 secondes. L'onglet Security du Messenger montre les jetons refusés.
+4. Settings > Channels > Messenger > Security : exiger les jetons (« Enforce permanently »), aussi pour iOS et Android. **Sur le web, cela ne se défait pas.** Faire les étapes 3 et 4 à la suite : entre les deux, qui connaît l'adresse ou l'identifiant `MG-…` d'un client peut lire ses échanges avec le support.
 
 Les pages Confidentialité et Cookies du site doivent citer les cookies du Messenger avant l'étape 3.
 

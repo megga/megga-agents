@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { ContacterSupport } from "@/components/clone/contacter-support";
 import { BOUTON, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
-import { ouvrirSupport } from "@/components/clone/support-en-ligne";
 import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
 import { OCCUPE } from "../gestes";
@@ -37,42 +36,6 @@ function Ligne({ texte, valeur, children }: { texte: string; valeur?: string; ch
   );
 }
 
-/**
- * « Contacter le support » : le panneau du support par-dessus les Réglages s'il est branché ; sinon, ou s'il ne s'ouvre pas, le
- * même bouton est le lien de l'e-mail. Le navigateur peut refuser un e-mail ouvert trop longtemps après le clic : le lien est
- * alors là pour le clic suivant.
- */
-function ContacterSupport({ contact, enLigne }: { contact: string | null; enLigne: boolean }) {
-  const [attente, setAttente] = useState(false);
-  const [echec, setEchec] = useState(false);
-  const lien = useRef<HTMLAnchorElement>(null);
-
-  async function ouvrir(bouton: HTMLElement) {
-    if (attente) return;
-    setAttente(true);
-    const ouvert = await ouvrirSupport(bouton);
-    setAttente(false);
-    if (ouvert || !contact) return;
-    flushSync(() => setEchec(true));
-    lien.current?.focus();
-    lien.current?.click();
-  }
-
-  if (enLigne && !echec)
-    return (
-      <button type="button" className={`${BOUTON} ${OCCUPE}`} aria-disabled={attente || undefined} aria-busy={attente || undefined} onClick={(e) => void ouvrir(e.currentTarget)}>
-        {TC.contacterSupport}
-      </button>
-    );
-  return (
-    contact && (
-      <a ref={lien} href={`mailto:${contact}`} className={BOUTON}>
-        {TC.contacterSupport}
-      </a>
-    )
-  );
-}
-
 export function EcranAide({ identifiant, contact, enLigne }: { identifiant: string; contact: string | null; enLigne: boolean }) {
   const [copie, setCopie] = useState(false);
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -93,7 +56,7 @@ export function EcranAide({ identifiant, contact, enLigne }: { identifiant: stri
             <button type="button" className={R_PETIT} onClick={() => void copier()}>
               {copie ? TC.copie : TC.copier}
             </button>
-            <ContacterSupport contact={contact} enLigne={enLigne} />
+            <ContacterSupport contact={contact} enLigne={enLigne} className={`${BOUTON} ${OCCUPE}`}>{TC.contacterSupport}</ContacterSupport>
           </span>
           <span role="status" className="sr-only">{copie ? TC.copie : ""}</span>
         </Ligne>

@@ -280,6 +280,24 @@ describe("le Messenger dans la page", () => {
     expect(n.demandes).toHaveLength(2);
   });
 
+  it("depuis l'espace d'une entreprise : sa route, son compte, le thème de la console ; l'accès retiré l'arrête, une panne non", async () => {
+    vi.useFakeTimers();
+    const n = navigateur();
+    Object.assign(n.racine.dataset, { theme: "douce", themeClone: "clair" });
+    const m = await neuf();
+    const route = "/api/accueil/boulangerie/support";
+    await m.ouvrirSupport(bouton(), { compte: "ana", route });
+    expect(fetch).toHaveBeenLastCalledWith(route, expect.objectContaining({ method: "POST", headers: { "x-megga-compte": "ana" } }));
+    expect(n.appels[0][1]).toMatchObject({ theme_mode: "dark", intercom_user_jwt: "jeton-1" });
+    let statut = 503;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: statut })));
+    await vi.advanceTimersByTimeAsync(45 * 60_000);
+    expect(n.gestes().at(-1)).toBe("show");
+    statut = 404;
+    await vi.advanceTimersByTimeAsync(45 * 60_000);
+    expect(n.gestes().at(-1)).toBe("shutdown");
+  });
+
   it("script bloqué, hors ligne, ou rien au bout de 8 secondes : false, et rien ne s'ouvre plus tard", async () => {
     navigateur({ script: "bloqué" });
     expect(await (await neuf()).ouvrirSupport(bouton())).toBe(false);

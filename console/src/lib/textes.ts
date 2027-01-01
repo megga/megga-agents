@@ -52,7 +52,7 @@ export const T = {
   monCompte: "Mon compte", // nouveau
   // Aide, dans l'espace d'une entreprise : les mots de l'Aide du clone (à relire par Julien)
   aide: "Aide",
-  ecrireAMegga: "Écrire à MEGGA",
+  contacterSupport: "Contacter le support",
   ecrire: "Écrire",
   lire: "Lire",
   conditionsUtilisation: "Conditions d'utilisation",

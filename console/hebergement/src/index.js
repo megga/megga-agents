@@ -49,7 +49,7 @@ const FOURNISSEURS = [
   "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET", "MICROSOFT_TENANT_ID",
   "APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_APP_ID",
 ];
-// INTERCOM_CLE_IDENTITE : la clé qui signe l'identité d'un titulaire au support en ligne (console/src/lib/support-en-ligne.ts).
+// INTERCOM_CLE_IDENTITE : la clé qui signe l'identité d'un client au support en ligne (console/src/lib/support-en-ligne.ts).
 const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON", "CLONE_ADMIN_JETON", "INTERCOM_CLE_IDENTITE", ...FOURNISSEURS];
 // CONTACT_SECURITE : l'adresse où écrire à MEGGA, donnée dans les e-mails d'alerte de sécurité des clones (facultative).
 // INTERCOM_ESPACE : l'espace du support en ligne, public ; sans lui ou sans sa clé, « Contacter le support » ouvre l'e-mail.

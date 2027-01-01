@@ -60,7 +60,7 @@
   // l'audit ; la boîte reçoit, 30.11.2026) : dans les alertes de sécurité des clones, « Contacter le support » de leur Aide quand
   // le support en ligne ne s'ouvre pas, le lien « le support » d'un compte suspendu et le security.txt d'app.megga.ai et de
   // console.megga.ai (lot 1 de l'audit).
-  // INTERCOM_ESPACE : l'espace de MEGGA chez Intercom, pour le support en ligne des clones. Public : il est dans l'adresse du
+  // INTERCOM_ESPACE : l'espace de MEGGA chez Intercom, pour le support en ligne des clones et des entreprises. Public : il est dans l'adresse du
   // script. Sa clé est un secret (INTERCOM_CLE_IDENTITE, secrets.sh) ; sans elle, le support en ligne reste éteint.
   // SAUVEGARDES_CLE_PUBLIQUE : la clé publique des exports chiffrés, la même que la porte (identifiant b408f8cacc965149,
   // docs/base-cloudflare/deroules.md, 2) ; jamais la privée. Vide : aucun export.
