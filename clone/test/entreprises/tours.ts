@@ -42,7 +42,7 @@ export interface Servie {
   lus(personne: string): Promise<string[]>;
   /** Attendre `ms`, puis jouer l'alarme. */
   passer(ms?: number): Promise<void>;
-  regler(r: { delai?: number; heure?: number }): Promise<void>;
+  regler(r: { delai?: number; attente?: number; heure?: number }): Promise<void>;
   prevoir(...reponses: Json[]): Promise<void>;
   recues(): Promise<Json[]>;
   /** Attendre que la passerelle ait reçu `n` requêtes. */

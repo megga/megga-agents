@@ -8,6 +8,7 @@ import INSTANCE from "../../entreprises/src/entreprise/instance.ts?raw";
 import type { Env } from "../../entreprises/src/env";
 import { clesDeZone, Coffre } from "../../src/titulaire/chiffrement";
 import { CONFIG, creee, dansInstance, environnement, HEURE, instance, neuf } from "./outils";
+import { aRepondre, cle, equipe } from "./equipe";
 import { ENTREPRISES_ESSAI } from "./reglages";
 
 const EMISSION = { portee: "site", secret: "s", plancher: 0, actives: [], maintenant: HEURE };
@@ -48,7 +49,7 @@ describe("les migrations", () => {
   it("les index se posent après elles, et une colonne déjà là est passée", async () => {
     // Un index peut porter sur une colonne qu'une migration ajoute : aucun ne se pose avant.
     expect(SCHEMA).not.toMatch(/CREATE (UNIQUE )?INDEX/);
-    expect(INDEX.match(/INDEX IF NOT EXISTS/g)).toHaveLength(30);
+    expect(INDEX.match(/INDEX IF NOT EXISTS/g)).toHaveLength(31);
     const ordre = ["exec(SCHEMA)", "this.#migrer();", "exec(INDEX)"].map((x) => INSTANCE.indexOf(x));
     expect(ordre.every((x, n) => x > (ordre[n - 1] ?? 0))).toBe(true);
     const e = await environnement();
@@ -59,6 +60,26 @@ describe("les migrations", () => {
     const colonnes = async (t: string) => (await dansInstance(e, id, `SELECT name FROM pragma_table_info('${t}')`)).map((l) => l.name);
     expect(await colonnes("neuve")).toEqual(["a", "b"]);
     expect(await colonnes("config")).toEqual(["version", "contenu_c", "posee_le", "c"]);
+  });
+
+  it("une instance de la version 1 reçoit la clé de rejeu à son réveil, ses messages gardés ; l'équipe répond aussitôt", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await aRepondre(q);
+    const avant = await q.sql("SELECT id, etat, texte_c FROM messages ORDER BY id");
+    // Telle que la version 1 l'avait laissée.
+    await q.sql("DROP INDEX messages_rejeu");
+    await q.sql("ALTER TABLE messages DROP COLUMN rejeu");
+    await q.sql("UPDATE reglages SET valeur = '1' WHERE cle = 'schema'");
+    await q.tomber();
+    expect([await q.sql("SELECT valeur FROM reglages WHERE cle = 'schema'"), await q.sql("SELECT id, etat, texte_c FROM messages ORDER BY id")]).toEqual([[{ valeur: "2" }], avant]);
+    expect(await q.sql("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'messages_rejeu'")).toHaveLength(1);
+    const corps = { conversation, auteur: "camille", texte: "Je vous appelle.", cle: cle() };
+    const r = [await q.appeler("/v1/equipe/repondre", corps), await q.appeler("/v1/equipe/repondre", corps)];
+    expect([r[0].statut, r[1]]).toEqual([200, r[0]]);
+    await q.passer(0);
+    expect(await q.lus(personne)).toHaveLength(3);
+    // La forme de la clé se tient aussi dans la colonne ajoutée.
+    for (const mauvaise of ["court", "é".repeat(20), "x".repeat(65)]) await expect(q.sql("UPDATE messages SET rejeu = ? WHERE id = 1", mauvaise), mauvaise).rejects.toThrow(/CHECK constraint failed/);
   });
 });
 

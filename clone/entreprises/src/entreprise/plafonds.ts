@@ -80,6 +80,36 @@ export function compter(m: Magasin, maintenant: number, issue: string, canal: st
   m.sql("INSERT INTO compteurs (jour, issue, canal, n) VALUES (?, ?, ?, ?) ON CONFLICT (jour, issue, canal) DO UPDATE SET n = n + excluded.n", jourDe(maintenant), issue, canal, n);
 }
 
+/** Ce que le jour a compté sous une issue, sur ce canal, ou tous ensemble. */
+export const totalDuJour = (m: Magasin, maintenant: number, issue: string, canal?: string): number =>
+  m.sql<{ issue: string; canal: string; n: number }>("SELECT issue, canal, n FROM compteurs WHERE jour = ?", jourDe(maintenant)).filter((c) => c.issue === issue && (canal === undefined || c.canal === canal)).reduce((s, c) => s + c.n, 0);
+
+const HEURE = 3_600_000;
+/** Les réponses de l'équipe dans l'heure pleine en cours ; `alerte` : le journal a déjà dit que le plafond est atteint. */
+interface Reponses {
+  heure: number;
+  n: number;
+  alerte: boolean;
+}
+/** Une réponse de l'équipe de plus, dans la transaction qui l'écrit. Le premier refus d'une heure est à dire au journal. */
+export function admettreReponse(m: Magasin, plafond: number, maintenant: number): "admise" | "premier_refus" | "refusee" {
+  const heure = Math.floor(maintenant / HEURE);
+  const garde = JSON.parse(m.reglage("reponses_heure") ?? "null") as Reponses | null;
+  const c = garde?.heure === heure ? garde : { heure, n: 0, alerte: false };
+  const admise = c.n < plafond;
+  if (!admise && c.alerte) return "refusee";
+  m.poser("reponses_heure", JSON.stringify(admise ? { ...c, n: c.n + 1 } : { ...c, alerte: true }));
+  return admise ? "admise" : "premier_refus";
+}
+
+/** Le premier message du site refusé au plafond du jour est à dire au journal. Gardé en base : une instance qui tombe s'en souvient. */
+export function premierRefusSite(m: Magasin, maintenant: number): boolean {
+  const jour = String(jourDe(maintenant));
+  if (m.reglage("plafond_messages") === jour) return false;
+  m.poser("plafond_messages", jour);
+  return true;
+}
+
 /** Ce qu'un appel a coûté, tours jetés compris. Sans canal : le plafond est celui de l'entreprise. */
 export const depenser = (m: Magasin, maintenant: number, cout: number): void => {
   if (cout > 0) compter(m, maintenant, "argent", "", cout);

@@ -457,8 +457,14 @@
  },
  {
   "base": "instance",
-  "usage": "Le journal d'une conversation",
-  "requete": "SELECT de, vers, raison, par, le FROM passages WHERE conversation = ? ORDER BY id",
+  "usage": "Le dernier passage de main d'une conversation",
+  "requete": "SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1",
+  "plan": "SEARCH passages USING INDEX passages_conversation (conversation=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "La dernière remise de la main à l'agent",
+  "requete": "SELECT le FROM passages WHERE conversation = ? AND vers = 'agent' ORDER BY id DESC LIMIT 1",
   "plan": "SEARCH passages USING INDEX passages_conversation (conversation=?)"
  },
  {
@@ -487,9 +493,21 @@
  },
  {
   "base": "instance",
+  "usage": "Les derniers messages d'une conversation que l'agent ne tient pas, pour borner ceux restés sans réponse",
+  "requete": "SELECT etat FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?",
+  "plan": "SEARCH messages USING INDEX messages_fil (conversation=?)"
+ },
+ {
+  "base": "instance",
   "usage": "La lecture du site depuis un rang",
   "requete": "SELECT m.id, m.auteur, m.genre, m.texte_c, m.le FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu') ORDER BY m.id LIMIT ?",
   "plan": "SEARCH c USING COVERING INDEX conversations_personne (personne=?) ; SEARCH m USING INDEX messages_fil (conversation=? AND rowid>?) ; USE TEMP B-TREE FOR ORDER BY"
+ },
+ {
+  "base": "instance",
+  "usage": "Le plus grand message lisible jusqu'au rang que le site présente",
+  "requete": "SELECT MAX(m.id) AS dernier FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.id <= ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu')",
+  "plan": "SEARCH c USING COVERING INDEX conversations_personne (personne=?) ; SEARCH m USING INDEX messages_fil (conversation=? AND rowid>? AND rowid<?)"
  },
  {
   "base": "instance",
@@ -520,6 +538,12 @@
   "usage": "L'arrivée d'un message, qu'une relivraison ne double pas",
   "requete": "INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, externe, texte_c, etat, marque, le, canal_le) VALUES (?, ?, ?, 'entrant', 'personne', ?, ?, ?, 'recu', ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id",
   "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Un message que le site présente de nouveau",
+  "requete": "SELECT id, texte_c FROM messages WHERE canal = ? AND externe = ? AND personne = ?",
+  "plan": "SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)"
  },
  {
   "base": "instance",
@@ -751,8 +775,8 @@
  },
  {
   "base": "instance",
-  "usage": "La lecture depuis un rang clôt les signaux lus, sauf un export et un effacement",
-  "requete": "UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee')",
+  "usage": "La lecture depuis un rang clôt les signaux lus, sauf un export, un effacement et un message à lire",
+  "requete": "UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee', 'message_a_lire')",
   "plan": "SCAN signaux USING INDEX signaux_dus"
  },
  {
@@ -769,9 +793,21 @@
  },
  {
   "base": "instance",
-  "usage": "Un `message_a_lire` déjà lu est clos à son heure, sans partir",
-  "requete": "UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre' AND message <= (SELECT lu_rang FROM personnes WHERE id = signaux.personne)",
-  "plan": "SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)"
+  "usage": "Une lecture du site clôt le `message_a_lire` qu'elle accuse",
+  "requete": "UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE personne = ? AND genre = 'message_a_lire' AND etat = 'a_remettre' AND message <= ?",
+  "plan": "SEARCH signaux USING INDEX signaux_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Un `message_a_lire` en attente, remplacé par le suivant de sa conversation",
+  "requete": "DELETE FROM signaux WHERE personne = ? AND conversation = ? AND genre = 'message_a_lire' AND etat = 'a_remettre' RETURNING essais, prochain_le, cree_le",
+  "plan": "SEARCH signaux USING INDEX signaux_personne (personne=?)"
+ },
+ {
+  "base": "instance",
+  "usage": "Le signal d'un message à lire",
+  "requete": "INSERT INTO signaux (genre, personne, conversation, message, essais, prochain_le, cree_le) VALUES ('message_a_lire', ?, ?, ?, ?, ?, ?)",
+  "plan": "aucune lecture : une insertion de valeurs"
  },
  {
   "base": "instance",
@@ -1262,14 +1298,20 @@
  {
   "base": "instance",
   "usage": "Ce qui empêche un humain de répondre, avant le chiffrement et dans l'écriture",
-  "requete": "SELECT c.personne, c.etat, c.entrant_le, p.canal, p.role FROM conversations c JOIN personnes p ON p.id = c.personne WHERE c.id = ?",
+  "requete": "SELECT c.personne, c.etat, c.entrant_le, c.reprise_le, p.canal, p.role FROM conversations c JOIN personnes p ON p.id = c.personne WHERE c.id = ?",
   "plan": "SEARCH c USING INTEGER PRIMARY KEY (rowid=?) ; SEARCH p USING INTEGER PRIMARY KEY (rowid=?)"
  },
  {
   "base": "instance",
   "usage": "La réponse d'un humain",
-  "requete": "INSERT INTO messages (conversation, personne, canal, sens, auteur, auteur_ref, texte_c, etat, le) VALUES (?, ?, ?, 'sortant', 'humain', ?, ?, 'a_envoyer', ?) RETURNING id",
-  "plan": "aucune lecture : une insertion de valeurs"
+  "requete": "INSERT INTO messages (conversation, personne, canal, sens, auteur, auteur_ref, texte_c, etat, le, rejeu) VALUES (?, ?, ?, 'sortant', 'humain', ?, ?, 'a_envoyer', ?, ?) RETURNING id",
+  "plan": "aucune lecture : l'unicité se contrôle à l'écriture"
+ },
+ {
+  "base": "instance",
+  "usage": "Une réponse de l'équipe déjà gardée sous sa clé",
+  "requete": "SELECT id, auteur_ref, texte_c, etat FROM messages WHERE conversation = ? AND rejeu = ?",
+  "plan": "SEARCH messages USING INDEX messages_rejeu (conversation=? AND rejeu=?)"
  },
  {
   "base": "instance",

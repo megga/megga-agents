@@ -88,6 +88,10 @@ describe("la configuration d'une entreprise", () => {
 
   it("les plafonds et les durées sont des entiers bornés, les conversations d'une liste fermée", () => {
     for (const n of [-1, 1.5, "10", null, Infinity, 1e15]) expect(refus({ plafonds: { tours_jour: n } })).toMatch(/^plafonds\.tours_jour : un entier de 0 à/);
+    expect(refus({ plafonds: { reponses_heure: -1 } })).toMatch(/^plafonds\.reponses_heure : un entier de 0 à/);
+    expect(refus({ plafonds: { alerte_lectures_jour: 0 } })).toMatch(/^plafonds\.alerte_lectures_jour : un entier de 1 à/);
+    expect(refus({ plafonds: { messages_site_jour: -1 } })).toMatch(/^plafonds\.messages_site_jour : un entier de 0 à/);
+    expect(lire({ plafonds: { reponses_heure: 0, alerte_lectures_jour: 1, messages_site_jour: 0 } }).plafonds).toEqual({ reponses_heure: 0, alerte_lectures_jour: 1, messages_site_jour: 0 });
     for (const n of [7, 31, "30", undefined, 0]) expect(refus({ durees: { conversations_jours: n } })).toBe("durees.conversations_jours : 30, 90, 180, 365, 730");
     expect(refus({ durees: {} })).toBe("durees.conversations_jours : attendu");
     for (const [k, attendu] of [["fermeture_jours", "7, 14, 30, 60, 90"], ["reprise_heures", "1, 4, 12, 24, 48, 72"], ["repli_heures", "un entier de 1 à 168"]])

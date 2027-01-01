@@ -1,6 +1,6 @@
 # 31. Le plan : une entreprise sur le moteur du clone (26.E)
 
-Plan du 25.12.2026, relu par Thomas le 26.12.2026. Au 01.01.2027, E0, E1, E2 et E3 sont fusionnés dans `main` et rien n'est en ligne.
+Plan du 25.12.2026, relu par Thomas le 26.12.2026. Au 01.01.2027, E0 à E4 sont fusionnés dans `main` et rien n'est en ligne.
 
 Il est tiré d'une lecture seule de `main` (d4611007), des PR ouvertes, et de la documentation officielle de Cloudflare et de Meta, lue le même jour. Une vérification l'a ensuite relu contre le code, les pages et les PR, et ses corrections sont dans ce texte. Chaque constat de code porte son fichier et sa ligne. Ce qui n'a pas pu être vérifié est marqué « non vérifié » et repris en section 12.
 
@@ -16,10 +16,11 @@ Thomas a relu ce plan le 26.12.2026. Son avis, que Julien a accepté en entier l
 | E0 | [828](https://github.com/megga/megga-agents/pull/828) | 31.12.2026 | `758d23468` |
 | E2 | [831](https://github.com/megga/megga-agents/pull/831) | 01.01.2027 | `f1356d8d5` |
 | E3 | [833](https://github.com/megga/megga-agents/pull/833) | 01.01.2027 | `e54466233` |
+| E4 | [837](https://github.com/megga/megga-agents/pull/837) | 01.01.2027 | `14ed10299` |
 
 Les dates sont à l'heure suisse. Ces fusions ne déploient rien. L'identifiant de la base de routage vaut encore zéro dans `clone/entreprises/wrangler.jsonc`, l'administration y est fermée, et la route « ouvrir » refuse en production jusqu'à E2b.
 
-La section 7 fait relire E0, E2 et E3 par Thomas avant leur fusion. Il était absent et aucune de ces PR ne porte sa relecture : elle reste à faire. E4 est codé et attend sa fusion. La suite est E5, avec E2b à côté.
+La section 7 fait relire E0, E2 et E3 par Thomas avant leur fusion. Il était absent et aucune de ces PR ne porte sa relecture : elle reste à faire. E6 passe avant E5, parce qu'un site ouvrira sans doute avant Instagram : il est codé et attend sa fusion. La suite est E5, avec E2b à côté.
 
 Le reste de ce texte est celui du 26.12.2026. Ses renvois au code datent de `d4611007` et des lignes ont bougé depuis. Là où il diffère de ce qui suit, le code fait foi.
 
@@ -72,6 +73,18 @@ E4 :
 - Les signaux `message_refuse`, `message_incertain`, `message_a_lire`, `canal_etat` et ceux des envois programmés naissent avec les canaux (E5 à E7).
 - La déclaration d'un numéro d'équipe n'a pas de route avant E7 : son attaque n'est pas essayée.
 - L'instance pousse la nuit les compteurs de chaque jour clos dans `mesures`. Une panne de la base de routage n'arrête pas la purge.
+
+E6 :
+
+- Le contrat est dans [33-contrat-routes.md](33-contrat-routes.md), « La conversation du site ».
+- Les deux routes entrent dans la table des appels signés (`src/entreprise/appels.ts`), et `src/index.ts` n'a pas changé. L'attente, les débits et le signal sont dans `src/canaux/site.ts`.
+- Une requête attend 20 secondes au plus. Cinq attentes par visiteur, 200 par entreprise. Par minute : 60 lectures, 60 appels d'écriture et 10 messages par visiteur, 120 messages et 30 visiteurs neufs par entreprise. Par jour : 5 000 messages du site par entreprise (`messages_site_jour`). Ce sont des hypothèses, à revoir à la mesure.
+- Une conversation que l'agent ne tient pas garde 100 messages sans réponse au plus.
+- L'identifiant d'un visiteur a 32 à 128 signes, celui d'un message 16 à 64. Hors de cette forme, l'appel est refusé : aucun n'est gardé par son empreinte.
+- Un rang trop grand est ramené au dernier message que le visiteur pouvait lire. Il n'accuse donc pas un message qui n'était pas parti.
+- Un seul `message_a_lire` attend par conversation, et il désigne le dernier message parti. La lecture du visiteur le clôt dans la transaction de son accusé ; lire les signaux ne le clôt pas.
+- Trois limites d'E4 sont levées ici. Une réponse de l'équipe porte une clé et ne part qu'une fois ; le schéma passe à la version 2 pour elle. L'entreprise envoie 120 réponses de l'équipe par heure au plus. MEGGA est avertie quand 3 000 messages sont lus en un jour par l'équipe. Les deux nombres sont des hypothèses, réglables par entreprise (`reponses_heure`, `alerte_lectures_jour`).
+- Le dernier passage de main se lit seul, au lieu de tous ceux de la conversation.
 
 ## 1. Le but
 
@@ -491,7 +504,7 @@ L'entreprise est désignée à la passerelle par son empreinte d'étiquette `pas
 
 Le schéma des bases propres à la première entreprise (son site, sa console, son dossier) n'est pas dans ce plan.
 
-Deux bases. La base de routage, dans D1, a 6 tables et 3 index nommés ; l'instance d'une entreprise, 20 tables et 30 index nommés. Aucun déclencheur. Des clés étrangères dans la base de routage seulement.
+Deux bases. La base de routage, dans D1, a 6 tables et 3 index nommés ; l'instance d'une entreprise, 20 tables et 31 index nommés. Aucun déclencheur. Des clés étrangères dans la base de routage seulement.
 
 ### Où vit chaque donnée
 
@@ -815,6 +828,7 @@ CREATE TABLE IF NOT EXISTS messages (
   le INTEGER NOT NULL,
   canal_le INTEGER,
   maj_le INTEGER,
+  rejeu TEXT CHECK (rejeu IS NULL OR (length(rejeu) BETWEEN 16 AND 64 AND rejeu NOT GLOB '*[^A-Za-z0-9_-]*' AND length(CAST(rejeu AS BLOB)) = length(rejeu))),
   CHECK ((sens = 'entrant') = (auteur = 'personne')),
   CHECK ((sens = 'entrant') = (etat = 'recu')),
   CHECK (sens = 'sortant' OR (externe IS NOT NULL AND canal_le IS NOT NULL)),
@@ -829,6 +843,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS messages_externe ON messages (canal, externe, 
 CREATE INDEX IF NOT EXISTS messages_attente ON messages (conversation) WHERE etat = 'recu' AND tour IS NULL AND marque IS NULL;
 CREATE INDEX IF NOT EXISTS messages_a_envoyer ON messages (conversation) WHERE etat = 'a_envoyer';
 CREATE UNIQUE INDEX IF NOT EXISTS messages_en_cours ON messages (conversation) WHERE etat = 'en_cours';
+CREATE UNIQUE INDEX IF NOT EXISTS messages_rejeu ON messages (conversation, rejeu) WHERE rejeu IS NOT NULL;
 CREATE INDEX IF NOT EXISTS messages_supprimes ON messages (conversation, maj_le) WHERE genre = 'supprime';
 
 CREATE TABLE IF NOT EXISTS tours (
@@ -1026,7 +1041,7 @@ Les plafonds d'une personne se comptent dans `tours`, par `tours_personne`. Ceux
 
 Un plafond borne les envois mis en route par jour (E7). Leur compte est l'issue `envoi_programme` de `compteurs`, montée dans la transaction de la mise en route, dont l'écriture porte la condition que le compte du jour soit sous le plafond ; la requête tire elle-même le jour de l'heure de l'essai. Au plafond, une seconde écriture clôt l'envoi à l'état `refuse`, motif `plafond`, sous la condition inverse : elle laisse en attente un envoi qu'un « stop » retient (rejoué). Le plafond est un réglage de la configuration, posé par MEGGA (question 24) : le code le lit dans `config` et le passe aux deux écritures. Le compte ne nomme personne, et l'effacement d'une personne ne le fait pas baisser (rejoué).
 
-`signaux`. Un signal nomme le fait qu'il rapporte par des rangs : la personne, la conversation, le message. La désignation de la personne pour l'entreprise reste chiffrée dans `donnees_c`. Quatre états : `a_remettre`, `remis`, `lu` quand une lecture de la route l'a rendu avant sa remise, `abandonne`. `alerte_le` note, une seule fois, que l'alerte à MEGGA et le texte de repli d'une main à prendre sont partis (section 5, question 16). Un seul `message_recu` attend par conversation. Un `message_a_lire` est clos à son heure, sans partir, si `lu_rang` a dépassé son message. Un `export_commence` est écrit quand un export part de son premier rang, dans la transaction de cette lecture : il ne nomme ni personne, ni conversation, ni message, et `donnees_c` porte l'identifiant de l'appel et la version de la clé.
+`signaux`. Un signal nomme le fait qu'il rapporte par des rangs : la personne, la conversation, le message. La désignation de la personne pour l'entreprise reste chiffrée dans `donnees_c`. Quatre états : `a_remettre`, `remis`, `lu` quand une lecture de la route l'a rendu avant sa remise, `abandonne`. `alerte_le` note, une seule fois, que l'alerte à MEGGA et le texte de repli d'une main à prendre sont partis (section 5, question 16). Un seul `message_recu` attend par conversation. Un seul `message_a_lire` attend par conversation ; une lecture qui accuse son message le clôt dans la même transaction, avant qu'il parte. Un `export_commence` est écrit quand un export part de son premier rang, dans la transaction de cette lecture : il ne nomme ni personne, ni conversation, ni message, et `donnees_c` porte l'identifiant de l'appel et la version de la clé.
 
 `appels_vus`. `le` est l'heure de l'enveloppe de l'appel, pas celle de sa réception : la purge compte depuis elle (« Les durées et les purges »). `id` reste la clé à lui seul : la signature couvre l'identifiant de l'appel avec sa route, sa portée et son destinataire (section 5), et le porteur d'une clé ne connaît pas les identifiants d'appel d'une autre.
 
@@ -1125,20 +1140,27 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `conversations_closes` | La purge des conversations | `SELECT id, personne FROM conversations WHERE close_le < ? ORDER BY close_le LIMIT ?` | `SEARCH conversations USING INDEX conversations_closes (close_le<?)` |
 | instance | rang de `conversations` | La purge d'une conversation close, après ses messages | `DELETE FROM conversations WHERE id = ? AND etat = 'close'` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | `conversations_personne`, `envois_personne` | La purge d'une personne sans conversation ni envoi, rejouable | `DELETE FROM personnes WHERE id = ? AND role = 'visiteur' AND NOT EXISTS (SELECT 1 FROM conversations WHERE personne = personnes.id) AND NOT EXISTS (SELECT 1 FROM envois_programmes WHERE personne = personnes.id)` | `SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?) ; CORRELATED SCALAR SUBQUERY 2 ; SEARCH envois_programmes USING COVERING INDEX envois_personne (personne=?)` |
-| instance | `passages_conversation` | Le journal d'une conversation | `SELECT de, vers, raison, par, le FROM passages WHERE conversation = ? ORDER BY id` | `SEARCH passages USING INDEX passages_conversation (conversation=?)` |
+| instance | `passages_conversation` | Le dernier passage de main d'une conversation | `SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1` | `SEARCH passages USING INDEX passages_conversation (conversation=?)` |
+| instance | `passages_conversation` | La dernière remise de la main à l'agent | `SELECT le FROM passages WHERE conversation = ? AND vers = 'agent' ORDER BY id DESC LIMIT 1` | `SEARCH passages USING INDEX passages_conversation (conversation=?)` |
 | instance | `passages_conversation`, `conversations_personne` | L'effacement d'une personne | `DELETE FROM passages WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?)` | `SEARCH passages USING COVERING INDEX passages_conversation (conversation=?) ; LIST SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?)` |
 | instance | rang de `passages` | La purge, par les 500 rangs les plus anciens | `DELETE FROM passages WHERE id IN (SELECT id FROM passages ORDER BY id LIMIT 500) AND le < ?` | `SEARCH passages USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SCAN passages` |
 | instance | `messages_fil` | Le fil d'une conversation depuis un rang | `SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id > ? ORDER BY id LIMIT ?` | `SEARCH messages USING INDEX messages_fil (conversation=? AND rowid>?)` |
 | instance | `messages_fil` | Le fil en remontant | `SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id < ? ORDER BY id DESC LIMIT ?` | `SEARCH messages USING INDEX messages_fil (conversation=? AND rowid<?)` |
+| instance | `messages_fil` | Les derniers messages d'une conversation que l'agent ne tient pas, pour borner ceux restés sans réponse | `SELECT etat FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?` | `SEARCH messages USING INDEX messages_fil (conversation=?)` |
 | instance | `conversations_personne`, `messages_fil` | La lecture du site depuis un rang | `SELECT m.id, m.auteur, m.genre, m.texte_c, m.le FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu') ORDER BY m.id LIMIT ?` | `SEARCH c USING COVERING INDEX conversations_personne (personne=?) ; SEARCH m USING INDEX messages_fil (conversation=? AND rowid>?) ; USE TEMP B-TREE FOR ORDER BY` |
+| instance | `conversations_personne`, `messages_fil` | Le plus grand message lisible jusqu'au rang que le site présente | `SELECT MAX(m.id) AS dernier FROM conversations c JOIN messages m ON m.conversation = c.id WHERE c.personne = ? AND m.id > ? AND m.id <= ? AND m.sens = 'sortant' AND m.etat IN ('envoye', 'remis', 'lu')` | `SEARCH c USING COVERING INDEX conversations_personne (personne=?) ; SEARCH m USING INDEX messages_fil (conversation=? AND rowid>? AND rowid<?)` |
 | instance | `conversations_personne`, `messages_fil` | L'accusé par le rang, entre le rang gardé et le rang présenté | `UPDATE messages SET etat = 'remis', maj_le = ? WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?) AND id > ? AND id <= ? AND sens = 'sortant' AND etat = 'envoye'` | `SEARCH messages USING INDEX messages_fil (conversation=? AND rowid>? AND rowid<?) ; LIST SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?)` |
 | instance | `messages_fil` | La fin du tour, sous condition | `INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, texte_c, etat, tour, le) SELECT ?1, ?2, ?3, 'sortant', 'agent', 'texte', ?4, 'a_envoyer', ?5, ?6 WHERE (SELECT etat FROM conversations WHERE id = ?1) = 'agent' AND EXISTS (SELECT 1 FROM tours WHERE id = ?5 AND clos_le IS NULL) AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND sens = 'entrant' AND id > ?7) RETURNING id` | `SEARCH tours EXISTS USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 3 ; SEARCH messages USING INDEX messages_fil (conversation=? AND rowid>?)` |
 | instance | `messages_fil` | La purge des messages d'une conversation close | `DELETE FROM messages WHERE id IN (SELECT id FROM messages WHERE conversation = ? LIMIT 500)` | `SEARCH messages USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH messages USING COVERING INDEX messages_fil (conversation=?)` |
 | instance | `messages_fil`, `conversations_personne` | L'effacement d'une personne | `DELETE FROM messages WHERE conversation IN (SELECT id FROM conversations WHERE personne = ?)` | `SEARCH messages USING COVERING INDEX messages_fil (conversation=?) ; LIST SUBQUERY 1 ; SEARCH conversations USING COVERING INDEX conversations_personne (personne=?)` |
 | instance | `messages_externe` | L'arrivée d'un message, qu'une relivraison ne double pas | `INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, externe, texte_c, etat, marque, le, canal_le) VALUES (?, ?, ?, 'entrant', 'personne', ?, ?, ?, 'recu', ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id` | `aucune lecture : l'unicité se contrôle à l'écriture` |
+| instance | `messages_externe` | Un message que le site présente de nouveau | `SELECT id, texte_c FROM messages WHERE canal = ? AND externe = ? AND personne = ?` | `SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)` |
 | instance | `messages_externe` | Un message supprimé par la personne perd son texte, une seule fois, et rend sa conversation | `UPDATE messages SET texte_c = NULL, genre = 'supprime', maj_le = ? WHERE canal = ? AND externe = ? AND personne = ? AND sens = 'entrant' AND genre <> 'supprime' RETURNING conversation` | `SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)` |
 | instance | `messages_externe` | L'accusé d'un canal de Meta | `UPDATE messages SET etat = ?1, maj_le = ?2 WHERE canal = ?3 AND externe = ?4 AND ((?1 = 'remis' AND etat = 'envoye') OR (?1 = 'lu' AND etat IN ('envoye', 'remis')))` | `SEARCH messages USING INDEX messages_externe (canal=? AND externe=?)` |
 | instance | `messages_externe` | L'identifiant d'un écho est-il déjà celui d'un message | `SELECT id, etat, auteur FROM messages WHERE canal = ? AND externe = ? AND personne = ?` | `SEARCH messages USING INDEX messages_externe (canal=? AND externe=? AND personne=?)` |
+| instance | rang de `conversations`, rang de `personnes` | Ce qui empêche un humain de répondre, avant le chiffrement et dans l'écriture | `SELECT c.personne, c.etat, c.entrant_le, c.reprise_le, p.canal, p.role FROM conversations c JOIN personnes p ON p.id = c.personne WHERE c.id = ?` | `SEARCH c USING INTEGER PRIMARY KEY (rowid=?) ; SEARCH p USING INTEGER PRIMARY KEY (rowid=?)` |
+| instance | `messages_rejeu` | La réponse d'un humain | `INSERT INTO messages (conversation, personne, canal, sens, auteur, auteur_ref, texte_c, etat, le, rejeu) VALUES (?, ?, ?, 'sortant', 'humain', ?, ?, 'a_envoyer', ?, ?) RETURNING id` | `aucune lecture : l'unicité se contrôle à l'écriture` |
+| instance | `messages_rejeu` | Une réponse de l'équipe déjà gardée sous sa clé | `SELECT id, auteur_ref, texte_c, etat FROM messages WHERE conversation = ? AND rejeu = ?` | `SEARCH messages USING INDEX messages_rejeu (conversation=? AND rejeu=?)` |
 | instance | `messages_attente` | Les entrants qui attendent un tour | `SELECT id FROM messages WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL` | `SEARCH messages USING INDEX messages_attente (conversation=?)` |
 | instance | `messages_attente` | Leur rattachement au tour | `UPDATE messages SET tour = ? WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL` | `SEARCH messages USING INDEX messages_attente (conversation=?)` |
 | instance | `messages_a_envoyer` | Les réponses à envoyer | `SELECT id, conversation FROM messages WHERE etat = 'a_envoyer' ORDER BY conversation, id LIMIT ?` | `SCAN messages USING COVERING INDEX messages_a_envoyer` |
@@ -1175,10 +1197,12 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `signaux_dus` | Le prochain signal dû : le moins essayé, une main à prendre avant les autres | `SELECT id, genre, personne, conversation, message, donnees_c, cree_le FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY essais, genre <> 'main_a_prendre', prochain_le, id LIMIT 1` | `SEARCH signaux USING INDEX signaux_dus (prochain_le<?) ; USE TEMP B-TREE FOR ORDER BY` |
 | instance | rang de `signaux` | Un signal remis ; un essai manqué repousse `prochain_le` de la même façon | `UPDATE signaux SET etat = 'remis', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre'` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | `signaux_dus` | Le prochain réveil | `SELECT MIN(prochain_le) FROM signaux WHERE etat = 'a_remettre'` | `SEARCH signaux USING COVERING INDEX signaux_dus` |
-| instance | `signaux_dus` | La lecture depuis un rang clôt les signaux lus, sauf un export et un effacement | `UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee')` | `SCAN signaux USING INDEX signaux_dus` |
+| instance | `signaux_dus` | La lecture depuis un rang clôt les signaux lus, sauf un export, un effacement et un message à lire | `UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee', 'message_a_lire')` | `SCAN signaux USING INDEX signaux_dus` |
 | instance | `signaux_dus` | Les mains à prendre ni remises ni lues | `SELECT id, conversation, cree_le FROM signaux WHERE etat = 'a_remettre' AND genre = 'main_a_prendre' AND alerte_le IS NULL AND cree_le < ?` | `SCAN signaux USING INDEX signaux_dus` |
 | instance | rang de `signaux` | La marque de l'alerte, posée une seule fois | `UPDATE signaux SET alerte_le = ? WHERE id = ? AND alerte_le IS NULL AND etat = 'a_remettre'` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)` |
-| instance | rang de `signaux`, clé primaire de `personnes` | Un `message_a_lire` déjà lu est clos à son heure, sans partir | `UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre' AND message <= (SELECT lu_rang FROM personnes WHERE id = signaux.personne)` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)` |
+| instance | `signaux_personne` | Une lecture du site clôt le `message_a_lire` qu'elle accuse | `UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE personne = ? AND genre = 'message_a_lire' AND etat = 'a_remettre' AND message <= ?` | `SEARCH signaux USING INDEX signaux_personne (personne=?)` |
+| instance | `signaux_personne` | Un `message_a_lire` en attente, remplacé par le suivant de sa conversation | `DELETE FROM signaux WHERE personne = ? AND conversation = ? AND genre = 'message_a_lire' AND etat = 'a_remettre' RETURNING essais, prochain_le, cree_le` | `SEARCH signaux USING INDEX signaux_personne (personne=?)` |
+| instance | aucun | Le signal d'un message à lire | `INSERT INTO signaux (genre, personne, conversation, message, essais, prochain_le, cree_le) VALUES ('message_a_lire', ?, ?, ?, ?, ?, ?)` | `aucune lecture : une insertion de valeurs` |
 | instance | `signaux_attente` | Un seul `message_recu` en attente par conversation | `INSERT INTO signaux (genre, personne, conversation, message, essais, prochain_le, cree_le) VALUES ('message_recu', ?, ?, ?, ?, ?, ?)` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | instance | `signaux_attente` | Le `message_recu` en attente d'une conversation, que le suivant remplace | `DELETE FROM signaux WHERE conversation = ? AND genre = 'message_recu' AND etat = 'a_remettre' RETURNING message, essais, prochain_le, cree_le` | `SEARCH signaux USING INDEX signaux_attente (conversation=?)` |
 | instance | `signaux_clos` | La purge des signaux clos | `DELETE FROM signaux WHERE id IN (SELECT id FROM signaux WHERE clos_le < ? ORDER BY clos_le LIMIT 500)` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH signaux USING COVERING INDEX signaux_clos (clos_le<?)` |
@@ -1279,6 +1303,7 @@ Chaque ligne a été attaquée : la colonne de droite dit l'écriture, et son is
 | instance | L'identifiant d'un événement n'est ni vide, ni une phrase, ni plus long que 512 signes | `CHECK` de forme sur `messages.externe` | `''` ; une phrase ; 513 signes ; un identifiant suivi d'un signe nul : refusés ; 512 signes passent |
 | instance | Un événement relivré ne crée pas un second message | `messages_externe`, unique partiel, et `ON CONFLICT DO NOTHING` | le même événement inséré deux fois avec `ON CONFLICT DO NOTHING` : une ligne ; sans la clause : refusé |
 | instance | Deux visiteurs du site qui donnent le même identifiant ne s'avalent pas | la colonne `personne` de `messages_externe` | deux personnes du site donnent `'m-1'`, la première le redonne : deux lignes |
+| instance | Une réponse de l'équipe se reconnaît à sa clé, dans sa conversation | le `CHECK` de forme de `rejeu` et `messages_rejeu`, unique partiel | une clé trop courte, trop longue ou hors alphabet : refusée ; la même clé deux fois dans une conversation : refusée ; dans une autre, elle passe |
 | instance | Un entrant vient de la personne et reste à l'état `recu` | `CHECK ((sens = 'entrant') = (auteur = 'personne'))`, `CHECK ((sens = 'entrant') = (etat = 'recu'))` | un entrant d'auteur `agent` ; un entrant à l'état `lu` ; un sortant à l'état `recu` : refusés |
 | instance | Un message a un texte si et seulement si son genre est `texte` | `CHECK ((genre = 'texte') = (texte_c IS NOT NULL))` | une image avec un texte ; un texte vidé sans changer le genre : refusés ; le texte vidé avec le genre `supprime` passe |
 | instance | Un message d'une règle nomme sa règle, et lui seul | `CHECK ((auteur = 'regle') = (regle IS NOT NULL))` | un message d'une règle sans `regle` ; `regle` sur un message de l'agent : refusés |
@@ -1963,7 +1988,7 @@ Chez Cloudflare :
 - Ce que devient l'historique du retour à un instant donné après un effacement : la section 6 le déduit, Cloudflare ne l'écrit pas.
 - Que la version de wrangler du dépôt et son banc d'essais acceptent le champ `exports` (section 6).
 - Qu'une seconde base D1 se lie à un Worker joint dans la configuration d'essais (E1).
-- Combien de temps un Worker tient ouverte une requête qui attend, pour la borne de la voie de retour du site.
+- Ce que coûtent les attentes du site, et comment elles se tiennent derrière le vrai réseau. Cloudflare ne borne pas la durée d'une requête tant que l'appelant reste connecté, ni celle d'un appel à une instance ([limites des Workers](https://developers.cloudflare.com/workers/platform/limits/), lue le 01.01.2027).
 - Le retour à un instant donné ne marche pas en développement local : le refus d'effacer quand un retour est armé ne s'essaie pas sur un vrai retour.
 - La version de SQLite de D1 et celle d'une instance. Tout ce que la section 6 prouve l'est sur SQLite 3.54.0 et 3.54.1, hors de Cloudflare ; E1 relit chaque plan du tableau des index dans l'environnement d'essais.
 - Que le stockage d'une instance applique les clés étrangères, et qu'il accepte un déclencheur en production : des essais du dépôt en posent en local (section 6). Le schéma n'emploie ni l'un ni l'autre.

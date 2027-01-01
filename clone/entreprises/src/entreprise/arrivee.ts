@@ -8,6 +8,7 @@
 // de main, que la conversation attende une réponse ou qu'un humain la tienne. La main ne bouge pas pour autant. Julien l'a décidé les
 // 31.12.2026 et 01.01.2027. Le texte s'écrit ici, avec le message qui l'appelle, et l'alarme l'envoie.
 
+import type { RefusDebit } from "../canaux/site";
 import { tirerSecret } from "../porte/routage";
 import { type Magasin, Depasse, type Scelle, type Texte } from "./magasin";
 import { donneesMain, echoir, passerARepondre } from "./main";
@@ -16,9 +17,10 @@ import { alerte, estStop } from "./regles";
 
 /**
  * Les canaux servis, leur regroupement et la borne d'un message qui en part, en signes. Le regroupement : l'attente après le dernier
- * message, et son plafond depuis le premier. Une personne qui écrit en plusieurs fois reçoit une réponse.
+ * message, et son plafond depuis le premier. Une personne qui écrit en plusieurs fois reçoit une réponse. Le site ne regroupe pas : il
+ * attend la réponse dans la même requête.
  */
-export const CANAUX = { essai: { attente: 2_500, plafond: 10_000, texte: 4_000 } } as const;
+export const CANAUX = { essai: { attente: 2_500, plafond: 10_000, texte: 4_000 }, site: { attente: 0, plafond: 0, texte: 4_000 } } as const;
 export type Canal = keyof typeof CANAUX;
 
 /** La plus longue question qu'une personne écrit en un message ; au-delà, la route refuse. */
@@ -29,6 +31,8 @@ export const MESSAGE_MAX = 4_000;
  * un message se refuse avant d'être écrit.
  */
 export const ATTENTE_MESSAGES = 20;
+/** Les messages d'une conversation que l'agent ne tient pas, depuis le dernier que la personne a reçu ; au-delà, de même. */
+export const SANS_REPONSE = 100;
 
 /** Les textes qui attendent un tour dans cette conversation. */
 async function enAttente(m: Magasin, conversation: number): Promise<string[]> {
@@ -41,6 +45,12 @@ async function enAttente(m: Magasin, conversation: number): Promise<string[]> {
 /** Les états d'un message que la personne a reçu. */
 export const RECUS = ["envoye", "remis", "lu"];
 
+/** La conversation a tout ce qu'elle peut garder sans réponse. Une réponse écrite mais pas partie y compte comme un message. */
+function pleine(m: Magasin, conversation: number): boolean {
+  const derniers = m.sql<{ etat: string }>("SELECT etat FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?", conversation, SANS_REPONSE);
+  return derniers.length === SANS_REPONSE && !derniers.some((l) => RECUS.includes(l.etat));
+}
+
 /**
  * Le texte d'alerte est-il à dire dans cette conversation dont l'agent n'a pas la main ? Le mot se cherche comme à l'ouverture d'un
  * tour, dans les messages restés sans réponse depuis la dernière remise, le nouveau compris : une phrase se coupe en deux messages.
@@ -49,8 +59,7 @@ export const RECUS = ["envoye", "remis", "lu"];
  * Un message déjà jugé ne le fait pas dire à lui seul. Ceux reçus pendant une coupure ne l'ont pas été : ils comptent comme neufs.
  */
 async function alerteADire(m: Magasin, conversation: number, texte: string, mots: readonly string[]): Promise<boolean> {
-  const passages = m.sql<{ vers: string; le: number }>("SELECT de, vers, raison, par, le FROM passages WHERE conversation = ? ORDER BY id", conversation);
-  const remise = passages.filter((p) => p.vers === "agent").at(-1)?.le ?? -1;
+  const remise = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? AND vers = 'agent' ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? -1;
   const neufs: { id: number; texte_c: string }[] = [];
   const juges: typeof neufs = [];
   for (const l of m.sql<{ id: number; sens: string; regle: string | null; texte_c: string | null; etat: string; marque: string | null; le: number }>("SELECT id, sens, regle, texte_c, etat, marque, le FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?", conversation, ATTENTE_MESSAGES - 1)) {
@@ -62,7 +71,8 @@ async function alerteADire(m: Magasin, conversation: number, texte: string, mots
   const [avant, apres] = [lus.slice(0, juges.length), [...lus.slice(juges.length), texte]];
   if (!alerte([...avant, ...apres], mots) || (alerte(avant, mots) && !alerte(apres, mots))) return false;
   // Dit une fois par passage de main. Un texte retenu n'est arrivé à personne : il ne compte pas.
-  return !m.sql("SELECT id FROM messages WHERE conversation = ? AND regle = 'alerte' AND etat <> 'retenu' AND le >= ? LIMIT 1", conversation, passages.at(-1)?.le ?? 0).length;
+  const passage = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? 0;
+  return !m.sql("SELECT id FROM messages WHERE conversation = ? AND regle = 'alerte' AND etat <> 'retenu' AND le >= ? LIMIT 1", conversation, passage).length;
 }
 
 /** Un rang : une époque et un numéro de ligne. Après un retour à un instant donné, l'époque change et l'on relit du début. */
@@ -79,15 +89,29 @@ export async function personneDe(m: Magasin, canal: string, identifiant: string)
   return p ? { id: p.id, empreinte } : null;
 }
 
-/** Ce qui fait refuser un message avant de le garder ; `effacee` : l'événement date d'avant l'effacement de sa personne. */
-export type RefusArrivee = "personne_inconnue" | "personne_bloquee" | "effacee" | "trop_de_messages";
+/**
+ * Ce qui fait refuser un message avant de le garder ; `effacee` : l'événement date d'avant l'effacement de sa personne ; `rejeu_different` :
+ * son identifiant est celui d'un autre message de la même personne.
+ */
+export type RefusArrivee = "personne_inconnue" | "personne_bloquee" | "effacee" | "trop_de_messages" | "rejeu_different" | RefusDebit;
+
+export interface Message {
+  texte: string;
+  personne: string | null;
+  canal_le?: number;
+  /** L'identifiant que le canal donne à son message ; sans lui, il est tiré. */
+  externe?: string;
+  /** Le débit du canal : jugé avant d'écrire, compté avec le message. `neuve` : la personne naît avec lui. */
+  debit?: { refuse(neuve: boolean): RefusDebit | null; ecrit(neuve: boolean): void };
+}
 
 /**
  * Garder un message. Sans personne, une nouvelle naît, sous un identifiant tiré ici : l'appelant n'en choisit pas. Un événement daté par
  * son canal (`canal_le`) nomme la sienne, qui peut naître aussi. Autrement elle doit exister. Sa conversation ne doit pas déborder.
- * Refusé, rien n'est écrit ; d'une personne bloquée, le message se compte.
+ * Refusé, rien n'est écrit ; d'une personne bloquée, le message se compte. Un message que son canal présente de nouveau rend son rang,
+ * sans rien écrire : il se reconnaît avant le débit et avant la borne de ce qui attend.
  */
-export async function arriver(m: Magasin, canal: Canal, a: { texte: string; personne: string | null; canal_le?: number }, horloge: () => number): Promise<{ personne: string; rang: Rang } | { refus: RefusArrivee }> {
+export async function arriver(m: Magasin, canal: Canal, a: Message, horloge: () => number): Promise<{ personne: string; rang: Rang } | { refus: RefusArrivee }> {
   const identifiant = a.personne ?? tirerSecret();
   const empreinte = await m.empreinte(canal, identifiant);
   const lirePersonne = () => m.sql<{ id: number; role: string }>("SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?", canal, empreinte)[0];
@@ -107,22 +131,40 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
   const stopNeuf = () => demandeStop && !m.sql("SELECT id FROM stops WHERE canal = ? AND identifiant_e = ? AND leve_le IS NULL", canal, empreinte).length;
   let coupee: boolean;
   let stop: boolean;
-  let trop = false;
+  /** Ce qui arrête l'écriture, lu après le refus : un message déjà gardé, le débit, ou trop de messages en attente. */
+  let arret: { rang: number } | { refus: RefusArrivee } | null;
+  const gardeSous = () => (a.externe === undefined || !connue ? undefined : m.sql<{ id: number; texte_c: string | null }>("SELECT id, texte_c FROM messages WHERE canal = ? AND externe = ? AND personne = ?", canal, a.externe, connue.id)[0]);
   /** L'état de la conversation, relu à l'écriture : une prise de main a pu passer. */
   let etat: string | undefined;
   /** Les textes de l'entreprise qui partent, sous leur règle : la mention si elle est due, puis l'alerte ; ou aucun. */
   let regles: ("mention" | "alerte")[];
   const ouverteDe = (personne: number) => m.sql<{ id: number; etat: string }>("SELECT id, etat FROM conversations WHERE personne = ? AND compte = ? AND etat <> 'close'", personne, "")[0];
-  const id = await m.ecrire(
+  const ecrit = await m.ecrire(
     async (): Promise<Texte[]> => {
+      arret = null;
       if ((refus = juger())) return [];
       connue = lirePersonne();
+      const garde = gardeSous();
+      if (garde) {
+        // Illisible, il compte pour le même : un second exemplaire ne s'écrit jamais.
+        const lu = garde.texte_c === null ? null : await m.d(garde.texte_c, `messages:${garde.id}:texte`).catch(() => null);
+        arret = lu === null || lu === a.texte ? { rang: garde.id } : { refus: "rejeu_different" };
+        return [];
+      }
+      const debit = a.debit?.refuse(!connue);
+      if (debit) {
+        arret = { refus: debit };
+        return [];
+      }
       scelle = connue ? null : await m.c(identifiant, `personnes:${canal}:${empreinte}:identifiant`);
       // Les arrivées s'écrivent l'une après l'autre : rien ne s'ajoute à l'attente d'ici à l'écriture.
       const ouverte = connue ? ouverteDe(connue.id) : undefined;
       const attente = ouverte ? await enAttente(m, ouverte.id) : [];
-      trop = attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + signesFil(t), signesFil(a.texte)) > FIL_SIGNES;
-      if (trop) return [];
+      const tenue = ouverte && ouverte.etat !== "agent";
+      if ((tenue && pleine(m, ouverte.id)) || attente.length >= ATTENTE_MESSAGES || attente.reduce((n, t) => n + signesFil(t), signesFil(a.texte)) > FIL_SIGNES) {
+        arret = { refus: "trop_de_messages" };
+        return [];
+      }
       coupee = m.coupee();
       stop = stopNeuf();
       etat = ouverte?.etat;
@@ -148,9 +190,10 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
       if (juger() !== refus || (!refus && lirePersonne()?.id !== connue?.id)) throw new Depasse();
       if (refus) {
         if (refus === "personne_bloquee") compter(m, horloge(), "bloque", canal);
-        return null;
+        return { refus };
       }
-      if (trop) return null;
+      if (arret && "rang" in arret && gardeSous()?.id !== arret.rang) throw new Depasse();
+      if (arret) return arret;
       if (m.coupee() !== coupee || stopNeuf() !== stop || (connue && ouverteDe(connue.id)?.etat !== etat)) throw new Depasse();
       const dits = suite.splice(0, regles.length);
       const le = horloge();
@@ -160,11 +203,10 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
         ouverteDe(personne) ??
         m.sql<{ id: number; etat: string }>("INSERT INTO conversations (personne, ouverte_le, dernier_le) VALUES (?1, ?2, ?2) RETURNING id, etat", personne, le)[0];
       const marque = coupee ? "coupure" : conversation.etat === "agent" ? null : "main";
-      // `externe` est l'identifiant qu'un canal donne à son message ; celui-ci n'en a pas, il est tiré.
       const rang = m.rang(
         m.sql<{ id: number }>(
           "INSERT INTO messages (conversation, personne, canal, sens, auteur, genre, externe, texte_c, etat, marque, le, canal_le) VALUES (?, ?, ?, 'entrant', 'personne', ?, ?, ?, 'recu', ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id",
-          conversation.id, personne, canal, "texte", crypto.randomUUID(), texte.c, marque, le, a.canal_le ?? le,
+          conversation.id, personne, canal, "texte", a.externe ?? crypto.randomUUID(), texte.c, marque, le, a.canal_le ?? le,
         ),
         texte,
       );
@@ -194,10 +236,12 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
         echoir(m, conversation.id, "envoi", le, le);
       }
       compter(m, le, "recu", canal);
-      return rang;
+      // En dernier : plus rien ne fait recommencer cette écriture, et ce compte ne se défait pas avec elle.
+      a.debit?.ecrit(!connue);
+      return { rang };
     },
   );
-  return id === null ? { refus: refus ?? "trop_de_messages" } : { personne: identifiant, rang: { epoque: epoqueDe(m), numero: id } };
+  return "refus" in ecrit ? ecrit : { personne: identifiant, rang: { epoque: epoqueDe(m), numero: ecrit.rang } };
 }
 
 /**

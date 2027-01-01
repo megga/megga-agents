@@ -1,8 +1,11 @@
 // La porte publique (plan 26.E, section 5) : tout ce qui vient d'Internet, hors administration.
 //
-// Un appel d'une entreprise passe, dans l'ordre : le chemin connu, l'appelant qui n'est pas en dépassement, le corps borné, la
-// forme de la clé (avant tout calcul de son empreinte), le routage, le débit de l'entreprise, son état, la portée. L'entreprise
-// vient de la clé, jamais du corps. L'enveloppe signée est vérifiée ensuite, par l'instance.
+// Un appel d'une entreprise passe, dans l'ordre : le chemin connu, l'appelant qui n'est pas en dépassement, le corps lu jusqu'à sa
+// borne, la forme de la clé (avant tout calcul de son empreinte), le routage, le débit de l'entreprise, la taille du corps, l'état de
+// l'entreprise, la portée. L'entreprise vient de la clé, jamais du corps. L'enveloppe signée est vérifiée ensuite, par l'instance.
+//
+// Un corps trop grand est refusé quelle que soit la clé ; la clé dit seulement à qui il se compte, comme pour tout autre appel : à
+// l'entreprise, ou à l'appelant si rien ne la reconnaît.
 
 import type { Env } from "../env";
 import { administrer, estAdministration } from "./administration";
@@ -26,10 +29,12 @@ export interface Route {
   methode: string;
   chemin: string;
   portee: Portee;
+  /** Le plus grand corps qu'elle lit ; sans lui, celui de la porte. */
+  corpsMax?: number;
   traiter(appel: Appel): Promise<Response>;
 }
 
-/** Les appels signés des entreprises (appels.ts). Les autres naissent avec leur sous-lot (E6, E7). */
+/** Les appels signés des entreprises (appels.ts). Les autres naissent avec leur sous-lot (E7). */
 export const ROUTES: readonly Route[] = APPELS;
 
 /** Ce que l'isolat garde d'une requête à l'autre. */
@@ -87,21 +92,24 @@ async function appeler(env: Env, ctx: ExecutionContext, requete: Request, route:
     noter("appelant_en_depassement");
     return tropVite();
   }
-  let corps: Uint8Array<ArrayBuffer>;
-  try {
-    corps = await lireBorne(requete);
-  } catch (e) {
-    if (e instanceof Refus) return refuser("corps_trop_grand", erreur(e.message, e.statut));
+  const corps = await lireBorne(requete, route.corpsMax).catch((e: unknown) => {
+    if (e instanceof Refus) return e;
     throw e;
-  }
+  });
+  const tropGrand = (r: Refus) => erreur(r.message, r.statut);
+  const refuserCle = (motif: Motif) => (corps instanceof Refus ? refuser("corps_trop_grand", tropGrand(corps)) : refuser(motif, inconnue()));
   const cle = clePresentee(requete);
-  if (!formeCle(cle)) return refuser("cle_forme", inconnue());
+  if (!formeCle(cle)) return refuserCle("cle_forme");
   const trouvee = await memoire.routage.trouverCle(env, await sha256(cle), horloge);
-  if (!trouvee) return refuser("cle_inconnue", inconnue());
+  if (!trouvee) return refuserCle("cle_inconnue");
   // La clé est reconnue : tout ce qui suit compte sous son entreprise et sa portée, jamais sous l'appelant, que d'autres partagent peut-être.
   if (!(await debitEntreprise(env, trouvee.entreprise.id, trouvee.portee))) {
     noter("debit_entreprise");
     return tropVite();
+  }
+  if (corps instanceof Refus) {
+    noter("corps_trop_grand");
+    return tropGrand(corps);
   }
   // À l'essai ou coupée : la réponse d'une clé inconnue, quelle que soit la portée. La limite, elle, diffère : qui tient une vraie
   // clé peut voir qu'elle est reconnue, et c'est le prix pour ne pas fermer la porte aux voisins de son adresse.

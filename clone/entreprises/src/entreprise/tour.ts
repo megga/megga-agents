@@ -94,7 +94,7 @@ interface Entrant {
  * d'avant la dernière réponse reçue, ni ceux d'avant la dernière remise de la main : un humain les avait.
  */
 function sansReponse(m: Magasin, conversation: number, attente: number[]): Entrant[] {
-  const remise = m.sql<{ le: number }>("SELECT de, vers, raison, par, le FROM passages WHERE conversation = ? ORDER BY id", conversation).at(-1)?.le ?? -1;
+  const remise = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? -1;
   let repondu = false;
   const lus: Entrant[] = [];
   for (const l of m.sql<{ id: number; sens: string; texte_c: string | null; etat: string; le: number }>("SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id < ? ORDER BY id DESC LIMIT ?", conversation, SANS_BORNE, SANS_REPONSE_MAX)) {

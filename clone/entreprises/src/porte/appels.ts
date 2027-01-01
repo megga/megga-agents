@@ -4,10 +4,10 @@
 import { ENTETE_ENVELOPPE, ENTETE_SIGNATURE } from "../../../commun/enveloppe";
 import { ROUTES_SIGNEES, type Sorte } from "../entreprise/appels";
 import type { Appel, Route } from "./entree";
-import { erreur, reponse } from "./http";
+import { erreur, reponse, tropVite } from "./http";
 import { instanceDe } from "./routage";
 
-const STATUTS: Record<Sorte, [statut: number, message: string]> = {
+const STATUTS: Record<Exclude<Sorte, "debit">, [statut: number, message: string]> = {
   enveloppe: [401, "appel refusé"],
   portee: [403, "hors de la portée de cette clé"],
   corps: [400, "corps non valable"],
@@ -23,8 +23,9 @@ async function traiter({ env, requete, corps, entreprise, portee }: Appel): Prom
   });
   if ("corps" in r) return reponse(JSON.parse(r.corps));
   if (r.refus === "pas_prete") return erreur("indisponible", 503);
+  if (r.refus === "debit") return tropVite({ motif: r.motif });
   const [statut, message] = STATUTS[r.refus];
   return erreur(message, statut, { motif: r.motif });
 }
 
-export const APPELS: readonly Route[] = Object.entries(ROUTES_SIGNEES).map(([chemin, { portee }]) => ({ methode: "POST", chemin, portee, traiter }));
+export const APPELS: readonly Route[] = Object.entries(ROUTES_SIGNEES).map(([chemin, { portee, corpsMax }]) => ({ methode: "POST", chemin, portee, corpsMax, traiter }));

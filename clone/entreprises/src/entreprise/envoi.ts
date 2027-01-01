@@ -1,6 +1,7 @@
 // L'envoi des réponses d'une conversation (plan 26.E, « Un tour », point 6). Le canal d'essai n'a personne au bout : un message
 // envoyé y est un message que la lecture depuis un rang rend (lectures.ts). La coupure se relit dans l'écriture même.
 
+import { type Attentes, type Debits, signalerALire } from "../canaux/site";
 import type { Env } from "../env";
 import { CANAUX, type Canal } from "./arrivee";
 import { Depasse, type Magasin } from "./magasin";
@@ -13,6 +14,12 @@ export interface Contexte {
   horloge: () => number;
   /** Ce qu'un appel à la passerelle peut durer. */
   delai: number;
+  /** Les visiteurs du site qui attendent une réponse, ce qu'ils attendent au plus, et leur débit (canaux/site.ts). */
+  attentes: Attentes;
+  attente: number;
+  debits: Debits;
+  /** Ce qui vient d'échoir part tout de suite, sans attendre la fin de l'appel. */
+  lancer: () => Promise<void>;
 }
 
 export interface Personne {
@@ -89,7 +96,7 @@ export async function envoyer(x: Contexte, conversation: number): Promise<void> 
         m.sql("UPDATE conversations SET mention_due = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND etat = 'a_envoyer' AND regle = 'mention')", conversation);
         m.sql("UPDATE messages SET etat = 'retenu', motif = 'coupure', maj_le = ? WHERE conversation = ? AND etat = 'a_envoyer'", maintenant, conversation);
         if (etat === "agent") passerARepondre(m, { conversation, personne: c.personne, raison: "coupure", signal, maintenant });
-      } else
+      } else {
         for (const { id } of dus) {
           const partie = m.ecrites(
             "UPDATE messages SET etat = 'en_cours', maj_le = ?1 WHERE id = ?2 AND etat = 'a_envoyer' AND (auteur <> 'agent' OR (SELECT etat FROM conversations WHERE id = messages.conversation) = 'agent') AND (SELECT entrant_le FROM conversations WHERE id = messages.conversation) >= ?3 AND NOT EXISTS (SELECT 1 FROM messages e WHERE e.conversation = messages.conversation AND e.etat = 'en_cours')",
@@ -99,6 +106,9 @@ export async function envoyer(x: Contexte, conversation: number): Promise<void> 
           if (!partie) throw new Error("envoi refusé");
           m.sql("UPDATE messages SET etat = 'envoye', maj_le = ? WHERE id = ? AND etat = 'en_cours'", maintenant, id);
         }
+        const dernier = dus.at(-1);
+        if (dernier && p.canal === "site") signalerALire(m, { conversation, personne: c.personne, message: dernier.id }, maintenant);
+      }
       m.sql("DELETE FROM echeances WHERE conversation = ? AND genre = ?", conversation, "envoi");
     },
   );

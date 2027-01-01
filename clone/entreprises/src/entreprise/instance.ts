@@ -4,11 +4,12 @@
 // Toute méthode publique d'une instance s'appelle à distance : ce qui n'a pas à l'être est privé (#), ou dans le magasin. Un refus
 // attendu se rend, il ne se lève pas : la porte le lit et répond.
 //
-// Aucune requête ne compose : une arrivée garde le message et pose une échéance, l'alarme mène le tour (alarme.ts, tour.ts). Les
-// seules sorties sont la passerelle des modèles et le relais, pour les gestes et les signaux (gestes.ts, signaux.ts). Toute méthode
-// vérifie en partant que l'alarme est posée (#servir).
+// Aucune requête ne compose : une arrivée garde le message et pose une échéance, l'alarme mène le tour (alarme.ts, tour.ts) ; celles du
+// site attendent sa réponse, au plus vingt secondes (canaux/site.ts). Les seules sorties sont la passerelle des modèles et le relais,
+// pour les gestes et les signaux (gestes.ts, signaux.ts). Toute méthode vérifie en partant que l'alarme est posée (#servir).
 
 import { DurableObject } from "cloudflare:workers";
+import { ATTENTE_MS, Attentes, Debits } from "../canaux/site";
 import type { Env } from "../env";
 import { Alarme } from "./alarme";
 import { type Issue, recevoirSigne } from "./appels";
@@ -45,13 +46,20 @@ export class Entreprise extends DurableObject<Env> {
   readonly #horloge: () => number;
   #file: Promise<unknown> = Promise.resolve();
 
-  /** Le moteur ne donne que `ctx` et `env` ; l'horloge et le délai d'un appel ne se choisissent que dans les essais. */
-  constructor(ctx: DurableObjectState, env: Env, reglages: { horloge?: () => number; delai?: () => number } = {}) {
+  /** Le moteur ne donne que `ctx` et `env` ; l'horloge, le délai d'un appel et l'attente du site ne se choisissent que dans les essais. */
+  constructor(ctx: DurableObjectState, env: Env, reglages: { horloge?: () => number; delai?: () => number; attente?: () => number } = {}) {
     super(ctx, env);
     this.#m = new Magasin(ctx, env);
     this.#horloge = reglages.horloge ?? Date.now;
-    const { delai = () => DELAI_MS } = reglages;
-    this.#alarme = new Alarme({ m: this.#m, env, horloge: this.#horloge, get delai() { return delai(); } });
+    const { delai = () => DELAI_MS, attente = () => ATTENTE_MS } = reglages;
+    this.#alarme = new Alarme({
+      m: this.#m, env, horloge: this.#horloge, get delai() { return delai(); },
+      attentes: new Attentes(), get attente() { return attente(); }, debits: new Debits(),
+      lancer: () => {
+        this.#alarme.sonner();
+        return this.#alarme.veiller();
+      },
+    });
     ctx.blockConcurrencyWhile(async () => {
       ctx.storage.sql.exec(SCHEMA);
       this.#migrer();

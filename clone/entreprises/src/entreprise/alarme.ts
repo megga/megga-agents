@@ -8,6 +8,7 @@
 // même celle de sa conversation. Une conversation n'a qu'une de ces étapes à la fois. Rien n'est tenu en mémoire seule. La remise des
 // signaux court à côté, seule de sa sorte : un serveur lent ne fait attendre personne.
 
+import { reveillerPersonne } from "../canaux/site";
 import { REPLI_MAX_MS, REPLI_MS } from "./delai";
 import { GARDE_VUS_MS } from "./enveloppe";
 import { envoyer, existe, type Contexte } from "./envoi";
@@ -227,6 +228,8 @@ export class Alarme {
       if (m.prete() && DE_CONVERSATION.includes(e.genre) && !existe(m, e.conversation)) return void m.sql("DELETE FROM echeances WHERE conversation = ?", e.conversation);
       await this.#noter("echeance-en-panne", erreur, { genre: e.genre, essais: e.essais + 1 });
       await this.#repousser(e);
+    } finally {
+      reveillerPersonne(this.x, e.conversation);
     }
   }
 

@@ -5,9 +5,13 @@
 // Le schéma est rejoué à chaque réveil. Un changement n'ajoute que : une table, un index, une colonne nullable ou avec une
 // valeur par défaut, par VERSION_SCHEMA et une ligne de MIGRATIONS.
 
-export const VERSION_SCHEMA = 1;
-/** Les migrations, par version : passées d'un bloc, tout ou rien (instance.ts). Aucune : le schéma naît ici. */
-export const MIGRATIONS: Record<number, string[]> = {};
+export const VERSION_SCHEMA = 2;
+/** La clé d'une réponse de l'équipe, qui la reconnaît quand elle revient (main.ts). */
+const REJEU = "rejeu TEXT CHECK (rejeu IS NULL OR (length(rejeu) BETWEEN 16 AND 64 AND rejeu NOT GLOB '*[^A-Za-z0-9_-]*' AND length(CAST(rejeu AS BLOB)) = length(rejeu)))";
+/** Les migrations, par version : passées d'un bloc, tout ou rien (instance.ts). Une colonne ajoutée ici est aussi dans SCHEMA. */
+export const MIGRATIONS: Record<number, string[]> = {
+  2: [`ALTER TABLE messages ADD COLUMN ${REJEU}`],
+};
 
 /** Passer d'une version à une autre. À jouer entre SCHEMA et INDEX : un index peut porter sur une colonne ajoutée ici. */
 export function migrer(sql: SqlStorage, depuis: number, jusqua = VERSION_SCHEMA, migrations = MIGRATIONS): void {
@@ -159,6 +163,7 @@ CREATE TABLE IF NOT EXISTS messages (
   le INTEGER NOT NULL,
   canal_le INTEGER,
   maj_le INTEGER,
+  ${REJEU},
   CHECK ((sens = 'entrant') = (auteur = 'personne')),
   CHECK ((sens = 'entrant') = (etat = 'recu')),
   CHECK (sens = 'sortant' OR (externe IS NOT NULL AND canal_le IS NOT NULL)),
@@ -292,6 +297,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS messages_externe ON messages (canal, externe, 
 CREATE INDEX IF NOT EXISTS messages_attente ON messages (conversation) WHERE etat = 'recu' AND tour IS NULL AND marque IS NULL;
 CREATE INDEX IF NOT EXISTS messages_a_envoyer ON messages (conversation) WHERE etat = 'a_envoyer';
 CREATE UNIQUE INDEX IF NOT EXISTS messages_en_cours ON messages (conversation) WHERE etat = 'en_cours';
+CREATE UNIQUE INDEX IF NOT EXISTS messages_rejeu ON messages (conversation, rejeu) WHERE rejeu IS NOT NULL;
 CREATE INDEX IF NOT EXISTS messages_supprimes ON messages (conversation, maj_le) WHERE genre = 'supprime';
 CREATE UNIQUE INDEX IF NOT EXISTS tours_ouvert ON tours (conversation) WHERE clos_le IS NULL;
 CREATE INDEX IF NOT EXISTS tours_personne ON tours (personne, ouvert_le);

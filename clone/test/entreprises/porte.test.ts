@@ -198,17 +198,56 @@ describe("les refus d'avant le routage", () => {
     for (const cle of [jeton, env.CLE_CONSOLE as string, env.CLE_ADMIN as string, CLES_OPERATEURS["op-1"]]) expect(await lire(appeler(e, routes, new Memoire(), { cle }))).toEqual(INCONNUE);
   });
 
-  it("un corps au-delà de la borne : refusé avant la clé, sans lecture de la base", async () => {
+  const LONG = "x".repeat(64 * 1024 + 1);
+  it("un corps au-delà de la borne n'est jamais lu plus loin, quelle que soit la clé ; de forme fausse, elle ne fait lire aucune ligne de la base", async () => {
     const e = await environnement();
-    const { base, combien } = baseComptee();
-    const cle = tirerCle();
-    expect((await appeler({ ...e, ROUTAGE: base }, routes, new Memoire(), { cle, corps: "x".repeat(64 * 1024 + 1) })).status).toBe(413);
-    let lus = 0;
-    const flux = new ReadableStream({ pull: (c) => (lus++ < 1000 ? c.enqueue(new Uint8Array(16 * 1024)) : c.close()) });
-    expect((await appeler({ ...e, ROUTAGE: base }, routes, new Memoire(), { cle, corps: flux })).status).toBe(413);
-    expect(lus).toBeLessThan(20);
-    expect(combien()).toBe(0);
-    expect((await appeler(e, routes, new Memoire(), { cle, corps: "x".repeat(64 * 1024) })).status).toBe(401);
+    const { cle: vraie } = await emettre(e, await creee(e, { ouverte: true }));
+    for (const cle of [undefined, "fausse", tirerCle(), vraie]) {
+      const { base, combien } = baseComptee();
+      const envoyer = (corps: BodyInit) => appeler({ ...e, ROUTAGE: base }, routes, new Memoire(), { cle, corps });
+      expect((await envoyer(LONG)).status).toBe(413);
+      let lus = 0;
+      const flux = new ReadableStream({ pull: (c) => (lus++ < 1000 ? c.enqueue(new Uint8Array(16 * 1024)) : c.close()) });
+      expect((await envoyer(flux)).status).toBe(413);
+      expect(lus).toBeLessThan(20);
+      if (cle === undefined || cle === "fausse") expect(combien()).toBe(0);
+    }
+    expect((await appeler(e, routes, new Memoire(), { cle: tirerCle(), corps: LONG.slice(1) })).status).toBe(401);
+    expect((await appeler(e, routes, new Memoire(), { cle: vraie, corps: LONG.slice(1) })).status).toBe(200);
+  });
+
+  it("trente corps trop grands sous une clé reconnue comptent sous son entreprise : l'appelant écrit encore, pour elle et pour une autre", async () => {
+    const [refus, debit] = [new FauxDebit(20), new FauxDebit()];
+    const e = await environnement({ DEBIT_REFUS: refus, DEBIT_ENTREPRISE: debit });
+    const memoire = new Memoire();
+    const [a, b] = [(await emettre(e, await creee(e, { ouverte: true }))).cle, (await emettre(e, await creee(e, { ouverte: true }))).cle];
+    const statut = async (cle: string, corps = "{}") => (await appeler(e, routes, memoire, { cle, corps })).status;
+    for (let n = 0; n < 30; n++) expect(await statut(a, LONG)).toBe(413);
+    expect([refus.cles.length, debit.cles.length]).toEqual([0, 30]);
+    expect([await statut(a), await statut(b)]).toEqual([200, 200]);
+  });
+
+  it("en dépassement, l'entreprise reçoit 429 pour un corps trop grand aussi ; coupée à la porte, elle n'en apprend rien", async () => {
+    const e = await environnement({ DEBIT_ENTREPRISE: new FauxDebit(2) });
+    const memoire = new Memoire();
+    const { cle } = await emettre(e, await creee(e, { ouverte: true }));
+    const statuts = [];
+    for (let n = 0; n < 3; n++) statuts.push((await appeler(e, routes, memoire, { cle, corps: LONG })).status);
+    expect(statuts).toEqual([413, 413, 429]);
+    const fermee = await emettre(e, await creee(e));
+    expect((await appeler(e, routes, new Memoire(), { cle: fermee.cle, corps: LONG })).status).toBe(413);
+    expect((e.DEBIT_REFUS as unknown as FauxDebit).cles).toEqual([]);
+  });
+
+  it("sans clé reconnue, un corps trop grand compte contre l'appelant", async () => {
+    for (const cle of [() => undefined, () => "fausse", tirerCle]) {
+      const debit = new FauxDebit(1);
+      const e = await environnement({ DEBIT_REFUS: debit });
+      const memoire = new Memoire();
+      const statuts = [];
+      for (let n = 0; n < 3; n++) statuts.push((await appeler(e, routes, memoire, { cle: cle(), corps: LONG })).status);
+      expect([statuts, debit.cles.length]).toEqual([[413, 413, 429], 2]);
+    }
   });
 
   it("un chemin ou une méthode hors de la table : 404, dans la table de la production aussi", async () => {
