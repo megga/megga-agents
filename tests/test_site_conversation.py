@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from noyau import panneau, phrases, stockage
 from noyau.app import creer
+from noyau.config import Config
 from noyau.config import Gestion as ReglageGestion
 from noyau.roles import lire_comptes_du_site
 from noyau.tour import Conversations
@@ -1789,6 +1790,18 @@ def test_journal_cle_seule_tant_que_le_reglage_est_eteint(tmp_path, caplog):
         assert t.get("/site/journal?jours=30", headers=signe(chemin="/site/journal")).status_code == 403
         # Le passage sans compte est noté au journal de la base, une fois ; les passages signés ou refusés n'y laissent rien.
         assert notes == ["journal_sans_compte"]
+
+
+def test_journal_signe_eteint_n_est_pas_ecrit():
+    # Une image d'avant refuse un champ qu'elle ne connaît pas : éteint, le réglage ne s'écrit ni dans l'annuaire ni dans une
+    # version, même quand la configuration le portait à False.
+    gestion = CONF_WA.model_dump(mode="json")["gestion"]
+    assert "journal_signe" not in gestion
+    porte = {**CONF_WA.model_dump(mode="json"), "gestion": {**gestion, "journal_signe": False}}
+    assert "journal_signe" not in json.loads(Config.model_validate(porte).model_dump_json())["gestion"]
+    porte["gestion"]["journal_signe"] = True
+    relue = Config.model_validate(Config.model_validate(porte).model_dump(mode="json"))
+    assert relue.gestion.journal_signe is True
 
 
 def test_journal_signe(tmp_path):
