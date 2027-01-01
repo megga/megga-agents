@@ -9,7 +9,7 @@ import { definition, specialiste } from "../../../commun/specialistes";
 
 /**
  * Une configuration gardée n'est plus jugée ni complétée à la lecture : un champ ajouté demande une version, et sa conversion. Les
- * textes `main` et `identite` (E2), puis les plafonds `reponses_heure`, `alerte_lectures_jour` et `messages_site_jour` (E6), sont entrés
+ * textes `main` et `identite` (E2), puis les plafonds `reponses_heure`, `alerte_lectures_jour`, `messages_site_jour` et `alertes_site_jour` (E6), sont entrés
  * sans monter la version : aucune entreprise n'existait encore, et ils sont facultatifs.
  */
 export const VERSION_CONFIG = 1;
@@ -38,9 +38,10 @@ export interface ConfigEntreprise {
   /**
    * Par jour ; `argent_jour` en millionièmes de dollar. `reponses_heure` : les réponses de l'équipe, par heure pleine.
    * `messages_site_jour` : les messages des visiteurs du site que l'instance garde.
+   * `alertes_site_jour` : ceux qui, au-delà, passent encore pour leur mot d'alerte (arrivee.ts).
    * `alerte_lectures_jour` n'arrête rien : MEGGA est avertie (appels.ts).
    */
-  plafonds: { tours_personne_jour?: number; tours_jour?: number; argent_jour?: number; envois_jour?: number; reponses_heure?: number; alerte_lectures_jour?: number; messages_site_jour?: number };
+  plafonds: { tours_personne_jour?: number; tours_jour?: number; argent_jour?: number; envois_jour?: number; reponses_heure?: number; alerte_lectures_jour?: number; messages_site_jour?: number; alertes_site_jour?: number };
   durees: { conversations_jours: number; fermeture_jours: number; reprise_heures: number; repli_heures: number };
 }
 
@@ -58,9 +59,9 @@ export const manques = (c: ConfigEntreprise): string[] => [
 const BORNES = { consignes: 20_000, texte: 2_000, nom: 120, mot: 80, adresse: 300, site: 300, roles: 20, gestes: 100, coordonnees: 100, noms: 300, mots: 2_000 };
 /** Une configuration entière, en octets : elle tient dans une ligne de la base et dans le corps d'une route d'administration. */
 export const TAILLE_MAX = 256 * 1024;
-const PLAFONDS = { tours_personne_jour: 10_000, tours_jour: 1_000_000, argent_jour: 10_000_000_000, envois_jour: 1_000_000, reponses_heure: 100_000, alerte_lectures_jour: 1_000_000, messages_site_jour: 1_000_000 };
+const PLAFONDS = { tours_personne_jour: 10_000, tours_jour: 1_000_000, argent_jour: 10_000_000_000, envois_jour: 1_000_000, reponses_heure: 100_000, alerte_lectures_jour: 1_000_000, messages_site_jour: 1_000_000, alertes_site_jour: 1_000_000 };
 /** Les plafonds que la configuration peut taire, avec leur valeur à l'usage : ils n'y entrent pas d'eux-mêmes. */
-export const PLAFONDS_TUS = { reponses_heure: 120, alerte_lectures_jour: 3_000, messages_site_jour: 5_000 } as const;
+export const PLAFONDS_TUS = { reponses_heure: 120, alerte_lectures_jour: 3_000, messages_site_jour: 5_000, alertes_site_jour: 500 } as const;
 /** L'alerte se donne à chaque multiple : zéro n'en a pas. */
 const PLANCHER = (k: keyof typeof PLAFONDS) => (k === "alerte_lectures_jour" ? 1 : 0);
 /** Le repli d'une main que personne ne prend, en heures : le plus petit, le plus grand. */

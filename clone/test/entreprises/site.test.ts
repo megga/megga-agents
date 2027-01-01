@@ -546,6 +546,29 @@ describe("ce que le site garde par jour", () => {
     }
   });
 
+  it("au-delà du plafond, les mots d'alerte ont le leur : atteint, ils sont refusés jusqu'au lendemain, et MEGGA l'apprend une fois", async () => {
+    const q = await equipe({ plafonds: { ...PLAFONDS, messages_site_jour: 1, alertes_site_jour: 2 } });
+    const urgence = async () => (await ecrire(q, visiteur(), "urgence", sansAttendre)).statut;
+    // Le premier tient dans le plafond des messages : il ne compte pas dans l'autre.
+    expect([await urgence(), await urgence()]).toEqual([200, 200]);
+    expect(await alertes(q, "plafond-alertes")).toEqual([]);
+    expect(await urgence()).toBe(200);
+    expect(await alertes(q, "plafond-alertes")).toEqual([ALERTE("plafond-alertes")]);
+    for (let n = 0; n < 2; n++) expect(await ecrire(q, visiteur(), "urgence", sansAttendre)).toEqual(refus(429, "plafond_messages"));
+    await q.tomber();
+    expect(await urgence()).toBe(429);
+    expect([await entrants(q), (await alertes(q, "plafond-alertes")).length]).toEqual([3, 1]);
+    q.heure += 24 * HEURE_MS;
+    expect(await urgence()).toBe(200);
+  });
+
+  it("sans réglage, cinq cents mots d'alerte au-delà des cinq mille messages ; envoyés ensemble, ils ne le dépassent pas", async () => {
+    const q = await equipe();
+    await q.sql("INSERT INTO compteurs (jour, issue, canal, n) VALUES (?, 'recu', 'site', 5498)", q.heure - (q.heure % (24 * HEURE_MS)));
+    const r = await Promise.all(Array.from({ length: 5 }, () => ecrire(q, visiteur(), "urgence", sansAttendre)));
+    expect(r.map((x) => x.statut).sort()).toEqual([200, 200, 429, 429, 429]);
+  });
+
   it("au plafond, MEGGA l'apprend au premier mot d'alerte qui passe, une fois par jour", async () => {
     const q = await equipe({ plafonds: { ...PLAFONDS, messages_site_jour: 1 } });
     await ecrire(q, visiteur(), "Bonjour", sansAttendre);

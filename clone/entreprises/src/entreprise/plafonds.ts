@@ -104,11 +104,14 @@ export function admettreReponse(m: Magasin, plafond: number, maintenant: number)
   return admise ? "admise" : "premier_refus";
 }
 
-/** Le premier message du site refusé au plafond du jour, ou passé au-delà, est à dire au journal. Gardé en base : une instance qui tombe s'en souvient. */
-export function premierRefusSite(m: Magasin, maintenant: number): boolean {
+/**
+ * Le premier message du site refusé au plafond du jour, ou passé au-delà, est à dire au journal ; celui qui atteint le plafond des mots
+ * d'alerte, de même. Gardé en base : une instance qui tombe s'en souvient.
+ */
+export function premierRefusSite(m: Magasin, maintenant: number, plafond: "plafond_messages" | "plafond_alertes" = "plafond_messages"): boolean {
   const jour = String(jourDe(maintenant));
-  if (m.reglage("plafond_messages") === jour) return false;
-  m.poser("plafond_messages", jour);
+  if (m.reglage(plafond) === jour) return false;
+  m.poser(plafond, jour);
   return true;
 }
 

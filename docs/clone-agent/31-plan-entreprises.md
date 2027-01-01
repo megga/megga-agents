@@ -63,7 +63,7 @@ E4 :
 - Le contrat est dans [33-contrat-routes.md](33-contrat-routes.md).
 - La prise de main retient tout ce qui n'était pas parti, textes fixes compris, même celui qui a clos un tour juste avant.
 - Un mot d'alerte écrit pendant qu'un humain tient la conversation fait partir le texte d'alerte de l'entreprise, une fois par prise. La main reste à l'humain (Julien, 01.01.2027).
-- Un mot d'alerte passe le plafond du jour et les 100 messages sans réponse, une fois par passage de main (Julien, 01.01.2027). Les débits d'une minute valent pour lui aussi.
+- Un mot d'alerte passe le plafond du jour et les 100 messages sans réponse, une fois par passage de main (Julien, 01.01.2027). Les débits d'une minute valent pour lui aussi. Au-delà du plafond du jour, 500 passent par jour (`alertes_site_jour`, réglable par entreprise ; Julien, 01.01.2027).
 - Un `message_recu` en attente est remplacé par le suivant, sous un rang neuf, et désigne toujours le premier message non vu. Sans cela, un message arrivé pendant la remise du précédent n'aurait plus eu de signal.
 - Un export écrit un signal par table. Seuls le rang et la suite de la dernière page rendue, présentés ensemble, continuent un export, sous la même version de la clé, pendant 24 heures et jusqu'à sa dernière page.
 - Un signal de plus, `personne_effacee`. Lire les signaux ne clôt ni lui, ni `export_commence`.

@@ -180,7 +180,10 @@ export interface Ecrit {
 /** Garder le message d'un visiteur, puis attendre que sa conversation n'ait plus rien en cours. Rejoué, le même message attend de même. */
 export async function ecrire(x: Contexte, e: Ecrit): Promise<({ message: Rang } & Lecture) | { refus: RefusArrivee | "coupee" }> {
   const { m, horloge, debits } = x;
-  const { messages_site_jour = PLAFONDS_TUS.messages_site_jour } = (await m.config()).plafonds;
+  const { messages_site_jour = PLAFONDS_TUS.messages_site_jour, alertes_site_jour = PLAFONDS_TUS.alertes_site_jour } = (await m.config()).plafonds;
+  const recus = () => totalDuJour(m, horloge(), "recu", CANAL);
+  // Au-delà du plafond des messages, seuls des mots d'alerte passent : le même compte sert aux deux.
+  const alertePasse = () => recus() < messages_site_jour + alertes_site_jour;
   const connue = await personneDe(m, CANAL, e.personne);
   if (m.coupee()) return { refus: "coupee" };
   // L'accusé d'abord : il ne vise que ce qui était parti quand le visiteur a écrit.
@@ -193,9 +196,10 @@ export async function ecrire(x: Contexte, e: Ecrit): Promise<({ message: Rang } 
       // Ce que le jour a gardé se compte dans l'écriture du message (arrivee.ts).
       debit: {
         refuse: (neuve) => {
-          auDela = totalDuJour(m, horloge(), "recu", CANAL) >= messages_site_jour;
+          auDela = recus() >= messages_site_jour;
           return debits.refuse(e.personne, neuve, horloge()) ?? (auDela ? "plafond_messages" : null);
         },
+        alertePasse,
         ecrit: (neuve) => debits.ecrit(e.personne, neuve, horloge()),
       },
     },
@@ -204,6 +208,7 @@ export async function ecrire(x: Contexte, e: Ecrit): Promise<({ message: Rang } 
   if ("refus" in garde) return garde;
   // Un mot d'alerte est passé au-delà du plafond du jour : MEGGA l'apprend comme d'un refus (appels.ts).
   if (auDela && premierRefusSite(m, horloge())) await noter(x, "plafond-messages", { alerte: 1 });
+  if (auDela && !alertePasse() && premierRefusSite(m, horloge(), "plafond_alertes")) await noter(x, "plafond-alertes", { alerte: 1 });
   // Son tour part pendant que la requête attend.
   await x.lancer();
   const p = await personneDe(m, CANAL, e.personne);

@@ -9,7 +9,8 @@
 // 31.12.2026 et 01.01.2027. Le texte s'écrit ici, avec le message qui l'appelle, et l'alarme l'envoie.
 //
 // Un message qui fait partir ce texte passe aussi le plafond du jour et la borne des messages sans réponse (Julien, 01.01.2027). Celui
-// d'après, dans le même passage de main, n'en ferait partir aucun : il est refusé. Le débit d'une minute vaut pour tous.
+// d'après, dans le même passage de main, n'en ferait partir aucun : il est refusé. Le débit d'une minute vaut pour tous. Au-delà du
+// plafond du jour, ces messages ont le leur, 500 sans autre réglage (`alertes_site_jour`).
 
 import type { RefusDebit } from "../canaux/site";
 import { tirerSecret } from "../porte/routage";
@@ -139,8 +140,8 @@ export interface Message {
   canal_le?: number;
   /** L'identifiant que le canal donne à son message ; sans lui, il est tiré. */
   externe?: string;
-  /** Le débit du canal : jugé avant d'écrire, compté avec le message. `neuve` : la personne naît avec lui. */
-  debit?: { refuse(neuve: boolean): RefusDebit | null; ecrit(neuve: boolean): void };
+  /** Le débit du canal : jugé avant d'écrire, compté avec le message. `neuve` : la personne naît avec lui. `alertePasse` : un mot d'alerte a encore sa place au-delà du plafond du jour. */
+  debit?: { refuse(neuve: boolean): RefusDebit | null; alertePasse(): boolean; ecrit(neuve: boolean): void };
 }
 
 /**
@@ -190,7 +191,7 @@ export async function arriver(m: Magasin, canal: Canal, a: Message, horloge: () 
         return [];
       }
       const debit = a.debit?.refuse(!connue) ?? null;
-      if (debit && debit !== "plafond_messages") {
+      if (debit && (debit !== "plafond_messages" || !a.debit!.alertePasse())) {
         arret = { refus: debit };
         return [];
       }
