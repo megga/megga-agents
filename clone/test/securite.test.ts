@@ -6,7 +6,7 @@ import { env, runInDurableObject, SELF } from "cloudflare:test";
 import { instanceDe } from "../src/porte/instances";
 import { Magasin } from "../src/titulaire/magasin";
 import { adresses, adresseSeule, destinatairesInconnus } from "../src/titulaire/moteur";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { classer } from "../passerelle/src/classes";
 import { nouvelleTable, pseudonymiser, reidentifier } from "../passerelle/src/pseudonymes";
 import { dejaFait } from "./deja-fait";
@@ -240,6 +240,22 @@ describe("Stripe relivré et la rotation par l'administration (relecture de C1.7
     expect(p.versions).toMatchObject({ illisible: 1 });
     expect(p.versions.v1).toBeGreaterThan(0);
     expect((await SELF.fetch("https://clone.megga.ai/interne/admin/reenvelopper", { method: "POST", body: "{}" })).status).toBe(401);
+  });
+
+  it("une clé de zone saisie à l'envers est écartée sans partir dans le journal", async () => {
+    const { b64, clesDeZone } = await import("../src/titulaire/chiffrement");
+    const cle = b64(crypto.getRandomValues(new Uint8Array(32)));
+    const lignes: string[] = [];
+    const journal = vi.spyOn(console, "log").mockImplementation((l) => void lignes.push(String(l)));
+    try {
+      expect(clesDeZone(`${cle}:v2`)).toBeNull();
+      expect(clesDeZone("v2:abc")).toBeNull();
+    } finally {
+      journal.mockRestore();
+    }
+    // Un booléen, pour que l'échec n'affiche pas la clé.
+    expect(lignes.some((l) => l.includes(cle))).toBe(false);
+    expect(lignes.map((l) => JSON.parse(l).version)).toEqual(["illisible", "v2"]);
   });
 });
 
