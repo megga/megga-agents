@@ -2,27 +2,31 @@
 // une empreinte, une colonne chiffrée, une valeur détectée ou une trace d'effacement n'y sont jamais.
 //
 // Un export qui commence se compte et se signale à l'entreprise, dans la transaction de la lecture : qui tient la clé ne le fait pas en
-// silence. Seule la suite exacte de la dernière page rendue d'une table continue un export ; tout autre rang en commence un.
+// silence. Seule la suite exacte de la dernière page rendue d'une table, sous la même version de la clé, continue un export ; tout autre
+// rang en commence un, et la dernière page le finit.
 
 import { epoqueDe, type Rang } from "./arrivee";
 import type { Contexte } from "./envoi";
 import { noter } from "./journal";
 import { Depasse, type Ligne, type Magasin } from "./magasin";
 import { compter } from "./plafonds";
+import { signalCompte } from "./signaux";
 
 /** Une page : ses lignes, et le JSON qu'elles pèsent, au plus. Une ligne seule part toujours. */
 export const PAGE_LIGNES = 200;
 export const PAGE_OCTETS = 512 * 1024;
 /** Passé ce temps depuis son départ, la suite d'un export compte comme un départ. */
 export const DEPART_MS = 24 * 3_600_000;
-/** Par table, le départ de son export et le rang de sa dernière page rendue. */
+/** Par table, l'export en cours : son départ, la version de la clé, et le rang de sa dernière page rendue. */
 const EXPORTS = "exports";
 interface EnCours {
   le: number;
+  cle: number;
   suite: number | null;
 }
 const enCours = (m: Magasin): Partial<Record<TableExport, EnCours>> => JSON.parse(m.reglage(EXPORTS) ?? "{}") as Partial<Record<TableExport, EnCours>>;
-const suivre = (m: Magasin, table: TableExport, e: EnCours): void => m.poser(EXPORTS, JSON.stringify({ ...enCours(m), [table]: e }));
+/** Sans export, la table n'en a plus en cours. */
+const suivre = (m: Magasin, table: TableExport, e?: EnCours): void => m.poser(EXPORTS, JSON.stringify({ ...enCours(m), [table]: e }));
 
 interface Chiffre {
   colonne: string;
@@ -105,18 +109,19 @@ export async function exporter(x: Contexte, e: { table: TableExport; rang: Rang 
   const table: Table = TABLES[e.table];
   const part = () => {
     const c = enCours(m)[e.table];
-    return !depuis || c?.suite !== depuis || horloge() - c.le > DEPART_MS;
+    return !depuis || c?.suite !== depuis || c.cle !== e.cle || horloge() - c.le > DEPART_MS;
   };
+  const depart = signalCompte(m, "export_commence", { appel: e.appel, cle: e.cle, table: e.table });
   let commence = false;
   const lues = await m.ecrire(
-    () => ((commence = part()) ? [{ table: "signaux", texte: JSON.stringify({ appel: e.appel, cle: e.cle, table: e.table }) }] : []),
+    async () => ((commence = part()) ? [await depart.preparer()] : []),
     ([signal]) => {
       if (part() !== commence) throw new Depasse();
       if (commence) {
         const maintenant = horloge();
-        m.rang(m.sql<{ id: number }>("INSERT INTO signaux (genre, donnees_c, prochain_le, cree_le) VALUES ('export_commence', ?1, ?2, ?2) RETURNING id", signal.c, maintenant), signal);
+        depart.poser(signal, maintenant);
         compter(m, maintenant, "export", "");
-        suivre(m, e.table, { le: maintenant, suite: null });
+        suivre(m, e.table, { le: maintenant, cle: e.cle, suite: null });
       }
       return m.sql(table.requete, depuis, PAGE_LIGNES + 1);
     },
@@ -133,7 +138,9 @@ export async function exporter(x: Contexte, e: { table: TableExport; rang: Rang 
   const abimees = claires.slice(0, lignes.length).reduce((n, c) => n + c.abimees, 0);
   if (abimees) await noter(x, "export-illisible", { table: e.table, valeurs: abimees });
   const numero = (lignes.at(-1)?.id as number | undefined) ?? depuis;
-  const c = m.prete() ? enCours(m)[e.table] : undefined;
-  if (c) suivre(m, e.table, { ...c, suite: numero });
-  return { table: e.table, lignes, rang: { epoque, numero }, fin: lignes.length === lues.length };
+  const fin = lignes.length === lues.length;
+  // Coupée entre-temps, la page ne sera pas rendue (appels.ts) : la suite reste où elle était.
+  const c = m.coupee() ? undefined : enCours(m)[e.table];
+  if (c) suivre(m, e.table, fin ? undefined : { ...c, suite: numero });
+  return { table: e.table, lignes, rang: { epoque, numero }, fin };
 }

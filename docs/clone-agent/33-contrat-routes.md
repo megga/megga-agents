@@ -14,7 +14,7 @@ Chaque route est un `POST` en JSON, de 64 Kio au plus. Il porte trois en-têtes,
 | `portee` | la portée de la clé : `equipe`, `administration` ou `export` |
 | `canal`, `personne` | la personne visée, pour les routes qui en visent une ; vides ensemble pour les autres |
 
-Une portée n'ouvre que ses routes. Chacune a sa clé et son secret, et les trois ne se rangent pas au même endroit : la clé d'export lit tout, la clé d'administration efface.
+Une portée n'ouvre que ses routes. Chacune a sa clé et son secret, et les trois ne se rangent pas au même endroit. La clé `equipe` lit tous les messages de toutes les conversations et répond au nom de l'entreprise, la clé `export` lit tout, la clé `administration` efface sans retour. Une clé perdue ou vue par quelqu'un d'autre se dit aussitôt à MEGGA, qui la retire.
 
 Un identifiant d'appel ne sert qu'une fois, même quand l'appel est refusé pour son corps. Un nouvel essai se signe donc de neuf. Un champ inconnu dans le corps fait refuser l'appel.
 
@@ -43,6 +43,8 @@ Les heures sont en millisecondes depuis 1970.
 
 `messages` rend 50 messages au plus après `depuis`, dans l'ordre, et le rang à présenter ensuite. La lecture est finie quand la liste est vide. Chaque message a `rang`, `sens` (`entrant` ou `sortant`), `auteur` (`personne`, `agent`, `regle`, `humain`), `par`, `regle`, `genre`, `texte`, `etat`, `motif` et `le`. Un message à l'état `retenu` n'est jamais parti.
 
+Un `texte` ou, dans la file, une `personne` que la plateforme ne peut pas relire vaut `null`. Le reste de la page est rendu.
+
 La raison d'une conversation est l'une de celles-ci : `coupure`, `alerte`, `config_incomplete`, `plafond_personne`, `plafond_tours`, `plafond_argent`, `panne`, `delai`, `plafond_passerelle`, `interrompu`, `route_refusee`, `controle`, `gestes`, `equipe`.
 
 ## Agir
@@ -58,17 +60,17 @@ La raison d'une conversation est l'une de celles-ci : `coupure`, `alerte`, `conf
 
 `auteur` est la référence que l'entreprise donne à la personne de son équipe : 1 à 64 lettres sans accent, chiffres, `-` ou `_`. Un nom n'y a pas sa place, et une adresse e-mail est refusée par sa forme.
 
-**Prendre.** L'agent se tait aussitôt. Ce qu'il n'avait pas encore envoyé est retenu, textes fixes de l'entreprise compris. De deux prises en même temps, une seule passe.
+**Prendre.** L'agent se tait aussitôt, et le signal `main_a_prendre` de cette conversation est tenu pour lu. Ce qu'il n'avait pas encore envoyé est retenu, textes fixes de l'entreprise compris. De deux prises en même temps, une seule passe. Un seul texte automatique part encore tant que l'équipe tient la conversation : le texte d'alerte de l'entreprise, une fois par prise, quand la personne écrit un mot d'alerte.
 
 **Répondre.** La réponse prend la main si personne ne la tient. Elle part sans contrôle ni mention d'un agent, en 4 000 signes au plus sur le canal d'essai. `message` est son rang. Quand la réponse HTTP se perd, relire les messages avant de renvoyer : deux appels font deux messages.
 
-**Rendre.** L'agent répond au message suivant de la personne, avec la mention qu'il est un agent. Il ne répond pas aux messages reçus pendant que l'équipe tenait la conversation.
+**Rendre.** Le signal `main_a_prendre` de la conversation est tenu pour lu. L'agent répond au message suivant de la personne, avec la mention qu'il est un agent. Il ne répond pas aux messages reçus pendant que l'équipe tenait la conversation.
 
 **Reprise.** Une main prise revient seule à l'agent à l'heure `reprise_le`, 24 heures après la prise ou la dernière réponse de l'équipe, sauf autre réglage. Une conversation `a_repondre` ne revient jamais seule à l'agent et ne se ferme jamais. Les autres se ferment après 30 jours sans message, sauf autre réglage. Le message suivant en ouvre une neuve.
 
-**Bloquer.** Les messages de la personne ne sont plus gardés, seulement comptés, et l'agent ne lui écrit plus. Une réponse de l'équipe écrite juste avant le blocage part encore. Une personne de l'équipe ne se bloque pas. Bloquer et débloquer se rejouent sans effet.
+**Bloquer.** Les messages de la personne ne sont plus gardés, seulement comptés, et l'agent ne lui écrit plus. Une réponse de l'équipe écrite juste avant le blocage part encore. Une personne de l'équipe ne se bloque pas. Bloquer et débloquer se rejouent sans effet. Une personne débloquée dont il ne reste ni conversation ni envoi programmé disparaît aussitôt ; débloquer une personne inconnue rend la même réponse.
 
-**Effacer.** La personne, ses conversations, ses messages et ses signaux disparaissent en une fois, sans retour. Il reste deux empreintes qui ne se relisent pas : son « stop », et la trace qui fait refuser un vieil événement que son canal relivrerait. Rejoué tant que cette trace reste, l'effacement rend la même réponse. Si la personne écrit de nouveau, elle est neuve, et son blocage est parti avec elle. Les données déjà exportées ou remises sont à effacer par l'entreprise.
+**Effacer.** La personne, ses conversations, ses messages et ses signaux disparaissent en une fois, sans retour. Il reste deux empreintes qui ne se relisent pas : son « stop », et la trace qui fait refuser un vieil événement que son canal relivrerait. Rejoué tant que cette trace reste, l'effacement rend la même réponse. Si la personne écrit de nouveau, elle est neuve, et son blocage est parti avec elle. Les données déjà exportées ou remises sont à effacer par l'entreprise, comme une page ou un signal déjà en route au moment de l'effacement. Chaque effacement écrit un signal `personne_effacee`, qui ne dit pas de qui il s'agit.
 
 ## Les signaux
 
@@ -95,11 +97,14 @@ Tous les champs sont présents. Ceux qui sont sans objet valent `null`.
 | `message_recu` | la personne a écrit, et l'agent ne répondra pas | vide |
 | `stop_pose` | la personne a écrit « stop » | vide |
 | `gestes_changes` | la liste des gestes a changé et attend l'accord de MEGGA | `role`, `empreinte`, `ajouts` |
-| `export_commence` | un export a commencé | `appel`, `cle`, `table` |
+| `export_commence` | un export a commencé | `appel`, `cle`, `table`, `nombre` |
+| `personne_effacee` | une personne a été effacée | `appel`, `cle`, `nombre` |
 
 D'autres genres viendront. Le serveur accepte celui qu'il ne connaît pas et l'ignore.
 
 Un seul `message_recu` attend par conversation. Il désigne le premier message que l'équipe n'a pas vu. Un message de plus le remplace sous un rang neuf : lire les messages à partir de celui qu'il désigne donne aussi les suivants.
+
+De même, un seul `export_commence` attend par table, et un seul `personne_effacee`. `nombre` dit combien de départs ou d'effacements il couvre ; `appel`, `cle` et `le` sont ceux du dernier.
 
 ### Les recevoir
 
@@ -107,11 +112,11 @@ La plateforme les remet par `POST` à l'adresse du serveur de gestes suivie de `
 
 Un signal peut arriver deux fois, ou dans le désordre. Le serveur reconnaît par son rang celui qu'il a déjà.
 
-Sans réponse, la plateforme réessaie après 30 secondes, puis en doublant jusqu'à une heure. Après 20 essais, elle abandonne le signal, qui reste lisible. `main_a_prendre` n'est jamais abandonné. Si personne ne l'a reçu ni lu au bout de deux heures, sauf autre réglage, MEGGA en est avertie et la personne reçoit le texte de repli de l'entreprise, s'il y en a un.
+Sans réponse, la plateforme réessaie après 30 secondes, puis en doublant jusqu'à une heure. Après 20 envois sans succès, elle abandonne le signal, qui reste lisible. `main_a_prendre` n'est jamais abandonné. Si personne ne l'a reçu ni lu au bout de deux heures, sauf autre réglage, MEGGA en est avertie et la personne reçoit le texte de repli de l'entreprise, s'il y en a un.
 
 ### Les lire
 
-`/v1/equipe/signaux` rend les mêmes signaux, 50 au plus, après `depuis`. Présenter un rang accuse réception de tout ce qui le précède, lui compris : ces signaux ne seront plus remis. Le présenter seulement après les avoir gardés.
+`/v1/equipe/signaux` rend les mêmes signaux, 50 au plus, après `depuis`. Présenter un rang accuse réception de tout ce qui le précède, lui compris : ces signaux ne seront plus remis. Le présenter seulement après les avoir gardés. Un rang que cette route n'a pas encore rendu n'accuse rien de plus. `export_commence` et `personne_effacee` ne s'accusent pas ainsi : ils sont remis quand même.
 
 Une entreprise peut ne faire que lire, à intervalles plus courts que le délai de repli.
 
@@ -121,7 +126,7 @@ Une entreprise peut ne faire que lire, à intervalles plus courts que le délai 
 
 Une page a 200 lignes et 512 Kio au plus ; une ligne plus lourde part seule. On présente le `rang` rendu pour la page suivante, jusqu'à `fin: true`. Chaque ligne a un `id`, et les autres colonnes s'y rapportent (`conversation`, `personne`, `tour`). Les textes et les identifiants sont en clair. Une valeur illisible vaut `null` et n'arrête pas l'export.
 
-Chaque table exportée écrit un signal `export_commence`, avec l'identifiant de l'appel et la version de la clé. Seul le rang rendu par la dernière page continue un export, pendant 24 heures. Un autre rang, ou une page redemandée, en commence un. Un signal que personne n'attend veut dire que la clé d'export est dans d'autres mains : prévenir MEGGA, qui la retire.
+Chaque table exportée écrit un signal `export_commence`, avec l'identifiant de l'appel et la version de la clé. Seul le rang rendu par la dernière page continue un export, sous la même version de la clé et pendant 24 heures. Un autre rang, une page redemandée ou un appel après `fin: true` en commence un. Un signal que personne n'attend peut venir d'une clé volée : prévenir MEGGA, qui la retire.
 
 ## Les refus
 
@@ -134,9 +139,12 @@ Un refus est `{ "erreur": "…", "motif": "…" }`. Le programme lit `motif` ; `
 | 403 | sans motif : la clé n'a pas la portée de la route |
 | 404 | `conversation_inconnue`, `autre_epoque`, `personne_inconnue` ; sans motif pour une route inconnue |
 | 409 | `coupee`, `close`, `deja_prise`, `pas_prise`, `jamais_ecrit`, `personne_bloquee`, `role_equipe`, `canal` |
-| 429 | trop d'appels : attendre, puis réessayer |
+| 413 | sans motif : le corps dépasse 64 Kio |
+| 429 | plus de 600 appels en une minute sous cette portée : attendre, puis réessayer |
 | 503 | indisponible : réessayer plus tard |
 
 `personne` à 400 dit que l'enveloppe nomme une personne sur une route qui n'en vise pas, ou l'inverse.
+
+Une entreprise coupée par MEGGA ne lit plus, n'exporte plus et n'efface plus par ces routes. Une demande d'effacement ou d'accès reçue pendant ce temps se traite avec MEGGA.
 
 Après un 503 ou une réponse perdue, `prendre`, `rendre`, `bloquer`, `debloquer` et `effacer` se renvoient sans risque, signés de neuf. Un 409 `deja_prise` ou `pas_prise` peut alors venir du premier appel : lire la conversation pour savoir qui la tient.

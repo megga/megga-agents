@@ -228,10 +228,11 @@ Toutes les cinq minutes, le Worker vérifie l'alarme de chaque entreprise en ser
 | `envoi-en-panne` | une réponse écrite n'est pas partie ; l'alarme y revient |
 | `main-non-prise`, `alerte: 1` | une conversation attend l'équipe et l'entreprise n'a ni reçu ni lu son signal à temps. La prévenir |
 | `signal-non-remis` | des signaux n'ont pas été remis, avec la raison (`refus`) et leur nombre ; ils repartent plus tard |
+| `alerte-en-panne` | l'alerte d'une main à prendre a échoué ; elle revient avec la remise de son signal |
 | `remise-en-panne`, `signal-illisible` | la remise a échoué chez nous, ou un signal ne se déchiffre pas |
 | `reprise-en-panne`, `fermeture-en-panne` | une main n'a pas pu revenir à l'agent, ou les conversations muettes se fermer ; le passage suivant réessaie |
 | `mesures-en-panne` | les compteurs d'un jour n'ont pas été poussés ; la nuit suivante reprend |
-| `export-illisible` | des valeurs exportées ne se déchiffrent pas, par table |
+| `export-illisible`, `lecture-illisible` | des valeurs exportées, ou lues par l'équipe, ne se déchiffrent pas |
 | `echeance-non-repoussee` | une échéance en erreur n'a pas pu être remise à plus tard : la base de l'instance n'écrit plus |
 | `alarme-non-posee` | le réveil d'une instance n'a pas pu être vérifié ; la requête ou le passage suivant réessaie |
 | `purge-en-panne` | une purge de la nuit a échoué, nommée par `purge` ; elle repasse la nuit suivante. Sans empreinte, c'est celle de la base de routage |

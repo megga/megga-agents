@@ -52,8 +52,8 @@ const premiere = (heures: (number | null)[]): number | null => heures.reduce((a,
 export class Alarme {
   #passage: Promise<void> | null = null;
   #sonnette: () => void = () => {};
-  /** Une reprise ou une remise est restée due malgré ce passage : le suivant attend un peu, au lieu de la relire aussitôt. */
-  #enPanne = false;
+  /** Ce qui est resté dû malgré ce passage, chacun sa cause : il attend un peu, au lieu d'être relu aussitôt, et n'arrête pas l'autre. */
+  #enPanne = { reprise: false, remise: false };
   constructor(readonly x: Contexte) {}
 
   /** L'alarme. Livrée deux fois, la seconde suit la première : jamais deux passages ensemble. */
@@ -85,8 +85,13 @@ export class Alarme {
 
   /** Le prochain signal et la prochaine main à rendre : rien de tel tant que l'entreprise est coupée, la relance les retrouve. */
   #aCote(): (number | null)[] {
-    const { m } = this.x;
-    return m.coupee() ? [] : [prochainSignal(m), m.sql<Record<"MIN(reprise_le)", number | null>>("SELECT MIN(reprise_le) FROM conversations WHERE reprise_le IS NOT NULL")[0]["MIN(reprise_le)"]];
+    const { m, horloge } = this.x;
+    if (m.coupee()) return [];
+    const plusTard = (quand: number | null, enPanne: boolean) => (quand !== null && enPanne ? Math.max(quand, horloge() + REPLI_MS) : quand);
+    return [
+      plusTard(prochainSignal(m), this.#enPanne.remise),
+      plusTard(m.sql<Record<"MIN(reprise_le)", number | null>>("SELECT MIN(reprise_le) FROM conversations WHERE reprise_le IS NOT NULL")[0]["MIN(reprise_le)"], this.#enPanne.reprise),
+    ];
   }
 
   /** Un effacement a pu passer : une instance vidée ne garde pas d'alarme. */
@@ -102,12 +107,12 @@ export class Alarme {
     try {
       if (!this.x.m.prete()) return;
       await this.#poser(this.x.horloge() + SECOURS_MS);
-      this.#enPanne = false;
+      this.#enPanne = { reprise: false, remise: false };
       await this.#mener();
       await this.#nuit();
       await this.#oublierVus();
       const quand = this.#prochaine();
-      if (quand !== null) await this.#poser(this.#enPanne ? Math.max(quand, this.x.horloge() + REPLI_MS) : quand);
+      if (quand !== null) await this.#poser(quand);
     } catch (e) {
       // Le réveil de secours est posé : le passage suivant reprend.
       await this.#noter("alarme-en-panne", e);
@@ -156,9 +161,9 @@ export class Alarme {
       if (!m.coupee()) {
         // Une main rendue ne change rien aux échéances : rien n'attend ici.
         const pannes = reprendreMains(m, maintenant);
-        if (pannes && !this.#enPanne) await this.#noter("reprise-en-panne", null, { pannes });
-        this.#enPanne ||= pannes > 0;
-        if (!remise && !this.#enPanne && ouvert() && (prochainSignal(m) ?? Infinity) <= maintenant) remise = this.#remettre(ouvert).finally(() => (remise = null));
+        if (pannes && !this.#enPanne.reprise) await this.#noter("reprise-en-panne", null, { pannes });
+        this.#enPanne.reprise ||= pannes > 0;
+        if (!remise && !this.#enPanne.remise && ouvert() && (prochainSignal(m) ?? Infinity) <= maintenant) remise = this.#remettre(ouvert).finally(() => (remise = null));
       }
       // Passé le temps des compositions, un mot d'alerte s'ouvre encore tant que l'une d'elles court.
       if (m.prete() && (ouvert() || compositions.size)) {
@@ -200,7 +205,7 @@ export class Alarme {
     } catch (erreur) {
       if (!this.x.m.prete()) return;
       await this.#noter("remise-en-panne", erreur);
-      await remettreTombee(this.x).catch(() => (this.#enPanne = true));
+      await remettreTombee(this.x).catch(() => (this.#enPanne.remise = true));
     }
   }
 

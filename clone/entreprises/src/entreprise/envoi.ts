@@ -79,8 +79,10 @@ export async function envoyer(x: Contexte, conversation: number): Promise<void> 
       const vu = relire();
       if (vu.coupee !== coupee || vu.etat !== etat) throw new Depasse();
       const maintenant = x.horloge();
-      // La main a quitté l'agent depuis qu'il a répondu : sa réponse est retenue, et sous un humain le texte fixe aussi.
-      if (!coupee && etat !== "agent") retenir(m, conversation, etat === "humain" ? "humain" : "a_repondre", maintenant);
+      // La main a quitté l'agent depuis qu'il a répondu : sa réponse est retenue, et sous un humain le texte fixe d'avant la prise aussi.
+      // Le texte d'alerte écrit depuis la prise part.
+      if (!coupee && etat !== "agent")
+        retenir(m, conversation, etat === "humain" ? "humain" : "a_repondre", maintenant, m.sql<{ main_le: number }>("SELECT main_le FROM conversations WHERE id = ?", conversation)[0].main_le);
       const dus = m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? AND etat = 'a_envoyer' ORDER BY id", conversation);
       if (coupee && dus.length) {
         // La personne n'a pas lu la mention : elle reste due.

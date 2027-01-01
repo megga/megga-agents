@@ -2,11 +2,11 @@
 // sa ligne du journal et ce qu'il entraîne, dans la transaction de celui qui l'appelle.
 //
 // Quand la main quitte l'agent, les messages qui attendaient un tour reçoivent leur marque : ni le retour de la main ni une relance
-// ne font partir de tour sur eux, l'agent répond au message suivant de la personne. Tant que personne ne prend une conversation à
-// répondre, un mot d'alerte y fait encore partir le texte de l'entreprise (arrivee.ts).
+// ne font partir de tour sur eux, l'agent répond au message suivant de la personne. Un mot d'alerte y fait encore partir le texte de
+// l'entreprise, que la conversation attende une réponse ou qu'un humain la tienne (arrivee.ts).
 //
 // L'équipe prend, répond et rend par ses routes (appels.ts). Sans elle, l'alarme rend une main prise que personne ne tient plus, et la
-// nuit ferme une conversation muette ; jamais une conversation à répondre.
+// nuit ferme une conversation muette ; jamais une conversation à répondre, ni une main prise avant l'heure de sa reprise.
 
 import { CANAUX } from "./arrivee";
 import type { Contexte } from "./envoi";
@@ -41,13 +41,17 @@ export const donneesMain = (canal: string, identifiant: string, raison: Raison):
 
 /**
  * Ce qui n'est pas parti quand la main quitte l'agent. À répondre, sa réponse est retenue et le texte fixe de l'entreprise part encore ;
- * une mention que plus rien ne suit ne part pas seule. Sous la main d'un humain, ou pour une personne bloquée, aucun des deux ne part.
- * La réponse d'un humain n'est jamais retenue. Une mention retenue n'a été lue par personne : elle redevient due.
+ * une mention que plus rien ne suit ne part pas seule. Quand un humain prend la main, ou pour une personne bloquée, aucun des deux ne
+ * part. `avant`, à l'envoi : l'heure de la prise, pour que le texte d'alerte écrit depuis parte. La réponse d'un humain n'est jamais
+ * retenue. Une mention retenue n'a été lue par personne : elle redevient due.
  */
-export function retenir(m: Magasin, conversation: number, par: "a_repondre" | "humain" | "bloquee", maintenant: number): void {
+export function retenir(m: Magasin, conversation: number, par: "a_repondre" | "humain" | "bloquee", maintenant: number, avant = Number.MAX_SAFE_INTEGER): void {
   if (par !== "a_repondre") {
-    m.sql("UPDATE conversations SET mention_due = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND etat = 'a_envoyer' AND regle = 'mention')", conversation);
-    m.sql("UPDATE messages SET etat = 'retenu', motif = ?, maj_le = ? WHERE conversation = ? AND auteur IN ('agent', 'regle') AND etat = 'a_envoyer'", par === "humain" ? "main_prise" : "bloquee", maintenant, conversation);
+    m.sql("UPDATE conversations SET mention_due = 1 WHERE id = ?1 AND EXISTS (SELECT 1 FROM messages WHERE conversation = ?1 AND etat = 'a_envoyer' AND regle = 'mention' AND le < ?2)", conversation, avant);
+    m.sql(
+      "UPDATE messages SET etat = 'retenu', motif = ?, maj_le = ? WHERE conversation = ? AND etat = 'a_envoyer' AND (auteur = 'agent' OR (auteur = 'regle' AND le < ?))",
+      par === "humain" ? "main_prise" : "bloquee", maintenant, conversation, avant,
+    );
     return;
   }
   m.sql("UPDATE messages SET etat = 'retenu', motif = 'main_prise', maj_le = ? WHERE conversation = ? AND auteur = 'agent' AND etat = 'a_envoyer'", maintenant, conversation);
@@ -95,6 +99,10 @@ export function passerARepondre(m: Magasin, p: { conversation: number; personne:
   return true;
 }
 
+/** L'équipe a pris ou rendu la conversation : elle sait que la main était à prendre. */
+const signalLu = (m: Magasin, personne: number, conversation: number, maintenant: number): void =>
+  void m.sql("UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE personne = ? AND conversation = ? AND genre = 'main_a_prendre' AND etat = 'a_remettre'", maintenant, personne, conversation);
+
 interface Prise {
   conversation: number;
   par: string;
@@ -102,8 +110,9 @@ interface Prise {
   maintenant: number;
 }
 /**
- * Un humain prend la main. Ce que l'agent et l'entreprise avaient à envoyer est retenu. Le tour en cours est clos tout de suite : la
- * main rendue aussitôt, la réponse qu'il compose ne partirait pas pour autant.
+ * Un humain prend la main. Ce que l'agent et l'entreprise avaient à envoyer est retenu, et le signal de la main à prendre est lu :
+ * l'équipe le sait. Le tour en cours est clos tout de suite : la main rendue aussitôt, la réponse qu'il compose ne partirait pas pour
+ * autant.
  */
 export const prendre = (m: Magasin, p: Prise): boolean => m.ctx.storage.transactionSync(() => passerAHumain(m, p));
 
@@ -117,6 +126,7 @@ function passerAHumain(m: Magasin, p: Prise): boolean {
   journal(m, p.conversation, avant.etat, "humain", "equipe", p.par, p.maintenant);
   marquerAttente(m, p.conversation, "main");
   retenir(m, p.conversation, "humain", p.maintenant);
+  signalLu(m, avant.personne, p.conversation, p.maintenant);
   const { canal } = m.sql<{ canal: string }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", avant.personne)[0];
   fermer(m, p.conversation, "main_prise", canal, p.maintenant);
   return true;
@@ -176,13 +186,14 @@ export async function repondre({ m, horloge }: Contexte, r: { conversation: numb
 /** La main revient à l'agent : la mention est due de nouveau, devant son prochain message. */
 export function rendre(m: Magasin, p: { conversation: number; par: string; maintenant: number }): boolean {
   return m.ctx.storage.transactionSync(() => {
-    const avant = m.sql<{ etat: Etat }>("SELECT personne, etat, mention_due FROM conversations WHERE id = ?", p.conversation)[0];
+    const avant = m.sql<{ personne: number; etat: Etat }>("SELECT personne, etat, mention_due FROM conversations WHERE id = ?", p.conversation)[0];
     const rendue = m.ecrites(
       "UPDATE conversations SET etat = 'agent', main_raison = NULL, main_par = NULL, main_le = NULL, reprise_le = NULL, mention_due = 1 WHERE id = ? AND etat IN ('a_repondre', 'humain')",
       p.conversation,
     );
     if (!rendue) return false;
     journal(m, p.conversation, avant.etat, "agent", "remise", p.par, p.maintenant);
+    signalLu(m, avant.personne, p.conversation, p.maintenant);
     return true;
   });
 }
@@ -212,8 +223,8 @@ export function reprendreMains(m: Magasin, maintenant: number): number {
 const LOT_FERMETURE = 500;
 
 /**
- * Fermer les conversations muettes depuis `avant`, par lots : ni celle qui attend une réponse, ni celle à qui l'on doit encore un tour ou
- * un envoi. Un message de plus de la personne en ouvre une neuve.
+ * Fermer les conversations muettes depuis `avant`, par lots : ni celle qui attend une réponse, ni celle qu'un humain tient jusqu'à une
+ * heure à venir, ni celle à qui l'on doit encore un tour ou un envoi. Un message de plus de la personne en ouvre une neuve.
  */
 export function fermerMuettes(m: Magasin, avant: number, maintenant: number): void {
   let lot: { id: number; etat: Etat }[];
@@ -222,11 +233,11 @@ export function fermerMuettes(m: Magasin, avant: number, maintenant: number): vo
     parties = 0;
     m.ctx.storage.transactionSync(() => {
       lot = m.sql<{ id: number; etat: Etat }>(
-        "SELECT id, etat FROM conversations WHERE etat IN ('agent', 'humain') AND dernier_le < ? AND NOT EXISTS (SELECT 1 FROM tours WHERE conversation = conversations.id AND clos_le IS NULL) AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = conversations.id AND etat = 'a_envoyer') AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = conversations.id AND etat = 'en_cours') AND NOT EXISTS (SELECT 1 FROM echeances WHERE conversation = conversations.id) LIMIT 500",
-        avant,
+        "SELECT id, etat FROM conversations WHERE etat IN ('agent', 'humain') AND dernier_le < ? AND (reprise_le IS NULL OR reprise_le <= ?) AND NOT EXISTS (SELECT 1 FROM tours WHERE conversation = conversations.id AND clos_le IS NULL) AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = conversations.id AND etat = 'a_envoyer') AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = conversations.id AND etat = 'en_cours') AND NOT EXISTS (SELECT 1 FROM echeances WHERE conversation = conversations.id) LIMIT 500",
+        avant, maintenant,
       );
       for (const { id, etat } of lot) {
-        if (!m.ecrites("UPDATE conversations SET etat = 'close', close_le = ?, main_raison = NULL, main_par = NULL, main_le = NULL, reprise_le = NULL, detectes_c = NULL WHERE id = ? AND etat = ? AND dernier_le < ?", maintenant, id, etat, avant)) continue;
+        if (!m.ecrites("UPDATE conversations SET etat = 'close', close_le = ?, main_raison = NULL, main_par = NULL, main_le = NULL, reprise_le = NULL, detectes_c = NULL WHERE id = ? AND etat = ? AND dernier_le < ? AND (reprise_le IS NULL OR reprise_le <= ?)", maintenant, id, etat, avant, maintenant)) continue;
         journal(m, id, etat, "close", "fermeture", null, maintenant);
         parties++;
       }

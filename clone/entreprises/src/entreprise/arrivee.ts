@@ -4,9 +4,9 @@
 // Un message reçu pendant une coupure, ou quand l'agent n'a pas la main, est gardé et marqué : aucun tour ne partira sur lui. Un
 // « stop » vaut pour les envois programmés (E7), quel que soit l'état de la conversation : il se garde ici, dans l'écriture du message.
 //
-// Une conversation à répondre, que personne n'a prise, garde une règle : un mot d'alerte fait partir le texte d'alerte de
-// l'entreprise, une fois par passage de main. L'agent ne reprend pas la main pour autant. Le plan n'a pas cette règle ; Julien l'a
-// décidée le 31.12.2026. Le texte s'écrit ici, avec le message qui l'appelle, et l'alarme l'envoie.
+// Quand l'agent n'a pas la main, une règle reste : un mot d'alerte fait partir le texte d'alerte de l'entreprise, une fois par passage
+// de main, que la conversation attende une réponse ou qu'un humain la tienne. La main ne bouge pas pour autant. Julien l'a décidé les
+// 31.12.2026 et 01.01.2027. Le texte s'écrit ici, avec le message qui l'appelle, et l'alarme l'envoie.
 
 import { tirerSecret } from "../porte/routage";
 import { type Magasin, Depasse, type Scelle, type Texte } from "./magasin";
@@ -42,9 +42,9 @@ async function enAttente(m: Magasin, conversation: number): Promise<string[]> {
 export const RECUS = ["envoye", "remis", "lu"];
 
 /**
- * Le texte d'alerte est-il à dire dans cette conversation à répondre ? Le mot se cherche comme à l'ouverture d'un tour, dans les
- * messages restés sans réponse depuis la dernière remise, le nouveau compris : une phrase se coupe en deux messages. Autant de
- * messages au plus qu'il peut en attendre un tour.
+ * Le texte d'alerte est-il à dire dans cette conversation dont l'agent n'a pas la main ? Le mot se cherche comme à l'ouverture d'un
+ * tour, dans les messages restés sans réponse depuis la dernière remise, le nouveau compris : une phrase se coupe en deux messages.
+ * Autant de messages au plus qu'il peut en attendre un tour.
  *
  * Un message déjà jugé ne le fait pas dire à lui seul. Ceux reçus pendant une coupure ne l'ont pas été : ils comptent comme neufs.
  */
@@ -128,7 +128,7 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
       etat = ouverte?.etat;
       regles = [];
       let fixes: Texte[] = [];
-      if (ouverte && etat === "a_repondre" && !coupee) {
+      if (ouverte && etat !== "agent" && !coupee) {
         const { textes, mots } = await m.config();
         if (textes.alerte && textes.mention && (await alerteADire(m, ouverte.id, a.texte, mots.alerte))) {
           const relue = m.sql<{ mention_due: number }>("SELECT personne, etat, mention_due FROM conversations WHERE id = ?", ouverte.id)[0];

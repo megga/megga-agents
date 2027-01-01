@@ -3,21 +3,27 @@
 
 import { describe, expect, it } from "vitest";
 import { MARGE_RELIVRAISON } from "../../entreprises/src/entreprise/purges";
-import { aRepondre, type Equipe, equipe, HEURE_MS, servi } from "./equipe";
+import { aRepondre, type Equipe, equipe, HEURE_MS, rang, servi } from "./equipe";
 import { demande, M_PRIX, ouvrirPorteRelais, PRIX, rendu } from "./avec-gestes";
-import { MINUTE } from "./outils";
+import { type Json, MINUTE } from "./outils";
 import { ouvrirPorte } from "./tours";
 
 const TABLES = ["personnes", "conversations", "messages", "passages", "tours", "appels_gestes", "signaux", "envois_programmes"];
 const restes = async (q: Equipe) => {
   const n: Record<string, number> = {};
   for (const t of TABLES) {
-    const [l] = await q.sql(`SELECT COUNT(*) AS n FROM ${t}`);
+    // Le signal d'un effacement ne nomme personne : il n'est pas un reste.
+    const [l] = await q.sql(`SELECT COUNT(*) AS n FROM ${t}${t === "signaux" ? " WHERE genre <> 'personne_effacee'" : ""}`);
     if (l.n) n[t] = l.n;
   }
   return n;
 };
 const effacer = (q: Equipe, personne: string) => q.appeler("/v1/administration/effacer", {}, { personne });
+/** Les signaux d'effacement, tels qu'ils attendent ou sont partis. */
+const signales = async (q: Equipe): Promise<Json[]> => {
+  const l = await q.sql("SELECT id, personne, conversation, message, etat, essais, prochain_le, cree_le, donnees_c FROM signaux WHERE genre = 'personne_effacee' ORDER BY id");
+  return Promise.all(l.map(async ({ donnees_c, ...s }) => ({ ...s, details: JSON.parse(await q.i.essaiClair(donnees_c, `signaux:${s.id}:donnees`)) })));
+};
 const echeances = async (q: Equipe) => (await q.sql("SELECT genre FROM echeances")).map((x) => x.genre);
 
 /** Une ligne dans chaque table pour la première personne. */
@@ -35,9 +41,10 @@ describe("effacer une personne", () => {
     const { personne } = await remplie(q);
     const autre = await servi(q);
     const compteurs = await q.sql("SELECT issue, n FROM compteurs ORDER BY issue");
+    const avec = [...compteurs, { issue: "effacement", n: 1 }].sort((a, b) => (a.issue < b.issue ? -1 : 1));
     expect(await effacer(q, personne)).toEqual({ statut: 200, corps: { effacee: true } });
     expect(await restes(q)).toEqual({ personnes: 1, conversations: 1, messages: 3, tours: 1 });
-    expect([(await q.sql("SELECT leve_le FROM stops")), await q.sql("SELECT canal, le FROM effacements"), await q.sql("SELECT issue, n FROM compteurs ORDER BY issue")]).toEqual([[{ leve_le: null }], [{ canal: "essai", le: q.heure }], compteurs]);
+    expect([(await q.sql("SELECT leve_le FROM stops")), await q.sql("SELECT canal, le FROM effacements"), await q.sql("SELECT issue, n FROM compteurs ORDER BY issue")]).toEqual([[{ leve_le: null }], [{ canal: "essai", le: q.heure }], avec]);
     expect((await q.lus(autre.personne)).length).toBe(2);
     expect(await q.i.essaiEcrire({ texte: "Bonjour", personne })).toEqual({ refus: "personne_inconnue" });
     // Rejoué : déjà fait, et l'heure de la trace ne bouge pas. Une personne que rien ne connaît : 404.
@@ -45,6 +52,40 @@ describe("effacer une personne", () => {
     q.heure += MINUTE;
     expect([await effacer(q, personne), (await q.sql("SELECT le FROM effacements"))[0].le]).toEqual([{ statut: 200, corps: { effacee: true } }, le]);
     expect((await effacer(q, "inconnue")).statut).toBe(404);
+  });
+
+  it("compté et signalé, sans dire de qui ; rejoué, ni l'un ni l'autre", async () => {
+    const q = await equipe();
+    const { personne } = await remplie(q);
+    await q.appeler("/v1/administration/effacer", {}, { personne, enveloppe: { id: "effacement-0000001" } });
+    for (let n = 0; n < 2; n++) expect((await effacer(q, personne)).statut).toBe(200);
+    expect((await effacer(q, "inconnue")).statut).toBe(404);
+    expect([await q.compteur("effacement"), await q.sql("SELECT canal FROM compteurs WHERE issue = 'effacement'"), (await signales(q)).length]).toEqual([1, [{ canal: "" }], 1]);
+    await q.passer(0);
+    const partis = (await q.remis()).filter((s) => s.genre === "personne_effacee");
+    expect(partis).toEqual([{ rang: rang(partis[0].rang.numero), genre: "personne_effacee", le: q.heure, canal: null, personne: null, conversation: null, message: null, details: { appel: "effacement-0000001", cle: 1, nombre: 1 } }]);
+  });
+
+  it("plusieurs avant la remise : un seul signal, qui les compte et garde ses essais et son heure", async () => {
+    const q = await equipe();
+    const personnes = [];
+    for (let n = 0; n < 3; n++) personnes.push((await servi(q)).personne);
+    await q.relais({ remises: [{ refus: "delai" }] });
+    await effacer(q, personnes[0]);
+    await q.passer(0);
+    const [{ prochain_le }] = await signales(q);
+    q.heure += 1000;
+    await effacer(q, personnes[1]);
+    await q.appeler("/v1/administration/effacer", {}, { personne: personnes[2], enveloppe: { id: "effacement-dernier" } });
+    expect([await q.compteur("effacement"), await signales(q)]).toMatchObject([3, [{ id: 3, essais: 1, prochain_le, cree_le: q.heure, personne: null, details: { appel: "effacement-dernier", cle: 1, nombre: 3 } }]]);
+  });
+
+  it("coupée avant l'écriture : 409, rien ne part", async () => {
+    const q = await equipe();
+    const { personne } = await servi(q);
+    await q.i.essaiAuChiffrement("signaux:1:donnees", [["UPDATE reglages SET valeur = '1' WHERE cle = 'coupe'"]]);
+    expect(await effacer(q, personne)).toEqual({ statut: 409, corps: { erreur: expect.any(String), motif: "coupee" } });
+    expect([await restes(q), await q.compteur("effacement"), await signales(q)]).toEqual([{ personnes: 1, conversations: 1, messages: 3, tours: 1 }, 0, []]);
   });
 
   it("sa trace part après la relivraison de son canal et sa marge, son « stop » reste", async () => {

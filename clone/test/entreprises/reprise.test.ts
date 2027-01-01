@@ -2,9 +2,10 @@
 // ferme, et les compteurs d'un jour clos poussés dans la base de routage.
 
 import { describe, expect, it } from "vitest";
+import { empreintesDe } from "../../entreprises/src/porte/routage";
 import { aRepondre, type Equipe, equipe, HEURE_MS, servi } from "./equipe";
 import { enRoutage } from "./outils";
-import { DEBUT, ouvrirPorte, TEXTES } from "./tours";
+import { DEBUT, ouvrirPorte, SECONDE, TEXTES } from "./tours";
 
 const JOUR = 24 * HEURE_MS;
 const etats = (q: Equipe) => q.sql("SELECT id, etat FROM conversations ORDER BY id");
@@ -56,19 +57,59 @@ describe("la reprise", () => {
     expect(await etats(q)).toEqual([{ id: 1, etat: "a_repondre" }, { id: 2, etat: "agent" }]);
   });
 
-  it("pendant qu'un autre tour compose", async () => {
+  it("à son heure, pendant qu'un autre tour compose", async () => {
     const q = await equipe({ durees: { conversations_jours: 365, fermeture_jours: 30, reprise_heures: 1, repli_heures: 2 } });
     const { conversation } = await servi(q);
     await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
-    q.heure += HEURE_MS - 3000;
+    // La composition commence une demi-seconde avant l'heure de la reprise.
+    const reprise = q.heure + HEURE_MS;
+    q.heure = reprise - 3 * SECONDE - 500;
     await q.regler({ heure: q.heure });
     await q.ecrire("Bonjour");
     await q.prevoir({ texte: "Oui.", porte: "reprise" });
     const passage = q.passer();
     await q.attendre(2);
-    expect((await etats(q))[0].etat).toBe("agent");
+    expect((await etats(q))[0].etat).toBe("humain");
+    await q.regler({ heure: (q.heure = reprise) });
+    await expect.poll(async () => (await etats(q))[0].etat, { timeout: 5000 }).toBe("agent");
+    expect(await q.tours()).toEqual(["repondu", null]);
     await ouvrirPorte("reprise");
     await passage;
+  });
+
+  it("en panne, elle se note, revient plus tard sans tourner à vide, et n'arrête pas les signaux", async () => {
+    const q = await equipe({ durees: { conversations_jours: 365, fermeture_jours: 30, reprise_heures: 1, repli_heures: 2 } });
+    const { conversation } = await servi(q);
+    await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+    await q.sql("CREATE TRIGGER panne_reprise BEFORE UPDATE OF etat ON conversations WHEN OLD.etat = 'humain' BEGIN SELECT RAISE(ABORT, 'panne'); END");
+    await q.passer(HEURE_MS);
+    expect([(await etats(q))[0].etat, await q.i.essaiAlarme()]).toEqual(["humain", q.heure + 30 * SECONDE]);
+    // Un signal né pendant la panne part, dans le passage que son arrivée demande.
+    await q.relais({ remises: [{ refus: "delai" }] });
+    await q.ecrire("urgence");
+    await q.passer();
+    expect([(await q.remis()).length, await q.sql("SELECT essais, prochain_le FROM signaux")]).toEqual([1, [{ essais: 1, prochain_le: q.heure + 30 * SECONDE }]]);
+    await q.passer(30 * SECONDE);
+    expect([(await q.remis()).length, (await etats(q))[0].etat, await q.i.essaiAlarme()]).toEqual([2, "humain", q.heure + 30 * SECONDE]);
+    const { passerelle } = await empreintesDe(q.e, q.id);
+    expect((await q.i.essaiJournal(passerelle)).filter((l) => l.includes("reprise-en-panne")).length).toBe(3);
+    await q.sql("DROP TRIGGER panne_reprise");
+    await q.passer(30 * SECONDE);
+    expect((await etats(q))[0].etat).toBe("agent");
+  });
+
+  it("une remise en panne ne retarde pas une main à rendre", async () => {
+    const q = await equipe({ durees: { conversations_jours: 365, fermeture_jours: 30, reprise_heures: 1, repli_heures: 2 } });
+    const { conversation } = await servi(q);
+    await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+    const reprise = q.heure + HEURE_MS;
+    await q.sql("UPDATE cles_echange SET secret_c = 'abîmé' WHERE sens = 'emis'");
+    await q.ecrire("urgence");
+    await q.sql("CREATE TRIGGER panne_signaux BEFORE UPDATE OF prochain_le ON signaux BEGIN SELECT RAISE(ABORT, 'panne'); END");
+    await q.passer(reprise - 1000 - q.heure);
+    expect([(await q.sql("SELECT prochain_le FROM signaux")).length, await q.i.essaiAlarme()]).toEqual([1, reprise]);
+    await q.passer(1000);
+    expect([(await etats(q))[0].etat, await q.i.essaiAlarme()]).toEqual(["agent", q.heure + 30 * SECONDE]);
   });
 });
 
@@ -90,6 +131,34 @@ describe("la fermeture", () => {
     // Un message de plus ouvre une conversation neuve.
     await q.ecrire("Me revoilà", personne);
     expect((await etats(q)).map((x) => x.etat)).toEqual(["a_repondre", "close", "agent"]);
+  });
+
+  it("prise, elle ne se ferme pas avant l'heure de sa reprise : la réponse de l'équipe passe encore", async () => {
+    const q = await equipe({ durees: { conversations_jours: 365, fermeture_jours: 7, reprise_heures: 24, repli_heures: 2 } });
+    const { conversation } = await aRepondre(q);
+    await apres(q, 8 * JOUR);
+    await q.passer(HEURE_MS);
+    await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+    await q.passer(23 * HEURE_MS);
+    expect((await q.sql("SELECT MAX(quand) AS nuit FROM echeances"))[0].nuit).toBeGreaterThan(q.heure);
+    expect((await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour" })).statut).toBe(200);
+  });
+
+  it("plus d'un lot de mains tenues ne retient pas une conversation muette", async () => {
+    const q = await equipe({ durees: { conversations_jours: 365, fermeture_jours: 7, reprise_heures: 24, repli_heures: 2 } });
+    await q.sql("WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 501) INSERT INTO conversations (id, personne, etat, main_raison, main_par, main_le, reprise_le, ouverte_le, dernier_le) SELECT i, i, 'humain', 'equipe', 'camille', 1, 9000000000000, 1, i FROM s");
+    await q.sql("UPDATE conversations SET reprise_le = NULL WHERE id = 501");
+    await q.passer(JOUR);
+    expect(await q.sql("SELECT id FROM conversations WHERE etat = 'close'")).toEqual([{ id: 501 }]);
+  });
+
+  it("une reprise posée entre la lecture et l'écriture de la nuit se respecte aussi", async () => {
+    const q = await equipe({ durees: { conversations_jours: 365, fermeture_jours: 7, reprise_heures: 24, repli_heures: 2 } });
+    await q.sql("INSERT INTO conversations (id, personne, etat, main_raison, main_par, main_le, ouverte_le, dernier_le) VALUES (1, 1, 'humain', 'equipe', 'camille', 1, 1, 1), (2, 2, 'humain', 'equipe', 'camille', 1, 1, 1)");
+    // Fermer la première pose une reprise à la seconde, lue dans le même lot.
+    await q.sql("CREATE TRIGGER pose AFTER UPDATE OF etat ON conversations WHEN NEW.id = 1 AND NEW.etat = 'close' BEGIN UPDATE conversations SET reprise_le = 9000000000000 WHERE id = 2; END");
+    await q.passer(JOUR);
+    expect((await etats(q)).map((x) => x.etat)).toEqual(["close", "humain"]);
   });
 
   it("tenue par un humain aussi ; jamais avec un tour ouvert ou un envoi en attente ; toutes, au-delà d'un lot", async () => {
@@ -116,10 +185,13 @@ describe("les mesures", () => {
     const hier = await mesures(q);
     expect(hier).toEqual(await q.sql("SELECT issue, n FROM compteurs WHERE jour = ? ORDER BY issue", DEBUT - (DEBUT % JOUR)));
     expect(hier.find((x) => x.issue === "repondu")).toEqual({ issue: "repondu", n: 1 });
+    const jours = async () => (await enRoutage("SELECT DISTINCT jour FROM mesures WHERE entreprise = ? ORDER BY jour", q.id)).map((x) => x.jour);
+    const premier = DEBUT - (DEBUT % JOUR);
+    expect(await jours()).toEqual([premier]);
     await enRoutage("DELETE FROM mesures WHERE entreprise = ? RETURNING n", q.id);
     await q.passer(JOUR);
     // Le premier jour ne se repousse pas.
-    expect((await mesures(q)).find((x) => x.issue === "repondu")).toEqual({ issue: "repondu", n: 1 });
+    expect([await jours(), (await mesures(q)).find((x) => x.issue === "repondu")]).toEqual([[premier + JOUR], { issue: "repondu", n: 1 }]);
   });
 
   it("une panne de la base de routage n'arrête ni la purge ni la nuit suivante, et le jour se repousse", async () => {

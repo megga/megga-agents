@@ -108,7 +108,7 @@ const REGLES: Regle[] = [
   ["Une conversation close ne garde aucune valeur détectée",
     [conversation({ detectes_c: "v" }), "passe"],
     [["UPDATE conversations SET etat = 'close', close_le = 5 WHERE id = 1"], refus("detectes_c IS NULL OR etat <> 'close'")],
-    [t("La fermeture d'une conversation du lot", 5, 1, "agent", 5), "passe"],
+    [t("La fermeture d'une conversation du lot", 5, 1, "agent", 5, 5), "passe"],
     [["SELECT etat, detectes_c FROM conversations"], [["close", null]]],
     [["UPDATE conversations SET detectes_c = 'v' WHERE id = 1"], refus("detectes_c IS NULL OR etat <> 'close'")],
     [cloture("v", 1), "passe"],

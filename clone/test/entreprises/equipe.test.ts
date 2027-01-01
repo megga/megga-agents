@@ -6,6 +6,7 @@ import { FENETRE_MS } from "../../commun/enveloppe";
 import { LECTURE_MAX } from "../../entreprises/src/entreprise/lectures";
 import { LOT_MS } from "../../entreprises/src/porte/debit";
 import { ROUTES } from "../../entreprises/src/porte/entree";
+import { empreintesDe } from "../../entreprises/src/porte/routage";
 import { aRepondre, type Equipe, equipe, HEURE_MS, rang, servi } from "./equipe";
 import { admin, enRoutage, type Json, MINUTE } from "./outils";
 import { ouvrirPorte, TEXTES } from "./tours";
@@ -145,18 +146,23 @@ describe("un appel refusé", () => {
 
   it("aucun refus n'écrit un texte ni un identifiant au journal", async () => {
     const q = await equipe();
+    // Une remise manquée laisse au moins une ligne dans le journal de l'instance.
+    await q.relais({ remises: { refus: "injoignable" } });
     const { conversation, personne } = await aRepondre(q);
     const lignes: string[] = [];
     const avant = console.log;
     console.log = (...l: unknown[]) => void lignes.push(l.join(" "));
     try {
-      await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille@atelier.exemple", texte: "secret du texte" });
+      await q.appeler("/v1/equipe/repondre", { conversation, auteur: "martine@atelier.exemple", texte: "une phrase à taire" });
       await q.appeler("/v1/equipe/bloquer", {}, { personne });
-      await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "secret du texte" });
+      await q.appeler("/v1/equipe/repondre", { conversation, auteur: "martine", texte: "une phrase à taire" });
     } finally {
       console.log = avant;
     }
-    expect(lignes.filter((l) => l.includes(personne) || l.includes("secret") || l.includes("camille"))).toEqual([]);
+    // Le journal de la porte, puis celui des instances : toutes ses lignes, celles qui ne nomment pas d'entreprise comprises.
+    const instances = await q.i.essaiJournal("");
+    expect(instances.length).toBeGreaterThan(0);
+    expect([...lignes, ...instances].filter((l) => [personne, "une phrase", "martine"].some((x) => l.includes(x)))).toEqual([]);
   });
 });
 
@@ -282,14 +288,45 @@ describe("sous la main d'un humain", () => {
     expect((await q.lus(personne)).slice(-2)).toEqual([TEXTES.mention, REPONSE]);
   });
 
-  it("un mot d'alerte n'y fait partir aucun texte fixe : il se garde, avec son signal", async () => {
+  it("un mot d'alerte y fait partir le texte d'alerte, une fois par prise ; la main reste à l'humain, sa reprise ne bouge pas, aucun tour ne s'ouvre", async () => {
     const q = await equipe();
     const { personne, conversation } = await servi(q);
     await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
-    const avant = await q.lus(personne);
+    const [avant, main, tours] = [await q.lus(personne), await etat(q), await q.tours()];
+    q.heure += MINUTE;
     await q.ecrire("C'est une urgence", personne);
     await q.passer();
-    expect([await q.lus(personne), await q.sql("SELECT genre FROM signaux"), await q.sql("SELECT marque FROM messages ORDER BY id DESC LIMIT 1")]).toEqual([avant, [{ genre: "message_recu" }], [{ marque: "main" }]]);
+    expect([await q.lus(personne), await etat(q), await q.tours()]).toEqual([[...avant, TEXTES.alerte], main, tours]);
+    expect([await q.sql("SELECT genre, message FROM signaux"), await q.sql("SELECT marque FROM messages WHERE sens = 'entrant' ORDER BY id DESC LIMIT 1")]).toEqual([[{ genre: "message_recu", message: 4 }], [{ marque: "main" }]]);
+    await q.ecrire("urgence !", personne);
+    await q.passer();
+    expect(await q.lus(personne)).toEqual([...avant, TEXTES.alerte]);
+    // Rendue puis reprise : c'est une autre prise.
+    q.heure += MINUTE;
+    await q.appeler("/v1/equipe/rendre", { conversation, auteur: "camille" });
+    await q.passer();
+    await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+    q.heure += MINUTE;
+    await q.ecrire("urgence", personne);
+    await q.passer();
+    // La remise a rendu la mention due : elle passe devant.
+    expect([await q.lus(personne), (await etat(q)).etat]).toEqual([[...avant, TEXTES.alerte, TEXTES.mention, TEXTES.alerte], "humain"]);
+  });
+
+  it("le texte d'alerte part aussi après une réponse de l'humain, et dans une conversation qu'un mot d'alerte lui avait déjà passée", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await aRepondre(q);
+    q.heure += MINUTE;
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Je vous appelle." });
+    await q.passer();
+    await q.ecrire("C'est une urgence", personne);
+    await q.passer();
+    expect(await q.lus(personne)).toEqual([TEXTES.mention, TEXTES.alerte, "Je vous appelle.", TEXTES.alerte]);
+    // L'humain répond encore : la même prise, le texte ne se redit pas.
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "J'arrive." });
+    await q.ecrire("urgence", personne);
+    await q.passer();
+    expect((await q.lus(personne)).slice(4)).toEqual(["J'arrive."]);
   });
 });
 
@@ -334,6 +371,23 @@ describe("bloquer une personne", () => {
     expect(await q.appeler("/v1/equipe/repondre", { conversation: rang(1), auteur: "camille", texte: "Bonjour" })).toEqual(refus(409, "personne_bloquee"));
   });
 
+  it("débloquée sans conversation ni envoi programmé, elle part avec ses signaux ; sinon elle reste", async () => {
+    const q = await equipe();
+    const bloquee = async () => {
+      const { personne } = await servi(q);
+      await q.appeler("/v1/equipe/bloquer", {}, { personne });
+      return personne;
+    };
+    const [partie, prevue, suivie] = [await bloquee(), await bloquee(), await bloquee()];
+    await q.sql("DELETE FROM messages WHERE personne < 3");
+    await q.sql("DELETE FROM conversations WHERE personne < 3");
+    await q.sql("INSERT INTO signaux (genre, personne, etat, cree_le, clos_le) VALUES ('stop_pose', 1, 'remis', 1, 1), ('stop_pose', 2, 'remis', 1, 1), ('stop_pose', 3, 'remis', 1, 1)");
+    await q.sql("INSERT INTO envois_programmes (cle, empreinte, personne, compte, modele, langue, variables_c, quand, jusqu_a, recu_le) VALUES ('rappel-1', ?, 2, '1001', 'rappel', 'fr', 'c', 1, 2, 1)", "a".repeat(64));
+    // Rejoué sur la personne partie, le déblocage rend la même réponse.
+    for (const personne of [partie, prevue, suivie, partie]) expect(await q.appeler("/v1/equipe/debloquer", {}, { personne })).toEqual({ statut: 200, corps: { bloquee: false } });
+    expect([await q.sql("SELECT id, role FROM personnes"), await q.sql("SELECT personne FROM signaux")]).toEqual([[{ id: 2, role: "visiteur" }, { id: 3, role: "visiteur" }], [{ personne: 2 }, { personne: 3 }]]);
+  });
+
   it("une personne de l'équipe ne se bloque pas ; une inconnue non plus", async () => {
     const q = await equipe();
     await servi(q);
@@ -355,7 +409,81 @@ describe("bloquer une personne", () => {
   });
 });
 
+describe("une coupure décidée pendant l'appel", () => {
+  const COUPE: [string][] = [["UPDATE reglages SET valeur = '1' WHERE cle = 'coupe'"]];
+
+  it("avant l'écriture d'un geste : 409, rien ne change", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await servi(q);
+    const geste = (route: string) => (route.endsWith("prendre") ? q.appeler(route, { conversation, auteur: "camille" }) : q.appeler(route, {}, { personne }));
+    // L'instance tombée relit ses réglages et ses clés au premier besoin : la coupure passe entre l'enveloppe et l'écriture.
+    for (const [route, lien] of [["prendre", "config:1"], ["bloquer", "reglages:cle_empreintes"], ["debloquer", "reglages:cle_empreintes"]]) {
+      if (route === "debloquer") await q.sql("UPDATE personnes SET role = 'bloque'");
+      const avant = [await etat(q), await q.sql("SELECT role FROM personnes")];
+      await q.tomber();
+      await q.i.essaiAuDechiffrement(lien, COUPE);
+      expect(await geste(`/v1/equipe/${route}`), route).toEqual(refus(409, "coupee"));
+      expect([await etat(q), await q.sql("SELECT role FROM personnes")], route).toEqual(avant);
+      await q.i.relancer();
+    }
+    expect(await q.compteur("appel_coupee")).toBe(3);
+  });
+
+  it("pendant une lecture : 409, rien n'est rendu, et la lecture ne se compte pas", async () => {
+    const q = await equipe();
+    await q.relais({ remises: { refus: "injoignable" } });
+    const { personne, conversation } = await aRepondre(q);
+    const [{ identifiant_e: e }] = await q.sql("SELECT identifiant_e FROM personnes");
+    for (const [route, corps, lien, o] of [
+      ["file", FILE, `personnes:essai:${e}:identifiant`, {}], ["messages", { conversation }, "messages:2:texte", {}],
+      ["signaux", {}, "signaux:1:donnees", {}], ["personne", {}, "reglages:cle_empreintes", { personne }],
+    ] as const) {
+      await q.tomber();
+      await q.i.essaiAuDechiffrement(lien, COUPE);
+      expect(await q.appeler(`/v1/equipe/${route}`, corps, o), route).toEqual(refus(409, "coupee"));
+      expect(await q.compteur(`lu_${route}`), route).toBe(0);
+      await q.i.relancer();
+    }
+    // Ce qui n'a pas été rendu ne s'accuse pas.
+    await q.appeler("/v1/equipe/signaux", { depuis: rang(1) });
+    expect(await q.sql("SELECT etat FROM signaux")).toEqual([{ etat: "a_remettre" }]);
+  });
+});
+
 describe("les lectures de l'équipe", () => {
+  it("chaque lecture réussie se compte dans le jour sous sa route, sans canal ni signal ; un refus et un geste, non", async () => {
+    const q = await equipe();
+    const { personne, conversation } = await servi(q);
+    for (let n = 0; n < 2; n++) await q.appeler("/v1/equipe/file", FILE);
+    await q.appeler("/v1/equipe/file", {});
+    await q.appeler("/v1/equipe/personne", {}, { personne });
+    await q.appeler("/v1/equipe/personne", {}, { personne: "inconnue" });
+    await q.appeler("/v1/equipe/messages", { conversation });
+    await q.appeler("/v1/equipe/signaux");
+    await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+    await q.appeler("/v1/export", { table: "stops" });
+    expect(await q.sql("SELECT issue, canal, n FROM compteurs WHERE issue LIKE 'lu%' ORDER BY issue")).toEqual([
+      { issue: "lu_file", canal: "", n: 2 }, { issue: "lu_messages", canal: "", n: 1 }, { issue: "lu_personne", canal: "", n: 1 }, { issue: "lu_signaux", canal: "", n: 1 },
+    ]);
+    expect(await q.sql("SELECT genre FROM signaux")).toEqual([{ genre: "export_commence" }]);
+  });
+
+  it("une valeur illisible se rend vide et se note : ni la file ni les messages ne s'arrêtent", async () => {
+    const q = await equipe();
+    const { personne } = await aRepondre(q);
+    await aRepondre(q);
+    await q.sql("UPDATE personnes SET identifiant_c = 'abîmé' WHERE id = 1");
+    await q.sql("UPDATE messages SET texte_c = 'abîmé' WHERE id IN (2, 3)");
+    const file = await q.appeler("/v1/equipe/file", FILE);
+    expect([file.statut, file.corps.conversations.map((c: Json) => [c.conversation.numero, c.personne === null])]).toEqual([200, [[2, false], [1, true]]]);
+    const { statut, corps } = await q.appeler("/v1/equipe/messages", { conversation: rang(1) });
+    expect([statut, corps.messages.map((m: Json) => m.texte), corps.rang]).toEqual([200, ["urgence", null, null], rang(3)]);
+    const { passerelle } = await empreintesDe(q.e, q.id);
+    const lignes = (await q.i.essaiJournal(passerelle)).filter((l) => l.includes("illisible"));
+    expect(lignes.map((l) => JSON.parse(l))).toEqual([{ entreprises: "lecture-illisible", entreprise: passerelle, valeurs: 1 }, { entreprises: "lecture-illisible", entreprise: passerelle, valeurs: 2 }]);
+    expect(lignes.some((l) => l.includes(personne))).toBe(false);
+  });
+
   it("la file : la plus récente d'abord, page par page jusqu'à la plus ancienne", async () => {
     const q = await equipe();
     const { personne } = await aRepondre(q);

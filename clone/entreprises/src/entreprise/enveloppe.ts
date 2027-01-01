@@ -9,6 +9,7 @@ import type { AppelSigne } from "../../../commun/relais";
 import type { Env } from "../env";
 import { empreintesDe, tirerSecret } from "../porte/routage";
 import type { Magasin } from "./magasin";
+import { purgerAppelsVus } from "./purges";
 
 /** Ce qu'un appel vu se garde après son heure : la fenêtre où il serait encore admis, et une marge. */
 export const GARDE_VUS_MS = FENETRE_MS + 60_000;
@@ -67,5 +68,7 @@ export async function recevoirAppel(m: Magasin, a: Arrivee, maintenant: number):
   if (v.enveloppe.portee !== a.portee) return { refus: "portee" };
   // L'heure de l'enveloppe, pas celle de l'arrivée : un appel daté en avance reste admis plus longtemps, sa trace aussi.
   const neuf = m.ctx.storage.transactionSync(() => m.sql("INSERT INTO appels_vus (id, le) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id", v.enveloppe.id, v.enveloppe.heure).length === 1);
+  // Un lot, pas davantage : l'alarme fait le reste, et note une purge en panne.
+  purgerAppelsVus(m.ctx.storage, maintenant, GARDE_VUS_MS, 1);
   return neuf ? v : { refus: "deja_vu" };
 }

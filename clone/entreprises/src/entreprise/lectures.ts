@@ -2,6 +2,8 @@
 // rang dit que tout ce qui le précède a été lu, et l'accusé n'avance que vers l'avant. Celles de l'équipe (E4) n'accusent rien.
 
 import { type Canal, epoqueDe, personneDe, type Rang } from "./arrivee";
+import type { Contexte } from "./envoi";
+import { noter } from "./journal";
 import type { Magasin } from "./magasin";
 
 export const LECTURE_MAX = 50;
@@ -55,7 +57,14 @@ export async function lire(m: Magasin, canal: Canal, l: { personne: string; rang
 
 // ---------- L'équipe ----------
 
-const identifiantDe = (m: Magasin, p: { canal: string; identifiant_e: string; identifiant_c: string }): Promise<string> => m.d(p.identifiant_c, `personnes:${p.canal}:${p.identifiant_e}:identifiant`);
+/** Déchiffrer pour une page. Une valeur illisible s'y rend vide, sans arrêter la lecture ; `noterIllisibles` dit combien. */
+function dechiffreur(x: Contexte) {
+  let illisibles = 0;
+  return {
+    clair: (c: string, ou: string): Promise<string | null> => x.m.d(c, ou).catch(() => (illisibles++, null)),
+    noterIllisibles: async () => void (illisibles && (await noter(x, "lecture-illisible", { valeurs: illisibles }))),
+  };
+}
 
 /** Où reprendre la file : sous cette conversation, à l'heure qu'elle avait. */
 export interface Suite extends Rang {
@@ -64,7 +73,8 @@ export interface Suite extends Rang {
 export interface EnFile {
   conversation: Rang;
   canal: string;
-  personne: string;
+  /** Nulle si son identifiant ne se déchiffre pas. */
+  personne: string | null;
   bloquee: boolean;
   raison: string;
   par: string | null;
@@ -74,7 +84,9 @@ export interface EnFile {
 }
 
 /** Les conversations à répondre, ou celles qu'un humain tient, la plus récente d'abord. `suite` mène à la page d'après, ou est nulle. */
-export async function lireFile(m: Magasin, etat: "a_repondre" | "humain", depuis: Suite | null): Promise<{ conversations: EnFile[]; suite: Suite | null }> {
+export async function lireFile(x: Contexte, etat: "a_repondre" | "humain", depuis: Suite | null): Promise<{ conversations: EnFile[]; suite: Suite | null }> {
+  const { m } = x;
+  const { clair, noterIllisibles } = dechiffreur(x);
   const epoque = epoqueDe(m);
   const ici = depuis?.epoque === epoque ? depuis : { le: Number.MAX_SAFE_INTEGER, numero: Number.MAX_SAFE_INTEGER };
   const lues = m.sql<{ id: number; personne: number; main_raison: string; main_par: string | null; main_le: number; dernier_le: number }>(
@@ -84,10 +96,11 @@ export async function lireFile(m: Magasin, etat: "a_repondre" | "humain", depuis
   const lignes = lues.slice(0, LECTURE_MAX).map((c) => ({ c, p: m.sql<{ canal: string; identifiant_e: string; identifiant_c: string; role: string }>("SELECT canal, identifiant_e, identifiant_c, role FROM personnes WHERE id = ?", c.personne)[0] }));
   const conversations = await Promise.all(
     lignes.map(async ({ c, p }) => ({
-      conversation: { epoque, numero: c.id }, canal: p.canal, personne: await identifiantDe(m, p), bloquee: p.role === "bloque",
+      conversation: { epoque, numero: c.id }, canal: p.canal, personne: await clair(p.identifiant_c, `personnes:${p.canal}:${p.identifiant_e}:identifiant`), bloquee: p.role === "bloque",
       raison: c.main_raison, par: c.main_par, depuis: c.main_le, dernier_le: c.dernier_le,
     })),
   );
+  await noterIllisibles();
   const derniere = lignes.at(-1)?.c;
   return { conversations, suite: lues.length > LECTURE_MAX && derniere ? { epoque, numero: derniere.id, le: derniere.dernier_le } : null };
 }
@@ -122,6 +135,7 @@ export interface MessageLu {
   par: string | null;
   regle: string | null;
   genre: string;
+  /** Nul s'il n'y en a pas, ou s'il ne se déchiffre pas. */
   texte: string | null;
   etat: string;
   motif: string | null;
@@ -129,7 +143,9 @@ export interface MessageLu {
 }
 
 /** Les messages d'une conversation depuis un rang, ceux qui ne sont pas partis compris. */
-export async function lireMessages(m: Magasin, conversation: number, depuis: Rang | null): Promise<{ messages: MessageLu[]; rang: Rang }> {
+export async function lireMessages(x: Contexte, conversation: number, depuis: Rang | null): Promise<{ messages: MessageLu[]; rang: Rang }> {
+  const { m } = x;
+  const { clair, noterIllisibles } = dechiffreur(x);
   const epoque = epoqueDe(m);
   const numero = depuis?.epoque === epoque ? Math.min(depuis.numero, m.dernierRang("messages")) : 0;
   const lignes = m.sql<{ id: number; sens: string; auteur: string; auteur_ref: string | null; regle: string | null; genre: string; texte_c: string | null; etat: string; motif: string | null; le: number }>(
@@ -139,8 +155,9 @@ export async function lireMessages(m: Magasin, conversation: number, depuis: Ran
   const messages = await Promise.all(
     lignes.map(async (l) => ({
       rang: { epoque, numero: l.id }, sens: l.sens, auteur: l.auteur, par: l.auteur_ref, regle: l.regle, genre: l.genre,
-      texte: l.texte_c === null ? null : await m.d(l.texte_c, `messages:${l.id}:texte`), etat: l.etat, motif: l.motif, le: l.le,
+      texte: l.texte_c === null ? null : await clair(l.texte_c, `messages:${l.id}:texte`), etat: l.etat, motif: l.motif, le: l.le,
     })),
   );
+  await noterIllisibles();
   return { messages, rang: { epoque, numero: lignes.at(-1)?.id ?? numero } };
 }

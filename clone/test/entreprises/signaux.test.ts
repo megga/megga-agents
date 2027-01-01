@@ -41,8 +41,7 @@ describe("la remise", () => {
   it("la lecture rend le même signal que la remise, et présenter son rang le clôt", async () => {
     const q = await equipe();
     await q.relais({ remises: { refus: "injoignable" } });
-    const { personne, conversation } = await aRepondre(q);
-    await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+    const { personne } = await aRepondre(q);
     await q.ecrire("stop", personne);
     const lire = async (depuis?: Json) => (await q.appeler("/v1/equipe/signaux", depuis ? { depuis } : {})).corps;
     const tout = await lire();
@@ -55,7 +54,7 @@ describe("la remise", () => {
     expect([(await lire(rang(3, 2))).signaux.length, (await etats(q)).filter((x) => x.etat === "lu").length]).toEqual([3, 0]);
     expect((await lire(rang(2))).signaux).toMatchObject([{ genre: "message_recu" }]);
     expect((await etats(q)).map((x) => x.etat)).toEqual(["lu", "lu", "a_remettre"]);
-    // Un rang d'avance ne clôt pas ce qui viendra.
+    // Un rang d'avance ne clôt que ce qui a été rendu, pas ce qui viendra.
     expect(await lire(rang(99))).toEqual({ signaux: [], rang: rang(3) });
     await q.ecrire("Allô ?", personne);
     expect((await lire(rang(3))).signaux).toMatchObject([{ genre: "message_recu", rang: rang(4) }]);
@@ -74,6 +73,25 @@ describe("la remise", () => {
     expect(await attente(q)).toEqual([2 * MINUTE]);
     await q.passer(2 * MINUTE);
     expect([(await q.remis()).map((x) => x.rang), await etats(q)]).toEqual([[rang(1), rang(1), rang(1), rang(1)], [{ genre: "main_a_prendre", etat: "remis", essais: 3 }]]);
+    // Une remise aboutie : le prochain échec repart de trente secondes.
+    await q.relais({ remises: { refus: "injoignable" } });
+    await q.ecrire("urgence");
+    await q.passer();
+    expect((await attente(q)).at(-1)).toBe(30 * SECONDE);
+  });
+
+  it("un serveur muet n'attend jamais plus d'une heure, quel que soit le nombre des échecs", async () => {
+    const q = await equipe();
+    const deux = [await servi(q), await servi(q)];
+    for (const { personne } of deux) await q.ecrire("stop", personne);
+    await q.relais({ remises: { refus: "delai" } });
+    await q.passer();
+    const ecarts: number[] = [];
+    for (let n = 0; n < 9; n++) {
+      ecarts.push(Math.max(...(await attente(q))));
+      await q.passer(ecarts.at(-1));
+    }
+    expect(ecarts).toEqual([1, 2, 4, 8, 16, 32, 64].map((n) => n * 30 * SECONDE).concat([HEURE_MS, HEURE_MS]));
   });
 
   it("jamais remis, un signal est abandonné après ses essais et reste lisible ; une main à prendre ne l'est jamais", async () => {
@@ -83,8 +101,10 @@ describe("la remise", () => {
     await q.ecrire("stop", personne);
     await q.ecrire("urgence");
     await q.passer();
-    await suivre(q, q.heure + 23 * HEURE_MS);
+    await suivre(q, q.heure + 45 * HEURE_MS);
     expect((await etats(q))[0]).toEqual({ genre: "stop_pose", etat: "abandonne", essais: ESSAIS_SIGNAL });
+    // Un essai est un envoi, ni plus ni moins.
+    for (const [n, { essais }] of (await etats(q)).entries()) expect((await q.remis()).filter((x) => x.rang.numero === n + 1).length, String(n)).toBe(essais);
     expect((await etats(q))[1]).toMatchObject({ genre: "main_a_prendre", etat: "a_remettre" });
     expect((await etats(q))[1].essais).toBeGreaterThanOrEqual(ESSAIS_SIGNAL);
     expect(Math.max(...(await attente(q)))).toBeLessThanOrEqual(HEURE_MS);
@@ -96,25 +116,66 @@ describe("la remise", () => {
 
   it("un signal que le serveur refuse ne bloque pas les autres ; un signal illisible non plus", async () => {
     const q = await equipe();
-    const { personne } = await servi(q);
-    await q.ecrire("stop", personne);
+    const deux = [await servi(q), await servi(q)];
+    for (const { personne } of deux) await q.ecrire("stop", personne);
     await q.relais({ remises: [{ refus: "statut" }] });
-    await aRepondre(q);
-    expect((await etats(q)).map((x) => x.etat)).toEqual(["a_remettre", "remis"]);
+    await q.passer();
+    expect([(await etats(q)).map((x) => x.etat), (await attente(q))[0]]).toEqual([["a_remettre", "remis"], 30 * SECONDE]);
     await q.sql("UPDATE signaux SET donnees_c = 'abîmé' WHERE id = 1");
     await aRepondre(q);
     await q.passer(MINUTE);
-    expect((await etats(q)).map((x) => `${x.etat} ${x.essais}`)).toEqual(["a_remettre 2", "remis 0", "remis 0"]);
+    expect([(await etats(q)).map((x) => `${x.etat} ${x.essais}`), (await attente(q))[0]]).toEqual([["a_remettre 2", "remis 0", "remis 0"], MINUTE]);
   });
 
-  it("un serveur muet : un seul appel par passage, toute la file se repousse", async () => {
+  it("un serveur muet : un seul appel par passage, toute la file se repousse, et seul le signal envoyé compte un essai", async () => {
     const q = await equipe();
     await q.relais({ remises: { refus: "delai" } });
     for (let n = 0; n < 3; n++) await q.ecrire("urgence");
     await q.passer();
     expect([(await q.remis()).length, await attente(q)]).toEqual([1, [30 * SECONDE, 30 * SECONDE, 30 * SECONDE]]);
+    expect((await etats(q)).map((x) => x.essais)).toEqual([1, 0, 0]);
     await q.passer(30 * SECONDE);
-    expect([(await q.remis()).length, (await etats(q)).map((x) => x.essais)]).toEqual([2, [2, 2, 2]]);
+    expect([(await q.remis()).length, (await etats(q)).map((x) => x.essais), await attente(q)]).toEqual([2, [1, 1, 0], [MINUTE, MINUTE, MINUTE]]);
+  });
+
+  it("deux signaux qui laissent le serveur muet n'empêchent pas le troisième ; aucun n'est abandonné sans ses envois", async () => {
+    const q = await equipe();
+    const { personne } = await servi(q);
+    const autre = await servi(q);
+    const troisieme = await servi(q);
+    await q.relais({ remises: [{ refus: "delai" }, { refus: "delai" }, { remis: true }, ...Array.from({ length: 60 }, () => ({ refus: "delai" }))] });
+    for (const p of [personne, autre.personne, troisieme.personne]) await q.ecrire("stop", p);
+    await q.passer();
+    await q.passer(30 * SECONDE);
+    await q.passer(MINUTE);
+    expect([(await q.remis()).slice(0, 3).map((x) => x.rang.numero), (await etats(q)).map((x) => x.etat)]).toEqual([[1, 2, 3], ["a_remettre", "a_remettre", "remis"]]);
+    await suivre(q, q.heure + 45 * HEURE_MS);
+    const partis = await q.remis();
+    expect((await etats(q)).map((x) => `${x.etat} ${x.essais}`)).toEqual([`abandonne ${ESSAIS_SIGNAL}`, `abandonne ${ESSAIS_SIGNAL}`, "remis 0"]);
+    expect([1, 2, 3].map((n) => partis.filter((x) => x.rang.numero === n).length)).toEqual([ESSAIS_SIGNAL, ESSAIS_SIGNAL, 1]);
+  });
+
+  it("une main à prendre passe devant les signaux aussi peu essayés, même nés avant elle", async () => {
+    const q = await equipe();
+    const { personne } = await servi(q);
+    await q.ecrire("stop", personne);
+    await aRepondre(q);
+    expect((await q.remis()).map((x) => x.genre)).toEqual(["main_a_prendre", "stop_pose"]);
+  });
+
+  it("une remise en panne repousse tout ce qui est dû, sans compter d'essai", async () => {
+    const q = await equipe();
+    await admin(q.e, "emettre", { entreprise: q.id, sens: "emis" });
+    await q.sql("UPDATE cles_echange SET secret_c = 'abîmé' WHERE sens = 'emis' AND version = 1");
+    await q.ecrire("urgence");
+    await q.ecrire("urgence");
+    await q.passer();
+    expect([await attente(q), (await etats(q)).map((x) => x.essais)]).toEqual([[30 * SECONDE, 30 * SECONDE], [0, 0]]);
+    await q.passer(30 * SECONDE);
+    expect([await attente(q), (await etats(q)).map((x) => x.essais), await q.remis()]).toEqual([[MINUTE, MINUTE], [0, 0], []]);
+    await admin(q.e, "retirer", { entreprise: q.id, sens: "emis", version: 1 });
+    await q.passer(MINUTE);
+    expect((await q.remis()).length).toBe(2);
   });
 
   it("un signal dont la remise reste sans réponse laisse passer les autres au passage suivant", async () => {
@@ -158,7 +219,7 @@ describe("la remise", () => {
     await passage;
   });
 
-  it("sans adresse ou sans clé émise : comme un échec", async () => {
+  it("sans adresse ou sans clé émise : repoussé comme un échec, sans compter d'essai", async () => {
     const q = await equipe();
     await q.relais({ adresse: null });
     await aRepondre(q);
@@ -168,8 +229,12 @@ describe("la remise", () => {
     await q.passer(30 * SECONDE);
     expect([await attente(q), await q.remis()]).toEqual([[MINUTE], []]);
     await admin(q.e, "emettre", { entreprise: q.id, sens: "emis" });
+    // Le relais ne l'a plus dans sa liste : il le dit sans rien envoyer.
+    await q.relais({ remises: [{ refus: "liste" }] });
     await q.passer(MINUTE);
-    expect((await q.remis()).length).toBe(1);
+    expect([await attente(q), (await etats(q)).map((x) => x.essais)]).toEqual([[2 * MINUTE], [0]]);
+    await q.passer(2 * MINUTE);
+    expect([(await q.remis()).length, (await etats(q))[0]]).toEqual([2, { genre: "main_a_prendre", etat: "remis", essais: 0 }]);
   });
 
   it("coupée, rien ne part et l'alarme ne tourne pas à vide ; la relance reprend", async () => {
@@ -218,10 +283,45 @@ describe("la remise", () => {
     await q.ecrire("urgence");
     const passage = q.passer();
     await expect.poll(async () => (await q.remis()).length).toBe(1);
-    await q.appeler("/v1/equipe/signaux", { depuis: rang(1) });
+    const { rang: rendu } = (await q.appeler("/v1/equipe/signaux")).corps;
+    await q.appeler("/v1/equipe/signaux", { depuis: rendu });
     await ouvrirPorteRelais("lu-signal");
     await passage;
     expect(await etats(q)).toEqual([{ genre: "main_a_prendre", etat: "lu", essais: 0 }]);
+  });
+
+  it("présenter un rang ne clôt que ce que cette route a rendu", async () => {
+    const q = await equipe();
+    await q.relais({ remises: { refus: "injoignable" } });
+    await aRepondre(q);
+    await q.ecrire("urgence");
+    await q.passer();
+    const lire = async (depuis?: Json) => (await q.appeler("/v1/equipe/signaux", depuis ? { depuis } : {})).corps;
+    // Jamais lus : un rang présenté d'avance n'accuse rien.
+    expect([await lire(rang(2)), (await etats(q)).map((x) => x.etat)]).toEqual([{ signaux: [], rang: rang(2) }, ["a_remettre", "a_remettre"]]);
+    // La première page a rendu le second, le premier peut alors s'accuser.
+    expect((await lire(rang(1))).signaux).toMatchObject([{ rang: rang(2) }]);
+    expect((await etats(q)).map((x) => x.etat)).toEqual(["a_remettre", "a_remettre"]);
+    await lire(rang(1));
+    expect((await etats(q)).map((x) => x.etat)).toEqual(["lu", "a_remettre"]);
+    await lire(rang(2));
+    expect((await etats(q)).map((x) => x.etat)).toEqual(["lu", "lu"]);
+  });
+
+  it("un export et un effacement ne s'accusent pas en lisant : ils restent lisibles et se remettent", async () => {
+    const q = await equipe();
+    const { personne } = await servi(q);
+    await q.ecrire("stop", personne);
+    await q.appeler("/v1/export", { table: "messages" });
+    await q.appeler("/v1/administration/effacer", {}, { personne: (await servi(q)).personne });
+    await q.sql("UPDATE signaux SET etat = 'a_remettre', clos_le = NULL, prochain_le = ?", q.heure + HEURE_MS);
+    const { rang: lu } = (await q.appeler("/v1/equipe/signaux")).corps;
+    await q.appeler("/v1/equipe/signaux", { depuis: lu });
+    expect((await etats(q)).map((x) => `${x.genre} ${x.etat}`)).toEqual(["stop_pose lu", "export_commence a_remettre", "personne_effacee a_remettre"]);
+    expect((await q.appeler("/v1/equipe/signaux")).corps.signaux.map((x: Json) => x.genre)).toEqual(["stop_pose", "export_commence", "personne_effacee"]);
+    const avant = (await q.remis()).length;
+    await q.passer(HEURE_MS);
+    expect((await q.remis()).slice(avant).map((x) => x.genre)).toEqual(["export_commence", "personne_effacee"]);
   });
 
   it("un message arrivé pendant la remise du précédent, ou entre sa lecture et son accusé, garde un signal en attente", async () => {
@@ -310,22 +410,48 @@ describe("une main à prendre que personne ne reçoit", () => {
     expect([await q.compteur("main_non_prise"), await sortants(q)]).toEqual([1, [{ regle: "mention" }, { regle: "alerte" }]]);
   });
 
-  it("prise par un humain, rendue à l'agent, ou la personne bloquée : aucun texte ne part", async () => {
-    for (const geste of ["prendre", "bloquer", "rendre"] as const) {
+  it("prise par un humain, elle est lue : ni alerte, ni texte, ni nouvel envoi, même rendue, ou rendue sans être prise ; la personne bloquée, l'alerte seule", async () => {
+    for (const geste of ["prendre", "bloquer", "rendre", "rendre sans prendre"] as const) {
       const { q, personne, conversation, jusqua } = await oubliee();
-      if (geste !== "bloquer") await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
-      if (geste === "rendre") await q.appeler("/v1/equipe/rendre", { conversation, auteur: "camille" });
+      if (geste === "prendre" || geste === "rendre") await q.appeler("/v1/equipe/prendre", { conversation, auteur: "camille" });
+      if (geste.startsWith("rendre")) await q.appeler("/v1/equipe/rendre", { conversation, auteur: "camille" });
       if (geste === "bloquer") await q.appeler("/v1/equipe/bloquer", {}, { personne });
+      const avant = (await q.remis()).length;
       await q.passer(jusqua - q.heure);
       await q.passer(0);
-      expect([await q.compteur("main_non_prise"), (await sortants(q)).length], geste).toEqual([1, 2]);
+      expect([await q.compteur("main_non_prise"), (await sortants(q)).length], geste).toEqual([geste === "bloquer" ? 1 : 0, 2]);
+      expect([(await etats(q))[0].etat, (await q.remis()).length - avant], geste).toEqual(geste === "bloquer" ? ["a_remettre", 1] : ["lu", 0]);
     }
+  });
+
+  it("répondre, qui prend la main, la clôt aussi ; celle d'une autre conversation attend toujours", async () => {
+    const { q, conversation } = await oubliee();
+    await aRepondre(q);
+    await q.appeler("/v1/equipe/repondre", { conversation, auteur: "camille", texte: "Bonjour" });
+    expect((await etats(q)).map((x) => x.etat)).toEqual(["lu", "a_remettre"]);
+  });
+
+  it("une alerte en panne n'arrête pas les suivantes ; notée, elle revient plus tard, sans tourner à vide", async () => {
+    const { q, jusqua } = await oubliee();
+    await aRepondre(q);
+    await q.sql("CREATE TRIGGER panne_alerte BEFORE UPDATE OF alerte_le ON signaux WHEN OLD.id = 1 BEGIN SELECT RAISE(ABORT, 'panne'); END");
+    await q.passer(jusqua + 3 * SECONDE - q.heure);
+    await q.passer(0);
+    const alertes = async () => (await q.sql("SELECT alerte_le IS NOT NULL AS dite FROM signaux ORDER BY id")).map((x) => x.dite);
+    expect([await alertes(), await q.compteur("main_non_prise")]).toEqual([[0, 1], 1]);
+    const { passerelle } = await empreintesDe(q.e, q.id);
+    const lignes = (await q.i.essaiJournal(passerelle)).filter((l) => l.includes("alerte-en-panne"));
+    expect(lignes.map((l) => JSON.parse(l))).toEqual([{ entreprises: "alerte-en-panne", entreprise: passerelle, erreur: "Error" }]);
+    expect(await q.i.essaiAlarme()).toBeGreaterThanOrEqual(q.heure + 30 * SECONDE);
+    await q.sql("DROP TRIGGER panne_alerte");
+    await suivre(q, q.heure + HEURE_MS);
+    expect([await alertes(), await q.compteur("main_non_prise")]).toEqual([[1, 1], 2]);
   });
 
   it("remise ou lue avant l'heure : ni alerte ni texte", async () => {
     for (const lue of [true, false]) {
       const { q, jusqua } = await oubliee();
-      if (lue) await q.appeler("/v1/equipe/signaux", { depuis: rang(1) });
+      if (lue) await q.appeler("/v1/equipe/signaux", { depuis: (await q.appeler("/v1/equipe/signaux")).corps.rang });
       else await q.relais({ remises: null });
       await q.passer(jusqua - q.heure);
       await q.passer(HEURE_MS);
@@ -337,6 +463,8 @@ describe("une main à prendre que personne ne reçoit", () => {
     const { q, personne, conversation, jusqua } = await oubliee();
     await q.passer(MINUTE);
     await q.appeler("/v1/equipe/rendre", { conversation, auteur: "camille" });
+    // Rendre a clos le premier signal. Remis en attente, il ne vaut toujours pas pour le second passage.
+    await q.sql("UPDATE signaux SET etat = 'a_remettre', prochain_le = ?, clos_le = NULL WHERE id = 1", q.heure);
     await q.ecrire("urgence", personne);
     await q.passer();
     await q.passer(jusqua - q.heure);

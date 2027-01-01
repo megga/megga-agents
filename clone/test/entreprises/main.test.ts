@@ -152,8 +152,8 @@ describe("prendre et rendre la main", () => {
     await s.panneEnvoi(true);
     await s.passer();
     await s.panneEnvoi(false);
-    // La main a changé sans passer par une prise.
-    await s.sql("UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_le = 1");
+    // La main a changé après l'écriture de la réponse, sans passer par une prise.
+    await s.sql("UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_le = ?", s.heure + 1);
     await s.passer(60_000);
     expect(await s.lus(personne)).toEqual([]);
     expect(await s.sql("SELECT etat, motif FROM messages WHERE sens = 'sortant'")).toEqual([...reponses, ...reponses]);

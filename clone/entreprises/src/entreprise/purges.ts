@@ -1,6 +1,6 @@
 // Les purges d'une entreprise et de la base de routage (plan 26.E, section 6, « Les durées et les purges »), par lots de 500,
 // relancés jusqu'au dernier. L'alarme de l'instance appelle la sienne une fois par jour (alarme.ts), le passage planifié celle de la
-// base de routage (porte/passage.ts). Celle des appels vus passe à chaque alarme.
+// base de routage (porte/passage.ts). Celle des appels vus passe à chaque alarme, et un lot à chaque appel reçu (enveloppe.ts).
 // L'état d'une ligne passe avant son âge : rien d'ouvert n'est effacé. Les tours, les passages et les actes partent par leurs
 // 500 rangs les plus anciens, dont seuls ceux qui ont l'âge s'en vont.
 // Chaque purge est à part : la panne de l'une se compte et n'empêche pas les autres. Les requêtes sont celles du tableau des
@@ -53,7 +53,7 @@ function dUnBloc(s: Stockage, n: Lignes, ecrire: (siennes: Lignes) => void): Lig
 }
 
 /** Une personne au rôle `visiteur` qui n'a plus ni conversation ni envoi programmé part, avec ses signaux. */
-function effacerPersonne(s: Stockage, n: Lignes, personne: number): void {
+export function retirerPersonne(s: Stockage, n: Lignes, personne: number): void {
   const partie = effacer(
     s,
     "DELETE FROM personnes WHERE id = ? AND role = 'visiteur' AND NOT EXISTS (SELECT 1 FROM conversations WHERE personne = personnes.id) AND NOT EXISTS (SELECT 1 FROM envois_programmes WHERE personne = personnes.id)",
@@ -80,7 +80,7 @@ const conversations: Nuit = (s, maintenant, n, age) => {
       dUnBloc(s, n, (l) => {
         noter(l, "echeances", effacer(s, "DELETE FROM echeances WHERE conversation = ?", id));
         noter(l, "conversations", effacer(s, "DELETE FROM conversations WHERE id = ? AND etat = 'close'", id));
-        effacerPersonne(s, l, personne);
+        retirerPersonne(s, l, personne);
       });
     }
   } while (lot.length === LOT_PURGE);
@@ -98,7 +98,7 @@ const envois: Nuit = (s, maintenant, n) => {
         )
         .toArray();
       noter(l, "envois_programmes", partis.length);
-      for (const personne of new Set(partis.map((e) => e.personne))) effacerPersonne(s, l, personne);
+      for (const personne of new Set(partis.map((e) => e.personne))) retirerPersonne(s, l, personne);
     });
   } while (bloc.envois_programmes === LOT_PURGE);
 };
@@ -163,12 +163,12 @@ export function purgerInstance(s: Stockage, maintenant: number, dureeConversatio
 
 /**
  * Les appels signés déjà vus : à chaque passage de l'alarme, pas la nuit, la table prend une ligne par appel. `fenetre` : la
- * fenêtre d'acceptation de l'enveloppe et sa marge (le contrat d'E3).
+ * fenêtre d'acceptation de l'enveloppe et sa marge (le contrat d'E3). `lots` : ce qu'un appel reçu purge au plus.
  */
-export function purgerAppelsVus(s: Stockage, maintenant: number, fenetre: number): Bilan {
+export function purgerAppelsVus(s: Stockage, maintenant: number, fenetre: number, lots = Infinity): Bilan {
   const bilan: Bilan = { lignes: {}, pannes: [] };
   try {
-    while (noter(bilan.lignes, "appels_vus", effacer(s, "DELETE FROM appels_vus WHERE id IN (SELECT id FROM appels_vus WHERE le < ? ORDER BY le LIMIT 500)", maintenant - fenetre)) === LOT_PURGE);
+    while (lots-- > 0 && noter(bilan.lignes, "appels_vus", effacer(s, "DELETE FROM appels_vus WHERE id IN (SELECT id FROM appels_vus WHERE le < ? ORDER BY le LIMIT 500)", maintenant - fenetre)) === LOT_PURGE);
   } catch {
     bilan.pannes.push("appels_vus");
   }

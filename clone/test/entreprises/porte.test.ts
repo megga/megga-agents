@@ -291,6 +291,15 @@ describe("la limite des refus", () => {
     expect((e.DEBIT_REFUS as unknown as FauxDebit).cles).toEqual([]);
   });
 
+  it("et par portée : une portée en dépassement n'épuise pas les autres de la même entreprise", async () => {
+    const e = await environnement({ DEBIT_ENTREPRISE: new FauxDebit(1) });
+    const memoire = new Memoire();
+    const id = await creee(e, { ouverte: true });
+    const [site, autre] = [await emettre(e, id), await emettre(e, id, "export")];
+    const statut = async (cle: string, chemin: string) => (await appeler(e, routes, memoire, { cle, chemin })).status;
+    expect([await statut(site.cle, "/essai"), await statut(site.cle, "/essai"), await statut(autre.cle, "/essai/export"), await statut(autre.cle, "/essai/export")]).toEqual([200, 429, 200, 429]);
+  });
+
   it("hors essai, un appel sans adresse est refusé", async () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     const r = new Request("https://entreprises.exemple/essai", { method: "POST", body: "{}" });
