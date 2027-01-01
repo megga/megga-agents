@@ -66,6 +66,16 @@ VOCAL_DIT = "[Ta réponse sera dite dans un message vocal : va à l'essentiel, c
 VOCAL_ECRIT = "[La personne veut le détail par écrit : donne-le en entier et bien présenté ; il partira aussi par écrit, après le vocal.]"
 ECRIT_ACCEPTE = "[La personne accepte le détail par écrit que tu lui as proposé : donne-le en entier et bien présenté.]"
 
+# Un outil dont rien ne dit s'il a agi : la fin d'INCERTAIN (noyau/composio.py), et celle d'outils_sans_suite.
+DOUTE = ("Une lecture peut se refaire. Un envoi ou une modification a pu se faire ou non : dis-le, et ne recommence pas avant "
+         "d'avoir vérifié ou demandé à la personne.")
+
+
+def outils_sans_suite(appels: list[str]) -> str:
+    """Les outils appelés dans un tour qui n'est pas allé au bout (« nom, heure »), dits au tour suivant (noyau/autour.py)."""
+    return ("[Consigne du système : un tour précédent s'est arrêté avant la fin, et l'historique ne le montre pas. Outils appelés "
+            f"avant l'arrêt : {' ; '.join(appels)}. {DOUTE}]")
+
 
 def piece(genre_lu: str) -> str:
     """Une pièce que l'agent ne peut pas ouvrir (une position, un autocollant), telle que le modèle la lit (D13)."""

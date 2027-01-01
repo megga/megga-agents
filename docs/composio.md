@@ -31,6 +31,8 @@ La liste des outils se lit chez Composio une fois, au démarrage. S'il ne répon
 
 Si le service refuse par son statut (400 à 406, 410, 413, 415, 422 et 429), ou si la connexion ne s'ouvre pas, l'agent lit « Échec de l'outil... Rien n'a été fait » et le dit. Dans tous les autres échecs (délai passé, coupure, autre statut d'erreur, réponse illisible, échec annoncé par le service), il lit que l'action a pu se faire ou non, avec le motif et les données si le service en donne : il le dit, et vérifie ou demande avant de recommencer. Une action faite que le service accompagne d'une erreur lui rend les deux.
 
+Quand un tour ne va pas au bout (modèle en panne, délai passé, conteneur arrêté), le nom et l'heure des outils qu'il a appelés restent dans la base du client, sans leurs arguments ni leurs résultats. Au tour suivant de la même personne, sur WhatsApp comme par API, l'agent les lit une fois : il dit qu'un envoi ou une modification a pu se faire, et vérifie ou demande avant de recommencer. Cela vaut pour tous ses outils, connecteurs ou non.
+
 Le journal garde une ligne de chaque échec : le nom de l'outil, et le statut ou le type d'erreur. Le texte du service n'y est pas.
 
 Il n'y a pas encore d'approbation avant une action (lot 9.1, pas sur `main`) : MEGGA ne donne donc que les outils qu'on peut laisser faire à l'agent sans relecture.
