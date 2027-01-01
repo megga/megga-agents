@@ -653,6 +653,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             Avec une liste d'essai (Config.gestion.essai_comptes), chaque agent est celui d'un compte hors de la liste, et le
             gestionnaire en a un second, celui des comptes de l'essai (Conversations.agent_du_role). Quand une personne venue
             par API n'a pas les mêmes outils (Config.par_api), chaque agent en a un second, le sien."""
+            if connecteurs is not None:
+                connecteurs.a_lire = True
+
             def du_role(c: configuration.Config, nom: str, role: configuration.Role):
                 return construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire, connecteurs,
                                                                          c.connecteurs_de(role)),
@@ -1018,7 +1021,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "corps : du JSON")
         if not isinstance(donnees, dict) or set(donnees) - {"personne", "texte"}:
             return erreur(400, "corps : {personne, texte}")
-        personne, texte = donnees.get("personne"), donnees.get("texte")
+        personne, (texte, _) = donnees.get("personne"), stockage.assainir(donnees.get("texte"))
         if not isinstance(personne, str) or not entree_api.IDENTIFIANT.fullmatch(personne):
             return erreur(400, "personne : un identifiant de 1 à 40 caractères (lettres, chiffres, . _ -), avec au moins une lettre ; jamais un numéro de téléphone")
         if not isinstance(texte, str) or not texte.strip() or len(texte) > entree_api.TEXTE_MAX:

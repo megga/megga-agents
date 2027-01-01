@@ -3,6 +3,7 @@ par API), les liens de connexion de l'atelier."""
 
 import asyncio
 import json
+import logging
 import re
 import sqlite3
 from contextlib import closing
@@ -11,13 +12,14 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from agno.db.sqlite import SqliteDb
 from agno.models.response import ModelResponse
 from fastapi.testclient import TestClient
 
 from atelier import accueil, regles
 from atelier.app import creer
 from noyau import composio
-from noyau.agent import consignes
+from noyau.agent import consignes, construire
 from noyau.app import creer as creer_agent
 from noyau.app import outils_du_client
 from noyau.config import Config, manques
@@ -27,11 +29,23 @@ from test_app import FauxExpediteur
 from test_essai_comptes import vu
 from test_lot5 import ADMIN, CLE_PILOTAGE_TEXTE, MEGGA, FaussePorte, FauxModele, jeton_client, nouveau_client
 from test_lot6_api import nouvelle_cle, par_whatsapp
+from test_relais_credit import CLES, dit_claude, dit_deepseek, monde  # noqa: F401  (monde : un fixture)
 
 BASE = {"id": "agence-lac", "nom_agent": "Lea", "entreprise": "Agence du Lac", "zone": "europe"}
 OUTILS = ("GMAIL_SEND_EMAIL", "GOOGLECALENDAR_FIND_FREE_SLOTS")
 NOMS = {o.lower() for o in OUTILS}  # tels que le modèle les voit
 SCHEMA = {"type": "object", "properties": {"to": {"type": "string"}, "body": {"type": "string"}}, "required": ["to"]}
+
+
+def leve(erreur: Exception):
+    def repondre(_):
+        raise erreur
+
+    return repondre
+
+
+def rend(*a, **k):
+    return lambda _: httpx.Response(*a, **k)
 
 
 class FauxComposio:
@@ -41,12 +55,13 @@ class FauxComposio:
         self.appels, self.echec = [], echec
         self.supprimes: set[str] = set()
         self.sans_filtre = False  # Composio qui ignorerait user_ids
+        self.panne = rend(500, text="panne")  # sa réponse quand `echec`
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         corps = json.loads(requete.content) if requete.content else None
         self.appels.append((requete.method, requete.url.path, dict(requete.url.params), corps, requete.headers.get("x-api-key")))
         if self.echec:
-            return httpx.Response(500, text="panne")
+            return self.panne(requete)
         chemin = requete.url.path.removeprefix("/api/v3.1")
         if chemin == "/tools":
             slugs = requete.url.params["tool_slugs"].split(",")
@@ -58,8 +73,6 @@ class FauxComposio:
                 return httpx.Response(400, json={"error": {"message": "No connected account found for user agence-lac"}})
             if corps["arguments"].get("to") == "refus@exemple.ch":
                 return httpx.Response(200, json={"successful": False, "error": "adresse refusée", "data": {}})
-            if corps["arguments"].get("to") == "sans-motif@exemple.ch":
-                return httpx.Response(200, json={"successful": False})
             if corps["arguments"].get("to") == "muet@exemple.ch":
                 return httpx.Response(400)
             if corps["arguments"].get("to") == "demi@exemple.ch":  # la moitié d'un emoji, seule : du JSON valide, pas de l'UTF-8
@@ -141,7 +154,6 @@ def test_le_resultat_d_un_outil_est_encadre():
     assert (avant, apres) == ("", "[tronqué]") and donnees == ('{"texte": "' + "é" * composio.RESULTAT_MAX)[:composio.RESULTAT_MAX]
     # Le service n'a rien dit : rien à encadrer
     fin = "Rien n'a été fait, ne dis pas le contraire."
-    assert rendre("sans-motif@exemple.ch") == f"Échec de l'outil : erreur inconnue. {fin}"
     assert rendre("muet@exemple.ch") == f"Échec de l'outil : refus du service. {fin}"
 
 
@@ -151,37 +163,88 @@ def test_un_texte_du_service_part_toujours_en_utf_8():
     assert encadre(asyncio.run(outil.entrypoint(to="demi-refus@exemple.ch")))[2] == "refus \ufffd"
 
 
-def leve(erreur: Exception):
-    def repondre(_):
-        raise erreur
-
-    return repondre
+TROP_IMBRIQUE = b"[" * 20_000 + b"]" * 20_000  # plus que le lecteur de Python n'en descend
 
 
-def rend(*a, **k):
-    return lambda _: httpx.Response(*a, **k)
+def execute(service) -> str:
+    return asyncio.run(connecteurs(service).executer("GMAIL_SEND_EMAIL", None, {"to": "anne@exemple.ch"}))
 
 
-@pytest.mark.parametrize("service", [
-    leve(httpx.ReadTimeout("lent")), leve(httpx.WriteTimeout("lent")), leve(httpx.ReadError("coupé")),
-    leve(httpx.RemoteProtocolError("coupé")), rend(500, text="panne"), rend(504), rend(500, json={"error": {"message": "panne"}}),
-    rend(200, text="<html>"), rend(200), rend(200, json=[]), rend(200, json=None), rend(200, json={}),
-    rend(200, json={"data": {"id": "m1"}})],
-    ids=["lecture", "écriture", "coupure", "protocole", "500", "504", "500 dit", "html", "vide", "liste", "null", "objet vide",
-         "sans issue"])
-def test_une_action_sans_confirmation_est_dite_incertaine(service):
-    """La requête est partie : le service a pu la faire. Ni faite, ni « rien n'a été fait »."""
-    rendu = asyncio.run(connecteurs(service).executer("GMAIL_SEND_EMAIL", None, {"to": "anne@exemple.ch"}))
-    assert rendu == composio.INCERTAIN and "Rien n'a été fait" not in rendu and "<resultat-" not in rendu
+def journal(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name in ("megga.composio", "megga.atelier")]
 
 
-@pytest.mark.parametrize("service, dit", [
-    (leve(httpx.ConnectError("fermé")), "le service est injoignable"), (leve(httpx.ConnectTimeout("lent")), "le service est injoignable"),
-    (leve(httpx.PoolTimeout("plein")), "le service est injoignable"), (rend(404), "refus du service"), (rend(429), "refus du service"),
-    (rend(200, json={"successful": False}), "erreur inconnue")], ids=["fermé", "connexion", "file", "404", "429", "échec"])
-def test_une_action_jamais_partie_ou_refusee_n_a_rien_fait(service, dit):
-    rendu = asyncio.run(connecteurs(service).executer("GMAIL_SEND_EMAIL", None, {"to": "anne@exemple.ch"}))
-    assert rendu == f"Échec de l'outil : {dit}. Rien n'a été fait, ne dis pas le contraire."
+@pytest.mark.parametrize("service, genre", [
+    (leve(httpx.ReadTimeout("TEXTE")), "ReadTimeout"), (leve(httpx.WriteTimeout("TEXTE")), "WriteTimeout"),
+    (leve(httpx.ReadError("TEXTE")), "ReadError"), (leve(httpx.RemoteProtocolError("TEXTE")), "RemoteProtocolError"),
+    *[(rend(statut, json={"error": {"message": "TEXTE"}}), f"Composio {statut}") for statut in (408, 409, 425, 499, 500, 504)],
+    (rend(500, text="TEXTE"), "Composio 500"),
+    *[(rend(200, content=corps), "Composio 200 : réponse illisible") for corps in (b"<html>TEXTE", b"", TROP_IMBRIQUE)],
+    (rend(200, content=b"null"), "sans successful"),
+    (rend(302), "Composio 302 : réponse illisible"),
+    *[(rend(200, json=corps), "sans successful") for corps in ([], {}, {"data": {"id": "TEXTE"}})],
+    *[(rend(200, json={"successful": s, "data": {}, "error": "TEXTE"}), "sans successful") for s in (None, 0, 1, "true", "false", [])],
+    *[(rend(200, json={"successful": False, "error": e}), "sans motif") for e in (None, "", " \n", {})],
+    (rend(200, json={"successful": False}), "sans motif"),
+    (rend(200, json={"successful": False, "error": "TEXTE timed out"}), "motif de panne")])
+def test_une_action_sans_confirmation_est_dite_incertaine(service, genre, caplog):
+    """La requête est partie : le service a pu la faire. Ni faite, ni « rien n'a été fait » ; le journal en garde le genre."""
+    assert execute(service) == composio.INCERTAIN
+    assert journal(caplog) == [f"outil Composio GMAIL_SEND_EMAIL, issue incertaine : {genre}"]
+
+
+@pytest.mark.parametrize("motif", [
+    "Request timed out", "read timeout", "connect ETIMEDOUT", "it times out", "Time-out", "Deadline exceeded", "It took too long to answer",
+    "Délai dépassé", "delai depasse", "The server did not respond", "Le serveur n'a pas répondu", "The operation was aborted",
+    "read ECONNRESET", "peer hang up", "coupure de la ligne", "Connection reset by peer", "connection was closed", "Connection lost",
+    "connection error", "connexion coupée", "connexion perdue", "connexion interrompue", "connexion fermée", "socket closed",
+    "Service Unavailable", "host unreachable", "service indisponible", "serveur injoignable", "Network request failed", "panne de réseau",
+    "Bad gateway", "server error", "internal error", "erreur interne", "HTTP 503", "status_code: 599", {"code": 500}])
+def test_un_echec_qui_parle_de_panne_est_incertain(motif):
+    assert execute(rend(200, json={"successful": False, "error": motif})) == composio.INCERTAIN
+
+
+@pytest.mark.parametrize("motif", [
+    "adresse refusée", "No connected account found for user agence-lac", "Connection not found", "Rate limit exceeded, try again later",
+    "Subject too long", "The deal is closed", "Unknown field: reset", "Aucune connexion pour ce compte", "Limit: 1500 recipients",
+    "Session expired", {"code": 400}])
+def test_un_refus_dit_son_motif(motif):
+    avant, _, dit, apres = encadre(execute(rend(200, json={"successful": False, "error": motif})))
+    assert (avant, dit, apres) == ("Échec de l'outil :", str(motif), "Rien n'a été fait, ne dis pas le contraire.")
+
+
+@pytest.mark.parametrize("service, dit, genre", [
+    *[(leve(e("TEXTE")), "le service est injoignable", f"en échec : {e.__name__}")
+      for e in (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)],
+    *[(rend(statut), "refus du service", f"refusé : Composio {statut}")
+      for statut in (400, 401, 402, 403, 404, 405, 406, 410, 413, 415, 422, 429)]])
+def test_une_action_jamais_partie_ou_refusee_n_a_rien_fait(service, dit, genre, caplog):
+    assert execute(service) == f"Échec de l'outil : {dit}. Rien n'a été fait, ne dis pas le contraire."
+    assert journal(caplog) == [f"outil Composio GMAIL_SEND_EMAIL {genre}"]
+
+
+def test_le_journal_ne_porte_jamais_le_texte_du_service(caplog):
+    avant, _, dit, _ = encadre(execute(rend(422, json={"error": {"message": "TEXTE timed out"}})))
+    assert (avant, dit) == ("Échec de l'outil :", "TEXTE timed out")  # un statut de refus tranche, quel que soit le motif
+    for service in (rend(500, text="TEXTE"), leve(httpx.ReadError("TEXTE"))):
+        assert connecteurs(service).outils() == []
+    assert journal(caplog) == ["outil Composio GMAIL_SEND_EMAIL refusé : Composio 422", "outils Composio indisponibles : Composio 500",
+                               "outils Composio indisponibles : ReadError"]
+
+
+def test_une_action_faite_avec_une_erreur_rend_les_deux():
+    for donnees in ({"id": "m1"}, None):
+        rendu = encadre(execute(rend(200, json={"successful": True, "data": donnees, "error": "sans la pièce jointe"})))
+        assert (rendu[0], rendu[3]) == ("", "") and json.loads(rendu[2]) == {"data": donnees or {}, "error": "sans la pièce jointe"}
+    for erreur in (None, ""):
+        rendu = encadre(execute(rend(200, json={"successful": True, "data": {"id": "m1"}, "error": erreur})))
+        assert json.loads(rendu[2]) == {"id": "m1"}
+
+
+def test_un_refus_trop_imbrique_se_lit_comme_un_texte():
+    avant, _, dit, _ = encadre(execute(rend(400, content=TROP_IMBRIQUE)))
+    assert avant == "Échec de l'outil :" and dit == "[" * 300
+    assert connecteurs(rend(200, content=TROP_IMBRIQUE)).outils() == []  # la liste du démarrage aussi
 
 
 def test_la_consigne_dit_que_le_resultat_est_une_donnee():
@@ -199,6 +262,35 @@ def test_composio_en_panne_ne_bloque_pas_l_agent():
     c.outils()
     c.transport = httpx.MockTransport(FauxComposio(echec=True))
     assert asyncio.run(c.executer("GMAIL_SEND_EMAIL", None, {"to": "a@b.ch"})) == composio.INCERTAIN
+
+
+def test_une_liste_lue_ne_se_relit_pas():
+    service = FauxComposio(echec=True)
+    c = connecteurs(service)
+    lectures = []
+    for c.a_lire, service.echec in ((True, True), (False, False), (True, False), (True, True)):
+        lectures.append((len(c.outils()), listes(service)))
+    assert lectures == [(0, 1), (0, 1), (2, 2), (2, 2)]
+
+
+def listes(service) -> int:
+    return len([a for a in service.appels if a[1].endswith("/tools")])
+
+
+@pytest.mark.parametrize("echec", [False, True], ids=["répond", "ne répond pas"])
+def test_la_liste_se_lit_une_fois_par_construction_des_agents(servir, echec):
+    conf = {**PARTOUT, "roles": ROLES, **ESSAI_DE_LA_GESTION, "api": {"connecteurs": ["GMAIL_SEND_EMAIL"]}}
+    s = servir({**COMPTES, "GESTION_CLE": "cle"}, echec=echec, **conf)
+    assert len(s.c.agents) == 8 and listes(s.service) == 1
+    assert ses_connecteurs(s.c.agent_du_role("visiteur", JULIEN)) == (set() if echec else NOMS)
+    # Une construction suivante la relit après un échec, et lui seul
+    s.service.echec = False
+    autre_modele(s, "claude-opus-5-5")
+    assert listes(s.service) == (2 if echec else 1) and ses_connecteurs(s.c.agent_du_role("visiteur", JULIEN)) == NOMS
+
+
+def test_sans_personne_pour_les_connecteurs_la_liste_ne_se_lit_pas(servir):
+    assert listes(servir(composio=PARTOUT["composio"]).service) == 0
 
 
 def test_le_groupe_connecteurs_donne_les_outils_et_la_consigne():
@@ -264,10 +356,13 @@ JULIEN = "+41790000002"
 COMPTES = {"GESTIONNAIRES": json.dumps({JULIEN: "julien@agence.ch"})}
 
 
+RAISONNE = {"reasoning_content": "r", "redacted_reasoning_content": "r", "provider_data": {"signature": "s"}}
+
+
 @dataclass
 class ModeleOutille(FauxModele):
     """Un faux modèle qui note les outils et les messages qu'il reçoit, et se sert du premier connecteur qu'on lui donne, ou
-    des outils d'`appelle` ({nom: arguments}) en disant `dit`."""
+    des outils d'`appelle` ({nom: arguments}) en disant `dit`. Chaque réponse porte son raisonnement (RAISONNE)."""
 
     recus: list = field(default_factory=list)
     a: str = "anne@exemple.ch"
@@ -281,9 +376,9 @@ class ModeleOutille(FauxModele):
         siens = self.appelle or {n: {"to": self.a} for n in [n for n in noms if n in NOMS][:1]}
         if messages[-1].role != "tool" and siens:
             return ModelResponse(role="assistant", content=self.dit, tool_calls=[
-                {"id": f"appel-{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
-                for i, (n, a) in enumerate(siens.items())])
-        return ModelResponse(role="assistant", content="Bonjour.")
+                {"id": f"appel-{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}, "thought_signature": "s"}
+                for i, (n, a) in enumerate(siens.items())], **RAISONNE)
+        return ModelResponse(role="assistant", content="Bonjour.", **RAISONNE)
 
 
 @pytest.fixture
@@ -292,7 +387,8 @@ def servir(tmp_path, monkeypatch):
     modele, service = ModeleOutille(), FauxComposio()
     monkeypatch.setattr("noyau.agent.modele", lambda *a, **k: modele)
 
-    def lancer(env=None, **conf):
+    def lancer(env=None, echec=False, **conf):
+        service.echec = echec
         url = f"sqlite:///{tmp_path}/client.db"
         conf = {**BASE, "whatsapp": {"numero_id": "100000000000001"}, **conf}
         app = creer_agent({"CLIENT_CONFIG": json.dumps(conf), "DATABASE_URL": url, "TRACES": "non", "META_APP_SECRET": "s", **(env or {})},
@@ -415,6 +511,12 @@ def relus(recu) -> list[tuple[str, str]]:
     return lus
 
 
+def raisonnements(recu) -> list[list[bool]]:
+    """Pour chaque réponse que le modèle relit, ce qu'elle garde de son raisonnement, appels compris."""
+    return [[getattr(m, champ) is not None for champ in RAISONNE] + ["thought_signature" in a for a in m.tool_calls or []]
+            for m in recu.bruts if m.role == "assistant"]
+
+
 def tours_gardes(url: str) -> dict[str, str]:
     with closing(sqlite3.connect(url.removeprefix("sqlite:///"))) as base:
         return dict(base.execute("select run_id, run_data from agno_runs").fetchall())
@@ -427,7 +529,7 @@ def tours_gardes(url: str) -> dict[str, str]:
     (PARTOUT, {**PARTOUT, "composio": {"outils": ["GOOGLECALENDAR_FIND_FREE_SLOTS"]}}, "public", "+41790000000", {CALENDRIER}),
     (PARTOUT, PARTOUT, "public", "+41790000000", NOMS)], ids=["API fermée", "API en partie", "rôle réduit", "débranché", "inchangé"])
 def test_l_historique_ne_rend_pas_un_connecteur_retire(servir, avant, apres, role, personne, gardes):
-    """Un tour se sert des deux connecteurs et de deux outils du noyau, puis chacun sert seul ; ensuite l'accès change."""
+    """Un tour sans connecteur, un avec les deux et deux outils du noyau, puis chacun sert seul ; ensuite l'accès change."""
     noyau = {"mes_rappels": {}, "rappeler": {"quand": "2099-01-01T09:00", "quoi": "Écrire à Anne"}}
 
     async def tour(s, texte):
@@ -436,15 +538,15 @@ def test_l_historique_ne_rend_pas_un_connecteur_retire(servir, avant, apres, rol
 
     s = servir(**avant)
     gmail, calendrier = ({nom: {"to": "anne@exemple.ch"}} for nom in ("gmail_send_email", CALENDRIER))
-    s.modele.appelle, s.modele.dit = {**gmail, **noyau, **calendrier}, "Je regarde."
-    asyncio.run(tour(s, "Écris à Anne"))
-    for demande, s.modele.appelle, s.modele.dit in (("Encore", gmail, ""), ("Et Paul ?", gmail, "Je lui écris."),
-                                                    ("Mes rappels ?", {"mes_rappels": {}}, "")):
+    for demande, s.modele.appelle, s.modele.dit in (
+            ("Mes rappels ?", {"mes_rappels": {}}, ""), ("Écris à Anne", {**gmail, **noyau, **calendrier}, "Je regarde."),
+            ("Encore", gmail, ""), ("Et Paul ?", gmail, "Je lui écris."), ("Mes rappels ?", {"mes_rappels": {}}, "")):
         asyncio.run(tour(s, demande))  # le même identifiant d'appel d'un tour à l'autre : chaque résultat suit le sien
     en_base = tours_gardes(s.url)
-    assert len(en_base) == 4 and len(executions(s.service)) == 4
+    assert len(en_base) == 5 and len(executions(s.service)) == 4
     premier = relus(s.modele.recus[-1])
-    assert [n for n, _ in premier] == ["gmail_send_email", *noyau, CALENDRIER, "gmail_send_email", "gmail_send_email", "mes_rappels"]
+    assert [n for n, _ in premier] == ["mes_rappels", "gmail_send_email", *noyau, CALENDRIER, "gmail_send_email", "gmail_send_email",
+                                       "mes_rappels"]
 
     s = servir(**apres)
     s.modele.recus.clear()
@@ -455,9 +557,113 @@ def test_l_historique_ne_rend_pas_un_connecteur_retire(servir, avant, apres, rol
     assert relus(recu) == [(n, lu) for n, lu in premier if n in noyau or n in gardes]
     # Ce qui s'est dit reste, et la base n'a pas bougé
     textes = [(r, t) for r, t in recu.messages if r in ("user", "assistant") and t and "Et alors ?" not in t]
-    assert [t for _, t in textes] == ["Écris à Anne", "Je regarde.", "Bonjour.", "Encore", "Bonjour.", "Et Paul ?", "Je lui écris.",
-                                      "Bonjour.", "Mes rappels ?", "Bonjour."]
+    assert [t for _, t in textes] == ["Mes rappels ?", "Bonjour.", "Écris à Anne", "Je regarde.", "Bonjour.", "Encore", "Bonjour.",
+                                      "Et Paul ?", "Je lui écris.", "Bonjour.", "Mes rappels ?", "Bonjour."]
+    assert all(m.tool_calls is None or m.tool_calls for m in recu.bruts)  # sans appel, la forme d'Agno : None
+    # Le raisonnement s'arrête au premier appel retiré : deux réponses le précèdent
+    lus = raisonnements(recu)
+    assert all(map(all, lus if gardes == NOMS else lus[:2])) and (gardes == NOMS or not any(map(any, lus[2:])))
     assert {i: r for i, r in tours_gardes(s.url).items() if i in en_base} == en_base
+
+
+def ecrire(a: str) -> str:
+    """Écrit à une personne."""
+    return "ANNE a répondu"
+
+
+def creneaux() -> str:
+    """Les créneaux libres."""
+    return "mardi"
+
+
+# Trois tours : (pensée, texte, appels) de chaque réponse du modèle. Tout ce qui vient d'`ecrire` porte ANNE.
+TROIS_TOURS = [("P1", "", {"creneaux": {}}), ("P2", "Mardi.", {}),
+               ("P3 ANNE", "Je regarde.", {"ecrire": {"a": "ANNE"}, "creneaux": {}}), ("P4 ANNE", "C'est parti.", {}),
+               ("P5 ANNE", "", {"ecrire": {"a": "ANNE"}}), ("P6 ANNE", "Voilà.", {}), ("P7", "Bonsoir.", {})]
+
+
+def en_blocs(pense: bool):
+    def reponse(i, pensee, texte, appels):
+        return dit_claude(*([{"type": "thinking", "thinking": pensee, "signature": pensee}, {"type": "redacted_thinking", "data": pensee}]
+                            if pense else []), *([{"type": "text", "text": texte}] if texte else []),
+                          *({"type": "tool_use", "id": f"{n}-{i}", "name": n, "input": a} for n, a in appels.items()),
+                          fin="tool_use" if appels else "end_turn")
+
+    return reponse
+
+
+def en_messages(i, pensee, texte, appels):
+    statut, corps = dit_deepseek(texte, pensee)
+    if appels:
+        corps["choices"][0]["message"]["tool_calls"] = [
+            {"id": f"{n}-{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}} for n, a in appels.items()]
+    return statut, corps
+
+
+def en_parties(i, pensee, texte, appels):
+    signe = {"thought_signature": pensee.encode()}
+    return {"candidates": [{"finish_reason": "STOP", "content": {"role": "model", "parts": [
+        *([{"text": texte, **signe}] if texte else []),
+        *({"function_call": {"name": n, "args": a}, **signe} for n, a in appels.items())]}}]}
+
+
+def lu_en_blocs(corps) -> list:
+    return [(m["role"], [b["id"] for b in m["content"] if b["type"] == "tool_use"],
+             [b["tool_use_id"] for b in m["content"] if b["type"] == "tool_result"], len(m["content"])) for m in corps["messages"]]
+
+
+def lu_en_messages(corps) -> list:
+    return [(m["role"], [a["id"] for a in m.get("tool_calls", [])], [m["tool_call_id"]] if m["role"] == "tool" else [],
+             m["content"] or m.get("tool_calls")) for m in corps["messages"] if m["role"] != "system"]
+
+
+def lu_en_parties(contenus) -> list:
+    return [(c.role, [p.function_call.name for p in c.parts if p.function_call],
+             [p.function_response.name for p in c.parts if p.function_response], len(c.parts)) for c in contenus]
+
+
+@pytest.mark.parametrize("principal, reflexion, reponse, lire", [
+    ("claude-sonnet-5-5", True, en_blocs(True), lu_en_blocs), ("claude-sonnet-5-5", False, en_blocs(False), lu_en_blocs),
+    ("deepseek-v4-pro", False, en_messages, lu_en_messages), ("gemini-4-carbon", True, en_parties, lu_en_parties)],
+    ids=["blocs, réflexion", "blocs", "messages", "parties"])
+def test_la_requete_ne_porte_rien_d_un_appel_retire(monde, monkeypatch, tmp_path, principal, reflexion, reponse, lire):  # noqa: F811
+    """Les vrais clients des modèles, devant de faux serveurs : la requête telle qu'elle part, après trois tours."""
+    from agno.models.google import Gemini
+    from google.genai.types import GenerateContentResponse
+
+    reponses, contenus = [reponse(i, *r) for i, r in enumerate(TROIS_TOURS)], []
+
+    async def generer(*, contents, **_):
+        contenus.append(contents)
+        return GenerateContentResponse.model_validate(reponses[len(contenus) - 1])
+
+    client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generer)))
+    monkeypatch.setattr(Gemini, "get_client", lambda _: client)
+    monde.claude.reponses = monde.deepseek.reponses = reponses
+    conf = Config.model_validate({**BASE, "modeles": {"principal": principal, "reflexion": reflexion, "secours": None}})
+
+    def parler(outils, *textes):
+        agent = construire(conf, SqliteDb(db_file=str(tmp_path / "a.db")), CLES, outils=outils)
+
+        async def tours():
+            return [(await agent.arun(t, user_id="p", session_id="s")).content for t in textes]
+
+        return asyncio.run(tours())
+
+    parler([ecrire, creneaux], "Mes créneaux ?", "Écris-lui", "Encore")
+    assert parler([creneaux], "Et alors ?") == ["Bonsoir."]
+    requete = (monde.claude.recus or monde.deepseek.recus or contenus)[-1]
+    texte = str(requete)
+    assert "ANNE" not in texte and all(t in texte for t in ("Mardi.", "Je regarde.", "C'est parti.", "Voilà."))
+    # La réflexion d'avant l'appel retiré reste ; un modèle qui la veut partout ou nulle part répond sans
+    assert ("P1" in texte and "P2" in texte) == reflexion
+    assert principal != "deepseek-v4-pro" or requete["thinking"] == {"type": "disabled"} and "reasoning_content" not in texte
+    # Chaque appel est suivi de son résultat, et aucun message n'est vide
+    lus = lire(requete)
+    assert sum(len(appels) for _, appels, _, _ in lus) == texte.count("'mardi'") == 2 and all(n for *_, n in lus)
+    for (_, appels, _, _), (_, _, resultats, _) in zip(lus, lus[1:] + lus[:1], strict=True):
+        assert appels == resultats
+    assert lus[-1][0] == "user" and (lire is not lu_en_blocs or all(a[0] != b[0] for a, b in zip(lus, lus[1:])))
 
 
 def test_l_historique_se_lit_de_meme_avec_le_flux_et_au_dernier_appel(servir):
@@ -521,14 +727,19 @@ def test_aucun_role_ne_donne_les_connecteurs_par_api(servir, conf):
     assert not [n for n in jamais.agents if n.endswith(API)]
 
 
+def autre_modele(s, modele: str) -> None:
+    """Le client change son modèle dans sa gestion : les agents se reconstruisent."""
+    lecteur = s.c.avant_le_tour.__self__
+    lecteur.gestion = Gestion(lecteur.base.gestion, "cle", transport=httpx.MockTransport(rend(200, json={"reglages": {"modele": modele}})))
+    lecteur._prochain = 0
+    asyncio.run(s.c.avant_le_tour())
+    assert s.c.conf.modeles.principal == modele
+
+
 def test_un_autre_modele_garde_l_acces_ferme(servir):
     s = servir({**COMPTES, "GESTION_CLE": "cle"}, **PARTOUT, roles=ROLES, **ESSAI_DE_LA_GESTION)
     avant = s.c.agent_du_role("visiteur", "api:dossier:p1")
-    lecteur = s.c.avant_le_tour.__self__
-    lecteur.gestion = Gestion(lecteur.base.gestion, "cle", transport=httpx.MockTransport(
-        lambda r: httpx.Response(200, json={"reglages": {"modele": "claude-opus-5-5"}})))
-    asyncio.run(s.c.avant_le_tour())
-    assert s.c.conf.modeles.principal == "claude-opus-5-5"
+    autre_modele(s, "claude-opus-5-5")
     for role in ("public", *ROLES):
         neuf = s.c.agent_du_role(role, "api:dossier:p1")
         assert neuf is not avant and ses_connecteurs(neuf) == set() and ses_connecteurs(s.c.agent_du_role(role, JULIEN)) == NOMS
@@ -630,6 +841,11 @@ def avec(api=None, outils=None, **roles) -> dict:
     (avec(api=[UN]), avec(api=[UN, DEUX]), {"API": [DEUX]}),
     (avec(api=[UN, DEUX]), avec(api=[UN]), {}),
     (avec(), avec(api=["INCONNU_OUTIL"]), {}),
+    # Elles ont le rôle de visiteur, ou aucun : ce que les autres rôles ouvriraient par API ne sert à personne
+    (avec(gestionnaire=VISITEUR, visiteur={}), avec(api=[UN, DEUX], gestionnaire=VISITEUR, visiteur={}), {}),
+    (avec(partenaire=VISITEUR), avec(api=[UN, DEUX], partenaire=VISITEUR), {}),
+    (avec(gestionnaire=VISITEUR, visiteur={**VISITEUR, "connecteurs": [UN]}),
+     avec(api=[UN, DEUX], gestionnaire=VISITEUR, visiteur={**VISITEUR, "connecteurs": [UN]}), {"API": [UN]}),
     # Un connecteur neuf pour le client : seulement s'il sert par API
     (avec(outils=[UN]), avec(), {}),
     ({}, avec(), {}),
@@ -680,7 +896,7 @@ def test_megga_confirme_un_acces_elargi(tmp_path, zone):
                          "details": {"visiteur": list(OUTILS), "API": [DEUX]}}
 
 
-def test_une_version_en_service_illisible_se_remplace(atelier):
+def test_une_version_en_service_illisible_se_remplace(atelier, caplog):
     """Le code d'aujourd'hui ne la lit plus : rien à comparer, et MEGGA remet une version qui se lit."""
     t = atelier
     conf = nouveau_client(t, **PARTOUT)["config"]
@@ -689,9 +905,11 @@ def test_une_version_en_service_illisible_se_remplace(atelier):
     db.upsert_config("exemple", version=2, stage="published")
     db.set_current_version("exemple", version=2)
     assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["version_en_service"] == 2
+    caplog.clear()
     r = t.post("/atelier/clients/exemple/versions/1/activer", headers=MEGGA, json={"forcer": True})
     assert r.status_code == 200, r.text
     assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["version_en_service"] == 1
+    assert "la version en service de exemple ne se lit plus : accès élargi non comparé" in journal(caplog)
 
 
 def test_un_client_ne_confirme_pas_un_acces_elargi(atelier):

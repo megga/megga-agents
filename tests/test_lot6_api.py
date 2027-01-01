@@ -147,6 +147,18 @@ def test_un_json_trop_imbrique_est_refuse(sqlite, tmp_path):
     assert r.status_code == 400 and r.json() == {"erreur": "corps : du JSON"}
 
 
+def test_un_demi_caractere_se_lit_comme_un_caractere_inconnu(sqlite):
+    """La moitié d'un emoji, seule : du JSON valide, pas de l'UTF-8."""
+    t, agent, _, app = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite)
+    for recu, lu in ((rb"Merci \ud83d !", "Merci \ufffd !"), (rb"Merci \ud83d\ude42", "Merci \U0001f642")):
+        agent.appels.clear()
+        r = t.post("/api/messages", headers=entete, content=b'{"personne": "p1", "texte": "' + recu + b'"}')
+        assert r.status_code == 200, r.text
+        assert [a[0] for a in agent.appels] == [lu]
+    assert t.post("/api/messages", headers=entete, content=rb'{"personne": "p1", "texte": "\u0000"}').status_code == 400  # rien à lire
+
+
 def test_les_reponses_de_l_api_ne_se_gardent_pas(sqlite):
     t, *_ = agent_api(sqlite)
     _, entete = nouvelle_cle(sqlite, par_minute=1)

@@ -241,20 +241,27 @@ def crochet_contexte(run_output) -> None:
             message.content = message.content.split(CONTEXTE_DU_TOUR, 1)[0]
 
 
+# Le raisonnement d'une réponse dans un message d'Agno, et ses blocs bruts. Chaque appel d'outil porte aussi sa signature.
+RAISONNEMENT = ("reasoning_content", "redacted_reasoning_content", "provider_data")
+
+
 def sans_outils_retires(messages: list, noms: set[str]) -> list:
     """Les messages d'avant, sans les appels d'un outil hors de `noms` ni leurs résultats (toujours juste après) : un appel
-    sans son résultat serait refusé par le fournisseur. Le texte reste. Des copies : ces messages sont ceux de la session."""
-    gardes, retires = [], set()
+    sans son résultat serait refusé par le fournisseur. Le texte reste ; dès le premier appel retiré, les réponses perdent leur
+    raisonnement, qui le reprend. Des copies : ces messages sont ceux de la session."""
+    gardes, retires, coupe = [], set(), False
     for m in messages:
         if m.role == "tool" and m.tool_call_id in retires:
             continue
-        if m.role == "assistant" and m.tool_calls:
-            appels = [a for a in m.tool_calls if (a.get("function") or {}).get("name") in noms]
-            retires = {a.get("id") for a in m.tool_calls if a not in appels}
-            if not appels and not m.content:
-                continue
-            if retires:
-                m = m.model_copy(update={"tool_calls": appels or None})
+        if m.role == "assistant":
+            appels = [a for a in m.tool_calls or [] if (a.get("function") or {}).get("name") in noms]
+            retires = {a.get("id") for a in m.tool_calls or [] if a not in appels}
+            coupe = coupe or bool(retires)
+            if coupe:
+                if not appels and not m.content:
+                    continue
+                appels = [{k: v for k, v in a.items() if k != "thought_signature"} for a in appels]
+                m = m.model_copy(update={**dict.fromkeys(RAISONNEMENT), "tool_calls": appels or None})
         gardes.append(m)
     return gardes
 

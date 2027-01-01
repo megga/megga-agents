@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from atelier import routes_propositions
 from atelier.app import creer
 from test_accueil import ModeleScenario, tour
-from test_composio import FauxComposio
+from test_composio import FauxComposio, journal, leve, rend
 from test_lot5 import ADMIN, MEGGA, FaussePorte, jeton_client
 
 IDENTITE = {"id": "boulangerie-du-lac", "entreprise": "Boulangerie du Lac", "zone": "europe", "numero_id": "100000000000077"}
@@ -170,6 +170,31 @@ def test_le_client_debranche_son_compte(atelier):
     assert t.delete(f"{base}/courriel/compte", headers=t.client).status_code == 502 and t.composio.supprimes == set()
     t.composio.echec = True
     assert t.delete(f"{base}/courriel/compte", headers=t.client).status_code == 502
+
+
+@pytest.mark.parametrize("panne, genre", [(rend(500, text="TEXTE"), "Composio 500"), (leve(httpx.ReadError("TEXTE")), "ReadError")])
+def test_une_panne_du_service_laisse_son_genre_au_journal(atelier, caplog, panne, genre):
+    t, base = atelier, f"/atelier/clients/{IDENTITE['id']}"
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    t.composio.echec, t.composio.panne = True, panne
+    for appel, statut, ligne in (
+            (lambda: t.get(f"{base}/composio/comptes", headers=MEGGA), 502, "Composio injoignable"),
+            (lambda: t.get(f"{base}/outils", headers=t.client), 502, "Composio injoignable"),
+            (lambda: t.post(f"{base}/outils/agenda/lien", headers=t.client), 502, "Composio injoignable"),
+            (lambda: t.delete(f"{base}/outils/courriel/compte", headers=t.client), 502, "Composio, débranchement en échec"),
+            (lambda: t.post(f"{base}/accueil/preparer", headers=t.client), 409,
+             f"Composio injoignable pour l'accueil de {IDENTITE['id']}")):
+        caplog.clear()
+        r = appel()
+        assert r.status_code == statut and "TEXTE" not in r.text, r.text
+        assert journal(caplog) == [f"{ligne} : {genre}"]
+
+
+def test_megga_lit_toujours_le_refus_du_service(atelier):
+    t = atelier
+    t.composio.echec, t.composio.panne = True, rend(400, text="TEXTE")
+    r = t.get(f"/atelier/clients/{IDENTITE['id']}/composio/comptes", headers=MEGGA)
+    assert r.status_code == 400 and r.json() == {"erreur": "refusé par Composio", "details": {"texte": "TEXTE"}}
 
 
 def test_l_accueil_fait_choisir_la_voix_et_les_outils(atelier):

@@ -123,8 +123,9 @@ def elargissement(avant: Config, apres: Config) -> dict[str, list[str]]:
     noms = [n for n in ("gestionnaire", "partenaire", "visiteur") if n in roles or n == "visiteur"] if roles else [PUBLIC]
     eus = avant.composio.outils if avant.composio is not None else ()
     plus = {n: [s for s in recus(apres, n) if s in eus and s not in recus(avant, n)] for n in noms}
-    par_api = [s for n in noms for s in recus(apres.par_api(), n) if s not in recus(avant.par_api(), n)]
-    return {qui: siens for qui, siens in {**plus, "API": list(dict.fromkeys(par_api))}.items() if siens}
+    # Par API, le rôle de visiteur, ou l'agent sans rôles (noyau/roles.py)
+    par_api = [s for s in recus(apres.par_api(), "visiteur") if s not in recus(avant.par_api(), "visiteur")]
+    return {qui: siens for qui, siens in {**plus, "API": par_api}.items() if siens}
 
 
 def oui_non(valeur: Any, defaut: bool, nom: str) -> bool:
