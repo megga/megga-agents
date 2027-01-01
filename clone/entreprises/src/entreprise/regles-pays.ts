@@ -67,8 +67,8 @@ export interface Lectures {
 export const resteSansRegle = (l: Lectures, question = false): boolean =>
   l.manquees.some(({ pays, depuis }) => !(question && pays === null) && !l.lues.slice(depuis).some((x) => pays === null || x.fiche.pays === pays));
 
-/** Les noms d'un pays dans les quatre langues, en mots simples. */
-export const nomsDuPays = (code: string): string[] => ["fr", "en", "de", "it"].map((l) => normaliser(new Intl.DisplayNames([l], { type: "region" }).of(code) ?? code));
+/** Les noms d'un pays dans les cinq langues, en mots simples. */
+export const nomsDuPays = (code: string): string[] => ["fr", "en", "de", "it", "es"].map((l) => normaliser(new Intl.DisplayNames([l], { type: "region" }).of(code) ?? code));
 /** Le pays qu'un geste a rendu, par son code ou par son nom, est-il celui-ci ? */
 export const estPays = (valeur: string, code: string): boolean => valeur.trim().toUpperCase() === code || nomsDuPays(code).includes(normaliser(valeur));
 
@@ -106,13 +106,13 @@ export function bienRelu(contenus: readonly string[]): boolean {
 
 /** Un bien ou son achat, devant le nom d'un pays : « une maison en France », « acheter en France ». */
 const BIEN_OU_ACHAT =
-  "(?:biens?|maisons?|appartements?|villas?|logements?|studios?|terrains?|immeubles?|chalets?|acheter|achat|acquerir|louer|vendre|property|properties|houses?|homes?|flats?|apartments?|buy|buying|purchase|rent|sell|wohnung(?:en)?|haus|hauser|immobilien?|grundstucke?|kauf|kaufen|mieten|verkaufen|casa|case|appartament[oi]|immobil[ei]|terren[oi]|comprare|acquistare|acquisto|affittare|vendere)";
+  "(?:biens?|maisons?|appartements?|villas?|logements?|studios?|terrains?|immeubles?|chalets?|acheter|achat|acquerir|louer|vendre|property|properties|houses?|homes?|flats?|apartments?|buy|buying|purchase|rent|sell|wohnung(?:en)?|haus|hauser|immobilien?|grundstucke?|kauf|kaufen|mieten|verkaufen|casa|case|appartament[oi]|immobil[ei]|terren[oi]|comprare|acquistare|acquisto|affittare|vendere|pisos?|casas|viviendas?|departamentos?|apartamentos?|propiedad(?:es)?|inmuebles?|comprar|compra|alquilar|alquiler|vender)";
 /** Ce qui fait du pays nommé celui de la personne, ou le met de côté. */
 const A_SOI =
-  / (?:habit\p{L}*|vis|vit|vivons|resid\p{L}*|suis|sommes|etant|travaill\p{L}*|depuis|comme|pas|ai|avons|possed\p{L}*|mon|ma|mes|notre|nos|i|my|our|we|live|living|based|from|like|not|have|own|ich|mein\p{L}*|unser\p{L}*|wohn(?:e|en|haft)|lebe\p{L}*|habe\p{L}*|aus|wie|nicht|kein\p{L}*|abit[oi]\p{L}*|viv[oi]\p{L}*|ho|abbiamo|mi[oa]|nostr[oa]|dalla|come|non) /u;
+  / (?:habit\p{L}*|vis|vit|vivons|resid\p{L}*|suis|sommes|etant|travaill\p{L}*|depuis|comme|pas|ai|avons|possed\p{L}*|mon|ma|mes|notre|nos|i|my|our|we|live|living|based|from|like|not|have|own|ich|mein\p{L}*|unser\p{L}*|wohn(?:e|en|haft)|lebe\p{L}*|habe\p{L}*|aus|wie|nicht|kein\p{L}*|abit[oi]\p{L}*|viv[oi](?!enda)\p{L}*|ho|abbiamo|mi[oa]|nostr[oa]|dalla|come|non|soy|somos|estoy|tengo|tenemos|nuestr[oa]s?|desde|mi (?:casa|piso|vivienda|departamento|pais)|no (?:busco|quiero|es|estoy|vivo)) /u;
 /** La personne vient-elle de nommer ce pays comme celui d'un bien ? « J'habite en Suisse, quelles règles pour l'acheter ? » n'en dit rien. */
 const nommeUnBien = (message: string, code: string): boolean =>
-  message.split(/[.,;:!?\n]|(?<!\p{L})(?:et|mais|and|but|und|aber|e)(?!\p{L})/iu).some((brut) => {
+  message.split(/[.,;:!?\n¿¡]|(?<!\p{L})(?:et|mais|and|but|und|aber|e|pero|y(?= (?:para|en|un|una|si|no|de|que|busco|quiero) ))(?!\p{L})/iu).some((brut) => {
     const p = ` ${normaliser(brut)} `;
     return !A_SOI.test(p) && new RegExp(` ${BIEN_OU_ACHAT}(?: \\p{L}+){0,3}? (?:en|in|in der|in the) (?:${nomsDuPays(code).join("|")}) `, "u").test(p);
   });

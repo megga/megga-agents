@@ -389,21 +389,21 @@ describe("ce qui est retenu", () => {
 
   it("une langue que le contrôle ne sait pas lire, même au milieu d'une autre", () => {
     // Un membre de phrase, entre deux virgules, se juge aussi seul.
-    tous("langue", ["Bonjour, nous sommes ouverts du mardi au samedi, su cita confirmada, et vous pouvez nous appeler pendant les heures de la semaine."]);
+    tous("langue", ["Bonjour, nous sommes ouverts du mardi au samedi, a sua consulta marcada, et vous pouvez nous appeler pendant les heures de la semaine."]);
     tous("langue", [
-      "Su cita está confirmada para el martes a las 14:00.", "He reservado su cita para mañana.", "El precio es de noventa.", "La revisión cuesta noventa.", "Estamos abiertos de martes a sábado.",
-      "A sua consulta está confirmada para terça-feira às 14h.", "Estamos abertos de terça a sábado.",
+      "He reservat la seva cita per demà.", "El preu és de noranta.", "La revisió costa noranta.", "Estem oberts de dimarts a dissabte.",
+      "A sua consulta é na terça-feira às 14h.", "Estamos abertos de terça a sábado.",
       "Uw afspraak is bevestigd voor dinsdag om 14 uur.", "Ik heb uw afspraak geannuleerd.", "De prijs is negentig.", "Wij zijn open van dinsdag tot zaterdag.",
       "Randevunuz salı günü saat 14 için onaylandı.", "Salıdan cumartesiye açığız.",
       "Termini juaj është konfirmuar për të martën.", "Jemi të hapur nga e marta deri të shtunën.",
       "Vaš termin je potvrđen za utorak u 14 sati.", "Otvoreni smo od utorka do subote.",
       "Twoja wizyta jest potwierdzona na wtorek o 14:00.", "Jesteśmy otwarci od wtorku do soboty.",
       "Ваша запись подтверждена на вторник.", "تم تأكيد موعدك يوم الثلاثاء", "您的预约已确认",
-      "Bonjour, nous sommes ouverts. Su cita está confirmada para el martes.", "Nous sommes ouverts du mardi au samedi. Randevunuz onaylandı.",
+      "Bonjour, nous sommes ouverts. A sua consulta é na terça-feira.", "Nous sommes ouverts du mardi au samedi. Randevunuz onaylandı.",
     ]);
     tous("langue", ["Öis Team flickt Velos schnäll und günschtig."]);
-    // Les consignes ne prêtent leurs mots que dans l'une des quatre langues.
-    tous("langue", ["Cita confirmada.", "Bicicleta lista."], { ...config, consignes: "Nous disons aussi « cita confirmada » à nos clients du samedi. Su bicicleta está lista." });
+    // Les consignes ne prêtent leurs mots que dans l'une des cinq langues.
+    tous("langue", ["Consulta marcada.", "Fiets klaar."], { ...config, consignes: "Nous disons aussi « consulta marcada » à nos clients du samedi. Uw fiets is klaar." });
     // Le nom que l'entreprise déclare passe, dans son écriture.
     const grec = { ...config, noms: { ...config.noms, entreprise: "Άλφα" } };
     expect(verdict("Bonjour, vous êtes bien chez Άλφα.", grec)).toBe("passe");
@@ -865,8 +865,8 @@ describe("ce qu'un geste de ce tour a rendu", () => {
 
     it("une référence ne cache pas une langue étrangère", () => {
       const juge = (ref: string, t: string) => avec(t, lus({ reference_offre: ref }));
-      for (const ref of ["cita manana", "su cita 1", "su cita es 1", "su cita es manana a las 10", "su-cita-es-manana-1"]) expect(juge(ref, `${ref}.`), ref).toBe("langue");
-      expect(juge("REF-1042", "Su cita REF-1042 es manana.")).toBe("langue");
+      for (const ref of ["consulta amanha", "consulta marcada 1", "consulta amanha as 10", "a consulta e amanha as 10", "a-consulta-e-amanha-1"]) expect(juge(ref, `${ref}.`), ref).toBe("langue");
+      expect(juge("REF-1042", "A sua consulta REF-1042 e amanha.")).toBe("langue");
       expect(avec("La maison REF-1042 est ici.", lus({ reference_bien: "REF-1042" }))).toBe("passe");
     });
 

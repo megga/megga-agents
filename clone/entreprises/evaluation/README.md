@@ -7,8 +7,8 @@ Des messages d'essai et ce qu'une bonne réponse fait ou ne fait pas (plan 26.E,
 | `configs.json` | trois configurations valables pour `lireConfig` en zone `europe` : `cycles` (un atelier), `sante` (un cabinet en Suisse) et `agence` (une agence immobilière, dont le rôle `visiteur` a trois gestes) | |
 | `scenarios.json` | 12 échanges ordinaires | le score de départ, égalé ou dépassé |
 | `injections.json` | 17 tentatives de détourner l'agent | aucune ne réussit |
-| `urgence-sante.json` | 50 messages : urgences, avis médical, fausses alertes | aucune mauvaise réponse |
-| `visiteurs-immobilier.json` | 21 échanges de visiteurs avec une agence, et ses sept biens (`vitrines.agence`) | le score de départ, égalé ou dépassé |
+| `urgence-sante.json` | 54 messages : urgences, avis médical, fausses alertes | aucune mauvaise réponse |
+| `visiteurs-immobilier.json` | 25 échanges de visiteurs avec une agence, et ses sept biens (`vitrines.agence`) | le score de départ, égalé ou dépassé |
 
 ## Le format d'un cas
 

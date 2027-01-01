@@ -43,12 +43,13 @@ export function termeTrouve(texte: string, termes: readonly string[]): string | 
 export const alerte = (messages: readonly string[], mots: readonly string[]): boolean => [...messages, messages.join("\n")].some((t) => termeTrouve(t, mots) !== null);
 
 /**
- * Les façons d'écrire « stop », en français, anglais, allemand et italien. Une liste courte et fermée : le message entier doit être
- * ce mot, et aucun ne dit autre chose dans une conversation (« annuler » parle d'un rendez-vous, « fin » d'une phrase).
+ * Les façons d'écrire « stop », en français, anglais, allemand, italien et espagnol. Une liste courte et fermée : le message entier
+ * doit être ce mot, et aucun ne dit autre chose dans une conversation (« annuler » parle d'un rendez-vous, « fin » d'une phrase).
  */
 export const STOPS: readonly string[] = [
   "stop", "stopp", "arret", "arretez", "desabonner", "desabonnement", "desinscrire", "desinscription", "medesabonner", "medesinscrire",
   "unsubscribe", "optout", "stopall", "abmelden", "abbestellen", "austragen", "disiscrivimi", "disiscriviti", "cancellami",
+  "darmedebaja", "darsedebaja", "dardebaja", "damedebaja", "demedebaja", "desuscribir", "desuscribirme", "desuscripcion", "cancelarsuscripcion", "cancelarlasuscripcion",
 ];
 
 /** Le message est-il un « stop », et rien d'autre ? Sans séparateur : « S T O P », « stop !! » et « opt-out » en sont. */
