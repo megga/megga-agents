@@ -355,12 +355,13 @@ def test_un_pdf_et_le_choix_des_photos_n_ont_pas_de_relais(monde, journal):
 @pytest.mark.parametrize("refus,secours", [(refus_claude("max_tokens: refusé"), "deepseek-v4-pro"), (refus_claude("cle", 401), "deepseek-v4-pro"),
                                            (refus_claude(), None), (refus_claude(), "claude-haiku-5-5")])
 def test_une_erreur_sans_relais_ne_dit_rien_du_fournisseur(monde, refus, secours, caplog):
-    """L'agent lit cette erreur et peut la répéter au courtier ; le détail reste au journal du serveur."""
+    """L'agent lit cette erreur et peut la répéter au courtier ; le journal du serveur garde le statut du refus."""
     monde.claude.reponses, monde.deepseek.reponses = [refus], [dit_deepseek()]
     with pytest.raises(Indisponible) as e:
         run(redacteur(monde, secours=secours).relire({"titre": "Villa"}, "sources"))
     assert str(e.value) == "le service de rédaction ne répond pas pour le moment"
-    assert refus[1]["error"]["message"][:30] in caplog.text and monde.deepseek.recus == []
+    assert f"Error {refus[0]} (packs/immobilier/redaction.py:" in caplog.text and refus[1]["error"]["message"] not in caplog.text
+    assert monde.deepseek.recus == []
 
 
 def test_un_relais_en_echec_ne_dit_rien_non_plus(monde):

@@ -763,7 +763,7 @@ def test_une_panne_interne_dit_son_type_et_son_lieu(sqlite, caplog):
     assert r.status_code == 500
     [ligne] = [x.getMessage() for x in caplog.records if "message par API en échec" in x.getMessage()]
     lieu = tour_en_panne.__code__.co_firstlineno + 1
-    assert "TimeoutError" in ligne and f"test_lot6_api.py:{lieu}" in ligne and "app.py:" in ligne
+    assert ligne.count("TimeoutError") == 1 and f"test_lot6_api.py:{lieu}" in ligne and "app.py:" in ligne
     assert "médical" not in ligne and "p1" not in ligne
 
 

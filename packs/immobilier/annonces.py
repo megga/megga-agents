@@ -30,6 +30,8 @@ from urllib.parse import quote
 
 from agno.run import RunContext
 
+from noyau.stockage import message as _message
+
 from . import acces as acces_mod
 from . import faits as faits_mod
 from . import fiche as fiches
@@ -186,7 +188,7 @@ async def contexte_annonces(s: Services, personne: str) -> str:
     except Exception as e:
         import logging
 
-        logging.getLogger("megga").warning("contexte des annonces illisible : %s", str(e)[:200])
+        logging.getLogger("megga").warning("contexte des annonces illisible : %s", _message(e))
         return "Contexte :\nRappel : tu le tutoies, même si l'historique le vouvoie." if getattr(s.gestion.reglage, "tutoiement", False) else ""
 
 
@@ -489,7 +491,7 @@ async def lire_photos(lire, sources: list, voulues: int | None = None,
                 # Pas de tour ou plus de temps pour elles (un autre PDF en cours, l'échéance) : non traitées elles aussi.
                 non_reduites = {c for c in cles if causes.get(c) in fiches.PANNES}
             except ValueError as e:  # non isolé, ou échec du processus à part : ces photos sont non traitées, la fiche part
-                logging.getLogger("megga").warning("fiche : %d photos non réduites (%s)", len(cles), str(e)[:200])
+                logging.getLogger("megga").warning("fiche : %d photos non réduites (%s)", len(cles), _message(e))
                 reduites, non_reduites = {}, set(cles)
             for c in cles:
                 for fin in (".img", ".jpg"):
@@ -4236,8 +4238,8 @@ def outils(s: Services, reglage=None) -> list:
                     del octets
                     await s.exp.image(personne, media_id=depose)
                 except Exception as e:  # noqa: BLE001 - Meta refuse ou ne répond pas : la suite partira au prochain appel
-                    # Au modèle, une cause courte ; le détail de Meta reste dans le journal.
-                    logging.getLogger("megga").warning("photo d'un PDF non envoyée : %s", str(e)[:300])
+                    # Au modèle, une cause courte ; au journal, le statut de Meta.
+                    logging.getLogger("megga").warning("photo d'un PDF non envoyée : %s", _message(e))
                     panne = ("WhatsApp ne répond pas" if isinstance(e, TimeoutError | ConnectionError | OSError)
                              or "timeout" in type(e).__name__.lower() or "connect" in type(e).__name__.lower()
                              else "WhatsApp refuse l'envoi")

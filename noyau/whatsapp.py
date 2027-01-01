@@ -18,6 +18,8 @@ from pathlib import Path
 
 import httpx
 
+from .journal import avec_statut
+
 # Après un blocage levé, Meta remet d'un coup les messages reçus entre-temps :
 # un message plus vieux que ce délai n'appelle pas de réponse automatique.
 FRAICHEUR_S = 15 * 60
@@ -297,7 +299,7 @@ class Expediteur:
         )
         if r.status_code >= 400:
             refus = RuntimeError if r.status_code < 500 or _dit_son_erreur(r) else PanneMeta
-            raise refus(f"Meta {r.status_code} {r.text[:300]}")
+            raise avec_statut(refus(f"Meta {r.status_code} {r.text[:300]}"), r.status_code)
         return r.json() if r.content else {}
 
     async def texte(self, vers: str, texte: str, apercu: bool = False) -> dict:
@@ -351,7 +353,7 @@ class Expediteur:
             files={"file": ("reponse.ogg" if ogg else "reponse.mp3", audio, genre)},
         )
         if r.status_code >= 400:
-            raise RuntimeError(f"Meta dépôt {r.status_code} {r.text[:200]}")
+            raise avec_statut(RuntimeError(f"Meta dépôt {r.status_code} {r.text[:200]}"), r.status_code)
         media = r.json()["id"]
         return await self._envoyer({
             "recipient_type": "individual",
@@ -369,7 +371,7 @@ class Expediteur:
             files={"file": (nom, octets, type_)},
         )
         if r.status_code >= 400:
-            raise RuntimeError(f"Meta dépôt {r.status_code} {r.text[:200]}")
+            raise avec_statut(RuntimeError(f"Meta dépôt {r.status_code} {r.text[:200]}"), r.status_code)
         return r.json()["id"]
 
     async def _media(self, vers: str, genre: str, media_id: str = "", lien: str = "", legende: str = "", nom: str = "") -> dict:
@@ -451,13 +453,13 @@ class Expediteur:
         """Un média reçu : Meta donne d'abord une adresse temporaire, qui demande aussi le jeton."""
         r = await self._client.get(f"{self._graph}/{media_id}", headers=self._auth)
         if r.status_code >= 400:
-            raise RuntimeError(f"Meta média {r.status_code}")
+            raise avec_statut(RuntimeError(f"Meta média {r.status_code}"), r.status_code)
         info = r.json()
         if not info.get("url") or int(info.get("file_size") or 0) > maximum:
             raise RuntimeError("média absent ou trop lourd")
         f = await self._client.get(info["url"], headers=self._auth)
         if f.status_code >= 400:
-            raise RuntimeError(f"Meta fichier {f.status_code}")
+            raise avec_statut(RuntimeError(f"Meta fichier {f.status_code}"), f.status_code)
         return f.content[:maximum]
 
     async def telecharger_vers(self, media_id: str, chemin, maximum: int = MEDIA_MAX) -> int:
@@ -465,7 +467,7 @@ class Expediteur:
         taille. Au-delà de `maximum` octets, annoncés ou reçus : erreur, et rien ne reste sur le disque."""
         r = await self._client.get(f"{self._graph}/{media_id}", headers=self._auth)
         if r.status_code >= 400:
-            raise RuntimeError(f"Meta média {r.status_code}")
+            raise avec_statut(RuntimeError(f"Meta média {r.status_code}"), r.status_code)
         info = r.json()
         if not info.get("url") or int(info.get("file_size") or 0) > maximum:
             raise RuntimeError("média absent ou trop lourd")
@@ -473,7 +475,7 @@ class Expediteur:
         try:
             async with self._client.stream("GET", info["url"], headers=self._auth) as f:
                 if f.status_code >= 400:
-                    raise RuntimeError(f"Meta fichier {f.status_code}")
+                    raise avec_statut(RuntimeError(f"Meta fichier {f.status_code}"), f.status_code)
                 with open(chemin, "wb") as sortie:
                     async for morceau in f.aiter_bytes():
                         n += len(morceau)

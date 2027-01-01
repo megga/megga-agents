@@ -42,6 +42,8 @@ import httpx
 from fastapi import APIRouter, Body, Depends
 from pydantic import Field, ValidationError
 
+from noyau import stockage
+
 from . import regles as regles_atelier
 from .forfaits import SUR_CONTRAT, Abonnement, Abonnements, Contrat, Strict, achat_de, deja_facture, forfait_du_client, lire_catalogue
 from .regles import Refus
@@ -234,7 +236,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         try:
             await suivre(branche(), abonnements, bd, ident)
         except (StripeErreur, httpx.HTTPError) as e:
-            log.warning("factures de %s non relues : %s", ident, getattr(e, "message", type(e).__name__))
+            log.warning("factures de %s non relues : %s", ident, stockage.message(e))
 
     async def fermer_ancien_lien(ident: str, s: dict, a: Abonnement, contrat: Contrat | None) -> None:
         """Un lien de paiement encore ouvert ne se paie plus à l'ancien prix : il se ferme dès que l'achat change, ou que le
@@ -373,7 +375,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
             except Refus as e:
                 if not isinstance(e.__cause__, StripeErreur) or e.__cause__.statut != 402:
                     raise
-                log.warning("mise en service de %s, carte refusée : %s", ident, e.__cause__.message)
+                log.warning("mise en service de %s, carte refusée : %s", ident, stockage.message(e.__cause__))
         await bd(abonnements.fusionner_stripe, ident, {"mise_en_service_facturee": facture["id"]})
         if facture.get("status") != "paid" and sur_facture:
             await envoyer_ou_retenir(branche(), abonnements, bd, ident, facture["id"])

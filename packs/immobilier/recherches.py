@@ -28,6 +28,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from .annonces import Services, court, normaliser, resume_criteres
+from noyau.stockage import message as _message
 from .gestion import GestionErreur, allume
 from .visiteurs import donnee, nom_du_client
 
@@ -147,14 +148,14 @@ class SuiviRecherches:
                 try:
                     await self.passer(numero)
                 except Exception as e:
-                    logging.getLogger("megga").error("recherches clients en échec : %s", str(e)[:200])
+                    logging.getLogger("megga").error("recherches clients en échec : %s", _message(e))
                 # Le filet des recherches nouvelles : celles restées sans annonce (un signal perdu, une annonce reportée).
                 if self.actif(compte) and compte not in repris:
                     repris.add(compte)
                     try:
                         await self.annoncer_nouvelles(compte, maintenant)
                     except Exception as e:  # noqa: BLE001
-                        log.error("recherches nouvelles en échec : %s", str(e)[:200])
+                        log.error("recherches nouvelles en échec : %s", _message(e))
             prochaines.append(prevu)
         return min(prochaines) if prochaines else None
 
@@ -389,7 +390,7 @@ class SuiviRecherches:
                     partis.append(i)
             en_entier = True
         except Exception as e:  # noqa: BLE001
-            log.error("recherche nouvelle non annoncée en entier : %s", str(e)[:200])
+            log.error("recherche nouvelle non annoncée en entier : %s", _message(e))
             if not partis:
                 await asyncio.to_thread(self._liberer, compte, rid, True)  # rien n'est parti : retentée, ESSAIS fois au plus
                 return "", 0.0
@@ -456,7 +457,7 @@ class SuiviRecherches:
             cartes = [texte for _, texte in await m.cartes(trouves)] if trouves else []
             return ("trouve" if cartes else "rien"), cartes
         except Exception as e:  # noqa: BLE001
-            log.warning("recherche en ligne d'une recherche nouvelle en échec : %s", str(e)[:200])
+            log.warning("recherche en ligne d'une recherche nouvelle en échec : %s", _message(e))
             return "panne", []
 
     async def apres_dictee(self, compte: str) -> None:
@@ -486,7 +487,7 @@ class SuiviRecherches:
                     try:
                         await self.annoncer_nouvelles(compte)
                     except Exception as e:  # noqa: BLE001
-                        log.error("recherches nouvelles en échec : %s", str(e)[:200])
+                        log.error("recherches nouvelles en échec : %s", _message(e))
                 if not self._encore:
                     return
         finally:

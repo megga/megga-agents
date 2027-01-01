@@ -11,8 +11,8 @@ non_dumpable()
 # (plan de la base chez Cloudflare, section 5.4). L'amorce, qui en a besoin, ne passe pas par ici.
 interdire_noms_internes()
 
-# Le journal garde d'une ligne d'Agno son texte, le nom de l'outil et la classe de l'erreur (noyau/journal.py) : l'agent
-# d'un client et l'atelier exécutent tous deux des outils.
+# Le journal garde d'une erreur sa classe, son statut et l'endroit, et d'une ligne d'Agno son texte et le nom de l'outil
+# (noyau/journal.py) : la règle vaut pour les trois services.
 poser()
 
 # Une seule image : l'agent d'un client, l'atelier de MEGGA (MEGGA_SERVICE=atelier), ou le pilote
