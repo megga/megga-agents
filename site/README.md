@@ -41,6 +41,7 @@ ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y 
 | `megga.ai/entreprises/demande/` | la demande d'une entreprise ; son formulaire part vers support@megga.ai |
 | `megga.ai/contact/` | la page Contact ; son formulaire part vers support@megga.ai |
 | `megga.ai/tiers/…` | ce que la vitrine prend à d'autres, servi d'ici avec sa licence : Lenis (défilement), Font Awesome (icônes), les drapeaux |
+| `megga.ai/favicon.ico`, `/favicon.svg`, `/apple-touch-icon.png` | le favicon, le même que sur app.megga.ai ; le Worker ajoute ses liens au `<head>` de chaque page (`FAVICON`, `src/index.js`) |
 | `megga.ai/sitemap.xml`, `/robots.txt` | pour les moteurs de recherche |
 | `megga.ai/courriels/…` | les images des e-mails de MEGGA Agent (logo, mascottes, visages, en PNG) et leur police Figtree (licence SIL OFL) ; la reprise de la maquette les garde |
 | `www.megga.ai/…` | un renvoi (301) vers megga.ai |
@@ -48,7 +49,7 @@ ni l'application (décision de Julien). La vitrine et les pages Entreprises s'y 
 | `megga.ai/.well-known/microsoft-identity-association.json` | la preuve du domaine d'éditeur chez Microsoft |
 | toute autre adresse | la page introuvable (404) |
 
-Aucune mesure d'audience. Le seul tiers est Cookiebot (bandeau de consentement) : le Worker ajoute son script au début du `<head>` de chaque page HTML (`avecCookiebot`, `src/index.js`) et la politique de sécurité autorise ses domaines.
+Aucune mesure d'audience. Le seul tiers est Cookiebot (bandeau de consentement) : le Worker ajoute son script au début du `<head>` de chaque page HTML (`avecAjouts`, `src/index.js`) et la politique de sécurité autorise ses domaines.
 Les scripts de la vitrine n'attendent pas son bandeau, parce qu'ils n'enregistrent rien chez le visiteur. La police Poppins est servie d'ici. Les journaux
 d'invocation du Worker sont coupés ; il ne journalise jamais une adresse ni un message.
 
