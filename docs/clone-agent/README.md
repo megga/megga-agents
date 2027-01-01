@@ -61,6 +61,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [27-applications-a-cle.md](27-applications-a-cle.md) | les applications à clé d'API (sous-lot 26.4) : la clé chiffrée du titulaire, le Worker d'applications par famille, le même sas, les licences, le démarrage mesuré |
 | [28-restauration.md](28-restauration.md) | ramener un clone à un instant donné (plan F2) : la route d'administration fermée par défaut, la procédure, ce qu'un retour fait revenir ou disparaître, ce qui a été mesuré et ce qui manque |
 | [30-workflows-a-l-ecran.md](30-workflows-a-l-ecran.md) | ce qu'un agent sait mener d'un bout à l'autre, sur sa fiche, avec son prix en crédits ; valider ensemble les messages d'un même lancement |
+| [31-plan-entreprises.md](31-plan-entreprises.md) | le plan du sous-lot 26.E : une entreprise servie par le moteur du clone, sur Instagram, WhatsApp et la conversation de son site ; un Worker à part, une instance par entreprise, les données, les sous-lots E0 à E10, la règle de santé refusée pour l'instant, les croisements, les questions pour Julien |
 | [32-contrat-gestes.md](32-contrat-gestes.md) | le contrat du serveur de gestes d'une entreprise (plan 26.E) : l'enveloppe signée et ses cas partagés, la forme d'un geste et de sa réponse, les erreurs, le changement des clés |
 
 ## Les principes qui ne bougent pas
