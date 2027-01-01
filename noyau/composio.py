@@ -22,6 +22,7 @@ import json
 import logging
 import re
 import secrets
+from copy import deepcopy
 from typing import Any
 from urllib.parse import quote
 from uuid import uuid4
@@ -46,6 +47,8 @@ RESULTAT_MAX = 20000  # caractères rendus au modèle ; au-delà, tronqué
 # de vingt, les clients des modèles en supportent 255 au moins.
 CHAMPS = {"slug": str, "name": str, "description": str, "version": str, "input_parameters": dict}
 PROFONDEUR = 50
+# Ce qu'un schéma peut donner de valeurs JSON, ses `$ref` développées, pour un modèle Gemini : Agno le convertit à chaque tour.
+NOEUDS = 10_000
 # Les statuts d'un refus : rien n'a été fait. Tout autre (408, 409, 425, 499, un 5xx) laisse un doute.
 REFUS = frozenset({400, 401, 402, 403, 404, 405, 406, 410, 413, 415, 422, 429})
 # Ce que l'agent lit quand il a des connecteurs : ils agissent dans les vrais comptes de l'entreprise. Le gestionnaire, puis
@@ -149,6 +152,33 @@ def _bien_forme(o: dict) -> bool:
     return isinstance(champs, dict) and all(isinstance(c, dict) for c in champs.values()) and _tient(schema)
 
 
+def _pour_gemini(schema: dict) -> bool:
+    """Un schéma qu'Agno sait convertir pour Gemini. Il y remplace chaque `$ref` par sa définition : le schéma développé est
+    d'abord parcouru, et reste sous NOEUDS et PROFONDEUR."""
+    from agno.utils.gemini import convert_schema
+
+    definitions, noeuds = schema.get("$defs") or {}, 0
+
+    def parcourir(v: Any, niveaux: int, suivies: frozenset) -> None:
+        nonlocal noeuds
+        noeuds += 1
+        enfants = v.values() if isinstance(v, dict) else v if isinstance(v, list) else None
+        if noeuds > NOEUDS or enfants is not None and not niveaux:
+            raise ValueError("schéma trop grand")
+        ref = v.get("$ref") if isinstance(v, dict) else None
+        if isinstance(ref, str) and ref not in suivies and (nom := ref.split("/")[-1]) in definitions:
+            parcourir(definitions[nom], niveaux - 1, suivies | {ref})
+        for x in enfants or ():
+            parcourir(x, niveaux - 1, suivies)
+
+    try:
+        parcourir({k: v for k, v in schema.items() if k != "$defs"}, PROFONDEUR, frozenset())
+        convert_schema(deepcopy(schema))  # une copie : il écrit dans ce qu'il lit
+    except Exception:
+        return False
+    return True
+
+
 def _court(motif: Any) -> str:
     return " ".join(str(motif or "").split())[:300]
 
@@ -184,16 +214,16 @@ def _incertain(slug: str, quoi: str, dit: str = "") -> str:
 
 
 def _resultat(slug: str, corps: Any) -> str:
-    """Ce que le modèle lit de la réponse du service : les données, avec l'erreur s'il en dit une. L'erreur passe en premier, la
-    coupe d'un long résultat ne l'emporte pas."""
+    """Ce que le modèle lit de la réponse du service : les données, avec l'erreur s'il en dit une. L'erreur, courte, passe en
+    premier : la coupe d'un long résultat ne l'emporte pas."""
     fait = corps.get("successful") if isinstance(corps, dict) else None
     if not isinstance(fait, bool):
         return _incertain(slug, "sans successful")
-    donnees, erreur = corps.get("data") or {}, corps.get("error")
+    donnees, erreur = corps.get("data") or {}, _court(corps.get("error"))
+    les_deux = json.dumps({"error": erreur, "data": donnees}, ensure_ascii=False)
     if fait:
-        return _encadre(json.dumps({"error": erreur, "data": donnees} if erreur else donnees, ensure_ascii=False))
-    motif = _court(erreur)
-    return _incertain(slug, "successful: false", json.dumps({"error": motif, "data": donnees}, ensure_ascii=False) if donnees else motif)
+        return _encadre(les_deux if erreur else json.dumps(donnees, ensure_ascii=False))
+    return _incertain(slug, "successful: false", les_deux if donnees else erreur)
 
 
 class Composio:
@@ -202,6 +232,7 @@ class Composio:
     def __init__(self, cle: str, utilisateur: str, reglage: ReglageComposio, transport: Any = None):
         self.cle, self.utilisateur, self.reglage, self.transport = cle, utilisateur, reglage, transport
         self._schemas: list[dict] | None = None
+        self._hors_gemini: list[str] | None = None  # ceux de ces outils dont le schéma ne passe pas chez Gemini
         self.a_lire = True  # la liste, pas encore essayée pour cette construction des agents (noyau/app.py, fabriquer)
 
     def schemas(self) -> list[dict]:
@@ -247,15 +278,26 @@ class Composio:
         except Exception as e:
             return _incertain(slug, genre(e))
 
-    def outils(self, choisis: tuple[str, ...] | None = None) -> list:
+    def _ecartes(self) -> list[str] | None:
+        """Les outils qu'un agent qui a un modèle Gemini ne reçoit pas : triés, et dits au journal, une fois. None tant que la
+        liste n'est pas lue."""
+        if self._hors_gemini is None and self._schemas is not None:
+            self._hors_gemini = [s["slug"] for s in self._schemas if not _pour_gemini(s["input_parameters"] or {})]
+            if self._hors_gemini:
+                log.warning("outils Composio écartés, leur schéma ne passe pas chez Gemini : %s", ", ".join(self._hors_gemini))
+        return self._hors_gemini
+
+    def outils(self, choisis: tuple[str, ...] | None = None, gemini: bool = False) -> list:
         """Les outils pour Agno, un par outil choisi ; aucun si Composio ne répond pas (l'agent sert sans eux). `choisis` :
-        ceux d'un rôle (Config.connecteurs_de), None pour tous."""
+        ceux d'un rôle (Config.connecteurs_de), None pour tous. `gemini` : l'agent a un modèle Gemini (Modeles.gemini)."""
         from agno.tools.function import Function
 
+        schemas = self.schemas()
+        ecartes = self._ecartes() if gemini else ()
         return [Function(name=s["slug"].lower(), description=(s.get("description") or s.get("name") or s["slug"])[:1000],
                          parameters=s.get("input_parameters") or {"type": "object", "properties": {}},
                          entrypoint=self._appel(s["slug"], s.get("version")), skip_entrypoint_processing=True)
-                for s in self.schemas() if choisis is None or s["slug"] in choisis]
+                for s in schemas if (choisis is None or s["slug"] in choisis) and s["slug"] not in ecartes]
 
     def _appel(self, slug: str, version: str | None):
         async def appel(**arguments) -> str:

@@ -91,6 +91,10 @@ class Modeles(Strict):
     def du_fil(self) -> str:
         return self.fil or self.petit()
 
+    def gemini(self) -> bool:
+        """L'agent parle par un modèle Gemini, d'abord ou en secours : ce sont les deux qui reçoivent ses outils."""
+        return any(m is not None and m.startswith("gemini-") for m in (self.principal, self.secours))
+
     def juge(self) -> str:
         """Le petit modèle qui juge (une réaction d'humeur) et qui regarde les photos : Claude Haiku quand le principal est
         Claude, Gemini Flash-Lite quand il est Gemini (tous deux voient les images), sinon le principal."""

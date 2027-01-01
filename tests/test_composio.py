@@ -32,7 +32,7 @@ from test_app import FauxExpediteur
 from test_essai_comptes import vu
 from test_lot5 import ADMIN, CLE_PILOTAGE_TEXTE, MEGGA, FaussePorte, FauxModele, jeton_client, nouveau_client
 from test_lot6_api import nouvelle_cle, par_whatsapp
-from test_relais_credit import CLES, dit_claude, dit_deepseek, monde  # noqa: F401  (monde : un fixture)
+from test_relais_credit import CLES, dit_claude, dit_deepseek, monde, refus_claude  # noqa: F401  (monde : un fixture)
 
 BASE = {"id": "agence-lac", "nom_agent": "Lea", "entreprise": "Agence du Lac", "zone": "europe"}
 OUTILS = ("GMAIL_SEND_EMAIL", "GOOGLECALENDAR_FIND_FREE_SLOTS")
@@ -60,6 +60,7 @@ class FauxComposio:
         self.supprimes: set[str] = set()
         self.sans_filtre = False  # Composio qui ignorerait user_ids
         self.panne = rend(500, text="panne")  # sa réponse quand `echec`
+        self.schemas: dict[str, dict] = {}  # ceux qui ne sont pas SCHEMA
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         corps = json.loads(requete.content) if requete.content else None
@@ -70,7 +71,7 @@ class FauxComposio:
         if chemin == "/tools":
             slugs = requete.url.params["tool_slugs"].split(",")
             return httpx.Response(200, json={"items": [{"slug": s, "name": s.title(), "description": f"Outil {s}",
-                                                        "input_parameters": SCHEMA, "version": "20260101_00"}
+                                                        "input_parameters": self.schemas.get(s, SCHEMA), "version": "20260101_00"}
                                                        for s in slugs if s != "INCONNU_OUTIL"]})
         if chemin.startswith("/tools/execute/"):
             if corps["arguments"].get("to") == "sans-compte@exemple.ch":
@@ -264,6 +265,10 @@ def test_une_action_faite_avec_une_erreur_rend_les_deux():
     # L'erreur en premier : la coupe d'un long résultat ne l'emporte pas
     long = {"successful": True, "data": {"t": "é" * composio.RESULTAT_MAX}, "error": "sans la pièce jointe"}
     assert encadre(execute(rend(200, json=long)))[2].startswith('{"error": "sans la pièce jointe", "data": {"t": "é')
+    # Et courte, comme celle d'un échec : les données se lisent encore
+    for erreur, dite in (("é" * 25_000, "é" * 300), ({"code": 3}, "{'code': 3}"), (" \n", None)):
+        lu = json.loads(encadre(execute(rend(200, json={"successful": True, "data": {"id": "m1"}, "error": erreur})))[2])
+        assert lu == ({"error": dite, "data": {"id": "m1"}} if dite else {"id": "m1"})
 
 
 def test_un_refus_trop_imbrique_se_lit_comme_un_texte():
@@ -325,12 +330,91 @@ def test_un_outil_mal_forme_est_ecarte_et_les_autres_servent(mal, caplog):
     assert journal(caplog) == ["outils Composio mal formés : GMAIL_SEND_EMAIL"]
 
 
+TEXTE = {"type": "string"}
+
+
+def champ(schema, **plus) -> dict:
+    return {"type": "object", "properties": {"a": schema}, **plus}
+
+
+def definitions(n: int, *vers, fin=TEXTE) -> dict:
+    """Un schéma dont la définition d0 mène à d1, et ainsi de suite jusqu'à `fin`, par autant de champs que `vers`."""
+    return champ({"$ref": "#/$defs/d0"}, **{"$defs": {f"d{n}": fin, **{
+        f"d{i}": {"type": "object", "properties": {c: {"$ref": f"#/$defs/d{i + 1}"} for c in vers}} for i in range(n)}}})
+
+
+DOUZE = [f"d{i}" for i in range(12)]
+# Les schémas que leurs `$ref` rendent trop grands ou trop profonds, puis ceux qu'Agno ne convertit pas pour Gemini
+TROP_GRANDS = {
+    "chaîne doublée sur 18": definitions(18, "a", "b"), "chaîne doublée sur 11": definitions(11, "a", "b"),
+    "chaîne de 2000": definitions(2_000, "a"), "un niveau de trop": definitions(15, "a", fin=champ(TEXTE)),
+    "chaîne doublée dans anyOf": {**definitions(11, "a", "b"), "properties": {"a": {"anyOf": [{"$ref": "#/$defs/d0"}]}}},
+    "définitions croisées": champ({"$ref": "#/$defs/d0"}, **{"$defs": {
+        d: {"type": "object", "properties": {c: {"$ref": f"#/$defs/{c}"} for c in DOUZE}} for d in DOUZE}}),
+    "un champ nommé $defs": {**definitions(11, "a", "b"), "properties": {"$defs": {"$ref": "#/$defs/d0"}}},
+    "un champ à côté d'une $ref": {**definitions(11, "a", "b"), "properties": {"a": {
+        "type": "object", "properties": {"b": {"$ref": "#/$defs/d0"}, "$ref": "#/$defs/d11"}}}},
+}
+ECARTES = {
+    "choix en nombres": champ({"type": "integer", "enum": [1, 2]}), "choix avec null": champ({"enum": ["a", None]}),
+    "required en texte": champ(TEXTE, required="a"), "required en objet": champ(TEXTE, required={"a": True}),
+    "items en liste": champ({"type": "array", "items": [TEXTE]}), "items en texte": champ({"type": "array", "items": "string"}),
+    "items true": champ({"type": "array", "items": True}), "sous-champ en texte": champ(champ("string")),
+    "sous-champ booléen": champ(champ(True)), "sous-champs null": champ({"type": "object", "properties": None}),
+    "anyOf null": champ({"anyOf": None}), "title en nombre": champ({**TEXTE, "title": 3}),
+    "description en nombre": champ({**TEXTE, "description": 3}), "type en nombre": champ({"type": 3}),
+    "$ref en nombre": champ({"$ref": 3}), **TROP_GRANDS}
+GARDES = {
+    "le plus profond": creux(composio.PROFONDEUR), "définitions": definitions(3, "a", "b"),
+    "le plus profond par définitions": definitions(15, "a", fin={"type": "array", "items": TEXTE}),
+    "chaîne doublée sur 10": definitions(10, "a", "b"),
+    "référence circulaire": champ({"$ref": "#/$defs/n"}, **{"$defs": {"n": champ({"$ref": "#/$defs/n"})}}),
+    "référence inconnue": champ({"$ref": "#/$defs/n"}),
+    "définitions inutiles": champ(TEXTE, **{"$defs": definitions(12, "a", "b")["$defs"]}),
+    "texte ou null": champ({"type": ["string", "null"]}), "objet vide": {"type": "object"}, "champ vide": champ({}),
+    "additionalProperties": champ({"type": "object", "additionalProperties": TEXTE}),
+    "libre": {"type": "object", "additionalProperties": True},
+    "champs $ref et $defs": {"type": "object", "properties": {"$ref": TEXTE, "$defs": TEXTE}}, "choix": champ({**TEXTE, "enum": ["a"]}),
+}
+
+
+@pytest.mark.parametrize("schema", ECARTES.values(), ids=ECARTES)
+def test_un_schema_hors_conversion_ne_sert_qu_aux_autres_modeles(schema, caplog):
+    c = connecteurs(rend(200, json={"items": [outil(input_parameters=schema), outil(DEUX)]}))
+    assert [[o.name for o in c.outils(gemini=True)] for _ in range(2)] == [[DEUX.lower()]] * 2
+    assert journal(caplog) == ["outils Composio écartés, leur schéma ne passe pas chez Gemini : GMAIL_SEND_EMAIL"]
+    assert [o.parameters for o in c.outils()] == [schema, SCHEMA]
+
+
+@pytest.mark.parametrize("schema", TROP_GRANDS.values(), ids=TROP_GRANDS)
+def test_un_schema_trop_grand_ne_se_convertit_pas(schema, monkeypatch):
+    conversions = []
+    monkeypatch.setattr("agno.utils.gemini.convert_schema", conversions.append)
+    assert not composio._pour_gemini(schema) and conversions == []
+    assert composio._pour_gemini(SCHEMA) and conversions == [SCHEMA]
+
+
+@pytest.mark.parametrize("schema", GARDES.values(), ids=GARDES)
+def test_un_schema_que_la_conversion_prend_sert_partout_intact(schema, caplog):
+    c = connecteurs(rend(200, json={"items": [outil(input_parameters=schema)]}), (UN,))
+    assert [o.parameters for g in (True, False) for o in c.outils(gemini=g)] == [schema, schema] and journal(caplog) == []
+
+
+def test_la_liste_lue_apres_une_panne_se_trie_aussi(caplog):
+    service = FauxComposio(echec=True)
+    service.schemas[UN] = ECARTES["choix en nombres"]
+    c = connecteurs(service)
+    assert c.outils(gemini=True) == []
+    service.echec, c.a_lire = False, True
+    assert [o.name for o in c.outils(gemini=True)] == [DEUX.lower()] and len(journal(caplog)) == 2
+
+
 def test_une_liste_desordonnee_donne_ce_qu_elle_peut(caplog):
     etranges = [None, "GMAIL_SEND_EMAIL", 3, [], {}, {"slug": None}, {"slug": ["GMAIL_SEND_EMAIL"]}, outil("AUTRE_OUTIL")]
     assert connecteurs(rend(200, json={"items": etranges})).outils() == []
     assert journal(caplog) == ["outils Composio introuvables : GMAIL_SEND_EMAIL, GOOGLECALENDAR_FIND_FREE_SLOTS"]
     # Sans description, sans schéma : l'outil sert
-    (sans,) = connecteurs(rend(200, json={"items": [{"slug": UN}]}), (UN,)).outils()
+    (sans,) = connecteurs(rend(200, json={"items": [{"slug": UN}]}), (UN,)).outils(gemini=True)
     (nuls,) = connecteurs(rend(200, json={"items": [dict.fromkeys(outil(), None) | {"slug": UN}]}), (UN,)).outils()
     assert (sans.description, sans.parameters) == (nuls.description, nuls.parameters) == (UN, {"type": "object", "properties": {}})
 
@@ -470,8 +554,8 @@ def servir(tmp_path, monkeypatch):
     modele, service = ModeleOutille(), FauxComposio()
     monkeypatch.setattr("noyau.agent.modele", lambda *a, **k: modele)
 
-    def lancer(env=None, echec=False, **conf):
-        service.echec = echec
+    def lancer(env=None, echec=False, schemas=None, **conf):
+        service.echec, service.schemas = echec, schemas or {}
         url = f"sqlite:///{tmp_path}/client.db"
         conf = {**BASE, "whatsapp": {"numero_id": "100000000000001"}, **conf}
         app = creer_agent({"CLIENT_CONFIG": json.dumps(conf), "DATABASE_URL": url, "TRACES": "non", "META_APP_SECRET": "s", **(env or {})},
@@ -756,8 +840,9 @@ def test_la_requete_ne_porte_rien_d_un_appel_retire(
     assert lus[-1][0] == "user" and (lire is not lu_en_blocs or all(a[0] != b[0] for a, b in zip(lus, lus[1:])))
 
 
-@pytest.mark.parametrize("principal", ["claude-sonnet-5-5", "deepseek-v4-pro", "gemini-4-carbon"], ids=["blocs", "messages", "parties"])
-def test_le_schema_le_plus_profond_part_aux_modeles(monde, monkeypatch, tmp_path, principal):  # noqa: F811
+@pytest.fixture
+def google(monkeypatch) -> list:
+    """Les requêtes du vrai client de Google, devant un faux serveur qui répond « Oui. »."""
     from agno.models.google import Gemini
     from google.genai import Client
     from google.genai.types import HttpOptions
@@ -771,12 +856,32 @@ def test_le_schema_le_plus_profond_part_aux_modeles(monde, monkeypatch, tmp_path
 
     options = HttpOptions(async_client_args={"transport": httpx.MockTransport(repondre)})
     monkeypatch.setattr(Gemini, "get_client", lambda _: Client(api_key="g", http_options=options))
+    return recus
+
+
+@pytest.mark.parametrize("principal", ["claude-sonnet-5-5", "deepseek-v4-pro", "gemini-4-carbon"], ids=["blocs", "messages", "parties"])
+def test_le_schema_le_plus_profond_part_aux_modeles(monde, google, tmp_path, principal):  # noqa: F811
     monde.claude.reponses, monde.deepseek.reponses = [dit_claude({"type": "text", "text": "Oui."})], [dit_deepseek("Oui.")]
     conf = Config.model_validate({**BASE, "modeles": {"principal": principal, "secours": None}})
     c = connecteurs(rend(200, json={"items": [outil(input_parameters=creux(composio.PROFONDEUR))]}), (UN,))
     agent = construire(conf, SqliteDb(db_file=str(tmp_path / "a.db")), CLES, outils=c.outils())
     assert asyncio.run(agent.arun("Bonjour", user_id="p", session_id="s")).content == "Oui."
-    assert str((monde.claude.recus or monde.deepseek.recus or recus)[-1]).count("'items'") == composio.PROFONDEUR - 3
+    assert str((monde.claude.recus or monde.deepseek.recus or google)[-1]).count("'items'") == composio.PROFONDEUR - 3
+
+
+@pytest.mark.parametrize("modeles", [{"principal": "gemini-4-carbon", "secours": None},
+                                     {"principal": "claude-sonnet-5-5", "secours": "gemini-4-carbon"}], ids=["principal", "secours"])
+def test_un_outil_ecarte_laisse_le_tour_repondre_avec_les_autres(monde, google, tmp_path, modeles):  # noqa: F811
+    monde.claude.reponses = [refus_claude()]
+    conf = Config.model_validate({**BASE, **PARTOUT, "modeles": modeles})
+    c = connecteurs(rend(200, json={"items": [outil(input_parameters=ECARTES["choix en nombres"]), outil(DEUX)]}))
+    agent = construire(conf, SqliteDb(db_file=str(tmp_path / "a.db")), CLES,
+                       outils=outils_du_client(conf, None, groupes=("connecteurs",), connecteurs=c))
+    for _ in range(2):
+        assert asyncio.run(agent.arun("Bonjour", user_id="p", session_id="s")).content == "Oui."
+    for requete in (*google, *monde.claude.recus):
+        assert DEUX.lower() in str(requete) and UN.lower() not in str(requete)
+    assert len(google) == 2 and bool(monde.claude.recus) == (modeles["secours"] is not None)
 
 
 def test_chaque_lecture_de_l_historique_perd_le_raisonnement_d_apres():
@@ -885,6 +990,35 @@ def test_un_autre_modele_garde_l_acces_ferme(servir):
     for role in ("public", *ROLES):
         neuf = s.c.agent_du_role(role, "api:dossier:p1")
         assert neuf is not avant and ses_connecteurs(neuf) == set() and ses_connecteurs(s.c.agent_du_role(role, JULIEN)) == NOMS
+
+
+def test_chaque_changement_de_modele_trie_les_outils(servir, monkeypatch, caplog):
+    """L'outil part avec un modèle qui n'en prend pas le schéma et revient avec l'autre, pour chaque agent ; la liste se lit, se
+    trie et se dit au journal une fois."""
+    tries, pour_gemini = [], composio._pour_gemini
+    monkeypatch.setattr(composio, "_pour_gemini", lambda schema: tries.append(schema) or pour_gemini(schema))
+    s = servir({**COMPTES, "GESTION_CLE": "cle"}, schemas={UN: ECARTES["choix en nombres"]}, **PARTOUT, roles=ROLES,
+               **ESSAI_DE_LA_GESTION, api={"connecteurs": list(OUTILS)})
+
+    def recus() -> list[set[str]]:
+        return [ses_connecteurs(a) for a in (s.c.agent, *s.c.agents.values())]
+
+    assert recus() == [NOMS] * 5 and tries == []
+    for modele, siens in (("gemini-4-carbon", {DEUX.lower()}), ("claude-opus-5-5", NOMS), ("gemini-4-carbon", {DEUX.lower()})):
+        autre_modele(s, modele)
+        assert recus() == [siens] * 5
+    assert len(tries) == 2 and listes(s.service) == 1
+    assert journal(caplog) == ["outils Composio écartés, leur schéma ne passe pas chez Gemini : GMAIL_SEND_EMAIL"]
+
+
+@pytest.mark.parametrize("modeles, trie", [
+    ({}, False), ({"secours": None}, False), ({"oral": "gemini-3.5-flash-lite", "fil": "gemini-3.5-flash-lite"}, False),
+    ({"principal": "gemini-4-carbon"}, True), ({"secours": "gemini-4-carbon"}, True)])
+def test_seuls_les_modeles_qui_recoivent_les_outils_comptent(modeles, trie):
+    conf, service = Config.model_validate({**BASE, **PARTOUT, "modeles": modeles}), FauxComposio()
+    service.schemas[UN] = ECARTES["choix en nombres"]
+    outils = outils_du_client(conf, None, groupes=("connecteurs",), connecteurs=connecteurs(service))
+    assert {o.name for o in outils} == ({DEUX.lower()} if trie else NOMS)
 
 
 def test_un_role_ne_recoit_que_ses_connecteurs(servir):
@@ -1041,10 +1175,13 @@ def test_megga_confirme_un_acces_elargi(tmp_path, zone):
                          "details": {"visiteur": list(OUTILS), "API": [DEUX]}}
 
 
-def test_une_version_en_service_illisible_se_remplace(atelier, caplog):
-    """Le code d'aujourd'hui ne la lit plus : rien à comparer, et MEGGA remet une version qui se lit."""
+@pytest.mark.parametrize("connecteurs_de, ouverts", [
+    (PARTOUT, {"public": list(OUTILS)}), ({}, None), (avec(gestionnaire=VISITEUR, visiteur={}), None)],
+    ids=["public", "sans connecteur", "gestionnaire"])
+def test_une_version_en_service_illisible_se_remplace(atelier, caplog, connecteurs_de, ouverts):
+    """Le code d'aujourd'hui ne la lit plus : MEGGA confirme les connecteurs de celle qui la remplace, si elle en a."""
     t = atelier
-    conf = nouveau_client(t, **PARTOUT)["config"]
+    conf = nouveau_client(t, **connecteurs_de)["config"]
     db = t.app.state.versions.db
     db.upsert_config("exemple", config={**conf, "inconnu": 1}, stage="draft")
     db.upsert_config("exemple", version=2, stage="published")
@@ -1052,9 +1189,13 @@ def test_une_version_en_service_illisible_se_remplace(atelier, caplog):
     assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["version_en_service"] == 2
     caplog.clear()
     r = t.post("/atelier/clients/exemple/versions/1/activer", headers=MEGGA, json={"forcer": True})
+    assert "la version en service de exemple ne se lit plus : comparée à un agent sans connecteur" in journal(caplog)
+    if ouverts:
+        assert r.status_code == 409 and r.json()["details"] == ouverts
+        assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["version_en_service"] == 2
+        r = t.post("/atelier/clients/exemple/versions/1/activer", headers=MEGGA, json={"forcer": True, "elargir": True})
     assert r.status_code == 200, r.text
     assert t.get("/atelier/clients/exemple", headers=MEGGA).json()["version_en_service"] == 1
-    assert "la version en service de exemple ne se lit plus : accès élargi non comparé" in journal(caplog)
 
 
 def test_un_client_ne_confirme_pas_un_acces_elargi(atelier):

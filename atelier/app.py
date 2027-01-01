@@ -334,7 +334,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         """Pourquoi un client ne met pas lui-même cette configuration en service, ou None. Ses réglages de MEGGA sont
         comparés à ceux de la version en service, sinon (première mise en service) à ceux de la création : un brouillon
         de MEGGA ne passe pas par une version dérivée (relecture du 21.11.2026). Les outils de l'offre de MEGGA ne comptent
-        pas : le client les prend lui-même (atelier/propositions.py)."""
+        pas : le client les prend lui-même (atelier/propositions.py), sauf pour ses partenaires et ses visiteurs."""
         if ((versions.client(ident) or {}).get("metadata") or {}).get("gere_par_megga"):
             return "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA"
         reference = reference_de(ident, courante)
@@ -349,6 +349,11 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                     "sa mise en service passe par MEGGA")
         if not propositions.voix_du_client(propositions.voix_de(config), offre, propositions.voix_de(reference["config"])):
             return "cette voix n'est pas une de celles que MEGGA propose : sa mise en service passe par MEGGA"
+        # Sans rôles, les outils de l'offre vont d'avance à tous. Avec des rôles (les mêmes dans les deux versions : un réglage de
+        # MEGGA), ce qui va à d'autres qu'au gestionnaire passe par elle.
+        conf = regles.valider(config)
+        if conf.les_roles() and regles.elargissement(regles.valider(reference["config"]), conf):
+            return "cette version donne de nouveaux connecteurs à vos partenaires ou à vos visiteurs : sa mise en service passe par MEGGA"
         return None
 
     def voix_gardee(ident: str, base: dict) -> str | None:
@@ -618,9 +623,9 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             if qui.role == "megga" and avant and not elargir:  # un client, lui, ne change pas les réglages de MEGGA (refus_client)
                 try:
                     servie = regles.valider(avant["config"])
-                except Refus:  # le code d'aujourd'hui ne la lit plus : rien à comparer, et rien n'empêche de la remplacer
-                    log.warning("la version en service de %s ne se lit plus : accès élargi non comparé", ident)
-                    servie = conf
+                except Refus:  # le code d'aujourd'hui ne la lit plus : MEGGA confirme tous les connecteurs de la nouvelle
+                    log.warning("la version en service de %s ne se lit plus : comparée à un agent sans connecteur", ident)
+                    servie = conf.model_copy(update={"composio": None})
                 if plus := regles.elargissement(servie, conf):
                     raise Refus(409, f"cette version ouvre des connecteurs de plus : {', '.join(plus)} (confirmez avec elargir)", plus)
             if conf.zone not in regles.ZONES_PORTE:

@@ -346,7 +346,7 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
         liste += relations.outils(groupes, conf.gestion)
     if "connecteurs" in groupes and connecteurs is not None:
-        liste += connecteurs.outils(choisis)
+        liste += connecteurs.outils(choisis, conf.modeles.gemini())
     if "immobilier" in groupes:
         from packs.immobilier import Catalogue, outils as outils_immobilier
 
