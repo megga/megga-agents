@@ -106,19 +106,23 @@ test("modifier un événement et répondre à une invitation, depuis À valider"
   await detail.getByRole("button", { name: "Envoyer la réponse" }).click();
   await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
 
-  // Le journal : les deux, validés, avec le lien vers l'événement.
+  // Le journal : une ligne par tâche, les deux validées ; ouverte, l'étape dit l'action, « Validé », et le lien vers l'événement.
   await page.goto(`${APP}/clone/journal`);
   const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"]):visible');
-  await expect(lignes).toHaveCount(2);
-  // Le journal garde l'heure d'avant, figée à la proposition.
-  await expect(lignes.filter({ hasText: "Modifier « Rendez-vous avec Julie »" })).toBeVisible();
-  for (const nom of ["Modifier « Rendez-vous avec Julie »", "Décliner « Rendez-vous avec Julie »"]) {
-    const l = lignes.filter({ hasText: nom });
+  await expect(lignes).toHaveCount(2, { timeout: 60_000 });
+  // Le titre d'une ligne est la demande ; l'étape dit ce qui a été fait, la réponse à l'invitation comprise.
+  for (const [demande, etape] of [
+    ["OUTIL modifier_evenement", "Événement « Rendez-vous avec Julie » modifié"],
+    ["OUTIL repondre_invitation", "Invitation « Rendez-vous avec Julie » déclinée"],
+  ]) {
+    const l = lignes.filter({ hasText: demande });
+    await l.locator("button[aria-expanded]").click();
+    await expect(l).toContainText(etape);
     await expect(l).toContainText("Validé");
-    await l.locator("summary").click();
     await expect(l.getByRole("link", { name: /^Ouvrir/ })).toHaveAttribute("href", /^https:\/\/www\.google\.com\/calendar\//);
   }
-  await expect(lignes.filter({ hasText: "Modifier" })).toContainText("Avantmar. 1 déc., 9 h à 10 h");
+  // Le journal garde l'heure d'avant, figée à la proposition.
+  await expect(lignes.filter({ hasText: "OUTIL modifier_evenement" })).toContainText("Avantmar. 1 déc., 9 h à 10 h");
   await capture(page, "c42c-2-journal");
 
   // La recherche des Applications : « Connectée » ouvre la page de l'application, sans fiche entre les deux.

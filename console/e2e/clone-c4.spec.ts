@@ -225,30 +225,35 @@ test("À valider et le journal : oui, modifier, non, puis le lot", async ({ page
   await nombreAValider(page, 0);
   expect(lectures).toHaveLength(1 + 7);
 
-  // Le journal : chaque geste, avec son résultat ; ouvert, ce qui est parti.
+  // Le journal : une ligne par tâche ; ouverte, chaque geste sous son étape, avec son résultat et ce qui est parti.
   await page.goto(`${APP}/clone`);
   await page.getByRole("navigation", { name: "Vos agents" }).getByRole("link", { name: "Journal" }).click();
   await expect(page).toHaveURL(`${APP}/clone/journal`);
-  // Sans la tâche qui tourne : validé, le dernier mail la fait reprendre, et sa ligne « En cours » peut encore être là.
+  // Sans la tâche qui tourne : validé, le dernier mail la fait reprendre, et sa ligne « En cours » peut encore être là. Sa
+  // ligne ne rejoint les autres qu'une fois la tâche finie et le Journal relu (toutes les 15 s tant qu'une tâche tourne).
   const lignes = page.locator('[data-testid^="journal-"]:not([data-testid="journal-en-cours"])');
-  await expect(lignes).toHaveCount(10);
+  await expect(lignes).toHaveCount(10, { timeout: 60_000 });
+  // Chaque demande de l'essai est une tâche d'une seule action. Fermée, une ligne ne dit son état que s'il n'est pas une
+  // réussite ; ouverte, l'étape dit qui a décidé de l'action : toutes s'ouvrent.
+  const fermees = lignes.locator('button[aria-expanded="false"]');
+  while (await fermees.count()) await fermees.first().click();
+  await expect(lignes.locator('button[aria-expanded="true"]')).toHaveCount(10);
   await expect(lignes.filter({ hasText: "Validé avec vos retouches" })).toHaveCount(1);
   await expect(lignes.filter({ hasText: "Écarté" })).toHaveCount(2);
   await expect(lignes.filter({ hasText: "Validé en lot" })).toHaveCount(2);
   const retouche = lignes.filter({ hasText: "Validé avec vos retouches" });
-  await retouche.locator("summary").click();
   await expect(retouche.getByText(/Parfait pour jeudi/)).toBeVisible();
+  // La demande, que le titre de la ligne coupe, est dite en entier sous l'action.
   await expect(retouche).toContainText("Votre demande");
   // Écartés : à qui et quoi, jamais le texte.
   const invitation = lignes.filter({ hasText: "Créer « Point budget »" });
-  await invitation.locator("summary").click();
   await expect(invitation).toContainText("paul@cabinet-exemple.fr");
   const refuse = lignes.filter({ hasText: "Écarté" }).filter({ hasText: "Écrire à julie.martin@atelier-martin.fr" });
-  await refuse.locator("summary").click();
   await expect(refuse).toContainText("Point 0");
-  // (la demande de l'essai contient le texte, d'où la cause : seul le texte envoyé est cherché, un paragraphe à part)
-  await expect(refuse.locator("p")).toHaveCount(0);
-  await expect(retouche.locator("p")).toHaveCount(1);
+  // (la demande de l'essai contient le texte, d'où la cause : seul le texte envoyé est cherché, dans son paragraphe à lui ;
+  // la ligne de confidentialité est un autre paragraphe)
+  await expect(refuse.getByTestId("texte-parti")).toHaveCount(0);
+  await expect(retouche.getByTestId("texte-parti")).toHaveCount(1);
   await capture(page, "c4-3-journal");
 
   // Sur un téléphone.

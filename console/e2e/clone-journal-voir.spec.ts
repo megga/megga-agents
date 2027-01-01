@@ -141,8 +141,8 @@ test("« Voir » d'une routine : À valider, ou les lignes de « Fait »", async
   // L'autre ligne ouverte à la main : « Voir » la refermera.
   const ligneAutre = page.locator(`[data-tache="${autre}"]:visible`);
   const ligneCible = page.locator(`[data-tache="${cible}"]:visible`);
-  await ligneAutre.locator("summary").click();
-  await expect(ligneAutre.locator("details")).toHaveJSProperty("open", true);
+  await ligneAutre.locator("button[aria-expanded]").click();
+  await expect(ligneAutre.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "true");
 
   await page.getByRole("tab", { name: "Prévu" }).click();
   // À valider : le lien, même si « Fait » a une ligne de cette tâche.
@@ -170,20 +170,20 @@ test("« Voir » d'une routine : À valider, ou les lignes de « Fait »", async
     "aria-selected",
     "true",
   );
-  await expect(ligneCible.locator("details")).toHaveJSProperty("open", true);
-  await expect(ligneCible.locator("summary")).toBeFocused();
-  await expect(ligneAutre.locator("details")).toHaveJSProperty("open", false);
+  await expect(ligneCible.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "true");
+  await expect(ligneCible.locator("button[aria-expanded]")).toBeFocused();
+  await expect(ligneAutre.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
 
   // Refermée, puis « Voir » encore : elle se rouvre.
-  await ligneCible.locator("summary").click();
-  await expect(ligneCible.locator("details")).toHaveJSProperty("open", false);
+  await ligneCible.locator("button[aria-expanded]").click();
+  await expect(ligneCible.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("tab", { name: "Prévu" }).click();
   await page
     .getByTestId("routine-3")
     .getByRole("button", { name: "Voir : Ranger les factures" })
     .click();
-  await expect(ligneCible.locator("details")).toHaveJSProperty("open", true);
-  await expect(ligneCible.locator("summary")).toBeFocused();
+  await expect(ligneCible.locator("button[aria-expanded]")).toHaveAttribute("aria-expanded", "true");
+  await expect(ligneCible.locator("button[aria-expanded]")).toBeFocused();
 
   expect(erreurs).toEqual([]);
 });
