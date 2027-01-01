@@ -103,15 +103,15 @@ Les journaux d'invocation de Cloudflare sont coupés (`invocation_logs: false` d
 Le jeton signé ne protège les conversations que si l'espace Intercom l'exige. Dans cet ordre (documentation lue le 01.01.2027) :
 
 1. Settings > Channels > Messenger > General, « Keep your Messenger secure » : `app.megga.ai` seul dans les domaines de confiance. Vide, n'importe quel site peut afficher le Messenger de MEGGA.
-2. Settings > Data > People : « Require verified updates » sur `email` et `name`, pour que seul le jeton les change.
-3. Poser la clé (Settings > Workspace > Security > Messenger, « Messenger API Secret »), puis ouvrir le support depuis un vrai clone et depuis l'espace d'une entreprise. Une mauvaise clé se voit : Intercom refuse le jeton, et le bouton ouvre l'e-mail au bout de 8 secondes. L'onglet Security du Messenger montre les jetons refusés.
+2. Settings > Data > People : créer l'attribut `type_client`, en texte, écrit exactement ainsi. Le jeton y met « Entreprise » (un membre d'une entreprise cliente, même quand il écrit depuis son clone) ou « Particulier ». Un attribut qui n'existe pas avant l'étape 3 reste vide. Puis « Require verified updates » sur `email`, `name` et `type_client`, pour que seul le jeton les change.
+3. Poser la clé (Settings > Workspace > Security > Messenger, « Messenger API Secret »), puis ouvrir le support depuis un vrai clone et depuis l'espace d'une entreprise, et lire `type_client` sur les deux fiches. Une mauvaise clé se voit : Intercom refuse le jeton, et le bouton ouvre l'e-mail au bout de 8 secondes. L'onglet Security du Messenger montre les jetons refusés.
 4. Settings > Channels > Messenger > Security : exiger les jetons (« Enforce permanently »), aussi pour iOS et Android. **Sur le web, cela ne se défait pas.** Faire les étapes 3 et 4 à la suite : entre les deux, qui connaît l'adresse ou l'identifiant `MG-…` d'un client peut lire ses échanges avec le support.
 
 Les pages Confidentialité et Cookies du site doivent citer les cookies du Messenger avant l'étape 3.
 
 Au support, une conversation du Messenger ne vaut pas une preuve d'identité : elle dit quel compte l'a ouverte, pas qui est devant l'écran.
 
-La suppression d'un compte n'efface pas la fiche créée chez Intercom (adresse, prénom, identifiant de support) : elle se supprime à la main, par l'adresse.
+La suppression d'un compte n'efface pas la fiche créée chez Intercom (adresse, prénom, identifiant de support, sorte de client) : elle se supprime à la main, par l'adresse.
 
 ## Les superadmins
 

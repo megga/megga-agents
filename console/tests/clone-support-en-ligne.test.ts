@@ -35,15 +35,15 @@ afterEach(() => {
 });
 
 describe("le jeton du support", () => {
-  const qui = { identifiant: "MG-7Q4K-2PXD", courriel: "ondine@exemple.fr", prenom: "Ondine" };
+  const qui = { identifiant: "MG-7Q4K-2PXD", courriel: "ondine@exemple.fr", prenom: "Ondine", entreprise: false };
 
-  it("signé en HS256 ; il ne dit que l'identifiant de support, l'adresse et le prénom, pour une heure", () => {
+  it("signé en HS256 ; il ne dit que l'identifiant de support, l'adresse, le prénom et la sorte de client, pour une heure", () => {
     const a = accesSupport(qui, ENV, Date.parse("2027-01-01T10:00:00.900Z"))!;
     expect(a.espace).toBe("essai123");
     const [tete, charge, signature] = a.jeton.split(".");
     expect(lire(tete)).toEqual({ alg: "HS256", typ: "JWT" });
     const iat = Date.parse("2027-01-01T10:00:00Z") / 1000;
-    expect(lire(charge)).toEqual({ user_id: "MG-7Q4K-2PXD", email: "ondine@exemple.fr", name: "Ondine", iat, exp: iat + 3600 });
+    expect(lire(charge)).toEqual({ user_id: "MG-7Q4K-2PXD", email: "ondine@exemple.fr", name: "Ondine", type_client: "Particulier", iat, exp: iat + 3600 });
     expect(signature).toBe(createHmac("sha256", CLE).update(`${tete}.${charge}`).digest("base64url"));
   });
 
@@ -77,8 +77,8 @@ describe("api/clone/support", () => {
     const c = JSON.parse(texte) as { espace: string; jeton: string };
     expect(Object.keys(c).sort()).toEqual(["espace", "jeton"]);
     const charge = lire(c.jeton.split(".")[1]);
-    expect(charge).toMatchObject({ user_id: await identifiantSupportDe(etat.db, "ondine"), email: "ondine@exemple.fr", name: "Ondine" });
-    expect(Object.keys(charge).sort()).toEqual(["email", "exp", "iat", "name", "user_id"]);
+    expect(charge).toMatchObject({ user_id: await identifiantSupportDe(etat.db, "ondine"), email: "ondine@exemple.fr", name: "Ondine", type_client: "Particulier" });
+    expect(Object.keys(charge).sort()).toEqual(["email", "exp", "iat", "name", "type_client", "user_id"]);
     for (const secret of [CLE, "t_ondine1234"]) expect(texte + JSON.stringify(charge)).not.toContain(secret);
   });
 

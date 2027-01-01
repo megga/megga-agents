@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AideEspace from "@/app/accueil/[client]/(pages)/aide/page";
 import { POST as ouvrir } from "@/app/api/accueil/[client]/support/route";
 import type { Base } from "@/lib/donnees/base";
+import { supportDuCompte } from "@/lib/support-du-compte";
 import { baseEssai, membre } from "./admin/aides";
 
 // Le support en ligne dans l'espace d'une entreprise : chaque membre l'ouvre à son nom, lui seul ; l'équipe de MEGGA garde
@@ -55,6 +56,19 @@ describe("api/accueil/[client]/support", () => {
     expect(basile).toMatchObject({ email: "basile@megga.test" });
     expect(basile.user_id).not.toBe(ana.user_id);
     expect((await dit(await demander("ana"))).user_id).toBe(ana.user_id);
+  });
+
+  it("dit une entreprise, la même chose depuis le clone du membre ; un particulier quand son accès à l'entreprise est fini", async () => {
+    expect((await dit(await demander("ana"))).type_client).toBe("Entreprise");
+    const depuisSonClone = async () => JSON.parse(Buffer.from((await supportDuCompte(etat.db, { utilisateur: "ana", courriel: "ana@megga.test", nom: "ana" }))!.jeton.split(".")[1], "base64url").toString()) as Record<string, unknown>;
+    expect((await depuisSonClone()).type_client).toBe("Entreprise");
+    await etat.db.ecrire("UPDATE admin_membre SET fin_acces = '2026-01-31' WHERE utilisateur = 'ana'");
+    expect((await depuisSonClone()).type_client).toBe("Particulier");
+  });
+
+  it("l'équipe de MEGGA, depuis son propre clone, est un particulier", async () => {
+    const s = await supportDuCompte(etat.db, { utilisateur: "chef", courriel: "chef@megga.test", nom: "chef" });
+    expect(JSON.parse(Buffer.from(s!.jeton.split(".")[1], "base64url").toString())).toMatchObject({ type_client: "Particulier" });
   });
 
   it("refusé sans session, d'une autre origine, à une autre entreprise, à l'équipe de MEGGA, à un autre compte que celui de l'écran, et sans clé", async () => {
