@@ -8,8 +8,11 @@ import { texteNettoye } from "./tiers";
 
 /** Un écart relevé par le contrôle : son motif, le champ, l'extrait du texte, et le mot en cause. */
 export type Ecart = { motif: string; champ: string; extrait: string; mot?: string };
-/** Ce qui accompagne une proposition : à vérifier, avec le nombre des écarts qui n'ont pas tenu ; ou `fait: false`, pas de réponse. */
-export type Controle = { fait: true; aVerifier: Ecart[]; autres?: number } | { fait: false };
+/**
+ * Ce qui accompagne une proposition : à vérifier, avec le nombre des écarts qui n'ont pas tenu ; `relectureAFaire`, la relecture
+ * du texte par un second modèle, que le service demande et que personne n'a faite ; ou `fait: false`, pas de réponse.
+ */
+export type Controle = { fait: true; aVerifier: Ecart[]; autres?: number; relectureAFaire?: true } | { fait: false };
 
 /** Les écarts gardés au plus, et la longueur de chaque champ. */
 const ECARTS_MAX = 40;
@@ -33,8 +36,8 @@ function ecarts(v: unknown, langue: string): { lus: Ecart[]; autres: number } {
 
 /**
  * La réponse du contrôle, telle que reçue. `refus` : ce que le modèle lira, rien n'est proposé. Sinon ce que la proposition
- * garde ; null, tout est bon. Une réponse illisible, coupée ou d'une autre forme vaut un silence. De même « equipe_inconnue » :
- * le service n'a pas de quoi contrôler, il n'a rien relevé.
+ * garde ; null, tout est bon, relecture comprise : seul un « false » du service la dit inutile. Une réponse illisible, coupée ou
+ * d'une autre forme vaut un silence. De même « equipe_inconnue » : le service n'a pas de quoi contrôler, il n'a rien relevé.
  */
 export function verdict(brut: string, langue: string): { refus: Record<string, unknown> } | { garde: Controle | null } {
   const r = objet(valeurJson(brut));
@@ -49,7 +52,8 @@ export function verdict(brut: string, langue: string): { refus: Record<string, u
   if (r.trouve !== true || r.peut_partir !== true) return { garde: { fait: false } };
   const a = ecarts(r.a_verifier, langue);
   const autres = a.autres + (typeof r.autres === "number" && Number.isSafeInteger(r.autres) && r.autres > 0 ? r.autres : 0);
-  return { garde: a.lus.length || autres ? { fait: true, aVerifier: a.lus, ...(autres ? { autres } : {}) } : null };
+  const relecture = r.relecture_a_faire !== false;
+  return { garde: a.lus.length || autres || relecture ? { fait: true, aVerifier: a.lus, ...(autres ? { autres } : {}), ...(relecture ? { relectureAFaire: true } : {}) } : null };
 }
 
 const ETIQUETTE = "a_valider:controle";

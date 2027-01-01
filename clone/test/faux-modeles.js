@@ -3465,7 +3465,7 @@ const AGENCE_RENDUS = {
   lister_annonces: { nombre: 0, suite: null, annonces: [] },
   lire_annonce: { trouve: true, reference_bien: "LUT-1", version: 3 },
   lire_bien_prive: { trouve: true, reference_bien: "LUT-1", version_proprietaire: 1, version_mandat: 1 },
-  controler_annonce: { trouve: true, peut_partir: true, relecture_a_faire: false, refus: [], a_verifier: [] },
+  controler_annonce: { trouve: true, peut_partir: true, relecture_a_faire: true, refus: [], a_verifier: [] },
   lister_medias: { trouve: true, reference_bien: "LUT-1", version: 3, sienne: true, photos: [{ fichier: "f0a1b2c3d4e5f6a7b", octets: 10, largeur: 4, hauteur: 3 }], videos: [], documents: [] },
 };
 /**

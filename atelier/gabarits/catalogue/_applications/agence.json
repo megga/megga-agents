@@ -37,6 +37,10 @@
     "logo": "agence",
     "hotes": [],
     "hoteDe": "adresse",
+    "actionsAuPlancher": [
+      "enregistrer_proprietaire",
+      "enregistrer_mandat"
+    ],
     "exigeOui": true,
     "provenances": {
       "ajouter_note": {
@@ -55,7 +59,12 @@
         "action": "controler_annonce",
         "sans": [
           "reference_bien"
-        ]
+        ],
+        "exige": {
+          "prix": [
+            "monnaie"
+          ]
+        }
       },
       "modifier_annonce": {
         "action": "controler_annonce"
@@ -64,6 +73,11 @@
         "action": "controler_annonce",
         "sauf": {
           "masquer": true
+        },
+        "exige": {
+          "masquer": [
+            "version"
+          ]
         },
         "signal": "public"
       }

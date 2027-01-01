@@ -53,6 +53,7 @@ describe("la section « cle » des fichiers livrés", () => {
     refuseLu("stripe", (c) => (c.inconnue = 1), "stripe.json, cle, inconnue : clé inconnue");
     refuseLu("agence", (c) => (c.controles.creer_annonce.signal = "autre"), "agence.json, cle, controles.creer_annonce.signal : signal inconnu");
     refuseLu("agence", (c) => (c.controles.masquer_annonce.sauf.masquer = "true"), "agence.json, cle, controles.masquer_annonce.sauf.masquer : booléen attendu");
+    refuseLu("agence", (c) => (c.controles.creer_annonce.exige.prix = "monnaie"), "agence.json, cle, controles.creer_annonce.exige.prix : liste invalide");
     refuseLu("agence", (c) => (c.provenances.ajouter_note.dehors = "courtier"), "agence.json, cle, provenances.ajouter_note : deux valeurs attendues");
     refuseLu("agence", (c) => (c.exigeOui = false), "agence.json, cle, exigeOui : vrai attendu");
     refuseLu("stripe", (c) => delete c.sujet, "stripe.json, cle, sujet : clé absente");

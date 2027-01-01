@@ -20,7 +20,7 @@ import { hoteEcrit, liensInconnus } from "./bornes";
 import { champsDuMail, rappelDesChamps } from "./champs";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, CHERCHER, chercherOutils, chercheur, choixDe, controleDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estParti, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, poserProvenance, PROPOSER, proposeur, RefusTiers, ReponseRefusee, resultatTiers, sAdresse, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, champsHorsType, CHERCHER, chercherOutils, chercheur, choixDe, controleDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estParti, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, poserProvenance, PROPOSER, proposeur, RefusTiers, ReponseRefusee, resultatTiers, sAdresse, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { adressesDestinataires } from "../../commun/expediteur";
 import { enForme } from "../../commun/formes-unicode";
 import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
@@ -30,7 +30,7 @@ import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
 import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
-import { etape, ETAPES_MAX } from "./trace";
+import { CONTENU_RECU, etape, ETAPES_MAX } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
 
 export const TOURS_MAX = 8;
@@ -83,7 +83,7 @@ function filALu(m: Magasin, tache: string): boolean {
   }
   return false;
 }
-/** Une étape qui a rendu un contenu de l'extérieur : une lecture de MEGGA, ou un outil tiers (« service:genre », nomEtape). */
+/** Une étape qui a rendu un contenu de l'extérieur : une lecture de MEGGA, un outil tiers (« service:genre », nomEtape) ou CONTENU_RECU. */
 const etapeLue = (nom: string, decision: string | null) =>
   nom.includes(":") ? decision !== "observer" && (decision !== "proposer" || nom.endsWith(":lire")) : decision === "lu" && (LECTURES_EXTERNES.has(nom) || nom === CHERCHER_DOCUMENTS || nom === CHERCHER_CONVERSATION);
 
@@ -529,6 +529,8 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
   let aLuDocuments = t.dejaLu?.aLuDocuments ?? false;
   // Une pièce jointe au message (lot H) : un contenu reçu dès le premier tour, sans toucher au fil gardé (garderFil).
   const aLuPieces = t.dejaLu?.aLuPieces ?? false;
+  // Noté une fois, pour la demande suivante (filALu) : d'une autre origine, la tâche y compte déjà comme une lecture.
+  if (aLuPieces && t.origine === "titulaire" && !t.reprise) noter({ genre: "outil", nom: CONTENU_RECU, decision: "lu" });
   // Un passé de la conversation retrouvé : un contenu reçu, sans toucher au fil gardé non plus.
   let aLuPasse = t.dejaLu?.aLuPasse ?? false;
   // Les recherches dans la conversation faites, reprises comprises : l'outil les compte à partir de là (conversations.ts).
@@ -714,6 +716,7 @@ async function boucle(m: Magasin, tache: Tache): Promise<ResultatTache> {
         aLu ||= r.lu.aLu;
         aLuTiers ||= r.lu.aLuTiers;
         noter({ genre: "outil", nom: a.nom, decision: r.erreur ? "refuser" : "agir" });
+        if (r.lu.aLu) noter({ genre: "outil", nom: CONTENU_RECU, decision: "lu" });
         resultats.push({ type: "resultat", id: a.id, contenu: r.contenu, erreur: r.erreur });
         continue;
       }
@@ -1276,10 +1279,14 @@ export async function executerOutil(
   // workflow seulement (src/titulaire/tiers.ts, extraitsAuOui ; instance.ts, trancherUn).
   if (d.decision === "proposer" && extraits?.length && genre === "lire") return { contenu: "Not done.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: EXTRAIT_PROPOSE } };
   if (d.decision === "proposer") {
+    // Un champ d'un autre type que celui du schéma gardé, là où le service refuserait le geste après le « oui » : à corriger avant.
+    const horsType = tiers ? champsHorsType(m, a.nom, def.schema as Record<string, unknown>, e) : [];
+    if (horsType.length) return { contenu: `Invalid: ${horsType.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
     // Le contrôle de l'écriture par son application (ApplicationCle.controles, controle.ts), juste avant la proposition : une
     // lecture, comptée et écrite au journal comme telle. Un refus revient au modèle comme une donnée, rien n'est proposé ; sans
     // réponse, la proposition est gardée, et le dit.
     const controle = tiers ? controleDe(m, a.nom, e) : undefined;
+    if (controle?.manquent.length) return { contenu: `Missing: ${controle.manquent.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
     let controle_c: string | null = null;
     if (controle) {
       // L'arrêt, la coupure par MEGGA et la pause : relus avant que le contrôle parte, puis avant que la proposition s'écrive.

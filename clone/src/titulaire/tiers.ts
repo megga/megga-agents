@@ -1121,7 +1121,7 @@ const mots = (t: string) =>
 /** Au-delà, des choix (oui ou non, une valeur d'une liste) pourraient faire passer une donnée bit par bit. */
 const CHOIX_MAX = 3;
 
-type Noeud = { enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud };
+type Noeud = { type?: unknown; enum?: unknown[]; properties?: Record<string, Noeud>; items?: Noeud };
 
 /** Les écarts permis en tout, dans un appel, avec ce que le titulaire a écrit : un signe ajouté, un accent ou une capitale. */
 const ECARTS_MAX = 6;
@@ -1249,12 +1249,37 @@ export function poserProvenance(m: Magasin, modele: string, e: Record<string, un
   e[p.champ] = duTitulaire() ? p.titulaire : p.dehors;
 }
 
+/** Une valeur est-elle du type de son champ, telle quelle ? Un type que le schéma ne dit pas : oui. */
+function typeExact(p: Noeud, v: unknown): boolean {
+  if (Array.isArray(p.enum) && !p.enum.includes(v)) return false;
+  if (p.type === "string" || p.type === "boolean") return typeof v === p.type;
+  if (p.type === "number") return Number.isFinite(v);
+  if (p.type === "integer") return Number.isInteger(v);
+  if (p.type === "array") return Array.isArray(v) && v.every((x) => typeExact(p.items ?? {}, x));
+  return true;
+}
+
+/**
+ * Les champs d'une entrée qui n'ont pas le type du schéma gardé, chacun avec le type attendu : seulement pour une application
+ * dont chaque écriture exige le « oui » (ApplicationCle.exigeOui), où le titulaire validerait un geste que le service refuse.
+ * Aucune valeur n'est convertie : la carte montre ce qui part. Un champ facultatif à null vaut un champ absent.
+ */
+export function champsHorsType(m: Magasin, modele: string, schema: Record<string, unknown>, e: Record<string, unknown>): string[] {
+  const t = actionCle(m, modele);
+  if (!t || !applicationCle(t.application)?.exigeOui) return [];
+  const requis = (schema.required as string[] | undefined) ?? [];
+  return Object.entries((schema as Noeud).properties ?? {}).flatMap(([k, p]) =>
+    e[k] === undefined || (e[k] === null && !requis.includes(k)) || typeExact(p, e[k]) ? [] : [typeof p.type === "string" ? `${k} (${p.type})` : k],
+  );
+}
+
 /**
  * La lecture qui juge cette écriture avant sa proposition (ApplicationCle.controles), et ce qu'elle reçoit ; undefined sans
  * elle, ou quand l'entrée en dispense (`sauf` : ces valeurs exactes, jamais un « true » en texte). `outil` absent : la liste
- * gardée de l'application n'a pas ce contrôle. Un argument que le contrôle ne déclare pas ne part pas (envoyes).
+ * gardée de l'application n'a pas ce contrôle. `manquent` : des champs qu'un champ donné demande avec lui (`exige`). Un argument
+ * que le contrôle ne déclare pas ne part pas (envoyes).
  */
-export function controleDe(m: Magasin, modele: string, e: Record<string, unknown>): { outil?: string; entree: Record<string, unknown>; signal?: "public" } | undefined {
+export function controleDe(m: Magasin, modele: string, e: Record<string, unknown>): { outil?: string; entree: Record<string, unknown>; manquent: string[]; signal?: "public" } | undefined {
   const t = actionCle(m, modele);
   const l = t && applicationCle(t.application)?.controles;
   if (!l || !Object.hasOwn(l, t.action)) return undefined;
@@ -1263,9 +1288,11 @@ export function controleDe(m: Magasin, modele: string, e: Record<string, unknown
   if (dispenses.length && dispenses.every(([k, v]) => e[k] === v)) return undefined;
   const outil = modele.replace(/__.*$/s, `__${c.action}`);
   const garde = gardeDe(m, outil);
+  const absent = (k: string) => e[k] === undefined || e[k] === null || e[k] === "";
   return {
     ...(garde?.nom === c.action && garde.genre === "lire" ? { outil } : {}),
     entree: Object.fromEntries(Object.entries(e).filter(([k]) => !c.sans?.includes(k))),
+    manquent: [...new Set(Object.entries(c.exige ?? {}).flatMap(([k, l]) => (absent(k) ? [] : l.filter(absent))))],
     ...(c.signal ? { signal: c.signal } : {}),
   };
 }

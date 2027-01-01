@@ -271,9 +271,10 @@ export type Provenance = Readonly<{ champ: string; titulaire: string; dehors: st
 /**
  * La lecture de la même application qui juge une écriture avant qu'elle soit proposée (src/titulaire/controle.ts) : `action`,
  * son nom ; `sans`, les arguments de l'écriture qui n'y vont pas ; `sauf`, les valeurs exactes qui dispensent du contrôle ;
- * `signal`, ce que la carte dit alors de l'écriture (a_valider.signaux).
+ * `exige`, les champs qu'un champ donné demande avec lui : sans eux, ni contrôle ni proposition ; `signal`, ce que la carte dit
+ * alors de l'écriture (a_valider.signaux).
  */
-export type Controle = Readonly<{ action: string; sans?: Liste; sauf?: Readonly<Record<string, boolean>>; signal?: "public" }>;
+export type Controle = Readonly<{ action: string; sans?: Liste; sauf?: Readonly<Record<string, boolean>>; exige?: Readonly<Record<string, Liste>>; signal?: "public" }>;
 
 export type FichierApplication = Readonly<{
   application: string;
@@ -942,12 +943,13 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
       return Object.freeze({ champ: l.nom(o.champ, CHAMP, s, [...c, "champ"]), titulaire: l.nom(o.titulaire, NOM, s, [...c, "titulaire"]), dehors: l.nom(o.dehors, NOM, s, [...c, "dehors"]) });
     }),
     ...parAction("controles", (x, c): Controle => {
-      const o = l.objet(x, s, c, ["action"], ["sans", "sauf", "signal"]);
+      const o = l.objet(x, s, c, ["action"], ["sans", "sauf", "exige", "signal"]);
       if (o.signal !== undefined && o.signal !== "public") l.refus(s, [...c, "signal"], "signal inconnu");
       return Object.freeze({
         action: l.nom(o.action, OUTIL, s, [...c, "action"]),
         ...(o.sans !== undefined ? { sans: l.liste(o.sans, s, [...c, "sans"], CHAMP) } : {}),
         ...(o.sauf !== undefined ? { sauf: l.dico(o.sauf, s, [...c, "sauf"], CHAMP, (y, k): boolean => (typeof y === "boolean" ? y : l.refus(s, k, "booléen attendu"))) } : {}),
+        ...(o.exige !== undefined ? { exige: l.dico(o.exige, s, [...c, "exige"], CHAMP, (y, k) => l.liste(y, s, k, CHAMP)) } : {}),
         ...(o.signal !== undefined ? { signal: "public" as const } : {}),
       });
     }),

@@ -73,11 +73,12 @@ export class Refuses extends RienEnvoye {}
 
 /**
  * L'erreur d'un refus certain. Un 401 dit une clé refusée, mais aussi un corps trop long ou trop lent : la clé est relue, seule
- * une clé refusée rend « à rebrancher ». 403 : ce courtier n'a pas ce geste.
+ * une clé refusée rend « à rebrancher ». Sinon l'erreur porte un 400 : sans statut à elle, le moteur reprendrait le 401 vu par la
+ * sortie (applications/src/moteur.ts, executer). 403 : ce courtier n'a pas ce geste.
  */
 async function certaine(cle: Cle, r: Exclude<Issue, { genre: "rendu" | "perdu" }>): Promise<Error> {
   if (r.genre === "refuse") return new Refuses(`The agency system refused the arguments, nothing was done${r.message ? `: ${r.message}` : "."}`);
-  if (r.statut === 401 && (await accepte(cle).catch(() => true))) return new RienEnvoye("The agency system refused the request (too long or too slow). Nothing was done.");
+  if (r.statut === 401 && (await accepte(cle).catch(() => true))) return new RienEnvoye("The agency system refused the request (too long or too slow). Nothing was done.", 400);
   if (r.statut === 401 || r.statut === 403) return Object.assign(new Error(`Agency system error ${r.statut}`), { status: r.statut });
   return new RienEnvoye(r.statut === 503 ? "The agency system is closed for now. Nothing was done." : `Agency system error ${r.statut}. Nothing was done.`);
 }

@@ -5,7 +5,10 @@
 
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { agence } from "../applications/sources/agence/src";
 import { actions } from "../applications/sources/agence/src/actions";
+import { executer } from "../applications/src/moteur";
+import { type Appel, sortieFiltree } from "../applications/src/sortie";
 import { applicationCle, type ApplicationsRpc } from "../commun/applications";
 import { garder } from "../commun/outils-gardes";
 import { journal, viderJournaux } from "./c3-outils";
@@ -123,6 +126,16 @@ afterEach(async () => {
 });
 
 describe("les actions du système de l'agence dans le sas", () => {
+  it("trente-deux actions, le nombre que dit docs/clone-agent/27-applications-a-cle.md ; la fiche ne nomme que les leurs, et leurs champs", () => {
+    expect(actions).toHaveLength(32);
+    const champs = new Map(actions.map((a) => [a.name, Object.keys(a.props)]));
+    const a = applicationCle("agence")!;
+    for (const nom of a.actionsAuPlancher!) expect(champs.has(nom), nom).toBe(true);
+    for (const [nom, p] of Object.entries(a.provenances!)) expect(champs.get(nom), nom).toContain(p.champ);
+    for (const [nom, c] of Object.entries(a.controles!))
+      for (const k of [...(c.sans ?? []), ...Object.keys(c.sauf ?? {}), ...Object.entries(c.exige ?? {}).flat(2)]) expect(champs.get(nom), nom).toContain(k);
+  });
+
   it("toutes gardées, avec tous leurs champs ; une lecture « lire », une écriture « engager », et la marque de ce qui détruit", async () => {
     const outils = [...(await offertes()).values()];
     const { gardes, ecart } = garder("k-agence", { id: "k-agence", nom: "Agence", url: "cle:agence", cle: true, sujet: applicationCle("agence")!.sujet }, { outils });
@@ -338,6 +351,28 @@ describe("les réponses", () => {
     expect(await retirer()).toMatchObject({ erreur: true });
     await regler({ retiree: true });
     expect(await erreurDe(retirer())).toContain("connexion à refaire");
+  });
+
+  it("un 401 qui ne vient pas de la clé, sa relecture sans réponse : une erreur ordinaire, ni à rebrancher, ni incertaine, en lecture comme en écriture", async () => {
+    const a = applicationCle("agence")!;
+    const cas: [string, Json, string | undefined][] = [["lister_notes", {}, undefined], ["retirer_note", { note_id: "n0a1b2c3d4e5f" }, OUI]];
+    for (const [nom, args, oui] of cas)
+      for (const relecture of ["coupée", 503, 401] as const) {
+        const natif = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+          if (JSON.parse(String(init?.body)).method === "tools/call") return Response.json({}, { status: 401 });
+          if (relecture === "coupée") throw new TypeError("Network connection lost.");
+          return Response.json({}, { status: relecture });
+        });
+        const s = sortieFiltree(natif as typeof fetch);
+        vi.stubGlobal("fetch", s.fetch);
+        const v: Appel = { panne: false, hotes: new Set(["courtiers.agence-essai.ch"]), fin: new AbortController().signal };
+        const r = s.appel.run(v, () => executer(agence, a, nom, CLE, args, v, oui));
+        const quoi = `${nom}, ${relecture}`;
+        // Le service refuse la clé elle-même : à rebrancher, comme avant.
+        if (relecture === 401) expect(await erreurDe(r), quoi).toContain("connexion à refaire");
+        else expect(await r.catch((x: Error) => x.message), quoi).toEqual({ erreur: true, texte: expect.stringContaining("Nothing was done") });
+        expect(natif, quoi).toHaveBeenCalledTimes(2);
+      }
   });
 
   it("une lecture sans réponse : une erreur ordinaire, demandée une fois", async () => {
