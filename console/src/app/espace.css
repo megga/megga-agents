@@ -1,0 +1,335 @@
+/*
+ * L'espace d'une entreprise (/accueil/<client>), à l'allure du logiciel du clone (maquette validée par Julien le 01.01.2027) : la
+ * barre, l'Aide, Mon compte et ses sous-pages. Les variables --c-* portent les noms et les valeurs de la toile, mais suivent le
+ * thème de la console (data-theme), pas celui du clone ; elles ne sont posées que sur ces surfaces : les autres écrans de
+ * l'espace gardent leurs jetons. Préfixe esp- : les pages montées ensemble partagent leurs styles.
+ */
+.esp,
+.esp-zone:has(> .esp-main) {
+  --c-fond: #f1f1f1;
+  --c-carte: #ffffff;
+  --c-eleve: #ffffff;
+  --c-creux: #f1f1f1;
+  --c-survol: #f7f7f7;
+  --c-choisi: #dcebff;
+  --c-separateur: #e6e6e6;
+  --c-trait: #dcdcdc;
+  --c-texte-3: #646363;
+  --c-texte-2: #525151;
+  --c-texte: #010714;
+  --c-accent: #0866ff;
+  --c-accent-survol: #0757d8;
+  --c-btn2: #ffffff;
+  --c-btn2-trait: #dcdcdc;
+  --c-btn2-survol: #f7f7f7;
+  --c-bascule: #e4e4e6;
+  --c-bascule-pastille: #ffffff;
+  --c-rouge-texte: #b42828;
+  --c-vert: #1f945d;
+  --c-fenetre: #ffffff;
+}
+:root[data-theme="douce"] .esp,
+:root[data-theme="douce"] .esp-zone:has(> .esp-main) {
+  --c-fond: #121416;
+  --c-carte: #1e2023;
+  --c-eleve: #232528;
+  --c-creux: #27292d;
+  --c-survol: #232528;
+  --c-choisi: #34363b;
+  --c-separateur: #2b2d31;
+  --c-trait: #37393e;
+  --c-texte-3: #8c8f97;
+  --c-texte-2: #a6a9b0;
+  --c-texte: #ecedef;
+  --c-btn2: #27292d;
+  --c-btn2-trait: #27292d;
+  --c-btn2-survol: #2f3135;
+  --c-bascule: #27292d;
+  --c-bascule-pastille: #2f3135;
+  --c-rouge-texte: #ff6b6f;
+  --c-vert: #2bc48a;
+  --c-fenetre: #1e2023;
+}
+/* Les jetons du code (text-ink, bg-bg…) en sont tirés : les formulaires partagés prennent l'allure sans se réécrire. */
+.esp {
+  --c-eteint-fond: var(--c-bascule);
+  --c-eteint-texte: var(--c-texte-3);
+  --bg: var(--c-carte);
+  --hover: var(--c-creux);
+  --ink: var(--c-texte);
+  --muted: var(--c-texte-2);
+  --faint: var(--c-texte-3);
+  --ok: var(--c-vert);
+  --accent: var(--c-accent);
+  --trait: var(--c-separateur);
+  --trait-fort: var(--c-trait);
+  color: var(--c-texte);
+  font-family: var(--font-poppins), system-ui, sans-serif;
+}
+/* Poppins se lit plus fort que Figtree : les graisses du code se ramènent à celles de la toile. */
+.esp .font-extrabold,
+.esp .font-semibold { font-weight: 500; }
+.esp .font-bold { font-weight: 600; }
+.esp .text-marque { color: var(--c-rouge-texte); }
+.esp svg { display: block; flex: none; }
+.esp b { font-weight: 500; }
+html:not(.souris) .esp :is(a, button):focus-visible { outline: 1px solid var(--c-accent); outline-offset: 2px; }
+/* Une fenêtre : pleine, sans contour. */
+.esp-fenetre { border: 0; background: var(--c-fenetre); }
+.esp-fenetre [data-slot="dialog-title"] { font-family: inherit; }
+
+/* La barre : le nom de l'entreprise, les entrées, le compte en bas. */
+.esp-barre {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 272px;
+  height: 100%;
+  background: var(--c-fond);
+  font-size: 14px;
+  line-height: 20px;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.esp-barre-tete { display: flex; flex: none; align-items: center; height: 60px; padding: 14px 14px 10px 20px; }
+.esp-barre .esp-barre-titre {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.esp-entrees {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 2px 10px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.esp-entree {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--c-texte-2);
+  font-weight: 500;
+  touch-action: manipulation;
+}
+.esp-entree[aria-current="page"] { background: var(--c-choisi); color: var(--c-texte); font-weight: 600; }
+.esp-compte { flex: none; padding: 8px 10px 12px; }
+.esp-compte-lien {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  color: var(--c-texte);
+  touch-action: manipulation;
+}
+.esp-compte-lien[aria-current="page"] { background: var(--c-choisi); }
+.esp-compte-nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.esp-compte-lien[aria-current="page"] .esp-compte-nom { font-weight: 600; }
+.esp-compte-lien svg { color: var(--c-texte-3); }
+.esp-initiale { background: var(--c-texte); color: var(--c-fond); font-weight: 600; line-height: 1; }
+.esp-initiale-claire { background: var(--c-creux); color: var(--c-texte); font-weight: 500; line-height: 1; letter-spacing: 0.3px; }
+/* Dans la barre, l'anneau du clavier se trace en dedans, comme dans le logiciel. */
+html:not(.souris) .esp-barre :is(.esp-entree, .esp-compte-lien):focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--c-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .esp-entree:not([aria-current="page"]):hover { background: var(--c-eleve); color: var(--c-texte); }
+  .esp-compte-lien:not([aria-current="page"]):hover { background: var(--c-eleve); }
+}
+
+/* La page : une colonne de 760, centrée, qui défile à droite de la barre. */
+.esp-zone:has(> .esp-main) { background: var(--c-fond); }
+.esp-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--c-fond);
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-trait) transparent;
+}
+.esp-page,
+.esp-attente { display: flex; flex-direction: column; gap: 24px; }
+.esp-page { width: 100%; max-width: 808px; margin: 0 auto; padding: 32px 24px 28px; }
+.esp-attente { padding-top: 59px; }
+.esp-attente .esp-carte { height: 128px; }
+.esp-h1 { margin: 0; font-size: 28px; font-weight: 500; line-height: 35px; letter-spacing: -0.84px; }
+.esp-section { display: flex; flex-direction: column; gap: 8px; }
+.esp-h2 { margin: 0 0 0 18px; color: var(--c-texte-3); font-size: 14px; font-weight: 500; line-height: 20px; }
+.esp-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; min-height: 36px; }
+.esp-tete .esp-h1 { flex: 1 0 auto; }
+.esp-retour {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin: 0 0 4px -10px;
+  padding: 0 10px 0 6px;
+  border-radius: 10px;
+  color: var(--c-texte-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* La carte : pleine, sans contour ni ombre ; un filet d'un point d'écran entre ses lignes, en retrait sur le texte. */
+.esp-carte { display: flex; flex-direction: column; padding: 6px; border-radius: 18px; background: var(--c-carte); }
+.esp-ligne {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px 14px;
+  min-height: 52px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 12px;
+  font-size: 14.5px;
+  line-height: 21px;
+}
+.esp-ligne + .esp-ligne::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 12px;
+  height: var(--fin);
+  background: var(--c-separateur);
+  content: "";
+  pointer-events: none;
+}
+.esp-txt { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.esp-sous { color: var(--c-texte-2); font-size: 13px; line-height: 19px; }
+.esp-val { overflow: hidden; color: var(--c-texte-2); font-size: 14px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.esp-a-valeur .esp-txt { flex: none; }
+.esp-a-valeur .esp-val { flex: 1; min-width: 0; }
+.esp-fl { color: var(--c-texte-3); }
+
+/* Une ligne qui mène ailleurs : toute la ligne se touche, les filets s'effacent autour du survol. */
+html:not(.souris) .esp .esp-lien:focus-visible { outline-offset: -1px; }
+.esp-lien { touch-action: manipulation; }
+.esp-lien:active { background: var(--c-survol); }
+@media (hover: hover) and (pointer: fine) {
+  .esp-retour:hover { background: var(--c-eleve); color: var(--c-texte); }
+  .esp-lien:hover { background: var(--c-survol); }
+  .esp-lien:hover::before,
+  .esp-lien:hover + .esp-ligne::before { display: none; }
+}
+
+/* Les boutons, aux mesures communes : le plein, et le petit, creux, dans une ligne. */
+.esp-btn,
+.esp-petit {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.esp-btn { background: var(--c-accent); color: #ffffff; }
+.esp-petit { background: var(--c-creux); color: var(--c-texte); }
+.esp-btn[aria-disabled] { background: var(--c-bascule); color: var(--c-texte-3); cursor: default; }
+@media (hover: hover) and (pointer: fine) {
+  .esp-btn:not([aria-disabled]):hover { background: var(--c-accent-survol); }
+  .esp-petit:hover { background: var(--c-survol); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .esp-btn,
+  .esp-petit { transition: transform 0.16s cubic-bezier(0.23, 1, 0.32, 1); }
+  .esp-btn:not([aria-disabled]):active,
+  .esp-petit:active { transform: scale(0.97); }
+}
+
+/* Mon compte : le profil, le thème. */
+.esp-profil { flex-wrap: wrap; min-height: 64px; }
+.esp-profil .esp-txt { flex: 1 1 120px; overflow-wrap: anywhere; }
+.esp-actes { display: flex; flex: none; gap: 8px; margin-left: auto; }
+.esp-theme { flex-wrap: wrap; }
+.esp-bascule { display: grid; flex: none; grid-auto-columns: 1fr; grid-auto-flow: column; padding: 3px; border-radius: 12px; background: var(--c-bascule); }
+.esp-bascule label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--c-texte-2);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.esp-bascule label:has(input:checked) { background: var(--c-bascule-pastille); color: var(--c-texte); font-weight: 500; }
+html:not(.souris) .esp-bascule label:has(input:focus-visible) { outline: 1px solid var(--c-accent); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  .esp-bascule label:hover { color: var(--c-texte); }
+}
+
+/* Les appareils : leur tableau dans une carte sans contour, des en-têtes discrets. */
+.esp-appareils { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+.esp-appareils > div { width: 100%; padding: 6px; border: 0; border-radius: 18px; }
+.esp .esp-appareils :is(th, dt) { color: var(--c-texte-3); font-size: 13px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+/* « Cet appareil », coloré sans fond, se cale sur le nom du navigateur quand il passe à la ligne. */
+.esp-appareils td > span > span { padding-inline: 0; }
+
+/* L'Aide : l'adresse du support, à copier. */
+.esp-secours { margin-top: 24px; }
+.esp-adresse { overflow-wrap: anywhere; user-select: all; }
+
+/* La messagerie ouverte (components/clone/support-en-ligne.ts), la page lui laisse sa place, d'un coup : aucun bouton dessous. */
+@media (min-width: 1100px) {
+  :root[data-support-espace] .esp-zone { padding-right: 420px; }
+}
+
+@media (min-width: 351px) {
+  .esp-lie { white-space: nowrap; }
+}
+/* Au téléphone : les icônes seules dans la barre, une valeur sous son libellé. */
+@media (width < 760px) {
+  .esp-barre { width: 72px; }
+  .esp-barre-tete { display: none; }
+  .esp-entrees { align-items: center; padding: 14px 8px 10px; }
+  .esp-entree { justify-content: center; gap: 0; width: 44px; height: 44px; padding: 0; }
+  .esp-entree span,
+  .esp-compte-nom { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .esp-compte { padding: 8px; }
+  .esp-compte-lien { justify-content: center; gap: 0; padding: 8px 11px; }
+  .esp-compte-lien svg { display: none; }
+  .esp-page { gap: 20px; padding: 12px 16px 16px 8px; }
+  .esp-attente { gap: 20px; padding-top: 54px; }
+  .esp-h1 { margin: 4px 0 0 4px; font-size: 24px; line-height: 30px; letter-spacing: -0.6px; }
+  .esp-h2 { margin-left: 16px; }
+  .esp-retour { margin: 0 0 0 -6px; }
+  .esp-secours { margin-top: 20px; }
+  .esp-ligne { padding-left: 10px; }
+  .esp-ligne + .esp-ligne::before { left: 10px; }
+  .esp-bascule { width: 100%; }
+  .esp-a-valeur { display: grid; grid-template-columns: minmax(0, 1fr) 16px; gap: 0 10px; align-content: center; }
+  .esp-a-valeur .esp-val { grid-column: 1; font-size: 13px; line-height: 19px; text-align: left; }
+  .esp-a-valeur .esp-fl { grid-row: 1 / 3; grid-column: 2; }
+}
+@media (max-width: 350px) {
+  .esp-h2 { margin-left: 12px; }
+  .esp-actes { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  .esp-bascule { grid-auto-columns: auto; }
+  .esp-bascule label { padding: 0 6px; }
+}

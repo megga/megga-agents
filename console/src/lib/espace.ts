@@ -5,7 +5,7 @@ import { T } from "./textes";
 // la route et les essais s'en servent.
 
 /** Les écrans livrés : le menu n'en montre aucun autre (aucune entrée qui ne mène à rien). */
-export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "applications" | "versions" | "abonnement" | "parrainage" | "cles";
+export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "applications" | "versions" | "abonnement" | "parrainage" | "cles" | "aide";
 
 const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "accueil", texte: T.menuAccueil },
@@ -17,10 +17,14 @@ const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "abonnement", texte: T.menuAbonnement },
   { ecran: "parrainage", texte: T.menuParrainage },
   { ecran: "cles", texte: T.menuCles },
+  { ecran: "aide", texte: T.aide },
 ];
 
-/** Les écrans du client seul : jamais ouverts à l'équipe de MEGGA (ses conversations, ses comptes connectés, son paiement, son parrainage, ses clés). */
-const AU_CLIENT_SEUL: readonly Ecran[] = ["conversations", "applications", "abonnement", "parrainage", "cles"];
+/**
+ * Les écrans du client seul, absents du menu de l'équipe de MEGGA : ses conversations, ses comptes connectés, son paiement, son
+ * parrainage, ses clés, que leurs pages lui ferment aussi ; l'Aide, elle, s'ouvre encore par son adresse.
+ */
+const AU_CLIENT_SEUL: readonly Ecran[] = ["conversations", "applications", "abonnement", "parrainage", "cles", "aide"];
 
 /** La page où un client de plusieurs entreprises choisit celle dont il ouvre l'espace (app/accueil/page.tsx). */
 export const CHOIX_ESPACE = "/accueil";
@@ -111,7 +115,7 @@ export function phraseManques(message: string): string | null {
 export type CloneDuCompte = "ouvert" | "a-ouvrir" | null;
 
 /**
- * Le lien du menu du compte de l'espace : l'administration pour l'équipe de MEGGA ; « Votre clone » pour un client, qui mène à
+ * Le lien de Mon compte, dans l'espace : l'administration pour l'équipe de MEGGA ; « Votre clone » pour un client, qui mène à
  * son clone ou à son inscription (docs/clones-et-agents.md, règle 7) ; rien sinon. `administration` : le mot de l'admin, que ce
  * fichier n'importe pas.
  */

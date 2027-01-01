@@ -16,7 +16,7 @@ export async function sortir() {
   window.location.assign("/connexion");
 }
 
-/** Le même geste en un bouton, confirmé comme dans le menu, pour une page sans menu du compte. */
+/** Le même geste en un bouton, confirmé, pour une page hors des deux espaces. */
 export function BoutonSortir() {
   const { demander, fenetre } = useDemande();
   return (

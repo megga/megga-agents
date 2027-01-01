@@ -1,9 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { TA } from "../src/lib/admin/textes";
+import { TS } from "../src/lib/admin/textes-securite";
 import { T } from "../src/lib/textes";
 import { requetesAilleurs } from "./ailleurs";
 import { connexion } from "./connexion";
-import { APP, clientNeuf, dansLEspace, ESPACE } from "./entreprise";
+import { APP, clientNeuf, dansLEspace, ESPACE, lienDuCompte } from "./entreprise";
 
 // L'espace d'une entreprise, vu par son client : la connexion, la conversation avec l'agent d'accueil (le modèle d'essai de
 // l'atelier, agents/atelier_essai.py), la déconnexion. La création du compte par l'écran est dans connexion-ecrans.spec.ts.
@@ -53,11 +54,48 @@ test("le client d'une entreprise : sa connexion, la conversation avec l'accueil,
   await dansLEspace(page);
   await expect(fil.getByText(/Bien reçu.*pain au levain/)).toBeVisible();
 
-  // Son menu ne mène pas à l'admin ; la déconnexion se confirme, puis l'espace est fermé.
-  await page.getByRole("button", { name: T.compteEtReglages }).click();
-  await expect(page.getByRole("menuitem", { name: T.monCompte })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: TA.administration })).toHaveCount(0);
-  await page.getByRole("menuitem", { name: T.seDeconnecter }).click();
+  // Son nom mène à Mon compte, sans menu : rien n'y mène à l'admin.
+  await lienDuCompte(page).click();
+  await expect(page).toHaveURL(`${ESPACE}/compte`);
+  const titre = (nom: string) => page.getByRole("heading", { level: 1, name: nom, exact: true });
+  await expect(titre(T.monCompte)).toBeVisible();
+  await expect(lienDuCompte(page)).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: TA.administration })).toHaveCount(0);
+
+  // Chaque ligne ouvre son formulaire, et revient.
+  const parties: [string, string, Locator][] = [
+    [TA.motDePasse, TA.motDePasse, page.getByLabel(TA.nouveauMotDePasse, { exact: true })],
+    [TS.cles, TS.cles, page.getByRole("button", { name: TS.ajouterCle })],
+    [TS.titre, TS.titre, page.getByRole("button", { name: TS.activer, exact: true })],
+    [TA.appareilsConnectes, TA.appareilsConnectes, page.getByText(TA.cetAppareil, { exact: true })],
+    [T.modifier, TA.profil, page.getByLabel(TA.nomAffiche)],
+  ];
+  for (const [lien, nom, contenu] of parties) {
+    await page.getByRole("main").filter({ visible: true }).getByRole("link", { name: lien }).click();
+    await expect(titre(nom)).toBeVisible();
+    await expect(contenu.filter({ visible: true })).toBeVisible();
+    if (nom !== TA.profil) await page.getByRole("link", { name: T.monCompte, exact: true }).click();
+    if (nom !== TA.profil) await expect(titre(T.monCompte)).toBeVisible();
+  }
+  // Le nom changé se lit aussitôt dans la barre.
+  await page.getByLabel(TA.nomAffiche).fill("Camille Nouveau");
+  await page.getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: TA.enregistrer, exact: true }).click();
+  await page.getByRole("link", { name: "Camille Nouveau Mon compte", exact: true }).click();
+  await expect(titre(T.monCompte)).toBeVisible();
+
+  // Le thème, à la souris et au clavier, gardé après un rechargement.
+  await page.getByText(T.themeSombre, { exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "douce");
+  await page.reload();
+  await expect(page.getByRole("radio", { name: T.themeSombre })).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "douce");
+  await page.getByRole("radio", { name: T.themeSombre }).press("ArrowLeft");
+  await expect(page.getByRole("radio", { name: T.themeClair })).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  // La déconnexion se confirme, puis l'espace est fermé.
+  await page.getByRole("button", { name: T.seDeconnecter, exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: T.seDeconnecter, exact: true }).click();
   await expect(page).toHaveURL(`${APP}/connexion`);
   await page.goto(ESPACE);

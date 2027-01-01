@@ -298,6 +298,29 @@ describe("le Messenger dans la page", () => {
     expect(n.gestes().at(-1)).toBe("shutdown");
   });
 
+  it("ouvert dans l'espace d'une entreprise, la page lui laisse sa place, et la reprend de toutes les façons ; jamais pour un clone", async () => {
+    vi.useFakeTimers();
+    const n = navigateur();
+    const m = await neuf();
+    const de = { compte: "ana", route: "/api/accueil/boulangerie/support" };
+    const place = () => "supportEspace" in n.racine.dataset;
+    expect(place()).toBe(false);
+    await m.ouvrirSupport(bouton(), de);
+    expect(place()).toBe(true);
+    n.rappels.onHide.forEach((f) => f());
+    expect(place()).toBe(false);
+    await m.ouvrirSupport(bouton(), de);
+    expect(place()).toBe(true);
+    // la session expirée ou l'accès retiré, au renouvellement du jeton
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 401 })));
+    await vi.advanceTimersByTimeAsync(45 * 60_000);
+    expect(place()).toBe(false);
+    const c = navigateur();
+    vi.resetModules();
+    await (await neuf()).ouvrirSupport(bouton());
+    expect("supportEspace" in c.racine.dataset).toBe(false);
+  });
+
   it("script bloqué, hors ligne, ou rien au bout de 8 secondes : false, et rien ne s'ouvre plus tard", async () => {
     navigateur({ script: "bloqué" });
     expect(await (await neuf()).ouvrirSupport(bouton())).toBe(false);

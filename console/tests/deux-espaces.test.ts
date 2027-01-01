@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { aSonClone, espaceDuCompte } from "@/lib/deux-espaces";
+import { aSonClone, cloneDuCompte, espaceDuCompte } from "@/lib/deux-espaces";
 import type { Base } from "@/lib/donnees/base";
 import { lienDuCompte } from "@/lib/espace";
 import { T } from "@/lib/textes";
@@ -80,11 +80,45 @@ describe("de l'entreprise vers le clone", () => {
     expect(await aSonClone("sans")).toBe(false);
   });
 
-  it("le menu du compte de l'espace y mène : à son clone, ou à son inscription ; l'équipe de MEGGA garde l'administration", () => {
+  it("Mon compte, dans l'espace, y mène : à son clone, ou à son inscription ; l'équipe de MEGGA garde l'administration", () => {
     expect(lienDuCompte(false, "ouvert", "Administration")).toEqual({ href: "/clone", texte: "Votre clone" });
     expect(lienDuCompte(false, "a-ouvrir", "Administration")).toEqual({ href: "/clone/inscription", texte: "Votre clone" });
     expect(lienDuCompte(false, null, "Administration")).toBeUndefined();
     for (const clone of ["ouvert", "a-ouvrir", null] as const) expect(lienDuCompte(true, clone, "Administration")).toEqual({ href: "/admin", texte: "Administration" });
+  });
+
+  describe("ce que Mon compte en dit", () => {
+    const client = (utilisateur: string, perimetre: string[]) => membre(etat.db, { utilisateur, role: "administration", externe: true, perimetre });
+    beforeEach(() => {
+      vi.stubEnv("CLONE_URL", "http://clone.test");
+      vi.stubEnv("CLONE_JETON", "x".repeat(32));
+      etat.qui = "fleuriste";
+    });
+
+    it("à ouvrir sans clone, ouvert avec", async () => {
+      await client("fleuriste", ["fleuriste-geneve"]);
+      expect(await cloneDuCompte(true, "fleuriste")).toBe("a-ouvrir");
+      await cloner("fleuriste");
+      expect(await cloneDuCompte(true, "fleuriste")).toBe("ouvert");
+    });
+
+    it("rien à l'équipe de MEGGA, sans la porte du clone, ou quand le compte ne peut pas en ouvrir", async () => {
+      await client("fleuriste", ["a-un", "a-deux"]);
+      expect(await cloneDuCompte(true, "fleuriste")).toBeNull();
+      await cloner("fleuriste");
+      expect(await cloneDuCompte(false, "fleuriste")).toBeNull();
+      vi.stubEnv("CLONE_URL", "");
+      expect(await cloneDuCompte(true, "fleuriste")).toBeNull();
+    });
+
+    it("une lecture en panne : le lien manque, la page s'ouvre", async () => {
+      await client("fleuriste", ["fleuriste-geneve"]);
+      const panne = async () => {
+        throw new Error("base injoignable");
+      };
+      etat.db = new Proxy(etat.db, { get: (_, cle) => (cle === "then" ? undefined : panne) });
+      expect(await cloneDuCompte(true, "fleuriste")).toBeNull();
+    });
   });
 
   it("les mots : « Votre clone » d'un côté, « Votre entreprise » de l'autre", () => {

@@ -1,7 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import AideEspace from "@/app/accueil/[client]/(pages)/aide/page";
+import AideEspace from "@/app/accueil/[client]/(compte)/aide/page";
 import { ListeApplications } from "@/app/accueil/[client]/(pages)/applications/applications";
 import ApplicationsEspace from "@/app/accueil/[client]/(pages)/applications/page";
 import type { Base } from "@/lib/donnees/base";
