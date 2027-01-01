@@ -129,6 +129,9 @@ const INTERROGE =
 const REPONDUE = /^ (?:oui|non|yes|no|ja|nein|si|absolument|exactement|absolutely|genau|certo) /;
 const AFFIRME_QUAND_MEME = / (?:(?:saviez|savez|savais|sais) (?:vous|tu) (?:deja )?qu?e?|(?:did|do) you know that|you know that|are you aware|(?:wussten|wissen) sie (?:schon )?dass|(?:sapeva|sapevate|sa|lo sapeva) che|n est ce pas|isn t it|aren t they|nicht wahr|vero(?= $)|right(?= $)) /u;
 
+/** Cette phrase a-t-elle un sujet de droit ? */
+export const parleDeDroit = (phrase: string): boolean => ` ${normaliser(phrase)} `.match(DROIT) !== null;
+
 /** Une phrase du texte dit-elle une règle ? `rendus` : ce que les gestes ont rendu, en mots : un sujet qui s'y trouve peut se mesurer. */
 function ditUneRegle(t: string, rendus: string): boolean {
   return [...t.matchAll(/([^.!?;\n]+)([.!?;\n]*)/gu)].some(([, phrase, fin], i, l) => {

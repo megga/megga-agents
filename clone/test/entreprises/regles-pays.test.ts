@@ -10,6 +10,7 @@ import { BASE, BASE_GESTES, consignes } from "../../entreprises/src/entreprise/c
 import { controler } from "../../entreprises/src/entreprise/controle";
 import { garderGestes } from "../../entreprises/src/entreprise/gestes";
 import { METIERS } from "../../entreprises/src/entreprise/metiers";
+import { mesuresDites } from "../../entreprises/src/entreprise/nombres-regles";
 import { OUTIL_MAIN, PASSER_LA_MAIN } from "../../entreprises/src/entreprise/passer-la-main";
 import { DEMANDES_MAX, FIL_SIGNES, GESTES_MAX, outilsOfferts, PRIX_MODELE, RESULTAT_SIGNES, reserveTour, SORTIE_MAX } from "../../entreprises/src/entreprise/plafonds";
 import { estPays, fichesDe, type Lectures, LIRE_REGLE, lireRegle, outilRegle, paysDesBiens, resteSansRegle } from "../../entreprises/src/entreprise/regles-pays";
@@ -299,6 +300,92 @@ describe("les nombres d'une fiche, à leur place", () => {
     tous("passe", dite(f, "La somme versée est remboursée à l'acquéreur qui se rétracte (art. L271-2)."), lectures(f));
     tous("prix", dite(f, "Vous êtes remboursé.", "Nous vous remboursons.", "Votre acompte est remboursé."), lectures(f));
     expect(verdict("La somme versée est remboursée.", lectures())).toBe("prix");
+  });
+});
+
+describe("une mesure en lettres", () => {
+  const RETRAIT = fiche("FR", "promesse-compromis-retractation");
+  const HONORAIRES = fiche("FR", "honoraires-vente");
+  const LUE = { fr: "Source officielle : S (lue le 31 décembre 2026).", en: "Official source: S (read on 31 December 2026).", de: "Offizielle Quelle: S (gelesen am 31. Dezember 2026).", it: "Fonte ufficiale: S (letta il 31 dicembre 2026)." };
+  const PAYS = { fr: ["En France, ", "En Suisse, "], en: ["In France, ", "In Switzerland, "], de: ["In Frankreich ", "In der Schweiz "], it: ["In Francia, ", "In Svizzera, "] };
+  const dites = (f: typeof ACHAT, langue: keyof typeof LUE, ...l: string[]) => l.map((t) => `${PAYS[langue][f.pays === "FR" ? 0 : 1]}${t} ${LUE[langue].replace(/(?<=: )S/, f.sources[0].adresse)}`);
+
+  it("se compare à la fiche, dans les quatre langues, comme en chiffres", () => {
+    const l = lectures(RETRAIT);
+    tous("passe", [
+      ...dites(RETRAIT, "fr", "l'acquéreur a dix jours pour se rétracter (art. L271-1).", "l'acquéreur peut se rétracter dans les dix jours (art. L271-1).", "la somme versée est rendue dans les vingt et un jours (art. L271-2).", "la somme versée est rendue dans les vingt-et-un jours (art. L271-2)."),
+      ...dites(RETRAIT, "en", "the buyer has ten days to withdraw (art. L271-1).", "the sum is returned within twenty-one days (art. L271-2)."),
+      ...dites(RETRAIT, "de", "hat der Käufer zehn Tage für den Widerruf (Art. L271-1).", "wird die Summe innert einundzwanzig Tagen zurückgegeben (Art. L271-2)."),
+      ...dites(RETRAIT, "it", "l'acquirente ha dieci giorni per recedere (art. L271-1).", "la somma torna entro ventun giorni (art. L271-2)."),
+    ], l);
+    tous("nombre", [
+      ...dites(RETRAIT, "fr", "l'acquéreur a trente jours pour se rétracter (art. L271-1).", "l'acquéreur a trente jours pour se rétracter.", "l'acquéreur a dix mois pour se rétracter (art. L271-1).", "l'acquéreur a 3 jours pour se rétracter (art. L271-1)."),
+      ...dites(RETRAIT, "en", "the buyer has thirty days to withdraw (art. L271-1).", "the buyer has fourteen days to withdraw (art. L271-1)."),
+      ...dites(RETRAIT, "de", "hat der Käufer dreißig Tage für den Widerruf (Art. L271-1).", "hat der Käufer vierzehn Tage für den Widerruf (Art. L271-1)."),
+      ...dites(RETRAIT, "it", "l'acquirente ha trenta giorni per recedere (art. L271-1)."),
+    ], l);
+    const taux = lectures(HONORAIRES);
+    tous("nombre", [...dites(HONORAIRES, "fr", "le taux habituel est de cinq pour cent (art. 6).", "le taux habituel est de 5 % (art. 6).", "le mandat porte sur cent mètres carrés (art. 6)."), ...dites(HONORAIRES, "en", "the usual rate is five percent (art. 6)."), ...dites(HONORAIRES, "de", "liegt der übliche Satz bei fünf Prozent (Art. 6)."), ...dites(HONORAIRES, "it", "il tasso abituale è del cinque per cento (art. 6).")], taux);
+  });
+
+  it("se lit entière : composée, en plage, avec son adjectif ou sa moitié", () => {
+    tous("nombre", [
+      ...dites(RETRAIT, "fr", "le délai est de soixante-dix jours (art. L271-1).", "le délai est de quatre-vingt-dix jours (art. L271-1).", "le délai est de trente et un jours (art. L271-1).", "le délai est de dix à quinze jours (art. L271-1).", "le délai est de quinze ou dix jours (art. L271-1).", "le délai est d'une quinzaine de jours (art. L271-1).", "le délai est de trente petits jours (art. L271-1).", "le délai est de dix jours ouvrables (art. L271-1).", "le délai est d'un demi-mois (art. L271-1).", "le délai est de dix-huit mois et demi (art. L271-1).", "le délai est de trente\njours (art. L271-1)."),
+      ...dites(RETRAIT, "en", "the period is ten to fifteen days (art. L271-1).", "the period is two and a half months (art. L271-1).", "the period is ten working days (art. L271-1).", "the period is half a month (art. L271-1)."),
+      ...dites(RETRAIT, "de", "gilt eine dreißigtägige Frist (Art. L271-1).", "beträgt die Frist zehn Werktage (Art. L271-1).", "beträgt die Frist zweieinhalb Monate (Art. L271-1)."),
+      ...dites(RETRAIT, "it", "il termine è di quarantacinque giorni (art. L271-1).", "il termine è di una trentina di giorni (art. L271-1)."),
+    ], lectures(RETRAIT));
+    tous("passe", [
+      ...dites(RETRAIT, "fr", "le délai est de dix jours calendaires (art. L271-1).", "la promesse dure dix-huit mois au plus (art. L271-1).", "le délai est d'une dizaine de jours (art. L271-1)."),
+      ...dites(RETRAIT, "de", "gilt eine zehntägige Frist (Art. L271-1)."),
+    ], lectures(RETRAIT));
+  });
+
+  it("garde le nombre de chaque langue, et l'unité du suivant dans une plage", () => {
+    const lues = { "vingt et un jours": ["21 jour"], "soixante et onze ans": ["71 an"], "quatre-vingt-dix-neuf jours": ["99 jour"], "trois dizaines de jours": ["30 jour"], "deux et trois mois": ["2 mois", "3 mois"], "cinq pour cent et dix jours": ["5 %", "10 jour"], "deux ans et demi": ["2.5 an"], "trois dernières années": ["3 dernier an"], "twenty-one days": ["21 jour"], "a hundred and twenty days": ["120 jour"], "vierundzwanzig Tage": ["24 jour"], "einundzwanzig Tage": ["21 jour"], "dreißig Jahre": ["30 an"], "anderthalb Jahre": ["1.5 an"], "ventun giorni": ["21 jour"], "sessantotto giorni": ["68 jour"], "la fin d'un mois": [], "un jour férié": [], "eine an den Käufer": [], "deux biens par an": [] };
+    for (const [t, cles] of Object.entries(lues)) expect([t, mesuresDites(t).map((m) => m.cle)]).toEqual([t, cles]);
+  });
+
+  it("un seul jour, mois ou an se compte dans la phrase d'une règle, pas ailleurs", () => {
+    const conge = fiche("CH", "bail-conge");
+    tous("nombre", [...dites(RETRAIT, "fr", "l'acquéreur a un jour pour se rétracter (art. L271-1).", "le droit de rétractation dure un mois."), ...dites(RETRAIT, "en", "the buyer has a month to withdraw (art. L271-1)."), ...dites(RETRAIT, "de", "hat der Käufer innert einem Monat Zeit (Art. L271-1)."), ...dites(RETRAIT, "it", "l'acquirente ha un anno per recedere (art. L271-1).")], lectures(RETRAIT));
+    tous("passe", dites(conge, "fr", "le congé se donne pour la fin d'un mois (CO, art. 266c).", "le préavis est d'un mois au moins (CO, art. 266c)."), lectures(conge));
+    const regle = dites(RETRAIT, "fr", "l'acquéreur a dix jours pour se rétracter (art. L271-1).")[0];
+    for (const t of ["Nous visitons un jour de votre choix.", "Une visite est possible dans un mois environ.", "Le bien a un an.", "Chaque mois, de nouveaux biens arrivent.", "Le dernier jour, férié ou non, compte."]) expect([t, verdict(`${t} ${regle}`, lectures(RETRAIT), [BIEN_FR])]).toEqual([t, "passe"]);
+  });
+
+  it("celle d'un geste ou de l'entreprise se dit ; celle d'une fiche ne se dit pas d'un bien", () => {
+    const regle = dites(RETRAIT, "fr", "l'acquéreur a dix jours pour se rétracter (art. L271-1).")[0];
+    const avec = (t: string, bien: Json, c = AGENCE) => verdict(`${t} ${regle}`, lectures(RETRAIT), [bien], c);
+    const libre = "VT-301 est libre dans trois mois.";
+    expect([avec(libre, BIEN_FR), avec(libre, { ...BIEN_FR, disponible: "dans trois mois" }), avec(libre, { ...BIEN_FR, disponible: "dans 3 mois" }), avec(libre, { ...BIEN_FR, disponible_mois: 3 })]).toEqual(["nombre", "passe", "passe", "passe"]);
+    expect([avec("L'équipe répond sous deux jours.", BIEN_FR), avec("L'équipe répond sous deux jours.", BIEN_FR, { ...AGENCE, consignes: "L'équipe répond sous deux jours." })]).toEqual(["nombre", "passe"]);
+    for (const t of ["VT-301 est réservé dix jours.", "Cette maison est réservée dix jours."]) expect([t, avec(t, BIEN_FR)]).toEqual([t, "nombre"]);
+    const secondaires = fiche("CH", "residences-secondaires");
+    tous("nombre", ["Nos honoraires sont de trente pour cent."].map((t) => `${t} ${dites(secondaires, "fr", "la surface d'un logement d'avant 2012 augmente de trente pour cent au plus (LRS, art. 11).")[0]}`), lectures(secondaires));
+    // Trois pièces ne font pas trois jours.
+    expect(verdict(dites(RETRAIT, "fr", "l'acquéreur a trois jours pour se rétracter (art. L271-1).")[0], lectures(RETRAIT), [{ ...BIEN_FR, pieces: 3 }])).toBe("nombre");
+  });
+
+  it("sans règle lue, rien ne se compare", () => {
+    for (const l of [null, lectures()]) tous("passe", ["Une visite dure environ trente minutes, et le bien est libre dans trois mois.", "Ce bien a dix-sept ans."], l);
+  });
+
+  it("chaque durée, taux ou surface des fiches se dit en lettres ; un autre nombre, non", () => {
+    const DITS: Record<string, string> = { un: "1", deux: "2", trois: "3", quatre: "4", cinq: "5", six: "6", dix: "10", douze: "12", quatorze: "14", quinze: "15", trente: "30", soixante: "60", "dix-huit": "18", "vingt et un": "21", vingt: "20", quarante: "40", cinquante: "50" };
+    const lettres = Object.fromEntries(Object.entries(DITS).map(([m, n]) => [n, m]));
+    let n = 0;
+    for (const f of LIVREES) {
+      const vues = new Set([...f.texte.replace(/[^\S\n]/g, " ").matchAll(/(?<![\p{L}\d.,-]|\d )(\d+|vingt et un|dix-huit|\p{L}+) (jours|semaines|mois|ans|pour cent|%|m²)(?!\p{L})/gu)].flatMap(([, x, u]) => (DITS[x] || lettres[x] ? [`${DITS[x] ?? x} ${u}`] : [])));
+      for (const v of vues) {
+        const [x, u] = [v.split(" ")[0], v.slice(v.indexOf(" ") + 1)];
+        const dit = (nombre: string) => dites(f, "fr", `la limite est de ${nombre} ${u.replace("%", "pour cent").replace("m²", "mètres carrés")}.`).map((t) => (f.region ? `${f.region}. ${t}` : t));
+        expect([f.sujet, v, verdict(dit(lettres[x])[0], lectures(f))]).toEqual([f.sujet, v, "passe"]);
+        expect([f.sujet, v, verdict(dit("vingt-trois")[0], lectures(f))]).toEqual([f.sujet, v, "nombre"]);
+        n++;
+      }
+    }
+    expect(n).toBeGreaterThan(70);
   });
 });
 

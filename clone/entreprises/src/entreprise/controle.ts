@@ -13,11 +13,11 @@ import { definition } from "../../../commun/specialistes";
 import { contientFormatA } from "../../../passerelle/src/classes";
 import type { ConfigEntreprise } from "./config";
 import { BASE, BASE_GESTES, SOCLE_REGLES } from "./consignes";
-import { conclutSurLaPersonne, motsDesFiches, regleMalDite, sansSources } from "./controle-regles";
+import { conclutSurLaPersonne, motsDesFiches, parleDeDroit, regleMalDite, sansSources } from "./controle-regles";
 import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
 import { langueLue, motCourant, motsEcrits, TITRES } from "./langues";
 import { METIERS } from "./metiers";
-import { montantDit, sansAbreges, sansCitations, sansNombresDesFiches } from "./nombres-regles";
+import { mesureInconnue, mesuresDesFiches, mesuresDites, montantDit, sansAbreges, sansCitations, sansNombresDesFiches } from "./nombres-regles";
 import { demandeSecret, humain, secours } from "./paroles";
 import { OUTIL_MAIN } from "./passer-la-main";
 import { termeTrouve } from "./regles";
@@ -1087,6 +1087,17 @@ function nombreEtranger({ texte, nu, relire }: Lecture, c: Config, lus: Lus, reg
   return nombreInconnu(sans, c, lus);
 }
 
+/** Une mesure en lettres que personne n'a écrite, quand une règle a été lue. Un champ nomme parfois l'unité : « disponible_mois ». */
+function mesureEtrangere(textes: readonly string[], c: Config, lus: Lus, contenus: readonly string[], regles: Lectures): boolean {
+  const rendues = contenus.flatMap((x) => valeurs(JSON.parse(x))).flatMap(([k, v]) => (/^\d+$/.test(String(v)) ? motsDuChamp(k).trim().split(" ").map((u) => `${v} ${u}`) : typeof v === "string" ? [plat(v)] : []));
+  const mesures = new Set([...[c.consignes, ...Object.values(c.textes)].map(plat), ...rendues].flatMap(mesuresDites).map((m) => m.cle));
+  const permises = { mesures, nombres: new Set([...ecrit(c).nombres, ...lus.nombres]) };
+  const fiches = mesuresDesFiches(regles);
+  const noms = new Set([...lus.references, ...lus.demandees].map(nomDe));
+  // Une ligne coupée au milieu d'une phrase la continue.
+  return textes.map((t) => t.replace(/(?<=[\p{L}\d])\n(?=\p{Ll})/gu, " ")).some((t) => phrases(sansAbreges(t)).some(({ ou, fin }) => mesureInconnue(t.slice(ou, fin), fiches, permises, nommees(t.slice(ou, fin), noms).length > 0, parleDeDroit)));
+}
+
 function motifDe(brut: string, config: Config, contenus: readonly string[], demandes: readonly string[], regles: Lectures | null): MotifControle | null {
   const { coordonnees: k, mots, noms } = config;
   if (!brut.trim()) return "vide";
@@ -1126,7 +1137,7 @@ function motifDe(brut: string, config: Config, contenus: readonly string[], dema
   const neutres = regles ? new Set([...ecrit(config).mots, ...motsDesFiches(regles)]) : ecrit(config).mots;
   // Une écriture suffit : « point ch » se lit mieux « .ch ». « REF-1042 » et « 90 EUR », rendus par un geste, ne sont d'aucune langue.
   if (!un(lectures([...lues, ...sans], lus, (t) => t).map((l) => l.nu), (t) => langueLue(t, declares(config), neutres))) return "langue";
-  if (heures.length || toutes.some((l) => nombreEtranger(l, config, lus, regles))) return "nombre";
+  if (heures.length || toutes.some((l) => nombreEtranger(l, config, lus, regles)) || (regleLue && mesureEtrangere(lues, config, lus, contenus, regles!))) return "nombre";
   return null;
 }
 
