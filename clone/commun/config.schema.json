@@ -588,9 +588,13 @@
       "description": "L'entrée par API (noyau/api.py).",
       "properties": {
         "connecteurs": {
-          "default": false,
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 40,
           "title": "Connecteurs",
-          "type": "boolean"
+          "type": "array"
         },
         "jetons_jour": {
           "anyOf": [

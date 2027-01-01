@@ -15,7 +15,7 @@ from agno.metrics import MessageMetrics
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
-from atelier import routes_cles
+from atelier import regles, routes_cles
 from atelier.app import creer as creer_atelier
 from atelier.porte import ATTENTE_CLES, Porte, PorteErreur
 from noyau import api, cles, config as configuration, garde, pilotage, stockage, suivi
@@ -343,6 +343,16 @@ def par_whatsapp(t, app):
 
     t.portal.call(recevoir)
     t.portal.call(attendre(app))
+
+
+def test_l_api_se_regle_champ_par_champ():
+    """Un changement de `api` garde les champs qu'il ne nomme pas ; null retire la section."""
+    base = {**CONF, "api": {"par_jour": 40, "jetons_jour": 40_000, "connecteurs": ["GMAIL_SEND_EMAIL"]}}
+    for ch, attendu in (({"par_jour": 50}, {"par_jour": 50, "jetons_jour": 40_000, "connecteurs": ["GMAIL_SEND_EMAIL"]}),
+                        ({"connecteurs": []}, {"par_jour": 40, "jetons_jour": 40_000}), ({}, base["api"])):
+        assert regles.appliquer("megga", base, {"api": ch}, None).model_dump(mode="json")["api"] == attendu
+    assert regles.appliquer("megga", base, {"api": None}, None).api is None
+    assert regles.appliquer("megga", CONF, {"api": {"par_jour": 50}}, None).api.par_jour == 50  # aucune section avant
 
 
 def test_le_budget_de_jetons_se_regle(sqlite):

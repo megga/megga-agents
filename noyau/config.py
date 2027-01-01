@@ -430,9 +430,14 @@ class ReglageApi(Strict):
     # Jetons neufs par jour pour tous les logiciels ensemble ; vide : JETONS_API_JOUR (noyau/garde.py), avec ou sans WhatsApp.
     # Vide, il n'est pas écrit, comme `presentation`.
     jetons_jour: int | None = Field(default=None, ge=10_000, le=1_000_000_000, exclude_if=lambda v: v is None)
-    # Les connecteurs du client (sa messagerie, son agenda) servent aussi aux personnes venues par API (Config.par_api).
-    # Fermés, le champ n'est pas écrit, comme `presentation`.
-    connecteurs: bool = Field(default=False, exclude_if=lambda v: not v)
+    # Les connecteurs du client (sa messagerie, son agenda) qui servent aussi aux personnes venues par API (Config.par_api),
+    # par leurs noms. Vide : aucun, et le champ n'est pas écrit, comme `presentation`.
+    connecteurs: tuple[str, ...] = Field(default=(), max_length=40, exclude_if=lambda v: not v)
+
+    @field_validator("connecteurs")
+    @classmethod
+    def connecteurs_valides(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        return noms_valides(v)
 
 
 class Config(Strict):
@@ -529,16 +534,24 @@ class Config(Strict):
         return self if gestion is self.gestion else self.model_copy(update={"gestion": gestion})
 
     def par_api(self) -> Config:
-        """La configuration telle qu'elle vaut pour une personne venue par API (noyau/api.py) : sans le groupe « connecteurs »,
-        dans `outils` comme dans chaque rôle, sauf si MEGGA les ouvre (api.connecteurs). Le seul endroit qui en décide."""
-        def sans(outils: tuple[str, ...]) -> tuple[str, ...]:
-            return tuple(o for o in outils if o != "connecteurs")
-
-        fermes = {n: r.model_copy(update={"outils": sans(r.outils)}) for n, r in self.les_roles().items() if "connecteurs" in r.outils}
-        if (self.api is not None and self.api.connecteurs) or not (fermes or "connecteurs" in self.outils):
+        """La configuration telle qu'elle vaut pour une personne venue par API (noyau/api.py) : chacun n'y garde de ses
+        connecteurs que ceux que MEGGA ouvre (api.connecteurs) ; sans aucun, le groupe « connecteurs » s'en va, dans `outils`
+        comme dans un rôle. Le seul endroit qui en décide."""
+        ouverts = set(self.api.connecteurs) if self.api is not None else set()
+        roles = self.les_roles()
+        if all(ouverts.issuperset(self.connecteurs_de(r)) for r in (None, *roles.values())):
             return self
-        roles = self.roles.model_copy(update=fermes) if fermes else self.roles
-        return self.model_copy(update={"outils": sans(self.outils), "roles": roles})
+
+        def outils(qui: Config | Role, role: Role | None) -> dict:
+            garde = not ouverts.isdisjoint(self.connecteurs_de(role))
+            return {"outils": tuple(o for o in qui.outils if garde or o != "connecteurs")}
+
+        change = outils(self, None)
+        if roles:
+            change["roles"] = self.roles.model_copy(update={n: r.model_copy(update=outils(r, r)) for n, r in roles.items()})
+        if restent := tuple(s for s in self.composio.outils if s in ouverts):
+            change["composio"] = self.composio.model_copy(update={"outils": restent})
+        return self.model_copy(update=change)
 
     def connecteurs_de(self, role: Role | None) -> tuple[str, ...]:
         """Les connecteurs que reçoit ce rôle, ou l'agent sans rôles (None)."""

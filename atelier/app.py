@@ -586,6 +586,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     @r.post("/clients/{ident}/versions/{numero}/activer")
     async def activer(ident: str, numero: int, qui: Identite = Depends(identite), corps: dict | None = Body(None)):
         forcer = regles.oui_non((corps or {}).get("forcer"), False, "forcer")
+        elargir = regles.oui_non((corps or {}).get("elargir"), False, "elargir")
         async with verrous[ident]:
             c = await bd(client_de, qui, ident)
             v = await bd(version_de, ident, numero)
@@ -594,6 +595,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                     raise Refus(403, "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA")
                 if forcer:
                     raise Refus(403, "forcer : réservé à MEGGA")
+                if elargir:
+                    raise Refus(403, "elargir : réservé à MEGGA")
                 if v["auteur"] == "megga" and v["etat"] == "brouillon":
                     # Un brouillon de MEGGA n'est pas encore validé : MEGGA le met en service elle-même (première mise en
                     # service comprise, quand rien ne sert de comparaison). Revenir à une version publiée reste permis.
@@ -612,6 +615,14 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             conf = config_de(v)
             avant = await bd(version_de, ident, courante) if courante else None
             regles.verifier_zone(conf, (avant["config"] or {}).get("zone") if avant else None)
+            if qui.role == "megga" and avant and not elargir:  # un client, lui, ne change pas les réglages de MEGGA (refus_client)
+                try:
+                    servie = regles.valider(avant["config"])
+                except Refus:  # le code d'aujourd'hui ne la lit plus : rien à comparer, et rien n'empêche de la remplacer
+                    log.warning("la version en service de %s ne se lit plus : accès élargi non comparé", ident)
+                    servie = conf
+                if plus := regles.elargissement(servie, conf):
+                    raise Refus(409, f"cette version ouvre des connecteurs de plus : {', '.join(plus)} (confirmez avec elargir)", plus)
             if conf.zone not in regles.ZONES_PORTE:
                 # Suisse et installation chez le client : un ordre signé, remis par le pilotage.
                 return await activer_hors_porte(qui, ident, numero, courante, conf, v)

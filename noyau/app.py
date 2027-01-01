@@ -321,7 +321,7 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
     `groupes` : ceux d'un rôle. `services` : ce dont les outils d'annonces ont besoin (packs/immobilier/annonces.py),
     s'ils sont branchés, selon les réglages de conf.gestion (Config.pour) ; `relations` : les partenaires et les visiteurs
     (packs/immobilier/relations.py) ; `connecteurs` : les outils de Composio du client (noyau/composio.py), sans lesquels le
-    groupe « connecteurs » ne donne rien, et `choisis` : ceux du rôle (Config.connecteurs_de), None pour tous."""
+    groupe « connecteurs » ne donne rien, et `choisis` : ceux de cet agent (Config.connecteurs_de), None pour tous."""
     du_role = groupes is not None
     groupes = ("rappels", *conf.outils) if groupes is None else groupes
     liste = outils_rappels(rappels, conf.fuseau, conf.rappels.heure) if "rappels" in groupes else []
@@ -660,7 +660,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   contexte=ensemble(du_fil, du_noyau, relations.contexte(role.outils) if relations else None))
 
             def de_tous(c: configuration.Config) -> dict:
-                un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs),
+                un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs,
+                                                                       choisis=c.connecteurs_de(None)),
                                 contexte=ensemble(du_fil, du_noyau))
                 return {PUBLIC: un, **{nom: du_role(c.pour(None), nom, role) for nom, role in c.les_roles().items()}}
 
