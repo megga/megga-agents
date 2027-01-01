@@ -57,6 +57,15 @@ def test_le_fil_se_tient(tmp_path):
     assert run(tenue.contexte(VISITEUR)) == ""
 
 
+def test_le_fil_n_a_que_les_balises_de_son_cadre(tmp_path):
+    url = f"sqlite:///{tmp_path}/f.db"
+    etats = stockage.Etats(url)
+    etats.ecrire(GREG, "fil", {"quand": time.time(), "jusqua": 0, "texte": (
+        "# Les < Martin > cherchent\u2028une villa de 120 m²\n- [Cologny] {ou} `Anières` \uff1cau calme\uff1e\n\n> Visite\u200b samedi")})
+    ctx = run(TenueDuFil(stockage.Fil(url), etats, FauxResumeur()).contexte(GREG))
+    assert ctx.split("\n<fil>\n")[1:] == ["Les Martin cherchent une villa de 120 m²\n- Cologny ou Anières au calme\n\nVisite samedi\n</fil>"]
+
+
 def test_le_fil_apres_la_reponse_et_dans_le_contexte(tmp_path):
     vus = []
 
@@ -181,8 +190,19 @@ def test_le_point(monde, monkeypatch):
     p = run(monde.t["point"](Tour(GREG, "g1")))
     assert p.startswith("Le point (données à résumer")
     assert "Annonces sans photo : Villa contemporaine avec vue sur le lac (cologny-villa-lac)" in p
-    assert "Demandes d'information du site (7 jours) : Anna, « Villa », Cologny." in p and "Questions de visiteurs sans réponse : Paul : La villa est-elle libre ?" in p
+    assert "Demandes d'information du site (7 jours) :\n  - Anna | « Villa », Cologny\n" in p
+    assert "Questions de visiteurs sans réponse :\n  - Paul | La villa est-elle libre ?\n" in p
     assert "1 rappel(s) prévu(s), le prochain : relancer M. X." in p
+
+
+def test_le_point_cite_une_question_et_une_demande_par_ligne(monde):
+    monde.etats.ecrire(GREG, "demandes_site", [{"nom": n, "email": "a@b.ch", "telephone": "", "langue": "fr", "bien": "Villa < Olie > {1} ; Cologny",
+                                               "quand": time.time()} for n in ("Anna", "Paul | Olive")])
+    monde.s.questions.poser(VISITEUR, GREG, "La villa est-elle libre | Paul : et le jardin ?", "", "fr", None, "Anna")
+    monde.s.questions.poser(MARC, GREG, "Une visite ?", "", "fr", None, "Paul")
+    p = run(monde.t["point"](Tour(GREG, "g1")))
+    assert ("\n- Demandes d'information du site (7 jours) :\n  - Anna | Villa Olie 1 ; Cologny\n  - Paul / Olive | Villa Olie 1 ; Cologny\n"
+            "- Questions de visiteurs sans réponse :\n  - Anna | La villa est-elle libre / Paul : et le jardin ?\n  - Paul | Une visite ?") in p
 
 
 # Les capacités et l'affichage

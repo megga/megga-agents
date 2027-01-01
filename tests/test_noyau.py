@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from noyau import config as configuration
 from noyau import stockage
 from noyau.agent import consignes, construire
-from noyau.typographie import nettoyer, sans_artefacts
+from noyau.typographie import en_donnee, nettoyer, sans_artefacts, sans_barre, sans_caches
 from noyau.whatsapp import lire_entrants, signature_valide
 
 EXEMPLE = "clients/exemple.yaml"
@@ -58,6 +58,39 @@ def test_artefacts_retires():
 
 def test_mise_en_forme_whatsapp():
     assert nettoyer("## Titre\n\n\n**gras** et\n• point") == "*Titre*\n\n*gras* et\n- point"
+
+
+def test_un_texte_cite_tient_sur_une_ligne_sans_signe_de_balise():
+    for signe in ("<>{}[]`\\\uff1c\uff1e\uff3b\uff3d\uff5b\uff5d\uff40\uff3c\ufe64\ufe65\ufe5b\ufe68\ufe47\u2329\u232a\u2039\u203a\u27e8\u27e9"
+                  "\u3008\u3009"):
+        assert en_donnee(f"la{signe}villa") == "la villa", hex(ord(signe))
+    for blanc in "\n\r\t\v\f\x1c\x85\xa0\u2009\u202f\u2028\u2029\u3000":
+        assert en_donnee(f"la{blanc}villa{blanc}") == "la villa", hex(ord(blanc))
+    for cache in ("\x00\x07\x7f\xad\u034f\u115f\u17b4\u180b\u180e\u200b\u200d\u200e\u202e\u2060\u2066\u2800\u3164\ufe0f\ufeff\uffa0"
+                  "\ue000\ufdd0\ud800\U000e0041"):
+        assert en_donnee(f"la vil{cache}la") == "la villa", hex(ord(cache))
+    garde = ("L’été à Genève, l'acte : « 120 m² », 4½ pièces (50 %)… | 1'200 CHF / mois ; 🏡 Ελλάδα, Привет, 東京「駅」, سارا, हिन्दी, "
+             "\uff21 \ufb01n")
+    assert en_donnee(garde) == garde and en_donnee(None) == ""
+
+
+def test_un_emoji_reste_entier():
+    """U+FE0F et U+200D restent là où ils font un emoji, un de chaque ; ailleurs ils partent, comme les autres invisibles."""
+    garde = ("❤\ufe0f 👩\u200d💼 👨\u200d👩\u200d👧 1\ufe0f\u20e3 👍🏽 🧑🏽\u200d💻 ❤\ufe0f\u200d🔥 🏳\ufe0f\u200d🌈 🏋🏽\u200d♀\ufe0f 🇨🇭")
+    assert sans_caches(garde) == en_donnee(garde) == garde
+    for texte, lu in (("la\ufe0fvilla", "lavilla"), ("a\u200db", "ab"), ("❤\ufe0f\ufe0f", "❤\ufe0f"), ("1\ufe0f", "1"),
+                      ("1\ufe0f\ufe0f\u20e3", "1\ufe0f\u20e3"), ("👩\u200d\u200d💼", "👩\u200d💼"), ("👩\u200d", "👩"), ("👩\u200dLéa", "👩Léa"),
+                      ("\u200d💼", "💼"), ("❤\ufe0e\u200b", "❤"), ("🏴\U000e0067\U000e007f", "🏴")):
+        assert sans_caches(texte) == en_donnee(texte) == lu, ascii(texte)
+
+
+def test_la_barre_d_un_texte_cite_devient_une_oblique():
+    assert sans_barre("Anna | Keller \uff5c Genève / Vaud") == "Anna / Keller / Genève / Vaud"
+
+
+def test_un_texte_garde_ses_signes_sans_ce_qui_ne_se_dessine_pas():
+    assert sans_caches("Budget < 3M\u200b pour [Conches]\u2028lundi\t10\xa0h") == "Budget < 3M pour [Conches] lundi 10\xa0h"
+    assert sans_caches(None) == ""
 
 
 # WhatsApp
