@@ -4,6 +4,7 @@ l'outil, le modèle, les essais et la classe de l'erreur. Ce que l'outil rend au
 import ast
 import asyncio
 import contextlib
+import gc
 import io
 import logging
 import os
@@ -12,6 +13,7 @@ import runpy
 import subprocess
 import sys
 import traceback
+import weakref
 from types import SimpleNamespace
 
 import agno
@@ -112,6 +114,11 @@ def lance(monkeypatch, sortie):
     return sortie
 
 
+def origine(outil, rang):
+    """L'endroit d'une ligne de `outil`, comme le journal l'écrit."""
+    return f"tests/test_journal_outils.py:{outil.__code__.co_firstlineno + rang}"
+
+
 def sans_valeurs(texte):
     return not any(v in texte for v in (ADRESSE, "Essais", REFUS, "4071", "Traceback", "raise "))
 
@@ -134,7 +141,7 @@ def test_un_outil_en_echec(lance, outil, choisir):
     assert (r.status, r.error, c.error) == ("failure", ERREUR, ERREUR)
     premiere, seconde = lignes(lance)
     assert premiere == f"Could not run function {outil.__name__}: ValueError"
-    assert seconde.startswith("agno/tools/function.py:") and seconde.endswith(" ValueError")
+    assert seconde.endswith(f"{origine(outil, 2)} ValueError")  # l'endroit d'où vient l'erreur
 
 
 @pytest.mark.parametrize("outil", [chercher_bien, chercher_bien_async])
@@ -153,6 +160,27 @@ def test_le_texte_rendu_au_modele_est_le_meme(sortie, outil):
     journal.poser()
     apres_appel, apres = executer(outil)
     assert apres == avant and apres_appel.error == avant_appel.error == ERREUR
+
+
+def test_les_variables_d_un_outil_partent_avec_lui(lance):
+    """La lecture d'une ligne ne garde rien : ce que tenait l'outil est libéré dès la fin de l'appel."""
+    class Photo(bytearray):
+        pass
+
+    photos = []
+
+    def lire_photo(adresse: str) -> str:
+        photo = Photo(1000)
+        photos.append(weakref.ref(photo))
+        raise ValueError(ERREUR)
+
+    gc.disable()
+    try:
+        for _ in range(3):
+            executer(lire_photo)
+        assert [p() for p in photos] == [None] * 3
+    finally:
+        gc.enable()
 
 
 @pytest.mark.parametrize("service,module", [("", "noyau.app"), ("atelier", "atelier.app"), ("pilote", "pilote.service")])
@@ -292,9 +320,18 @@ def test_un_modele_en_panne(lance):
     for attendue in ("Model provider error (attempt 1/2): ModelProviderError 503. Retrying in 0s...: ModelProviderError 503",
                      "Model provider error after 2 attempts: ModelProviderError 503",
                      "Primary model 'modele-a' failed. Trying fallback models...: ModelProviderError 503",
-                     "Trying fallback model 1/1: modele-b (ModelProviderError)",
+                     "Trying fallback model 1/1: modele-b",  # sans erreur à elle, la ligne n'en nomme pas
                      "Non-retryable model provider error: ModelProviderError 400"):
         assert attendue in vues, vues
+
+
+def test_une_ligne_du_modele_de_secours(lance):
+    """Le secours tourne pendant qu'Agno traite l'erreur du premier modèle : ses lignes ne la reprennent pas."""
+    secours = ModeleScenario(etapes=[[("outil_inconnu", {})], "Je regarde autrement."])
+    agent = Agent(model=en_panne("modele-a", 503), tools=[chercher_bien], telemetry=False,
+                  fallback_config=FallbackConfig(on_error=[secours]))
+    assert asyncio.run(agent.arun("Bonjour")).content == "Je regarde autrement."
+    assert "Function … not found" in lignes(lance)
 
 
 def test_un_document_ajoute_au_savoir(lance):
@@ -314,7 +351,7 @@ def test_une_trace_imprimee_par_agno(lance):
     texte = lance.getvalue()
     assert sans_valeurs(texte), texte
     imprimee, ecrite = texte.splitlines()
-    assert imprimee.startswith("agno/agent/_storage.py:") and imprimee.endswith("(ValueError)")
+    assert imprimee.endswith(f"{origine(refuser, 1)} (ValueError)")
     assert ecrite == "WARNING Error upserting session into db: ValueError"
 
 
@@ -330,10 +367,12 @@ def test_une_trace_imprimee_ailleurs_ne_change_pas(lance):
 def test_les_valeurs_gardees_sont_celles_d_agno():
     """Une version d'Agno qui écrit autrement une valeur gardée se voit ici, pas dans un journal devenu muet."""
     dossier = pathlib.Path(agno.__file__).parent
+    ECRIVENT = ("log_info", "log_warning", "log_error", "log_exception")
     inserees = set()
-    for chemin in [*(dossier / "agent").glob("*.py"), *(dossier / "tools").glob("*.py"), dossier / "models/base.py", dossier / "models/fallback.py"]:
+    for chemin in [*(dossier / "agent").glob("*.py"), *(dossier / "tools").glob("*.py"), *(dossier / "models").glob("*.py"),
+                   dossier / "models/anthropic/claude.py"]:
         for n in ast.walk(ast.parse(chemin.read_text(encoding="utf-8"))):
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id.startswith("log_") and n.args:
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in ECRIVENT and n.args:
                 inserees |= {expression for _, expression in journal._decouper(n.args[0])}
     assert set(journal.GARDEES) <= inserees
 
@@ -394,10 +433,10 @@ def test_une_panne_de_la_regle_n_arrete_rien(lance, monkeypatch, piece):
 
 
 def test_sans_le_source_d_agno(lance, monkeypatch):
-    """Sans le source, le texte en dur manque : l'endroit et la classe restent."""
+    """Sans le source, le texte en dur manque : l'endroit d'où vient l'erreur et sa classe restent."""
     journal._morceaux.cache_clear()
     monkeypatch.setattr(journal.linecache, "getlines", lambda *a: [])
     executer(chercher_bien)
     journal._morceaux.cache_clear()
     for ligne in lignes(lance):
-        assert ligne.startswith("agno/tools/function.py:") and ligne.endswith(" (ValueError)")
+        assert ligne.endswith(f"{origine(chercher_bien, 2)} (ValueError)")

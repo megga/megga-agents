@@ -1,8 +1,9 @@
-"""Ce que le journal du conteneur garde des lignes d'Agno.
+"""Ce que le journal du conteneur garde des lignes d'Agno et de son instrumentation.
 
 Une ligne d'Agno mêle un texte écrit en dur et des valeurs. Le journal garde le texte, les valeurs de GARDEES (le nom de
-l'outil, le modèle, les essais) et la classe de l'erreur ; toute autre valeur devient « … », et la trace n'y est pas. Pour
-un outil en échec : « Could not run function chercher_bien: ValueError ».
+l'outil, le modèle, les essais) et la classe de l'erreur ; toute autre valeur devient « … » (un « %s » reste tel quel), et
+la trace n'y est pas : seul l'endroit d'où vient l'erreur, un fichier et une ligne, tient lieu de texte quand l'appel n'en a
+pas. Pour un outil en échec : « Could not run function chercher_bien: ValueError », puis « packs/…/biens.py:41 ValueError ».
 
 Le texte en dur se lit dans le code d'Agno, à l'endroit de l'appel : une ligne qu'une version suivante ajoute suit la même
 règle. La ligne est faite à la création de l'enregistrement (logging.setLogRecordFactory), avant tout logger et toute
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import inspect
 import itertools
 import linecache
 import logging
@@ -30,7 +32,7 @@ GARDEES.update((e, e) for e in (
     "self.function.name", "function_call.function.name", "func.__name__", "self.name", "function_name", "tool_name",
     "get_hook_name(hook)", "i + 1",
     "model.id", "fallback.id", "len(fallback_models)",
-    "attempt + 1", "num_attempts", "self.retries + 1", "delay"))
+    "attempt + 1", "num_attempts", "self.retries + 1", "delay", "e.status_code"))
 
 # e, str(e), repr(e), derived.error : ce qui peut être une erreur.
 _ERREUR = re.compile(r"(?:str|repr)\(([\w.]+)\)|([\w.]+)")
@@ -70,37 +72,53 @@ def _nom(erreur: BaseException) -> str:
     return f"{type(erreur).__name__} {statut}" if isinstance(statut, int) else type(erreur).__name__
 
 
-def _valeur(expression: str, cadre) -> str:
+def _valeur(expression: str, globales: dict, variables: dict) -> str:
     """Une valeur de GARDEES, la classe d'une erreur, ou « … ». N'évalue qu'une expression d'Agno : un nom, ou la liste."""
     lue = GARDEES.get(expression)
     if lue:
-        return str(eval(lue, cadre.f_globals, cadre.f_locals))
+        return str(eval(lue, globales, variables))
     m = _ERREUR.fullmatch(expression)
-    v = eval(m[1] or m[2], cadre.f_globals, cadre.f_locals) if m else None
+    v = eval(m[1] or m[2], globales, variables) if m else None
     return _nom(v) if isinstance(v, BaseException) else CACHEE
 
 
-def _lire(cadre, classe: str) -> str:
+def _endroit(cadre, ligne: int) -> str:
+    return f"{'/'.join(cadre.f_code.co_filename.split('/')[-3:])}:{ligne}"
+
+
+def _lire(cadre, erreur: BaseException | None) -> str:
     while cadre.f_globals.get("__name__") in _PASSAGE:
         cadre = cadre.f_back
+    en_cours = sys.exc_info()
+    if erreur is None and en_cours[2] and en_cours[2].tb_frame is cadre:  # celle que ce code traite, pas un appelant
+        erreur = en_cours[1]
     code = cadre.f_code
     place = next(itertools.islice(code.co_positions(), cadre.f_lasti // 2, None))
     morceaux = _morceaux(code.co_filename, *place)
-    texte = " ".join("".join(dur or _valeur(e, cadre) for dur, e in morceaux).split())
+    variables = cadre.f_locals
+    try:
+        texte = " ".join("".join(dur or _valeur(e, cadre.f_globals, variables) for dur, e in morceaux).split())
+    finally:
+        # Lues, les variables d'une fonction restent copiées dans son cadre, l'erreur et sa trace avec : rien n'en est gardé.
+        if code.co_flags & inspect.CO_OPTIMIZED and isinstance(variables, dict):
+            variables.clear()
     if not any(c.isalpha() for dur, _ in morceaux for c in dur):  # rien en dur : l'endroit le dit
-        texte = f"{'/'.join(code.co_filename.split('/')[-3:])}:{cadre.f_lineno} {texte}".strip()
+        trace = erreur.__traceback__ if erreur else None
+        while trace and trace.tb_next:
+            trace = trace.tb_next
+        endroit = _endroit(trace.tb_frame, trace.tb_lineno) if trace else _endroit(cadre, cadre.f_lineno)
+        texte = f"{endroit} {texte}".strip()
+    classe = type(erreur).__name__ if erreur else ""
     return texte if classe in texte else f"{texte} ({classe})"
 
 
 def _ligne(exc_info) -> str:
     """La ligne gardée. Une panne ici n'arrête rien et ne laisse passer aucune valeur."""
-    classe = ""
+    en_cours = sys.exc_info()[1]
     try:
-        erreur = (exc_info or sys.exc_info())[0]
-        classe = erreur.__name__ if erreur else ""
-        return _lire(sys._getframe(1), classe)
+        return _lire(sys._getframe(1), exc_info[1] if exc_info else None)
     except Exception:
-        return f"ligne d'Agno non lue {classe}".strip()
+        return f"ligne d'Agno non lue {type(en_cours).__name__ if en_cours else ''}".strip()
 
 
 def _d_agno(nom, fichier) -> bool:
@@ -116,7 +134,7 @@ def _fabrique(name, level, fn, lno, msg, args, exc_info, func=None, sinfo=None, 
 def _imprimer_trace(*args, **kwargs):
     """traceback.print_exc ; appelé par Agno, une ligne suivant la même règle à la place de la trace."""
     if _d_agno("", sys._getframe(1).f_code.co_filename):
-        print(_ligne(None), file=sys.stderr)
+        print(_ligne(sys.exc_info()), file=sys.stderr)
     else:
         _print_exc(*args, **kwargs)
 
