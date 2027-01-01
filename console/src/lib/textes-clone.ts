@@ -323,10 +323,9 @@ export const TC = {
   supprimerLeCompte: "Supprimer le compte",
   supprimerLeClone: "Supprimer le clone",
   supprimer: "Supprimer",
-  // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : écrire à MEGGA, l'identifiant à donner au support
-  aideEcrireAMegga: "Écrire à MEGGA",
-  aideEcrire: "Écrire",
+  // Aide (toile, Réglages › Aide ; lot 4 de l'audit) : l'identifiant à donner au support, et le support (les mots des e-mails)
   identifiantSupport: "Identifiant de support",
+  contacterSupport: "Contacter le support",
   // Les textes légaux, sur le site (lot 1 de l'audit) : un lien, jamais une page du logiciel.
   conditionsUtilisation: "Conditions d’utilisation",
   politiqueConfidentialite: "Politique de confidentialité",

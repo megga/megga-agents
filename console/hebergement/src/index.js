@@ -49,11 +49,13 @@ const FOURNISSEURS = [
   "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET", "MICROSOFT_TENANT_ID",
   "APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_APP_ID",
 ];
-const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON", "CLONE_ADMIN_JETON", ...FOURNISSEURS];
+// INTERCOM_CLE_IDENTITE : la clé qui signe l'identité d'un titulaire au support en ligne (console/src/lib/support-en-ligne.ts).
+const SECRETS_FACULTATIFS = ["ATELIER_JETON", "CLONE_JETON", "CLONE_ADMIN_JETON", "INTERCOM_CLE_IDENTITE", ...FOURNISSEURS];
 // CONTACT_SECURITE : l'adresse où écrire à MEGGA, donnée dans les e-mails d'alerte de sécurité des clones (facultative).
+// INTERCOM_ESPACE : l'espace du support en ligne, public ; sans lui ou sans sa clé, « Contacter le support » ouvre l'e-mail.
 // FERMETURE_EFFACES : la fermeture des comptes que le clone a effacés au bout de douze mois (console/src/lib/admin/comptes.ts) ;
 // absente, « fermee ». Ne s'ouvre que par Thomas, après un passage « a-vide » lu.
-const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "CONTACT_SECURITE", "FERMETURE_EFFACES"];
+const VARIABLES = ["BETTER_AUTH_URL", "APP_URL", "ATELIER_URL", "CLONE_URL", "CONTACT_SECURITE", "INTERCOM_ESPACE", "FERMETURE_EFFACES"];
 
 /** L'adresse que le conteneur appelle pour envoyer un e-mail : elle n'existe que pour lui (interceptOutboundHttp). */
 export const HOTE_COURRIEL = "courriel.interne";

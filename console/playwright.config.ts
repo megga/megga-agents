@@ -78,6 +78,11 @@ export default defineConfig({
         ATELIER_URL: `http://127.0.0.1:${PORT_ATELIER}`,
         ATELIER_JETON: JETON_ATELIER,
         NEXT_DIST_DIR: ".next-e2e",
+        // Le support en ligne branché, sur un espace qui n'existe pas : le parcours sert lui-même le script
+        // (e2e/clone-support.spec.ts) ; et l'adresse où il retombe.
+        CONTACT_SECURITE: "support@megga.test",
+        INTERCOM_ESPACE: "essai123",
+        INTERCOM_CLE_IDENTITE: "cle-du-support-des-essais-e2e-qui-ne-sert-qu-ici",
         ...CLONE,
         ...COURRIEL,
       },

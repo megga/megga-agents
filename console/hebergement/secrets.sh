@@ -64,6 +64,7 @@ demander() {
 
 demander ADMIN_TOKEN "le jeton d'administration de la console, gardé dans le trousseau"
 demander ATELIER_JETON "le jeton MEGGA de l'atelier"
+demander INTERCOM_CLE_IDENTITE "la clé de vérification d'identité du Messenger d'Intercom, pour le support en ligne"
 # Google, Microsoft et Apple (connexion des clients) : chacun s'allume avec ses réglages. La clé d'Apple (.p8, plusieurs
 # lignes) se donne par l'environnement : APPLE_PRIVATE_KEY="$(cat AuthKey_XXXXXXXXXX.p8)" ./secrets.sh
 demander GOOGLE_CLIENT_ID "l'identifiant du client Google de la connexion"
@@ -75,5 +76,5 @@ demander APPLE_TEAM_ID "le Team ID d'Apple"
 demander APPLE_KEY_ID "le Key ID de la clé d'Apple"
 demander APPLE_PRIVATE_KEY "la clé privée d'Apple, par l'environnement de préférence"
 demander APPLE_APP_ID "l'App ID principal d'Apple"
-unset ADMIN_TOKEN ATELIER_JETON GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY APPLE_APP_ID existants
+unset ADMIN_TOKEN ATELIER_JETON INTERCOM_CLE_IDENTITE GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY APPLE_APP_ID existants
 echo "Le conteneur les reçoit à son prochain démarrage (docs/console-en-ligne.md, « Les secrets »)."

@@ -97,6 +97,14 @@ test("remet ATELIER_JETON et CONTACT_SECURITE quand ils sont posés ; jamais CON
   assert.ok(!("CONSOLE_BASE_URL" in environnementConsole({ ...VARS, ...SECRETS, CONSOLE_BASE_URL: NEON })));
 });
 
+test("remet l'espace du support en ligne et sa clé quand ils sont posés", () => {
+  const e = environnementConsole({ ...VARS, ...SECRETS, INTERCOM_ESPACE: "essai123", INTERCOM_CLE_IDENTITE: "cle" });
+  assert.equal(e.INTERCOM_ESPACE, "essai123");
+  assert.equal(e.INTERCOM_CLE_IDENTITE, "cle");
+  const sans = environnementConsole({ ...VARS, ...SECRETS });
+  assert.ok(!("INTERCOM_ESPACE" in sans) && !("INTERCOM_CLE_IDENTITE" in sans));
+});
+
 test("ne démarre pas sans ses secrets requis, et ne nomme que ce qui manque", async () => {
   assert.throws(() => environnementConsole({ ...VARS, CONSOLE_BASE_URL: NEON }), /^Error: secrets manquants : BETTER_AUTH_SECRET$/);
   // Sans BETTER_AUTH_SECRET : rien ne démarre, la page d'attente, et le journal ne nomme que le secret manquant.

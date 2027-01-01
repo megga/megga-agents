@@ -22,6 +22,8 @@ Aucun secret ne passe par Claude ni par le dépôt : chacun se saisit en masqué
 | `INTERNE_TOKEN` | le jeton des routes internes (`/interne/vider`, `/interne/exporter`, `/interne/inviter`), tiré d'`ADMIN_TOKEN` et du nom `console` | l'objet |
 | `MEGGA_RECOPIE`, `DATABASE_URL`, `MEGGA_SAUVEGARDES_CLE` | sous l'option B seulement : la base locale recopiée par Litestream, la clé publique des exports | l'objet |
 | `ATELIER_JETON` | secret, facultatif : le jeton MEGGA de l'atelier | `secrets.sh` |
+| `INTERCOM_ESPACE` | l'espace du support en ligne des clones (Réglages › Aide), public | `wrangler.jsonc` |
+| `INTERCOM_CLE_IDENTITE` | secret, facultatif : la clé qui signe l'identité du titulaire au support en ligne ; sans elle, « Contacter le support » ouvre l'e-mail | `secrets.sh` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secrets, facultatifs : « Continuer avec Google » (connexion des clients) | `secrets.sh` |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | secrets, facultatifs : « Continuer avec Microsoft » (`common` sans locataire) | `secrets.sh` |
 | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, `APPLE_APP_ID` | secrets, facultatifs : « Continuer avec Apple » ; la clé .p8 par l'environnement (`APPLE_PRIVATE_KEY="$(cat AuthKey_….p8)" ./secrets.sh`) | `secrets.sh` |

@@ -57,8 +57,11 @@
   "triggers": { "crons": ["*/5 * * * *"] },
   // ATELIER_URL : l'atelier derrière la porte ; la console y ajoute /atelier.
   // CONTACT_SECURITE : l'adresse du support et de la sécurité, support@megga.ai (décision de Julien du 29.11.2026, Q5 de
-  // l'audit ; la boîte reçoit, 30.11.2026) : dans les alertes de sécurité des clones, « Écrire à MEGGA » de leur Aide, le lien
-  // « le support » d'un compte suspendu et le security.txt d'app.megga.ai et de console.megga.ai (lot 1 de l'audit).
+  // l'audit ; la boîte reçoit, 30.11.2026) : dans les alertes de sécurité des clones, « Contacter le support » de leur Aide quand
+  // le support en ligne ne s'ouvre pas, le lien « le support » d'un compte suspendu et le security.txt d'app.megga.ai et de
+  // console.megga.ai (lot 1 de l'audit).
+  // INTERCOM_ESPACE : l'espace de MEGGA chez Intercom, pour le support en ligne des clones. Public : il est dans l'adresse du
+  // script. Sa clé est un secret (INTERCOM_CLE_IDENTITE, secrets.sh) ; sans elle, le support en ligne reste éteint.
   // SAUVEGARDES_CLE_PUBLIQUE : la clé publique des exports chiffrés, la même que la porte (identifiant b408f8cacc965149,
   // docs/base-cloudflare/deroules.md, 2) ; jamais la privée. Vide : aucun export.
   "vars": {
@@ -70,10 +73,12 @@
     // La porte du clone (docs/clone-agent/15), déployée le 22.11.2026.
     "CLONE_URL": "https://clone.megga.ai",
     "CONTACT_SECURITE": "support@megga.ai",
+    "INTERCOM_ESPACE": "pvh3q85o",
     "SAUVEGARDES_CLE_PUBLIQUE": "NsdkshynuvZq+Se/dp/tdSDN4CF0DA6J3menUv7gglY="
   }
   // Secrets (secrets.sh, jamais dans ce fichier) : BETTER_AUTH_SECRET ; ADMIN_TOKEN, le jeton d'administration de la console
-  // (le sien, pas celui de la porte), qui donne aussi le jeton des routes internes du conteneur ; ATELIER_JETON (facultatif).
+  // (le sien, pas celui de la porte), qui donne aussi le jeton des routes internes du conteneur ; ATELIER_JETON et
+  // INTERCOM_CLE_IDENTITE (facultatifs).
   // CONSOLE_BASE_URL, l'adresse Neon, n'est plus lue : Neon est retiré depuis le 14.12.2026 (le secret se supprime). Le clone (lot C1.4b), facultatifs tant qu'il n'est pas ouvert : CLONE_JETON (le CLE_CONSOLE de la porte du
   // clone), CLONE_ADMIN_JETON (son CLE_ADMIN, pour l'écran Clones de l'admin, lot C1.6), posés par clone/secrets.sh.
 }
