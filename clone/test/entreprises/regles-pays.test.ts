@@ -379,7 +379,7 @@ describe("une mesure en lettres", () => {
       const vues = new Set([...f.texte.replace(/[^\S\n]/g, " ").matchAll(/(?<![\p{L}\d.,-]|\d )(\d+|vingt et un|dix-huit|\p{L}+) (jours|semaines|mois|ans|pour cent|%|m²)(?!\p{L})/gu)].flatMap(([, x, u]) => (DITS[x] || lettres[x] ? [`${DITS[x] ?? x} ${u}`] : [])));
       for (const v of vues) {
         const [x, u] = [v.split(" ")[0], v.slice(v.indexOf(" ") + 1)];
-        const dit = (nombre: string) => dites(f, "fr", `la limite est de ${nombre} ${u.replace("%", "pour cent").replace("m²", "mètres carrés")}.`).map((t) => (f.region ? `${f.region}. ${t}` : t));
+        const dit = (nombre: string) => dites(f, "fr", `la limite est de ${nombre} ${u.replaceAll("%", "pour cent").replaceAll("m²", "mètres carrés")}.`).map((t) => (f.region ? `${f.region}. ${t}` : t));
         expect([f.sujet, v, verdict(dit(lettres[x])[0], lectures(f))]).toEqual([f.sujet, v, "passe"]);
         expect([f.sujet, v, verdict(dit("vingt-trois")[0], lectures(f))]).toEqual([f.sujet, v, "nombre"]);
         n++;
