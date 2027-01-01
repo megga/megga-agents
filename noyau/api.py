@@ -8,7 +8,8 @@ sans WhatsApp ni Meta.
   une fois, seule son empreinte est gardée, dans la base du client (stockage.ClesApi) ; révocable.
 - La personne : un identifiant opaque choisi par le logiciel, jamais un numéro de téléphone. L'agent s'en
   souvient sous « api:<logiciel>:<identifiant> » : deux logiciels du même client ne mêlent pas leurs gens.
-- Le même tour que WhatsApp (mémoire, outils, garde-fous), sans regroupement d'attente ; pas de rappels.
+- Le même tour que WhatsApp (mémoire, outils, garde-fous), sans regroupement d'attente ; pas de rappels, ni les connecteurs du
+  client, sauf si MEGGA les ouvre (api.connecteurs, Config.par_api).
 - Un débit par clé (par minute), en plus de celui de chaque personne ; un plafond du jour par clé, s'il est réglé, un pour
   l'API, et son budget de jetons (noyau/garde.py, Plafond).
 """

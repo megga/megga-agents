@@ -16,7 +16,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 from pydantic_core import PydanticCustomError
 
-from .composio import ReglageComposio
+from .composio import ReglageComposio, noms_valides
 from .config_clone import VERSION_CLONE, Clone
 from .config_clone import avant as avant_clone
 from .config_clone import verifier as verifier_clone
@@ -172,6 +172,9 @@ class Role(Strict):
     consignes: str = Field(default="", max_length=12000)
     outils: tuple[Literal["rappels", "memoire", "immobilier", "annonces", "partenaires", "visiteurs", "vitrine", "accueil", "marche", "travail",
                           "notes", "connecteurs"], ...] = ("rappels",)
+    # Ses connecteurs, parmi ceux du client (Config.composio.outils) ; None : tous, et le champ n'est pas écrit, comme
+    # `presentation`. Un nom que le client n'a pas, ou a débranché, ne donne rien.
+    connecteurs: tuple[str, ...] | None = Field(default=None, max_length=40, exclude_if=lambda v: v is None)
     accueil: dict[str, str] = {}
     # Les phrases fixes du noyau (excuse, vocal non compris, trop de messages, rappel) au tutoiement (M4).
     tutoiement: bool = False
@@ -190,6 +193,11 @@ class Role(Strict):
     oral: str = Field(default="", max_length=2000)
     # Les paragraphes d'une réponse qui redisent l'accueil déjà parti, par motifs (expressions régulières) (D11).
     accueil_redit: tuple[str, ...] = Field(default=(), max_length=10)
+
+    @field_validator("connecteurs")
+    @classmethod
+    def connecteurs_valides(cls, v: tuple[str, ...] | None) -> tuple[str, ...] | None:
+        return v if v is None else noms_valides(v)
 
     @field_validator("oral")
     @classmethod
@@ -422,6 +430,9 @@ class ReglageApi(Strict):
     # Jetons neufs par jour pour tous les logiciels ensemble ; vide : JETONS_API_JOUR (noyau/garde.py), avec ou sans WhatsApp.
     # Vide, il n'est pas écrit, comme `presentation`.
     jetons_jour: int | None = Field(default=None, ge=10_000, le=1_000_000_000, exclude_if=lambda v: v is None)
+    # Les connecteurs du client (sa messagerie, son agenda) servent aussi aux personnes venues par API (Config.par_api).
+    # Fermés, le champ n'est pas écrit, comme `presentation`.
+    connecteurs: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 class Config(Strict):
@@ -516,6 +527,24 @@ class Config(Strict):
         """La configuration telle qu'elle vaut pour ce compte de la gestion (Gestion.pour)."""
         gestion = self.gestion.pour(compte) if self.gestion is not None else None
         return self if gestion is self.gestion else self.model_copy(update={"gestion": gestion})
+
+    def par_api(self) -> Config:
+        """La configuration telle qu'elle vaut pour une personne venue par API (noyau/api.py) : sans le groupe « connecteurs »,
+        dans `outils` comme dans chaque rôle, sauf si MEGGA les ouvre (api.connecteurs). Le seul endroit qui en décide."""
+        def sans(outils: tuple[str, ...]) -> tuple[str, ...]:
+            return tuple(o for o in outils if o != "connecteurs")
+
+        fermes = {n: r.model_copy(update={"outils": sans(r.outils)}) for n, r in self.les_roles().items() if "connecteurs" in r.outils}
+        if (self.api is not None and self.api.connecteurs) or not (fermes or "connecteurs" in self.outils):
+            return self
+        roles = self.roles.model_copy(update=fermes) if fermes else self.roles
+        return self.model_copy(update={"outils": sans(self.outils), "roles": roles})
+
+    def connecteurs_de(self, role: Role | None) -> tuple[str, ...]:
+        """Les connecteurs que reçoit ce rôle, ou l'agent sans rôles (None)."""
+        if self.composio is None or "connecteurs" not in (role.outils if role is not None else self.outils):
+            return ()
+        return tuple(s for s in self.composio.outils if role is None or role.connecteurs is None or s in role.connecteurs)
 
     def les_roles(self) -> dict[str, Role]:
         """Les rôles réglés : {nom: rôle}, vide sans rôles."""

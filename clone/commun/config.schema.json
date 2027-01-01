@@ -587,6 +587,11 @@
       "additionalProperties": false,
       "description": "L'entrée par API (noyau/api.py).",
       "properties": {
+        "connecteurs": {
+          "default": false,
+          "title": "Connecteurs",
+          "type": "boolean"
+        },
         "jetons_jour": {
           "anyOf": [
             {
@@ -708,6 +713,22 @@
           "maxItems": 10,
           "title": "Accueil Redit",
           "type": "array"
+        },
+        "connecteurs": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 40,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connecteurs"
         },
         "consignes": {
           "default": "",
