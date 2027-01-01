@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import gc
 import io
+import json
 import logging
 import os
 import pathlib
@@ -21,6 +22,7 @@ import pytest
 from agno.agent import Agent, _default_tools, _storage
 from agno.exceptions import ModelProviderError
 from agno.models.fallback import FallbackConfig
+from agno.models.message import Message
 from agno.tools.function import Function, FunctionCall
 from agno.utils import log as journal_agno
 from agno.utils.functions import get_function_call
@@ -52,6 +54,11 @@ def lire_biens(adresse: str):
     """Lit des biens."""
     yield "un bien"
     raise ValueError(f"{REFUS} pour {adresse}")
+
+
+def lire_fiche(adresse: str) -> str:
+    """Lit une fiche."""
+    return json.loads("{" + adresse)
 
 
 async def lire_biens_async(adresse: str):
@@ -160,6 +167,14 @@ def test_le_texte_rendu_au_modele_est_le_meme(sortie, outil):
     journal.poser()
     apres_appel, apres = executer(outil)
     assert apres == avant and apres_appel.error == avant_appel.error == ERREUR
+
+
+def test_une_erreur_venue_d_une_bibliotheque(lance):
+    """L'endroit est celui de notre code, là où il appelle la bibliothèque."""
+    executer(lire_fiche)
+    premiere, seconde = lignes(lance)
+    assert premiere == "Could not run function lire_fiche: JSONDecodeError"
+    assert seconde.endswith(f"{origine(lire_fiche, 2)} JSONDecodeError")
 
 
 def test_les_variables_d_un_outil_partent_avec_lui(lance):
@@ -332,6 +347,43 @@ def test_une_ligne_du_modele_de_secours(lance):
                   fallback_config=FallbackConfig(on_error=[secours]))
     assert asyncio.run(agent.arun("Bonjour")).content == "Je regarde autrement."
     assert "Function … not found" in lignes(lance)
+
+
+@pytest.mark.parametrize("traces", [False, True])
+def test_une_ligne_ecrite_pendant_l_erreur_d_un_appelant(lance, traces):
+    """Elle ne nomme pas cette erreur, traces demandées ou non."""
+    journal_agno.set_log_tracebacks(traces)
+
+    def aide():
+        journal_agno.log_warning("une ligne")
+
+    try:
+        raise ValueError(ERREUR)
+    except ValueError:
+        aide()
+    assert lignes(lance) == ["une ligne"]
+
+
+def test_le_statut_d_un_fournisseur_de_modeles(lance):
+    try:
+        raise ModelProviderError(ERREUR, status_code=503)
+    except ModelProviderError as e:
+        journal_agno.log_error(f"API error (status {e.status_code}): {e}")
+    assert lignes(lance) == ["API error (status 503): ModelProviderError 503"]
+
+
+def test_le_nom_porte_par_un_message(lance):
+    """self.name n'est gardé que pour un outil."""
+    Message(role="user", name=ADRESSE, content=ERREUR).log(level="info")
+    assert "Name: …" in lignes(lance)
+
+
+def test_une_ligne_ecrite_au_niveau_d_un_module(lance, tmp_path):
+    """Les variables du module sont les siennes : la lecture de la ligne les laisse en place."""
+    module = tmp_path / "module.py"
+    module.write_text("from agno.utils.log import log_warning\navant = 1\nlog_warning('une ligne')\napres = avant\n")
+    assert runpy.run_path(str(module))["apres"] == 1
+    assert lignes(lance) == ["une ligne"]
 
 
 def test_un_document_ajoute_au_savoir(lance):

@@ -27,15 +27,18 @@ CACHEE = "…"
 
 # Les valeurs gardées, telles que le code d'Agno les écrit, et ce qu'on en lit : des noms donnés par le code et des
 # nombres, jamais ce qui vient d'une personne ou du modèle.
-GARDEES = {"self.get_call_str()": "self.function.name"}  # l'appel d'un outil : son nom, sans ses arguments
+GARDEES = {"self.get_call_str()": "self.function.name",  # l'appel d'un outil : son nom, sans ses arguments
+           "self.name": "self.name if hasattr(self, 'entrypoint') else '…'"}  # celui d'un outil (Function) seulement
 GARDEES.update((e, e) for e in (
-    "self.function.name", "function_call.function.name", "func.__name__", "self.name", "function_name", "tool_name",
+    "self.function.name", "function_call.function.name", "func.__name__", "function_name", "tool_name",
     "get_hook_name(hook)", "i + 1",
     "model.id", "fallback.id", "len(fallback_models)",
     "attempt + 1", "num_attempts", "self.retries + 1", "delay", "e.status_code"))
 
 # e, str(e), repr(e), derived.error : ce qui peut être une erreur.
 _ERREUR = re.compile(r"(?:str|repr)\(([\w.]+)\)|([\w.]+)")
+# Le code qui n'est pas le nôtre : Python, ses bibliothèques, et ce qui n'a pas de fichier (« <frozen … »).
+_BIBLIOTHEQUE = re.compile(r"<|.*/lib/python3")
 # Entre l'appel d'Agno et nous.
 _PASSAGE = ("logging", "agno.utils.log", __name__)
 
@@ -82,16 +85,20 @@ def _valeur(expression: str, globales: dict, variables: dict) -> str:
     return _nom(v) if isinstance(v, BaseException) else CACHEE
 
 
-def _endroit(cadre, ligne: int) -> str:
-    return f"{'/'.join(cadre.f_code.co_filename.split('/')[-3:])}:{ligne}"
+def _endroit(trace, cadre) -> str:
+    """Le fichier et la ligne d'où vient l'erreur, dans notre code quand elle y passe ; sans erreur, ceux de la ligne."""
+    pas = [(c.f_code.co_filename, ligne) for c, ligne in traceback.walk_tb(trace)]
+    notres = [p for p in pas if not _BIBLIOTHEQUE.match(p[0])]
+    fichier, ligne = (notres or pas or [(cadre.f_code.co_filename, cadre.f_lineno)])[-1]
+    return f"{'/'.join(fichier.split('/')[-3:])}:{ligne}"
 
 
-def _lire(cadre, erreur: BaseException | None) -> str:
+def _lire(cadre) -> str:
     while cadre.f_globals.get("__name__") in _PASSAGE:
         cadre = cadre.f_back
-    en_cours = sys.exc_info()
-    if erreur is None and en_cours[2] and en_cours[2].tb_frame is cadre:  # celle que ce code traite, pas un appelant
-        erreur = en_cours[1]
+    classe, _, trace = sys.exc_info()
+    if trace and trace.tb_frame is not cadre:  # celle qu'un appelant traite : la ligne n'en dit rien
+        classe = trace = None
     code = cadre.f_code
     place = next(itertools.islice(code.co_positions(), cadre.f_lasti // 2, None))
     morceaux = _morceaux(code.co_filename, *place)
@@ -103,22 +110,17 @@ def _lire(cadre, erreur: BaseException | None) -> str:
         if code.co_flags & inspect.CO_OPTIMIZED and isinstance(variables, dict):
             variables.clear()
     if not any(c.isalpha() for dur, _ in morceaux for c in dur):  # rien en dur : l'endroit le dit
-        trace = erreur.__traceback__ if erreur else None
-        while trace and trace.tb_next:
-            trace = trace.tb_next
-        endroit = _endroit(trace.tb_frame, trace.tb_lineno) if trace else _endroit(cadre, cadre.f_lineno)
-        texte = f"{endroit} {texte}".strip()
-    classe = type(erreur).__name__ if erreur else ""
-    return texte if classe in texte else f"{texte} ({classe})"
+        texte = f"{_endroit(trace, cadre)} {texte}".strip()
+    return texte if classe is None or classe.__name__ in texte else f"{texte} ({classe.__name__})"
 
 
-def _ligne(exc_info) -> str:
+def _ligne() -> str:
     """La ligne gardée. Une panne ici n'arrête rien et ne laisse passer aucune valeur."""
-    en_cours = sys.exc_info()[1]
+    classe = sys.exc_info()[0]
     try:
-        return _lire(sys._getframe(1), exc_info[1] if exc_info else None)
+        return _lire(sys._getframe(1))
     except Exception:
-        return f"ligne d'Agno non lue {type(en_cours).__name__ if en_cours else ''}".strip()
+        return f"ligne d'Agno non lue {classe.__name__ if classe else ''}".strip()
 
 
 def _d_agno(nom, fichier) -> bool:
@@ -127,14 +129,14 @@ def _d_agno(nom, fichier) -> bool:
 
 def _fabrique(name, level, fn, lno, msg, args, exc_info, func=None, sinfo=None, **kwargs):
     if _d_agno(name, fn):
-        msg, args, exc_info, sinfo = _ligne(exc_info), (), None, None
+        msg, args, exc_info, sinfo = _ligne(), (), None, None
     return _precedente(name, level, fn, lno, msg, args, exc_info, func, sinfo, **kwargs)
 
 
 def _imprimer_trace(*args, **kwargs):
     """traceback.print_exc ; appelé par Agno, une ligne suivant la même règle à la place de la trace."""
     if _d_agno("", sys._getframe(1).f_code.co_filename):
-        print(_ligne(sys.exc_info()), file=sys.stderr)
+        print(_ligne(), file=sys.stderr)
     else:
         _print_exc(*args, **kwargs)
 
