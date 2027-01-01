@@ -1238,6 +1238,39 @@ function actionCle(m: Magasin, modele: string): { application: string; action: s
 }
 
 /**
+ * Le champ qui dit de qui vient le texte d'une écriture (ApplicationCle.provenances) : posé dans l'entrée par-dessus ce que le
+ * modèle a écrit. `duTitulaire` : ce sont ses mots, demandé seulement si l'action a un tel champ (moteur.ts, executerOutil).
+ */
+export function poserProvenance(m: Magasin, modele: string, e: Record<string, unknown>, duTitulaire: () => boolean): void {
+  const t = actionCle(m, modele);
+  const l = t && applicationCle(t.application)?.provenances;
+  if (!l || !Object.hasOwn(l, t.action)) return;
+  const p = l[t.action];
+  e[p.champ] = duTitulaire() ? p.titulaire : p.dehors;
+}
+
+/**
+ * La lecture qui juge cette écriture avant sa proposition (ApplicationCle.controles), et ce qu'elle reçoit ; undefined sans
+ * elle, ou quand l'entrée en dispense (`sauf` : ces valeurs exactes, jamais un « true » en texte). `outil` absent : la liste
+ * gardée de l'application n'a pas ce contrôle. Un argument que le contrôle ne déclare pas ne part pas (envoyes).
+ */
+export function controleDe(m: Magasin, modele: string, e: Record<string, unknown>): { outil?: string; entree: Record<string, unknown>; signal?: "public" } | undefined {
+  const t = actionCle(m, modele);
+  const l = t && applicationCle(t.application)?.controles;
+  if (!l || !Object.hasOwn(l, t.action)) return undefined;
+  const c = l[t.action];
+  const dispenses = Object.entries(c.sauf ?? {});
+  if (dispenses.length && dispenses.every(([k, v]) => e[k] === v)) return undefined;
+  const outil = modele.replace(/__.*$/s, `__${c.action}`);
+  const garde = gardeDe(m, outil);
+  return {
+    ...(garde?.nom === c.action && garde.genre === "lire" ? { outil } : {}),
+    entree: Object.fromEntries(Object.entries(e).filter(([k]) => !c.sans?.includes(k))),
+    ...(c.signal ? { signal: c.signal } : {}),
+  };
+}
+
+/**
  * Une écriture de la table des écritures contrôlées (commun/ecritures.ts) faite par le fournisseur de connexions : son
  * application et le nom de son outil (P1, décision de Julien du 13.12.2026 : HubSpot, le prénom et le nom d'un contact créé,
  * le sujet et le corps d'une tâche). Seulement une application que la table nomme ; undefined pour tout autre outil.
@@ -1414,10 +1447,12 @@ async function comparerRelue(m: Magasin, l: Ligne, c: ServeurCatalogue, gardes: 
  * change rien à ce qui est rendu. `coupeReponse` (W10) : la coupe fermée de la réponse que nomme la correspondance d'une
  * lecture de workflow (commun/coupes.ts), demandée au relais ; seulement pour une application du fournisseur de connexions et
  * l'outil qu'elle vise, sinon rien ne part. Une réponse réussie qui ne revient pas coupée par elle fait échouer l'appel. La
- * coupe part avec son empreinte (S2d) ; un relais dont la table diffère la refuse avant tout appel : TablesChangees.
+ * coupe part avec son empreinte (S2d) ; un relais dont la table diffère la refuse avant tout appel : TablesChangees. `oui` :
+ * l'identifiant du « oui » du titulaire (instance.ts, trancherUn), jamais lu dans l'entrée ; il ne part que pour l'écriture
+ * d'une application qui l'exige (ApplicationCle.exigeOui), et cette écriture ne part pas sans lui.
  */
 export async function appeler(
-  m: Magasin, modele: string, e: Record<string, unknown>, voirBrut?: (brut: string) => void, coupeReponse?: string, extraits?: readonly Extrait[],
+  m: Magasin, modele: string, e: Record<string, unknown>, voirBrut?: (brut: string) => void, coupeReponse?: string, extraits?: readonly Extrait[], oui?: string,
 ): Promise<string> {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
@@ -1436,6 +1471,8 @@ export async function appeler(
   // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais. Une application à clé (lot N1 du plan 29) :
   // une coupe écrite pour elle et pour cette action ; le fournisseur de connexions : une coupe de sa voie.
   if (coupeReponse !== undefined && !(c.cle ? coupeReponseCle(coupeReponse, c.id.slice(CLE.length), o.nom) : c.composio && coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");
+  const exige = !!c.cle && !!applicationCle(c.id.slice(CLE.length))?.exigeOui && o.genre !== "lire";
+  if (exige && oui === undefined) throw new Error("cette action attend votre accord");
   // Une adresse Google à extraire (bloc G) : l'identifiant pris d'une paire du pont, revérifiée ici, sur une copie de l'entrée.
   const envoyee = c.composio && estComposio(id) ? entreeExtraite(id.slice(COMPOSIO.length), o.nom, e, extraits) : e;
   // Le plafond du mois, selon l'offre : compté à chaque appel qui part.
@@ -1465,7 +1502,7 @@ export async function appeler(
   // Compté seulement pour un appel parti : rendu, ou resté sans réponse (il a pu se faire).
   let r;
   try {
-    r = await executer(m, s, c, o, envoyes(o, envoyee), lue.version, coupeReponse);
+    r = await executer(m, s, c, o, envoyes(o, envoyee), lue.version, coupeReponse, exige ? oui : undefined);
   } catch (x) {
     // La table des coupes du relais n'est plus celle de l'instance (S2d) : il a refusé avant tout appel, rien n'est parti ni
     // compté dans le plafond du mois.
@@ -1774,8 +1811,8 @@ async function listeDe(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<{ out
  * Un appel d'outil, par son transport ; pour une application du fournisseur de connexions, à la version de la liste relue, et
  * avec la coupe de sa réponse si une lecture de workflow la demande (W10).
  */
-async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, version?: string, coupeReponse?: string): Promise<ReponseTiers> {
-  if (c.cle) return executerCle(m, l, c, o, args, coupeReponse);
+async function executer(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, version?: string, coupeReponse?: string, oui?: string): Promise<ReponseTiers> {
+  if (c.cle) return executerCle(m, l, c, o, args, coupeReponse, oui);
   if (!c.composio) return avecJeton(m, l, c, (jeton) => m.env.RELAIS.appelerOutilTiers({ url: c.url, jeton, outil: o.nom, arguments: args }));
   const compte = await compteDe(m, l);
   if (!compte) return applicationPerdue(m, l, c);
@@ -2036,11 +2073,11 @@ async function clePerdue(m: Magasin, l: Ligne, c: ServeurCatalogue): Promise<nev
   throw new Error("serveur d'outils : à rebrancher");
 }
 
-async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, coupeReponse?: string): Promise<ReponseTiers> {
+async function executerCle(m: Magasin, l: Ligne, c: ServeurCatalogue, o: OutilGarde, args: Record<string, unknown>, coupeReponse?: string, oui?: string): Promise<ReponseTiers> {
   const cle = await cleDe(m, l);
   if (!cle) return clePerdue(m, l, c);
   try {
-    return await m.env.RELAIS.appelerApplication({ application: c.id.slice(CLE.length), action: o.nom, cle, arguments: args, ...(await coupeDemandee(coupeReponse)) });
+    return await m.env.RELAIS.appelerApplication({ application: c.id.slice(CLE.length), action: o.nom, cle, arguments: args, ...(await coupeDemandee(coupeReponse)), ...(oui !== undefined ? { oui } : {}) });
   } catch (x) {
     if ((x as Error).message === "application : connexion à refaire") return clePerdue(m, l, c);
     throw x;

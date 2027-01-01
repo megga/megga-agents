@@ -129,7 +129,7 @@ describe("la table du lot A6 : relue au chargement", () => {
 
   it("les deux fichiers ferment la liste importée ; Bitbucket a son outil épinglé à la version de la table ; Workable, à clé, aucun", () => {
     // Les deux du lot A7 les suivent (test/workflows-a7.test.ts), puis les deux du lot A9 et les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-18, -16).map(([n]) => n)).toEqual(["bitbucket", "workable"]);
+    expect(FICHIERS_APPLICATIONS.slice(-19, -17).map(([n]) => n)).toEqual(["bitbucket", "workable"]);
     const f = outilsDe("bitbucket")!;
     expect(f.version).toBe("20261211_00");
     expect(f.outils.map((o) => o.slug)).toEqual(["BITBUCKET_GET_PULL_REQUEST"]);
@@ -145,8 +145,8 @@ describe("la table du lot A6 : relue au chargement", () => {
     });
     expect(a.champs).toEqual([{ nom: "account_url", secret: false, sorte: "adresse" }, { nom: "access_token", secret: true }]);
     // A7 : Formbricks et Ghost la suivent (test/workflows-a7.test.ts) ; A9 : Toggl Track.
-    expect(APPLICATIONS_CLE.map((x) => x.id).at(-4)).toBe("workable");
-    expect(APPLICATIONS_CLE.length).toBe(22);
+    expect(APPLICATIONS_CLE.map((x) => x.id).at(-5)).toBe("workable");
+    expect(APPLICATIONS_CLE.length).toBe(23);
     expect([...hotesDeLaCle(a, WK.cle)!].sort()).toEqual([...HOTES_WK].sort());
     const familles = (specialistesJson as Json).familles as Record<string, string[]>;
     expect(familles.rh_recrutement).toEqual(["greenhouse", "lever", "workable", "bamboohr"]);

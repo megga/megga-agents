@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 43;
+export const VERSION_SCHEMA = 44;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -239,6 +239,9 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Le spécialiste de l'agent qui a lancé un workflow (workflows.ts, specialisteDe) : l'identifiant du workflow ne le porte plus.
   // NULL pour les lignes d'avant, dont l'ancien identifiant le nomme encore : rien à recopier.
   43: ["ALTER TABLE workflows ADD COLUMN specialiste TEXT"],
+  // Ce que le contrôle d'avant une proposition a laissé à vérifier, ou son silence (controle.ts). NULL pour les propositions
+  // d'avant : rien à recopier.
+  44: ["ALTER TABLE a_valider ADD COLUMN controle_c TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -335,6 +338,7 @@ export const PREUVES: [number, string, string][] = [
   [40, "routines", "proposee"],
   [41, "agents", "voix"],
   [42, "workflows", "specialiste"],
+  [43, "a_valider", "controle_c"],
 ];
 
 export const SCHEMA = `
@@ -478,11 +482,13 @@ CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER 
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 -- noms_c (sous-lot 26.6) : les noms lus avec les identifiants de ses arguments, pour l'aperçu ; vidés avec entree_c.
 -- etape (lot J2) : l'étape du workflow qui l'a proposée, comme episodes.etape ; recopiée sur l'épisode qui la tranche.
--- signaux : ce que la carte dit de vérifier, séparés par une virgule (inconnu, non_verifie, lien) ; NULL sans rien à dire.
+-- signaux : ce que la carte dit de vérifier, séparés par une virgule (inconnu, non_verifie, lien, public : l'écriture se verra de
+-- tous) ; NULL sans rien à dire. controle_c (controle.ts) : ce que le contrôle d'avant la proposition a laissé à vérifier, ou son
+-- silence ; NULL sans contrôle ou si tout est bon ; vidé avec entree_c.
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
-  motif TEXT, noms_c TEXT, etape TEXT, signaux TEXT);
+  motif TEXT, noms_c TEXT, etape TEXT, signaux TEXT, controle_c TEXT);
 -- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;

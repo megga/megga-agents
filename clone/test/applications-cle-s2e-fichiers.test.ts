@@ -30,13 +30,13 @@ const refuseLu = (nom: string, f: (cle: Record<string, any>) => void, motif: str
 const refuseBati = (nom: string, f: (cle: Record<string, any>) => void, motif: string) => refuse(() => tableCle(avec([nom, casse(nom, f)])), motif);
 
 describe("la section « cle » des fichiers livrés", () => {
-  it("rebâtit APPLICATIONS_CLE : vingt-deux applications (Coda depuis le lot A1, Freshservice depuis le lot A3, Chargebee depuis le lot A5, Workable depuis le lot A6, Formbricks et Ghost depuis le lot A7, Toggl Track depuis le lot A9), dans l'ordre de leur rang, gelées jusqu'au bout", () => {
+  it("rebâtit APPLICATIONS_CLE : vingt-trois applications (Coda depuis le lot A1, Freshservice depuis le lot A3, Chargebee depuis le lot A5, Workable depuis le lot A6, Formbricks et Ghost depuis le lot A7, Toggl Track depuis le lot A9, le système de l'agence), dans l'ordre de leur rang, gelées jusqu'au bout", () => {
     expect(APPLICATIONS_CLE.map((a) => a.id)).toEqual([
-      "stripe", "notion", "brevo", "mailerlite", "klaviyo", "close", "folk", "pipedrive", "clockify", "deepl", "pandadoc", "invoiceninja", "odoo", "woocommerce", "wordpress", "coda", "freshservice", "chargebee", "workable", "formbricks", "ghost", "toggl",
+      "stripe", "notion", "brevo", "mailerlite", "klaviyo", "close", "folk", "pipedrive", "clockify", "deepl", "pandadoc", "invoiceninja", "odoo", "woocommerce", "wordpress", "coda", "freshservice", "chargebee", "workable", "formbricks", "ghost", "toggl", "agence",
     ]);
     expect(tableCle(APPLICATIONS)).toEqual(APPLICATIONS_CLE);
     const rangs = APPLICATIONS.flatMap((f) => (f.cle ? [f.cle.rang] : []));
-    expect(rangs.slice().sort((a, b) => a - b)).toEqual(Array.from({ length: 22 }, (_, i) => i + 1));
+    expect(rangs.slice().sort((a, b) => a - b)).toEqual(Array.from({ length: 23 }, (_, i) => i + 1));
     const gele = (v: unknown, chemin: string): void => {
       if (!v || typeof v !== "object") return;
       expect(Object.isFrozen(v), chemin).toBe(true);
@@ -51,6 +51,10 @@ describe("la section « cle » des fichiers livrés", () => {
 
   it("une clé inconnue, absente, ou du prototype : refusée à son lieu", () => {
     refuseLu("stripe", (c) => (c.inconnue = 1), "stripe.json, cle, inconnue : clé inconnue");
+    refuseLu("agence", (c) => (c.controles.creer_annonce.signal = "autre"), "agence.json, cle, controles.creer_annonce.signal : signal inconnu");
+    refuseLu("agence", (c) => (c.controles.masquer_annonce.sauf.masquer = "true"), "agence.json, cle, controles.masquer_annonce.sauf.masquer : booléen attendu");
+    refuseLu("agence", (c) => (c.provenances.ajouter_note.dehors = "courtier"), "agence.json, cle, provenances.ajouter_note : deux valeurs attendues");
+    refuseLu("agence", (c) => (c.exigeOui = false), "agence.json, cle, exigeOui : vrai attendu");
     refuseLu("stripe", (c) => delete c.sujet, "stripe.json, cle, sujet : clé absente");
     refuseLu("stripe", (c) => (c.champs[0].flags = "i"), "stripe.json, cle, champs.0.flags : clé inconnue");
     refuseLu("stripe", (c) => (c.champs[0].forme.source = "^.*$"), "stripe.json, cle, champs.0.forme.source : clé inconnue");

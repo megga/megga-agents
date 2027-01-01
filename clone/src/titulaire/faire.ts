@@ -22,7 +22,8 @@ import { duRecu, ecrirePersonne, lienEcrit, nommeeSansLui, nommeur, reparler } f
 
 /**
  * `accord` : l'action suit un « oui » du titulaire (instance.ts, trancherUn), menée par cet agent. Un mail avec des pièces
- * jointes (sous-lot W4) ne part qu'ainsi, ses pièces relues pour cet agent ; jamais d'office. `voirBrut` (W9) : pour un outil
+ * jointes (sous-lot W4) ne part qu'ainsi, ses pièces relues pour cet agent ; jamais d'office. `accord.oui` : l'identifiant de
+ * ce « oui », pour les écritures d'une application qui l'exige (tiers.appeler). `voirBrut` (W9) : pour un outil
  * tiers, le texte reçu avant son nettoyage (tiers.appeler). `coupeReponse` (W10) : pour la lecture d'un workflow, la coupe
  * fermée de sa réponse, faite par le relais (tiers.appeler). `corpsPremier` (lot du corps, 14.12.2026) : pour chercher_mails
  * dans une étape de workflow seulement, posé par l'interprète (moteur.ts, executerOutil), jamais par l'entrée : le premier mail
@@ -30,11 +31,11 @@ import { duRecu, ecrirePersonne, lienEcrit, nommeeSansLui, nommeur, reparler } f
  * `sesMots` : ce que le titulaire a écrit dans cette demande, sans rien de lu, posé par le moteur seul (reparler.ts).
  */
 export async function faire(
-  m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number }, voirBrut?: (brut: string) => void, coupeReponse?: string, corpsPremier = false,
+  m: Magasin, outil: string, e: Record<string, unknown>, accord?: { agent: number; oui?: string }, voirBrut?: (brut: string) => void, coupeReponse?: string, corpsPremier = false,
   extraits?: readonly tiers.Extrait[], sesMots?: readonly string[],
 ): Promise<string> {
   // Un outil tiers (lot C4.6a) : par son serveur, jamais la boîte.
-  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e, voirBrut, coupeReponse, extraits);
+  if (tiers.estTiers(outil)) return tiers.appeler(m, outil, e, voirBrut, coupeReponse, extraits, accord?.oui);
   // Proposer de connecter un service : une carte dans la conversation, que le titulaire suit lui-même.
   if (outil === tiers.PROPOSER) return tiers.proposerConnexion(m, String(e.service ?? "").slice(0, 60), typeof e.adresse === "string" ? e.adresse.slice(0, 300) : undefined);
   // Une proposition faite avec une boîte (Google ou Microsoft), validée après son débranchement, ou après le branchement

@@ -83,8 +83,8 @@
     "APPLICATIONS_FERMEES": "",
     // Les applications en essai (sous-lot S6 du plan 29) : même format. Ouvertes aux seuls titulaires d'essai de leur voie
     // (le secret COMPOSIO_TITULAIRES pour « c-<id> », le secret APPLICATIONS_CLE_TITULAIRES pour « k-<id> »), fermées aux autres comme dans la
-    // liste du dessus, qui l'emporte. Vide : rien n'est en essai.
-    "APPLICATIONS_EN_ESSAI": "",
+    // liste du dessus, qui l'emporte. Vide : rien n'est en essai. « agence » : le système d'une agence immobilière.
+    "APPLICATIONS_EN_ESSAI": "agence",
     // La restauration (docs/clone-agent/28-restauration.md) : « fermee » ou « essai » (les seuls titulaires du secret
     // RESTAURATION_TITULAIRES).
     "RESTAURATION": "fermee",

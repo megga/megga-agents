@@ -13,6 +13,7 @@ import { consignesClone, type Dossier, dossierDuTour } from "./identite";
 import { proches } from "./sens";
 import { comptesBranches } from "./comptes";
 import { lireConfiee } from "./confiee";
+import { controleGarde } from "./controle";
 import { lireServices, logoTiers } from "./utilisation";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { theme } from "./theme";
@@ -365,7 +366,7 @@ export const uneLigneSensible = (texte: string) => texte.split("\n").some(sensib
 const sansSensibles = (texte: string) => texte.split("\n").map((l) => (sensible(l) ? "[tâche sensible]" : l)).join("\n");
 
 /** Le fil ne remonte pas plus loin : au-delà, un échange n'est plus « récent » pour le clone. */
-const FIL_JOURS = 7;
+export const FIL_JOURS = 7;
 
 /**
  * La conversation d'un agent (lot F ; 1, le clone, accueil compris), du plus ancien au plus récent : les `limite` derniers
@@ -492,10 +493,10 @@ export function filRecent(echanges: Echange[], fuseau = "UTC"): string {
 
 export async function aValider(m: Magasin) {
   const l = [];
-  for (const v of m.sql<{ id: number; domaine: string; genre: string; outil: string; entree_c: string; raison: string; expire_le: number; signaux: string | null }>(
+  for (const v of m.sql<{ id: number; domaine: string; genre: string; outil: string; entree_c: string; raison: string; expire_le: number; signaux: string | null; controle_c: string | null }>(
     "SELECT * FROM a_valider WHERE etat = 'en_attente' ORDER BY id",
   ))
-    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: outilVuDehors(v.outil, v.genre), entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, ...(v.signaux ? { signaux: v.signaux.split(",") } : {}), expire: new Date(v.expire_le).toISOString() });
+    l.push({ id: v.id, domaine: v.domaine, genre: v.genre, outil: outilVuDehors(v.outil, v.genre), entree: JSON.parse(await m.d(v.entree_c, "a_valider:entree")), raison: v.raison, ...(v.signaux ? { signaux: v.signaux.split(",") } : {}), ...(v.controle_c ? { controle: await controleGarde(m, v.controle_c) } : {}), expire: new Date(v.expire_le).toISOString() });
   return l;
 }
 

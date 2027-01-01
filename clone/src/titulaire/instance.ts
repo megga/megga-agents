@@ -2752,7 +2752,7 @@ export class Titulaire extends DurableObject<Env> {
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. recu : l'heure de la réponse, avant la file. */
   private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false, recu = Date.now()): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
-    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; expire_le: number; motif: string | null; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
+    const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; cree_le: number; expire_le: number; motif: string | null; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée à la réception de la réponse, même si l'alarme qui l'aurait marquée n'est pas encore passée, ou d'un workflow
@@ -2853,6 +2853,9 @@ export class Titulaire extends DurableObject<Env> {
       entree.corps = corps;
       if (!auPont) exemple = await m.c(corps, "exemples:texte");
     }
+    // L'identifiant de ce « oui » (commun/applications.ts, exigeOui) : toujours le même pour cette proposition, jamais celui
+    // d'une autre ; une application qui l'exige n'écrit qu'une fois pour lui. Calculé ici seul, après le « oui ».
+    const oui = await validation.identifiantDuOui(m, id, v.cree_le);
     // Relus sans attente jusqu'à l'action (faire) : un arrêt, une coupure, une pause ou une archive tombés pendant les contrôles
     // refusent le « oui » de même (arreterTache, couperParMegga, regler et etatAgent écrivent hors de la file). Commencée, l'action
     // suit son cours.
@@ -2873,7 +2876,7 @@ export class Titulaire extends DurableObject<Env> {
       // L'adresse d'un classeur Google (lot A8, choix de Julien du 17.12.2026) : sa paire rebâtie depuis l'adresse gardée, pour
       // la proposition d'un workflow seulement ; sans geste (un agent en conversation), aucune paire, l'adresse est refusée.
       const extraits = geste ? tiers.extraitsAuOui(m, v.outil, entree) : undefined;
-      await faire(m, v.outil, entree, { agent: validation.agentDeTache(m, v.tache) }, undefined, undefined, false, extraits);
+      await faire(m, v.outil, entree, { agent: validation.agentDeTache(m, v.tache), oui }, undefined, undefined, false, extraits);
       if (geste) mesures.mesurerGeste(m, { ...geste, issue: "ok", duree_ms: Date.now() - debut });
     } catch (x) {
       if (geste) mesures.mesurerGeste(m, { ...geste, issue: tiers.issueDAppel(x), duree_ms: Date.now() - debut });

@@ -232,8 +232,10 @@ export interface RelaisRpc {
    * action ; la réponse réussie est coupée avant la recherche des secrets et la borne, et `coupeReponse` revient avec elle. Une
    * coupe inconnue ou qui vise autre chose : « demande invalide », avant tout appel ; une réponse hors de sa forme :
    * « application : réponse hors de sa forme ». `empreinteCoupe` (lot S2d) : comme pour appelerComposio.
+   * `oui` : l'identifiant du « oui » du titulaire, pour une application qui l'exige (ApplicationCle.exigeOui) et elle seule ;
+   * d'une autre forme, ou pour une autre : « demande invalide ».
    */
-  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers>;
+  appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string; oui?: string }): Promise<ReponseTiers>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */

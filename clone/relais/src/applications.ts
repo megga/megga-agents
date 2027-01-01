@@ -2,7 +2,7 @@
 // au Worker d'applications de sa famille, pour un seul appel. Il ne la garde pas et ne l'écrit dans aucun journal : son
 // journal ne dit que l'application, le genre d'appel et l'issue.
 
-import { adressesJumelles, adresseSure, applicationCle, cleValide, liaisonApplications, type ApplicationsRpc, type Cle, type LiaisonApplications } from "../../commun/applications";
+import { adressesJumelles, adresseSure, applicationCle, cleValide, IDENTIFIANT_OUI, liaisonApplications, type ApplicationsRpc, type Cle, type LiaisonApplications } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { reponseBornee, valeurJson } from "./borne";
@@ -79,10 +79,12 @@ export async function verifierCle(env: EnvApplications, d: { application: string
   return adresse ? { valide, adresse } : { valide };
 }
 
-export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }): Promise<ReponseTiers> {
+export async function appelerApplication(env: EnvApplications, d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string; oui?: string }): Promise<ReponseTiers> {
   const { a, w } = workerDe(env, d.application, "appelerApplication");
   if (!NOM_ACTION.test(d.action) || !cleValide(a, d.cle) || !d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments)) throw new Error("demande invalide");
   if (JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
+  // L'identifiant du « oui » (ApplicationCle.exigeOui) : à sa forme, et pour une application qui le demande. Jamais au journal.
+  if (d.oui !== undefined && (!a.exigeOui || !IDENTIFIANT_OUI.test(d.oui))) throw new Error("demande invalide");
   // La coupe fermée de la réponse (lot N1 du plan 29) : une coupe d'application à clé, écrite pour exactement cette application
   // et cette action, contrôlée avant tout appel, après son empreinte (S2d, coupe.ts).
   await controlerEmpreinte(d);
@@ -92,7 +94,7 @@ export async function appelerApplication(env: EnvApplications, d: { application:
   if (d.coupeReponse === undefined && (a.actionsDesWorkflows ?? []).includes(d.action)) throw new Error("demande invalide");
   let r: ReponseTiers;
   try {
-    r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments });
+    r = await w.executer({ application: d.application, action: d.action, cle: d.cle, arguments: d.arguments, ...(d.oui !== undefined ? { oui: d.oui } : {}) });
     noter(d.application, "executer", r.erreur ? "erreur" : "ok");
   } catch (x) {
     const m = (x as Error).message;

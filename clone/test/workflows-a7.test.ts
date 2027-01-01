@@ -149,7 +149,7 @@ describe("la table du lot A7 : relue au chargement", () => {
 
   it("les deux fichiers ferment la liste importée ; à clé, aucun outil épinglé ; l'enquête Formbricks a sa forme fermée", () => {
     // A9 : Harvest et Toggl Track les suivent (test/workflows-a9.test.ts), puis les trois de W19.
-    expect(FICHIERS_APPLICATIONS.slice(-16, -14).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
+    expect(FICHIERS_APPLICATIONS.slice(-17, -15).map(([n]) => n)).toEqual(["formbricks", "ghost"]);
     for (const a of LAISSEES) expect(FICHIERS_APPLICATIONS.some(([n]) => n === a), a).toBe(false);
     for (const a of LAISSEES) expect(applicationCle(a), a).toBeUndefined();
     expect(GESTES.get("formulaires_enquetes__reponses")!.applications.formbricks.version).toBeUndefined();
@@ -170,8 +170,8 @@ describe("la table du lot A7 : relue au chargement", () => {
       ["site_url", false, "adresse", undefined], ["admin_key_id", false, undefined, "^[0-9a-f]{24,24}$"], ["admin_key_secret", true, undefined, "^[0-9A-Fa-f]{64,64}$"],
     ]);
     // A9 : Toggl Track, vingt-deuxième (test/workflows-a9.test.ts).
-    expect(APPLICATIONS_CLE.map((x) => x.id).slice(-3, -1)).toEqual(["formbricks", "ghost"]);
-    expect(APPLICATIONS_CLE.length).toBe(22);
+    expect(APPLICATIONS_CLE.map((x) => x.id).slice(-4, -2)).toEqual(["formbricks", "ghost"]);
+    expect(APPLICATIONS_CLE.length).toBe(23);
     expect([...hotesDeLaCle(fb, FB.cle)!]).toEqual([FB.hote]);
     expect([...hotesDeLaCle(fb, { ...FB.cle, appUrl: "https://sondages.atelier-rive.ch" })!]).toEqual(["sondages.atelier-rive.ch"]);
     expect([...hotesDeLaCle(gh, GH.cle)!]).toEqual([GH.hote]);

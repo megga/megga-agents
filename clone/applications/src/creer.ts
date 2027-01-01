@@ -137,10 +137,10 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
       if (!("valide" in s)) throw new Error("application : injoignable");
       return s.valide ? { valide: true, adresse: r.jumelle } : { valide: false };
     }
-    async executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown> }) {
+    async executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; oui?: string }) {
       const { a, i, hotes } = await cle(d.application, d.cle);
       if (!d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments) || JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
-      return dansUnAppel(hotes, delais.action, (v) => executer(i, a, d.action, d.cle, d.arguments, v));
+      return dansUnAppel(hotes, delais.action, (v) => executer(i, a, d.action, d.cle, d.arguments, v, d.oui));
     }
     async accord(d: { application: string; adresse: string }) {
       // Une application de la famille qui a sa page d'accord (26.8) ; l'adresse déjà sûre, telle qu'adresseSure la rend.
