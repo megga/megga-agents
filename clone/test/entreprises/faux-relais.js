@@ -1,13 +1,14 @@
 // Le faux relais des entreprises : l'adresse, la liste des gestes et les réponses que l'essai lui a dites, entreprise par entreprise
 // (l'empreinte `relais:`). Il garde ce qu'il reçoit, octets compris.
 //
-//   POST /regler  { entreprise, adresse?, gestes?, reponses? }   l'adresse et la liste restent ; les réponses partent dans l'ordre
+//   POST /regler  { entreprise, adresse?, gestes?, reponses?, remises? }   l'adresse et la liste restent ; les réponses partent dans l'ordre
 //   POST /ouvrir  { porte }                                      laisse partir ce qui est retenu derrière cette porte
 //   POST /regler  { entreprise, vrai }                          le vrai relais répond, à la place de cette empreinte de sa liste
 //   GET  /recus?entreprise=…                                     les appels reçus : { quoi, enveloppe, signature, cle, corps }
 //
 // `adresse` : une chaîne, ou null pour une entreprise hors de la liste. `gestes` : la liste, ou ce que rend une réponse ci-dessous.
-// Une réponse : { contenu, erreur? }, { refus }, avec `leve` pour une exception, `porte` pour la retenir.
+// Une réponse : { contenu, erreur? }, { refus }, avec `leve` pour une exception, `porte` pour la retenir. Un signal est remis, sauf ce
+// que disent les `remises` : des réponses de la même forme, dans l'ordre, ou une seule qui vaut pour toutes.
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 const regles = new Map();
@@ -41,6 +42,12 @@ export class RelaisEntreprises extends WorkerEntrypoint {
     const { vrai } = de(d.entreprise);
     if (vrai) return this.env.VRAI.appelerGeste({ ...d, entreprise: vrai });
     return rendre(de(d.entreprise).reponses?.shift() ?? { refus: "injoignable" }).then((r) => ("refus" in r ? r : { erreur: false, ...r }));
+  }
+  async remettreSignal(d) {
+    noter("signal", d);
+    const { vrai, remises } = de(d.entreprise);
+    if (vrai) return this.env.VRAI.remettreSignal({ ...d, entreprise: vrai });
+    return rendre((Array.isArray(remises) ? remises.shift() : remises) ?? { remis: true });
   }
 }
 

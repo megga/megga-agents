@@ -6,6 +6,7 @@
 
 import type { Env } from "../env";
 import { administrer, estAdministration } from "./administration";
+import { APPELS } from "./appels";
 import { cleAppelant, CompteDesRefus, debitEntreprise, Depassements, type Motif } from "./debit";
 import { clePresentee, erreur, introuvable, lireBorne, Refus, tropVite } from "./http";
 import { type Entree, formeCle, type Portee, Routage, sha256 } from "./routage";
@@ -28,8 +29,8 @@ export interface Route {
   traiter(appel: Appel): Promise<Response>;
 }
 
-/** Les appels signés des entreprises : aucun encore, ils naissent avec leur sous-lot (E4, E6, E7). */
-export const ROUTES: readonly Route[] = [];
+/** Les appels signés des entreprises (appels.ts). Les autres naissent avec leur sous-lot (E6, E7). */
+export const ROUTES: readonly Route[] = APPELS;
 
 /** Ce que l'isolat garde d'une requête à l'autre. */
 export class Memoire {

@@ -1,4 +1,8 @@
-// Attendre un appel vers l'extérieur de l'instance, pas plus longtemps que dit.
+// Attendre un appel vers l'extérieur de l'instance, pas plus longtemps que dit ; et revenir de plus en plus tard sur ce qui échoue.
+
+/** Ce qui a échoué revient après ce délai, doublé à chaque essai, une heure au plus. */
+export const REPLI_MS = 30_000;
+export const REPLI_MAX_MS = 60 * 60_000;
 
 export const DELAI = Symbol("délai");
 

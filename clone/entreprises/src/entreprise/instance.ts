@@ -5,14 +5,16 @@
 // attendu se rend, il ne se lève pas : la porte le lit et répond.
 //
 // Aucune requête ne compose : une arrivée garde le message et pose une échéance, l'alarme mène le tour (alarme.ts, tour.ts). Les
-// seules sorties sont la passerelle des modèles et le relais, pour les gestes (gestes.ts). Toute méthode vérifie en partant que
-// l'alarme est posée (#servir).
+// seules sorties sont la passerelle des modèles et le relais, pour les gestes et les signaux (gestes.ts, signaux.ts). Toute méthode
+// vérifie en partant que l'alarme est posée (#servir).
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../env";
 import { Alarme } from "./alarme";
-import { arriver, type Canal, MESSAGE_MAX, type Rang } from "./arrivee";
+import { type Issue, recevoirSigne } from "./appels";
+import { arriver, type Canal, MESSAGE_MAX, type Rang, type RefusArrivee } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
+import type { Arrivee } from "./enveloppe";
 import { accorderGestes, relever, type RefusAccord, type RefusReleve, type Releve } from "./gestes";
 import { lire, type Lecture } from "./lectures";
 import { Magasin, type Naissance, VERSIONS_MAX } from "./magasin";
@@ -141,7 +143,7 @@ export class Entreprise extends DurableObject<Env> {
    * configuration qui ne peut pas servir un tour se refuse avant toute écriture, ses champs manquants nommés ; trop de messages en
    * attente aussi.
    */
-  essaiEcrire(e: { texte: string; personne: string | null }): Promise<{ personne: string; rang: Rang } | { refus: "config_incomplete"; champs: string[] } | { refus: "personne_inconnue" | "trop_de_messages" | "texte" } | typeof PAS_PRETE> {
+  essaiEcrire(e: { texte: string; personne: string | null }): Promise<{ personne: string; rang: Rang } | { refus: "config_incomplete"; champs: string[] } | { refus: RefusArrivee | "texte" } | typeof PAS_PRETE> {
     return this.#servir(async () => {
       if (!this.#m.prete()) return PAS_PRETE;
       if (typeof e.texte !== "string" || !e.texte.trim() || e.texte.length > MESSAGE_MAX || !e.texte.isWellFormed() || signesFil(e.texte) > FIL_SIGNES) return { refus: "texte" };
@@ -156,6 +158,16 @@ export class Entreprise extends DurableObject<Env> {
   /** Les réponses du canal d'essai depuis un rang ; le présenter accuse ce qui le précède. */
   essaiLire(l: { personne: string; rang: Rang | null }): Promise<Lecture | { refus: "personne_inconnue" } | typeof PAS_PRETE> {
     return this.#servir(async () => (this.#m.prete() ? lire(this.#m, ESSAI, l, this.#horloge()) : PAS_PRETE));
+  }
+
+  /** Un appel signé de l'entreprise, quelle que soit sa route (appels.ts). Un envoi ou un signal qu'il a fait naître part aussitôt. */
+  appeler(a: Arrivee): Promise<Issue | typeof PAS_PRETE> {
+    return this.#servir(async () => {
+      if (!this.#m.prete()) return PAS_PRETE;
+      const issue = await recevoirSigne(this.#alarme.x, a);
+      this.#alarme.sonner();
+      return issue;
+    });
   }
 
   /** Relire la liste des gestes d'un rôle chez l'entreprise, pour que MEGGA la juge. Coupée, l'entreprise n'appelle rien. */

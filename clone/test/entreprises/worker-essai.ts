@@ -6,6 +6,7 @@
 // par être passées, et la nuit d'une instance partirait au milieu d'un essai.
 
 import { Entreprise as DeProduction } from "../../entreprises/src/entreprise/instance";
+import { arriver } from "../../entreprises/src/entreprise/arrivee";
 import { type Arrivee, recevoirAppel } from "../../entreprises/src/entreprise/enveloppe";
 import { Magasin } from "../../entreprises/src/entreprise/magasin";
 import { prendre, rendre } from "../../entreprises/src/entreprise/main";
@@ -19,6 +20,15 @@ interface Reglages {
   reelle?: boolean;
   pendant?: { reste: number; jouer: () => void };
 }
+
+/** Les lignes du journal de toutes les instances, les dernières : elles s'écrivent ici, hors de portée d'un essai. */
+const LIGNES: string[] = [];
+const ecrire = console.log;
+console.log = (...a: unknown[]) => {
+  LIGNES.push(a.map(String).join(" "));
+  if (LIGNES.length > 2_000) LIGNES.shift();
+  ecrire(...a);
+};
 
 /** Ce qu'un essai glisse entre la lecture et l'écriture d'une instance : joué une fois, quand un texte de ce lien se chiffre. */
 const GLISSES = new WeakMap<DurableObjectState, { ou: string; jouer: () => void }>();
@@ -35,7 +45,14 @@ Magasin.prototype.c = async function (texte, ou) {
 /** Les identifiants de personnes qu'une instance déchiffre en même temps, au plus : chaque ouverture et chaque envoi commence par là. */
 const ENSEMBLE = new WeakMap<DurableObjectState, { ici: number; plus: number }>();
 const dechiffrer = Magasin.prototype.d;
+/** De même, joué quand une valeur de ce lien se déchiffre. */
+const GLISSES_LUES = new WeakMap<DurableObjectState, { ou: string; jouer: () => void }>();
 Magasin.prototype.d = async function (scelle, ou) {
+  const g = GLISSES_LUES.get(this.ctx);
+  if (g?.ou === ou) {
+    GLISSES_LUES.delete(this.ctx);
+    g.jouer();
+  }
   const e = ENSEMBLE.get(this.ctx);
   if (!e || !ou.startsWith("personnes:")) return dechiffrer.call(this, scelle, ou);
   e.plus = Math.max(e.plus, ++e.ici);
@@ -78,11 +95,21 @@ export class Entreprise extends DeProduction {
     GLISSES.set(this.ctx, { ou, jouer: () => requetes.forEach(([q, ...p]) => this.ctx.storage.sql.exec(q, ...p)) });
   }
 
+  /** De même, pendant que la valeur de ce lien se déchiffre. */
+  async essaiAuDechiffrement(ou: string, requetes: [string, ...(string | number | null)[]][]): Promise<void> {
+    GLISSES_LUES.set(this.ctx, { ou, jouer: () => requetes.forEach(([q, ...p]) => this.ctx.storage.sql.exec(q, ...p)) });
+  }
+
   /** Le plus d'étapes menées ensemble depuis le dernier appel. */
   async essaiEnsemble(): Promise<number> {
     const plus = ENSEMBLE.get(this.ctx)?.plus ?? 0;
     ENSEMBLE.set(this.ctx, { ici: 0, plus: 0 });
     return plus;
+  }
+
+  /** Les lignes du journal qui portent cette empreinte d'entreprise. */
+  async essaiJournal(empreinte: string): Promise<string[]> {
+    return LIGNES.filter((l) => l.includes(empreinte));
   }
 
   async essaiAlarme(): Promise<number | null> {
@@ -98,7 +125,7 @@ export class Entreprise extends DeProduction {
     this.ctx.abort("tombée par l'essai");
   }
 
-  /** La main, que l'équipe prendra par une route en E4. */
+  /** La main, prise et rendue sans passer par la porte : par une entreprise à l'essai, qui n'a pas encore ses routes. */
   async essaiPrendre(conversation: number, reprise_le: number | null = null): Promise<boolean> {
     return prendre(new Magasin(this.ctx, this.env), { conversation, par: "camille", reprise_le, maintenant: this.#r.heure ?? Date.now() });
   }
@@ -107,7 +134,17 @@ export class Entreprise extends DeProduction {
     return rendre(new Magasin(this.ctx, this.env), { conversation, par: "camille", maintenant: this.#r.heure ?? Date.now() });
   }
 
-  /** Un appel signé de l'entreprise : aucune route ne le reçoit encore (E4). */
+  /** L'arrivée d'un événement daté par son canal, comme un canal de Meta le livrera (E5). */
+  async essaiArriver(a: { texte: string; personne: string; canal_le: number }) {
+    return arriver(new Magasin(this.ctx, this.env), "essai", a, () => this.#r.heure ?? Date.now());
+  }
+
+  /** L'empreinte d'un identifiant sur un canal, pour écrire une personne qu'aucune route ne déclare encore. */
+  async essaiEmpreinte(canal: string, identifiant: string): Promise<string> {
+    return new Magasin(this.ctx, this.env).empreinte(canal, identifiant);
+  }
+
+  /** Un appel signé de l'entreprise, vérifié et noté sans être servi. */
   async essaiRecevoir(a: Arrivee, maintenant: number) {
     return recevoirAppel(new Magasin(this.ctx, this.env), a, maintenant);
   }

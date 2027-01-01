@@ -345,11 +345,13 @@ describe("le coupe-circuit", () => {
     expect((await resultats(s, 1))[0]).toEqual({ type: "resultat", id: "o0", contenu: "Not done: the tool gave no usable answer.", erreur: true });
     expect(await s.serveur()).toMatchObject({ etat: "actif", echecs: ECHECS_MAX, repos_jusqu_a: s.heure + REPOS_MS });
 
-    const avant = (await s.parties()).length;
+    // Les signaux vont aussi au relais : seuls comptent ici les appels au serveur des gestes.
+    const appels = async () => (await s.parties()).filter((p) => p.quoi === "liste" || p.quoi === "geste").length;
+    const avant = await appels();
     await s.i.essaiRendre(1);
     await s.prevoir(DEMANDE_PRIX);
     expect((await s.demander(QUESTION, personne)).lus.at(-1)).toBe(TEXTES.gestes);
-    expect([(await s.parties()).length, (await s.issues()).at(-1)]).toEqual([avant, "lire_prix repos"]);
+    expect([await appels(), (await s.issues()).at(-1)]).toEqual([avant, "lire_prix repos"]);
 
     await s.i.essaiRendre(1);
     s.heure += REPOS_MS;

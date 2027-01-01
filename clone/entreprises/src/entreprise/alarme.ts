@@ -1,15 +1,21 @@
 // L'alarme d'une entreprise (plan 26.E, « L'alarme, les tours en parallèle et le filet »). Elle lit les échéances dues et les mène :
-// un regroupement fini ouvre un tour, un tour abandonné se reprend, un envoi en retard repart, la nuit purge.
+// un regroupement fini ouvre un tour, un tour abandonné se reprend, un envoi en retard repart, la nuit ferme, purge et pousse les
+// compteurs. Elle remet aussi les signaux (signaux.ts) et rend les mains que personne ne tient plus (main.ts) ; coupée, ni l'un ni l'autre.
 //
 // Quatre règles. Elle se réarme d'abord : un réveil de secours à l'entrée, celui de la prochaine échéance à la sortie. Chaque
 // échéance est isolée : une erreur la repousse, et rien ne sort d'ici, sans quoi Cloudflare rejouerait tout. Seul l'appel au modèle
 // prend une place : ouvrir et envoyer n'en demandent pas, et un mot d'alerte ne fait donc la queue derrière aucune composition, pas
-// même celle de sa conversation. Une conversation n'a qu'une de ces étapes à la fois. Rien n'est tenu en mémoire seule.
+// même celle de sa conversation. Une conversation n'a qu'une de ces étapes à la fois. Rien n'est tenu en mémoire seule. La remise des
+// signaux court à côté, seule de sa sorte : un serveur lent ne fait attendre personne.
 
+import { REPLI_MAX_MS, REPLI_MS } from "./delai";
 import { GARDE_VUS_MS } from "./enveloppe";
-import { envoyer, type Contexte } from "./envoi";
+import { envoyer, existe, type Contexte } from "./envoi";
 import { nomDe, noter } from "./journal";
+import { fermerMuettes, reprendreMains } from "./main";
+import { pousserMesures } from "./mesures";
 import { purgerAppelsVus, purgerInstance } from "./purges";
+import { prochainSignal, remettre, remettreTombee } from "./signaux";
 import { type Attente, dernierDe, ouvrir, reprendre } from "./tour";
 
 const MINUTE = 60_000;
@@ -22,10 +28,10 @@ export const EN_PARALLELE = 6;
 export const ETAPES = 20;
 /** Passé ce temps, plus aucune composition ne se lance ; ce qui court finit. Le moteur coupe un passage à quinze minutes. */
 export const PASSAGE_MS = 5 * MINUTE;
-/** Une échéance en erreur revient après ce délai, doublé à chaque essai, une heure au plus. */
-export const REPLI_MS = 30_000;
-const REPLI_MAX_MS = 60 * MINUTE;
+export { REPLI_MS };
 const TOUTES = -1;
+/** Les échéances d'une conversation : effacée, elle n'en a plus. */
+const DE_CONVERSATION = ["tour", "envoi", "reprise"];
 
 interface Echeance extends Record<string, SqlStorageValue> {
   conversation: number;
@@ -40,9 +46,14 @@ interface Composition {
   fin?: Promise<void>;
 }
 
+/** La plus proche de ces heures, ou null. */
+const premiere = (heures: (number | null)[]): number | null => heures.reduce((a, b) => (a === null || (b !== null && b < a) ? b : a), null);
+
 export class Alarme {
   #passage: Promise<void> | null = null;
   #sonnette: () => void = () => {};
+  /** Une reprise ou une remise est restée due malgré ce passage : le suivant attend un peu, au lieu de la relire aussitôt. */
+  #enPanne = false;
   constructor(readonly x: Contexte) {}
 
   /** L'alarme. Livrée deux fois, la seconde suit la première : jamais deux passages ensemble. */
@@ -68,7 +79,14 @@ export class Alarme {
   }
 
   #prochaine(): number | null {
-    return this.x.m.prete() ? this.x.m.sql<Record<"MIN(quand)", number | null>>("SELECT MIN(quand) FROM echeances")[0]["MIN(quand)"] : null;
+    const { m } = this.x;
+    return m.prete() ? premiere([m.sql<Record<"MIN(quand)", number | null>>("SELECT MIN(quand) FROM echeances")[0]["MIN(quand)"], ...this.#aCote()]) : null;
+  }
+
+  /** Le prochain signal et la prochaine main à rendre : rien de tel tant que l'entreprise est coupée, la relance les retrouve. */
+  #aCote(): (number | null)[] {
+    const { m } = this.x;
+    return m.coupee() ? [] : [prochainSignal(m), m.sql<Record<"MIN(reprise_le)", number | null>>("SELECT MIN(reprise_le) FROM conversations WHERE reprise_le IS NOT NULL")[0]["MIN(reprise_le)"]];
   }
 
   /** Un effacement a pu passer : une instance vidée ne garde pas d'alarme. */
@@ -84,11 +102,12 @@ export class Alarme {
     try {
       if (!this.x.m.prete()) return;
       await this.#poser(this.x.horloge() + SECOURS_MS);
+      this.#enPanne = false;
       await this.#mener();
       await this.#nuit();
       await this.#oublierVus();
       const quand = this.#prochaine();
-      if (quand !== null) await this.#poser(quand);
+      if (quand !== null) await this.#poser(this.#enPanne ? Math.max(quand, this.x.horloge() + REPLI_MS) : quand);
     } catch (e) {
       // Le réveil de secours est posé : le passage suivant reprend.
       await this.#noter("alarme-en-panne", e);
@@ -101,6 +120,7 @@ export class Alarme {
     const debut = horloge();
     const etapes = new Map<number, Promise<unknown>>();
     const compositions = new Set<Composition>();
+    let remise: Promise<void> | null = null;
     // Ce qui attend une place ou la fin de son tour, et le dernier message connu quand il a été jugé : le rejuger avant ne changerait
     // rien. Un message arrivé depuis le fait toujours rejuger, même quand il ne déplace plus l'échéance.
     const attentes = new Map<number, { dernier: number; quoi: Attente }>();
@@ -133,6 +153,13 @@ export class Alarme {
     for (;;) {
       const sonnee = new Promise<void>((r) => (this.#sonnette = r));
       const maintenant = horloge();
+      if (!m.coupee()) {
+        // Une main rendue ne change rien aux échéances : rien n'attend ici.
+        const pannes = reprendreMains(m, maintenant);
+        if (pannes && !this.#enPanne) await this.#noter("reprise-en-panne", null, { pannes });
+        this.#enPanne ||= pannes > 0;
+        if (!remise && !this.#enPanne && ouvert() && (prochainSignal(m) ?? Infinity) <= maintenant) remise = this.#remettre(ouvert).finally(() => (remise = null));
+      }
       // Passé le temps des compositions, un mot d'alerte s'ouvre encore tant que l'une d'elles court.
       if (m.prete() && (ouvert() || compositions.size)) {
         let places = libres();
@@ -155,14 +182,25 @@ export class Alarme {
         }
       }
       // Plus rien ne court : ce qui vient plus tard est le travail du prochain réveil.
-      if (!etapes.size && !compositions.size) return;
+      if (!etapes.size && !compositions.size && !remise) return;
       let minuteur: ReturnType<typeof setTimeout> | undefined;
-      const prochaine = m.prete() ? m.sql<Record<"MIN(quand)", number | null>>("SELECT MIN(quand) FROM echeances WHERE quand > ?", maintenant)[0]["MIN(quand)"] : null;
+      const prochaine = m.prete() ? premiere([m.sql<Record<"MIN(quand)", number | null>>("SELECT MIN(quand) FROM echeances WHERE quand > ?", maintenant)[0]["MIN(quand)"], ...this.#aCote().filter((q) => q !== null && q > maintenant)]) : null;
       const terme = new Promise<void>((r) => {
         if (prochaine !== null) minuteur = setTimeout(r, Math.min(prochaine - maintenant, MINUTE));
       });
-      await Promise.race([...etapes.values(), ...[...compositions].flatMap((c) => c.fin ?? []), sonnee, terme]);
+      await Promise.race([...etapes.values(), ...[...compositions].flatMap((c) => c.fin ?? []), ...(remise ? [remise] : []), sonnee, terme]);
       clearTimeout(minuteur);
+    }
+  }
+
+  /** Remettre les signaux dus. Une panne les repousse tous : les relire aussitôt tournerait à vide. */
+  async #remettre(ouvert: () => boolean): Promise<void> {
+    try {
+      await remettre(this.x, ouvert);
+    } catch (erreur) {
+      if (!this.x.m.prete()) return;
+      await this.#noter("remise-en-panne", erreur);
+      await remettreTombee(this.x).catch(() => (this.#enPanne = true));
     }
   }
 
@@ -179,6 +217,9 @@ export class Alarme {
       const reste = this.x.m.prete() ? this.x.m.sql<{ quand: number }>("SELECT quand FROM echeances WHERE conversation = ? AND genre = ?", e.conversation, e.genre)[0] : undefined;
       if (reste?.quand === e.quand) await this.#repousser(e);
     } catch (erreur) {
+      const { m } = this.x;
+      // Sa conversation vient d'être effacée : elle n'a plus rien à mener.
+      if (m.prete() && DE_CONVERSATION.includes(e.genre) && !existe(m, e.conversation)) return void m.sql("DELETE FROM echeances WHERE conversation = ?", e.conversation);
       await this.#noter("echeance-en-panne", erreur, { genre: e.genre, essais: e.essais + 1 });
       await this.#repousser(e);
     }
@@ -205,7 +246,10 @@ export class Alarme {
     for (const purge of purgerAppelsVus(m.ctx.storage, horloge(), GARDE_VUS_MS).pannes) await noter(this.x, "purge-en-panne", { purge });
   }
 
-  /** La purge, en dernier et une fois par jour, sur les durées de l'entreprise. */
+  /**
+   * La fermeture, la purge et les compteurs, en dernier et une fois par jour, sur les durées de l'entreprise. La panne de l'un n'arrête
+   * pas les autres.
+   */
   async #nuit(): Promise<void> {
     const { m } = this.x;
     if (!m.prete()) return;
@@ -216,10 +260,16 @@ export class Alarme {
       const { durees } = await m.config();
       // La nuit suivante d'abord : une purge qui fait tomber l'instance ne repart pas en boucle.
       m.sql("UPDATE echeances SET quand = ?, essais = 0 WHERE conversation = ? AND genre = ?", maintenant + JOUR, e.conversation, e.genre);
+      try {
+        fermerMuettes(m, maintenant - durees.fermeture_jours * JOUR, maintenant);
+      } catch (erreur) {
+        await this.#noter("fermeture-en-panne", erreur);
+      }
       const bilan = purgerInstance(m.ctx.storage, maintenant, durees.conversations_jours * JOUR);
       const lignes = Object.values(bilan.lignes).reduce((a, b) => a + b, 0);
       for (const purge of bilan.pannes) await noter(this.x, "purge-en-panne", { purge });
       if (lignes || bilan.pannes.length) await noter(this.x, "nuit", { lignes, pannes: bilan.pannes.length });
+      await pousserMesures(this.x);
     } catch (erreur) {
       await this.#noter("echeance-en-panne", erreur, { genre: e.genre, essais: e.essais + 1 });
       await this.#repousser(e);

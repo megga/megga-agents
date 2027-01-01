@@ -1,9 +1,10 @@
-// La main d'une conversation (plan 26.E, E2) : chaque passage sous condition, avec sa ligne du journal et ce qu'il entraîne. L'équipe
-// prend et rend la main par une route en E4 ; ici, par le Worker d'essai.
+// La main d'une conversation (plan 26.E, E2) : chaque passage sous condition, avec sa ligne du journal et ce qu'il entraîne. Ici
+// par le Worker d'essai, pour une entreprise à l'essai ; par les routes de l'équipe dans equipe.test.ts.
 
 import { describe, expect, it } from "vitest";
 import { CONFIG_TOUR, servie, TEXTES } from "./tours";
 
+const HEURE_MS = 3_600_000;
 const REPONSE = "Nous sommes ouverts du mardi au samedi.";
 
 /** Un texte que la main a retenu. */
@@ -14,8 +15,8 @@ describe("prendre et rendre la main", () => {
     const s = await servie();
     const { personne } = await s.ecrire("Bonjour");
     await s.passer();
-    expect(await s.i.essaiPrendre(1, s.heure + 1000)).toBe(true);
-    expect(await s.sql("SELECT etat, main_raison, main_par, main_le, reprise_le FROM conversations")).toEqual([{ etat: "humain", main_raison: "equipe", main_par: "camille", main_le: s.heure, reprise_le: s.heure + 1000 }]);
+    expect(await s.i.essaiPrendre(1, s.heure + HEURE_MS)).toBe(true);
+    expect(await s.sql("SELECT etat, main_raison, main_par, main_le, reprise_le FROM conversations")).toEqual([{ etat: "humain", main_raison: "equipe", main_par: "camille", main_le: s.heure, reprise_le: s.heure + HEURE_MS }]);
     await s.ecrire("Vous êtes là ?", personne);
     await s.passer();
     expect(await s.i.essaiRendre(1)).toBe(true);
@@ -56,7 +57,7 @@ describe("prendre et rendre la main", () => {
     expect(await s.sql("SELECT mention_due FROM conversations")).toEqual([{ mention_due: 1 }]);
   });
 
-  it.each([["une panne", "Bonjour", TEXTES.panne], ["un mot d'alerte", "urgence", TEXTES.alerte]])("le texte fixe qui a clos un tour part, sa mention devant lui : %s", async (_, ecrit, texte) => {
+  it.each([["une panne", "Bonjour", TEXTES.panne], ["un mot d'alerte", "urgence", TEXTES.alerte]])("le texte fixe qui a clos un tour est retenu, sa mention redevient due : %s", async (_, ecrit, texte) => {
     const s = await servie();
     const { personne } = await s.ecrire(ecrit);
     if (texte === TEXTES.panne) await s.prevoir({ arret: "erreur" });
@@ -65,8 +66,9 @@ describe("prendre et rendre la main", () => {
     await s.panneEnvoi(false);
     await s.i.essaiPrendre(1);
     await s.passer(60_000);
-    expect(await s.lus(personne)).toEqual([TEXTES.mention, texte]);
-    expect(await s.sql("SELECT mention_due FROM conversations")).toEqual([{ mention_due: 0 }]);
+    expect(await s.lus(personne)).toEqual([]);
+    expect(await s.sql("SELECT etat, motif FROM messages WHERE sens = 'sortant'")).toEqual([...reponses, ...reponses]);
+    expect(await s.sql("SELECT mention_due FROM conversations")).toEqual([{ mention_due: 1 }]);
   });
 
   it("une mention déjà partie n'est pas due une seconde fois", async () => {

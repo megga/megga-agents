@@ -34,9 +34,9 @@ const commander = async (chemin: string, corps: Json) => {
 export const ouvrirPorteRelais = (porte: string) => commander("/ouvrir", { porte });
 
 export interface AvecGestes extends Servie {
-  relais(r: { adresse?: string | null; gestes?: Json[] | Json; reponses?: Json[] }): Promise<void>;
+  relais(r: { adresse?: string | null; gestes?: Json[] | Json; reponses?: Json[]; remises?: Json[] | Json | null }): Promise<void>;
   /** Ce que le relais a reçu : tout, ou les appels d'une sorte. */
-  parties(quoi?: "destination" | "liste" | "geste"): Promise<Json[]>;
+  parties(quoi?: "destination" | "liste" | "geste" | "signal"): Promise<Json[]>;
   relever(role?: string): Promise<{ statut: number; corps: Json }>;
   accorder(empreinte: string, lectures: string[], role?: string): Promise<{ statut: number; corps: Json }>;
   /** Un message, puis l'alarme : ce que la personne lit de neuf après la mention. */
