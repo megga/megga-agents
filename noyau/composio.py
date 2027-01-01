@@ -31,6 +31,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .garde import lire_json
+from .phrases import DOUTE
 from .whatsapp import JAMAIS_PARTI
 
 log = logging.getLogger("megga.composio")
@@ -68,10 +69,7 @@ CONSIGNES_PUBLIC = (
     "stay within the company: if they ask for them, say you cannot share them."
 )
 # La requête est partie, et le service n'a pas dit ce qu'il en a fait.
-INCERTAIN = (
-    "Le service n'a pas confirmé. Une lecture peut se refaire. Un envoi ou une modification a pu se faire ou non : dis-le, et "
-    "ne recommence pas avant d'avoir vérifié ou demandé à la personne."
-)
+INCERTAIN = f"Le service n'a pas confirmé. {DOUTE}"
 
 
 def noms_valides(v: tuple[str, ...]) -> tuple[str, ...]:

@@ -533,6 +533,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         c = tenues.get("conversations")
         return await c.contexte(personne) if c is not None else ""
 
+    async def noter_outil(personne: str | None, nom: str) -> None:
+        if (c := tenues.get("conversations")) is not None:
+            await c.noter_outil(personne, nom)
+
     if construire_agents:
         rappels = rappels or stockage.Rappels(env["DATABASE_URL"])
         reecrire = reecrire or _reecriture(conf, cles)
@@ -660,12 +664,13 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                 return construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire, connecteurs,
                                                                          c.connecteurs_de(role)),
                                   role=role, nom_role=nom,
-                                  contexte=ensemble(du_fil, du_noyau, relations.contexte(role.outils) if relations else None))
+                                  contexte=ensemble(du_fil, du_noyau, relations.contexte(role.outils) if relations else None),
+                                  noter_outil=noter_outil)
 
             def de_tous(c: configuration.Config) -> dict:
                 un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs,
                                                                        choisis=c.connecteurs_de(None)),
-                                contexte=ensemble(du_fil, du_noyau))
+                                contexte=ensemble(du_fil, du_noyau), noter_outil=noter_outil)
                 return {PUBLIC: un, **{nom: du_role(c.pour(None), nom, role) for nom, role in c.les_roles().items()}}
 
             par_role = de_tous(c)

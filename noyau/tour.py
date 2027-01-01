@@ -8,6 +8,7 @@
 - Coches bleues et « en train d'écrire » dès la lecture, relancé toutes les 20 secondes ; un 👀 si le tour traîne,
   retiré à la réponse ; parfois une réaction d'humeur (noyau/humeur.py).
 - Une réponse vide ou coupée au milieu d'une phrase : un dernier appel au modèle, sinon l'excuse (noyau/phrases.py).
+- Un tour qui ne va pas au bout laisse le nom des outils qu'il a appelés ; le tour suivant les lit une fois (noyau/autour.py).
 - Hors des 24 heures de WhatsApp, un message de l'agent ne part que par un modèle Meta (noyau/envois.py).
 - Une erreur technique n'est jamais envoyée telle quelle.
 - L'accueil d'un rôle (Role.accueil) part tel quel au premier message d'une conversation (noyau/accueil.py).
@@ -659,11 +660,14 @@ class Conversations(Envois, Autour):
             session = await self._session(personne)
             options = {"images": images} if images else {}
             metadata = {"wamid": wamid, "vocal": vocal, "tour": tour_du_message(wamid), "vu": vu}
-            sortie = await agent.arun(entendu, user_id=personne, session_id=session, metadata=metadata, **options)
+            sans_suite, notes = await self._outils_sans_suite(personne)
+            sortie = await agent.arun("\n".join(p for p in (entendu, sans_suite) if p), user_id=personne, session_id=session,
+                                      metadata=metadata, **options)
             if en_echec(sortie):
                 log.error("tour en échec (%s)", self.conf.id)
                 self.noter_journal("tour_echec", detail=str(getattr(sortie, "status", ""))[:60])
                 return self.excuse(role), True
+            await self._outils_aboutis(personne, debut, notes)
             reponse = getattr(sortie, "content", None) or ""
             if not str(reponse).strip():
                 reponse = await self._conclure(agent, personne, session, phrases.FINIR, metadata)
@@ -692,10 +696,14 @@ class Conversations(Envois, Autour):
 
     async def _conclure(self, agent, personne: str, session: str, consigne: str, metadata: dict | None = None) -> str:
         """Un dernier appel, sur une consigne du système : la réponse, ou « » s'il échoue. `metadata` : celles du tour."""
+        debut = time.time()
         try:
             sortie = await agent.arun(consigne, user_id=personne, session_id=session,
                                       metadata=metadata if metadata is not None else {"wamid": "", "vocal": False, "tour": uuid.uuid4().hex, "vu": None})
-            return "" if en_echec(sortie) else str(getattr(sortie, "content", None) or "").strip()
+            if en_echec(sortie):
+                return ""
+            await self._outils_aboutis(personne, debut)
+            return str(getattr(sortie, "content", None) or "").strip()
         except Exception as e:
             log.warning("dernier appel en échec (%s) : %s", self.conf.id, _message(e))
             return ""

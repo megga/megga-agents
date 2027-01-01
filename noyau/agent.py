@@ -285,6 +285,16 @@ def crochet_historique(agent, session) -> None:
     session.get_messages = relire
 
 
+def crochet_outils(noter):
+    """Avant chaque appel d'un outil : son nom noté pour la personne, `noter` (async f(personne, nom), Conversations.noter_outil),
+    puis l'outil. L'historique d'Agno ne garde pas un tour qui ne va pas au bout."""
+    async def crochet(function_name: str, function, arguments: dict, run_context=None):
+        await noter(getattr(run_context, "user_id", None), function_name)
+        return await function(**arguments)
+
+    return crochet
+
+
 def memoire_du_role(config: Config, role: Role | None = None) -> bool:
     """La mémoire par ses outils (retenir, oublier, souvenirs) : sans rôles, pour tous ; avec des rôles, pour ceux qui ont
     le groupe « memoire » seulement (dans l'ancienne Alix, Greg et Julien, jamais un partenaire ni un visiteur)."""
@@ -374,9 +384,10 @@ def contexte_du_tour(fuseau: str | None, contexte=None):
 
 
 def construire(config: Config, db, cles: dict[str, str], principal: Model | None = None, secours: Model | None = None,
-               outils: list | None = None, role: Role | None = None, nom_role: str | None = None, contexte=None) -> Agent:
+               outils: list | None = None, role: Role | None = None, nom_role: str | None = None, contexte=None,
+               noter_outil=None) -> Agent:
     """`principal` et `secours` remplacent les modèles de la configuration (essais) ; `outils` : ceux du noyau et des packs ;
-    `contexte` : le Contexte de chaque tour (contexte_du_tour)."""
+    `contexte` : le Contexte de chaque tour (contexte_du_tour) ; `noter_outil` : ce qui note chaque outil appelé (crochet_outils)."""
     m = config.modeles
     principal = principal or modele(m.principal, cles, m.jetons, m.reflexion, m.effort, cache=True)
     if secours is None and config.modeles.secours:
@@ -400,6 +411,7 @@ def construire(config: Config, db, cles: dict[str, str], principal: Model | None
         tools=list(outils or []),
         # Un tour n'appelle pas plus d'outils que cela : une boucle (ou une consigne glissée) ne fait pas exploser la facture.
         tool_call_limit=TOOL_CALL_LIMIT,
+        tool_hooks=[crochet_outils(noter_outil)] if noter_outil is not None else None,
         timezone_identifier=config.fuseau,
         pre_hooks=[crochet_historique],
         post_hooks=[crochet_contexte, crochet_du_panneau, crochet_secrets, crochet_typographie],

@@ -1,6 +1,7 @@
 """Autour d'un tour (une partie des Conversations, noyau/tour.py) : la voix (écouter, réécrire pour l'oral, dire,
 l'écrit proposé par un vocal), les réactions d'humeur, la description des photos, la conversation en cours
-(Historique.inactivite) et le Contexte que le noyau ajoute à chaque tour."""
+(Historique.inactivite), les outils appelés dans un tour qui n'est pas allé au bout et le Contexte que le noyau ajoute à
+chaque tour."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import time
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import accueil as accueils
 from . import humeur as humeurs
+from . import phrases
 from .oral import pour_la_voix
 from .typographie import nettoyer
 
@@ -20,6 +22,10 @@ log = logging.getLogger("megga")
 
 DECRIRE = 20.0  # secondes pour décrire les photos, au plus
 OFFRE_VALIDE = 12 * 3600  # l'écrit proposé par un vocal vaut douze heures
+# L'état (megga_etats) des outils appelés dans un tour tant qu'il n'est pas allé au bout : [{nom, quand}], jamais un argument ni
+# un résultat ; les derniers, deux tours pleins (TOOL_CALL_LIMIT, noyau/agent.py).
+OUTILS = "outils_sans_suite"
+OUTILS_MAX = 50
 
 
 def _borner(d: dict, n: int = 5000) -> None:
@@ -111,6 +117,44 @@ class Autour:
         _borner(self._sessions)
         await self._sans_echec(asyncio.to_thread(self.etats.ecrire, personne, "session", s))
         return s["id"]
+
+    async def noter_outil(self, personne: str | None, nom: str) -> None:
+        """Avant l'appel d'un outil (crochet_outils, noyau/agent.py) : son nom et l'heure. Une note que la base refuse ne retient
+        pas l'outil."""
+        if self.etats is not None and personne:
+            await self.essayer("outil non noté", self._noter_outil, personne, {"nom": nom, "quand": time.time()})
+
+    def _noter_outil(self, personne: str, note: dict) -> None:
+        # Agno lance ensemble les outils d'un même message : chacun s'ajoute sous le verrou de la personne.
+        with self.etats.ensemble(personne, verrou=f"{OUTILS}:{personne}") as e:
+            e.ecrire(OUTILS, [*(e.lire(OUTILS) or []), note][-OUTILS_MAX:])
+
+    async def _outils_sans_suite(self, personne: str) -> tuple[str, list[dict]]:
+        """Les outils notés dans un tour d'avant qui n'est pas allé au bout : la consigne qui les dit, à l'heure du client, et leurs
+        notes. Rien si la base ne se lit pas : ils se disent au tour d'après."""
+        if self.etats is None:
+            return "", []
+        from .rappels import date_longue
+
+        try:
+            notes = await asyncio.to_thread(self.etats.lire, personne, OUTILS) or []
+            dits = [f"{n['nom']}, {date_longue(n['quand'], self.conf.fuseau)}" for n in notes]
+        except Exception as e:
+            log.warning("outils notés illisibles : %s", _message(e))
+            return "", []
+        return (phrases.outils_sans_suite(dits) if dits else ""), notes
+
+    async def _outils_aboutis(self, personne: str, debut: float, dits: list[dict] | None = None) -> None:
+        """Un appel de l'agent commencé à `debut` est allé au bout : ses outils et ceux qu'il a lus (`dits`) sont dans l'historique.
+        Leurs notes s'effacent, une autre reste."""
+        if self.etats is not None:
+            await self.essayer("outils notés non effacés", self._effacer_outils, personne, debut, dits or [])
+
+    def _effacer_outils(self, personne: str, debut: float, dits: list[dict]) -> None:
+        if not self.etats.lire(personne, OUTILS):  # rien à effacer : aucune écriture
+            return
+        with self.etats.ensemble(personne, verrou=f"{OUTILS}:{personne}") as e:
+            e.ecrire(OUTILS, [n for n in e.lire(OUTILS) or [] if n["quand"] < debut and n not in dits] or None)
 
     def oublier_en_memoire(self, personne: str) -> None:
         """Après l'effacement d'une personne (noyau/effacement.py), dans sa file (_a_son_tour) : ce que ses tours ont laissé en mémoire.
