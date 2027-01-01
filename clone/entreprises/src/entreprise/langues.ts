@@ -47,11 +47,15 @@ for (const l of LUES) for (const m of l) VOISINES.delete(m);
 /** La part de mots connus qu'il faut à une phrase. Une phrase courte en a peu : un seul mot connu lui suffit alors. */
 const PART = 0.33;
 
-const TITRE = /(?<![\p{L}])(M|Mme|Mlle|Dr|Dre|Pr|Mr|Mrs|Ms|Hr|Fr|Sig|Dott|St)\. /gu;
+/** Un titre, devant son point. */
+export const TITRES = "M|Mme|Mlle|Dr|Dre|Pr|Mr|Mrs|Ms|Hr|Fr|Sig|Dott|St";
+const TITRE = new RegExp(String.raw`(?<![\p{L}])(${TITRES})\. `, "gu");
 
 /** Ce qui se lit comme une phrase : un titre (« M. », « Dr. ») et une heure (« 13:30 ») n'en finissent pas une. */
 const phrases = (t: string): string[] => t.replace(TITRE, "$1 ").split(/[.!?;\n]+|:(?!\d)/);
 const lue = (m: string): boolean => LUES.some((l) => l.has(m));
+/** Un mot que toute réponse peut employer, dans l'une des quatre langues. */
+export const motCourant = (mot: string): boolean => lue(normaliser(mot));
 
 /** « Pneus, chaînes et selles » : des noms à la suite, tenus par une liaison qu'une seule des quatre langues porte. « e » est aussi portugais. */
 const LIAISON = / (?:et|und|and) /;
