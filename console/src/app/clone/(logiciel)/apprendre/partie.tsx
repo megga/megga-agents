@@ -3,6 +3,7 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { enteteCompte } from "@/components/clone/compte-onglet";
 import { VisageClone } from "@/components/clone/mascotte";
+import { CREUX } from "@/components/clone/styles";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { type EtatJeu, expediteur, type TourJeu } from "@/lib/clone-accueil";
 import { type EtatApprentissage, fine } from "@/lib/clone-apprentissage";
@@ -31,7 +32,7 @@ async function geste(corps: unknown): Promise<{ statut: number; corps: Record<st
 /** Le mail reçu d'un tour : son sujet, son expéditeur, entier, et son texte. */
 export function MailRecu({ tour }: { tour: TourJeu }) {
   return (
-    <div className="flex flex-col gap-0.5 rounded-2xl bg-c-fond px-4 py-3.5">
+    <div className="flex flex-col gap-0.5 rounded-2xl bg-c-creux px-4 py-3.5">
       <b className="text-[15px] font-medium leading-[21px]">{fine(tour.sujet)}</b>
       {expediteur(tour) && (
         <span className="text-[13px] leading-[18px] [overflow-wrap:anywhere] text-c-texte-3" data-testid="expediteur">
@@ -221,10 +222,10 @@ export function Partie({ etat, depart, fermer, relire }: { etat: EtatApprentissa
                       key={x}
                       data-testid={`reponse-${x}`}
                       className={`flex flex-col gap-2.5 rounded-2xl px-4 py-3.5 [transition:opacity_.4s_ease,scale_.5s_cubic-bezier(.34,1.3,.64,1),background-color_.35s_ease] motion-reduce:transition-none ${
-                        verdict ? (vraie ? "bg-c-accent-doux" : "bg-c-fond opacity-50") : "bg-c-fond"
+                        verdict ? (vraie ? "bg-c-accent-doux" : "bg-c-creux opacity-50") : CREUX
                       } ${choix === x ? (verdict && !vraie ? "scale-[.985]" : "scale-[1.015]") : ""}`}
                     >
-                      <span className={`text-[13px] leading-[18px] font-medium transition-colors duration-300 ${verdict && vraie ? "text-c-accent" : "text-c-texte-3"}`}>
+                      <span className={`text-[13px] leading-[18px] font-medium transition-colors duration-300 ${verdict && vraie ? "text-c-texte" : "text-c-texte-3"}`}>
                         {verdict && vraie ? `${nom(x)}, ${TC.laVotre.toLowerCase()}` : nom(x)}
                       </span>
                       <p className="m-0 flex-1 text-[14.5px] leading-[22px] whitespace-pre-line">{fine(x === "a" ? tour.a : tour.b)}</p>

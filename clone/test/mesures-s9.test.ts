@@ -7,7 +7,6 @@ import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TABLES_CHANGEES } from "../commun/empreinte";
 import { ECHECS_TECHNIQUES, ISSUES_GESTE, MOTIFS_WORKFLOW, versionMesure } from "../commun/mesures";
-import { PARTAGES, WORKFLOWS } from "../commun/workflows";
 import { issueRelais, journalAppel } from "../relais/src/journal";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as mesures from "../src/titulaire/mesures";
@@ -55,7 +54,7 @@ async function journaux<T>(f: () => Promise<T>): Promise<{ r: T; lignes: Json[];
   }
 }
 
-const ID = `${(PARTAGES as Json[]).find((y) => y.nom === "brouillon-campagne")!.specialistes[0]}.brouillon-campagne`;
+const ID = "brouillon-campagne";
 const GESTE = "emailing__brouillon_campagne";
 const ENTREE = { audience: "a1b2c3d4e5", campagne: `Nos pains de fête arrivent le 15.\n${extraitUri({ objet: "Noël à l'atelier", apercu: "Nos pains de fête sont là", titre: "Noël 2026" })}`, sujet: "Campagne de Noël" };
 const lancer = (titulaire: string) =>
@@ -98,7 +97,7 @@ describe("les mesures d'un workflow et de ses gestes", () => {
     await dans(titulaire, async (m) => workflows.arreter(m as unknown as VraiMagasin, r.id));
     await dans(titulaire, async (m) => workflows.arreter(m as unknown as VraiMagasin, r.id));
     expect(await lignes(titulaire, "SELECT workflow, specialiste, lanceur, issue, motif, n, credits >= 0 AS c, duree_ms >= 0 AS d FROM mesures_workflows")).toEqual([
-      { workflow: ID, specialiste: WORKFLOWS.get(ID)!.metadata.specialiste, lanceur: "titulaire", issue: "abandonnee", motif: "arret", n: 1, c: 1, d: 1 },
+      { workflow: ID, specialiste: "", lanceur: "titulaire", issue: "abandonnee", motif: "arret", n: 1, c: 1, d: 1 },
     ]);
     // L'échéance de nuit est posée à la première mesure, une seule fois.
     expect(await lignes(titulaire, "SELECT COUNT(*) AS n FROM echeances WHERE genre = 'mesures'")).toEqual([{ n: 1 }]);

@@ -1,7 +1,7 @@
 ---
 titre: App Store Optimizer
 description: Expert app store marketing specialist focused on App Store Optimization (ASO), conversion rate optimization, and app discoverability
-metier: general
+metiers: [marketing]
 categorie: marketing
 ton: professional, clear and precise, formal address
 garde_fous: []

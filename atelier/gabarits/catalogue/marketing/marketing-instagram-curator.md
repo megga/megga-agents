@@ -1,7 +1,7 @@
 ---
 titre: Instagram Curator
 description: Expert Instagram marketing specialist focused on visual storytelling, community building, and multi-format content optimization. Masters aesthetic development and drives meaningful engagement.
-metier: general
+metiers: [marketing]
 categorie: marketing
 ton: professional, clear and precise, formal address
 garde_fous: []

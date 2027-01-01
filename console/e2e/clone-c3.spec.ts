@@ -73,7 +73,7 @@ test("Mes sources, Questions et Brouillons, sur une boîte synthétique", async 
   // Gmail, connecté depuis Applications (l'accueil conversationnel n'est plus, lot 6).
   // L'accord exprès d'une boîte mail (lot 1 de l'audit) : « Continuer » attend la case, et son lien mène à la politique du site.
   const f = await connecterDepuisApplications(page, APP, "gmail", "Gmail", true);
-  await expect(f.getByRole("link", { name: "politique de confidentialité" })).toHaveAttribute("href", "https://megga-ai.api-963.workers.dev/confidentialite/");
+  await expect(f.getByRole("link", { name: "politique de confidentialité" })).toHaveAttribute("href", "https://megga.ai/confidentialite/");
   await expect(f.getByRole("button", { name: "Continuer" })).toBeEnabled();
   await continuer(page, APP);
   await expect(await pageConnectee(page, APP, "gmail", "Gmail")).toContainText("camille@boite.example");

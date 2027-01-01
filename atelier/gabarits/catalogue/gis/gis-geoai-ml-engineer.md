@@ -1,7 +1,7 @@
 ---
 titre: GeoAI/ML Engineer
 description: Geospatial machine learning specialist who builds models for feature extraction, object detection, image segmentation, and land cover classification from satellite and aerial imagery.
-metier: general
+metiers: [technique]
 categorie: gis
 ton: professional, clear and precise, formal address
 garde_fous: []

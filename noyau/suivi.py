@@ -9,11 +9,17 @@ from __future__ import annotations
 
 import re
 
+from .api import par_api
 from .config import Config
 from .garde import masquer_secrets
 
 # Un numéro WhatsApp, ou une personne d'un logiciel par API (noyau/api.py).
 PERSONNE = re.compile(r"^(\+?\d{6,20}|api:[a-z0-9][a-z0-9-]{0,19}:(?=[^:]*[A-Za-z])[A-Za-z0-9._-]{1,40})$")
+
+
+def _cache_a_part(m: dict) -> bool:
+    """Les jetons d'entrée de ce modèle excluent-ils ceux du cache, lus comme écrits ?"""
+    return "claude" in str(m.get("id") or "").lower() or "anthropic" in str(m.get("provider") or "").lower()
 
 
 def entree_hors_cache(m: dict) -> int:
@@ -23,7 +29,7 @@ def entree_hors_cache(m: dict) -> int:
     fournisseurs de type OpenAI (DeepSeek), ils l'incluent (models/openai/chat.py d'Agno).
     """
     entree = int(m.get("input_tokens") or 0)
-    if "claude" in str(m.get("id") or "").lower() or "anthropic" in str(m.get("provider") or "").lower():
+    if _cache_a_part(m):
         return entree
     return max(0, entree - int(m.get("cache_read_tokens") or 0))
 
@@ -38,6 +44,13 @@ def sortie_payee(m: dict) -> int:
     if str(m.get("id") or "").lower().startswith("gemini") or "google" in str(m.get("provider") or "").lower():
         sortie += int(m.get("reasoning_tokens") or 0)
     return sortie
+
+
+def jetons_par_api(tours: list[dict]) -> int:
+    """Les jetons neufs payés par les tours venus des logiciels (noyau/api.py) : l'entrée hors cache, ce qui s'écrit dans le cache et
+    la sortie. Ce qui se relit du cache n'y est pas."""
+    return sum(entree_hors_cache(m) + (int(m.get("cache_write_tokens") or 0) if _cache_a_part(m) else 0) + sortie_payee(m)
+               for t in tours if par_api(t["personne"]) for m in t["modeles"])
 
 
 DELAIS = ("delai_lecture", "delai_reponse")

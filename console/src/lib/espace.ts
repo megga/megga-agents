@@ -5,20 +5,25 @@ import { T } from "./textes";
 // la route et les essais s'en servent.
 
 /** Les écrans livrés : le menu n'en montre aucun autre (aucune entrée qui ne mène à rien). */
-export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "versions" | "abonnement" | "parrainage";
+export type Ecran = "accueil" | "conversations" | "alertes" | "reglages" | "applications" | "versions" | "abonnement" | "parrainage" | "cles";
 
 const ECRANS: { ecran: Ecran; texte: string }[] = [
   { ecran: "accueil", texte: T.menuAccueil },
   { ecran: "conversations", texte: T.menuConversations },
   { ecran: "alertes", texte: T.menuAlertes },
   { ecran: "reglages", texte: T.menuReglages },
+  { ecran: "applications", texte: T.menuApplications },
   { ecran: "versions", texte: T.menuVersions },
   { ecran: "abonnement", texte: T.menuAbonnement },
   { ecran: "parrainage", texte: T.menuParrainage },
+  { ecran: "cles", texte: T.menuCles },
 ];
 
-/** Les écrans du client seul : jamais ouverts à l'équipe de MEGGA (ses conversations, son paiement, son parrainage). */
-const AU_CLIENT_SEUL: readonly Ecran[] = ["conversations", "abonnement", "parrainage"];
+/** Les écrans du client seul : jamais ouverts à l'équipe de MEGGA (ses conversations, ses comptes connectés, son paiement, son parrainage, ses clés). */
+const AU_CLIENT_SEUL: readonly Ecran[] = ["conversations", "applications", "abonnement", "parrainage", "cles"];
+
+/** La page où un client de plusieurs entreprises choisit celle dont il ouvre l'espace (app/accueil/page.tsx). */
+export const CHOIX_ESPACE = "/accueil";
 
 /** L'adresse d'un écran de l'espace : l'accueil est la conversation avec l'agent d'accueil (/accueil/[client]). */
 export function cheminEspace(client: string, ecran: Ecran = "accueil"): string {

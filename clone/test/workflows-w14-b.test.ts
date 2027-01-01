@@ -10,11 +10,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { lireConfig } from "../commun/config";
 import { gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe } from "../commun/specialistes";
-import { choixAuLancement, copieDuClone, litUneApplication, PARTAGES, PARTAGES_PAR_FAMILLE, redactionsDe, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { choixAuLancement, litUneApplication, redactionsDe, reserveAuTitulaire, toutesLesEtapes, workflowDe } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import { jourDe } from "../src/titulaire/banque";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, gardeFousDesMetiers, offertA } from "./catalogue-workflows";
 import { appel, brancherBoite, dans, inscrire, journal, reglerConnexions, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -27,11 +28,11 @@ const regler = async () => {
 };
 
 const NOM = "suivi-apres-rendez-vous";
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+const partage = entreeDe;
 const SPECIALISTES = [
   "customer-success-manager", "sales-account-strategist", "sales-outreach", "legal-client-intake", "real-estate-buyer-seller", "loan-officer-assistant", "hospitality-guest-services",
 ];
-const ID = `${SPECIALISTES[0]}.${NOM}`;
+const ID = NOM;
 const SUJET = "Suite à notre rendez-vous";
 const ENTREE = { sujet: SUJET };
 
@@ -111,22 +112,21 @@ beforeEach(async () => {
 });
 
 describe("le suivi des rendez-vous d'hier : relu au chargement", () => {
-  it("à la suite de crm.json avant W16, version 1, pour le titulaire seul, recopié sous ses spécialistes ; le premier sans garde-fou", () => {
+  it("à la suite de crm.json avant W16, version 1, pour le titulaire seul, offert à ses rattachés d'avant ; aucun garde-fou de métier", () => {
     // W16 ajoute ses quatre workflows après lui (test/workflows-w16-ventes.test.ts), P2 avancer-affaire, P3
     // compte-rendu-visite et echeances-mandats (test/workflows-p3-pipedrive.test.ts).
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).at(-8)!.nom).toBe(NOM);
+    expect(deFamille("crm").at(-8)!.nom).toBe(NOM);
     const x = partage(NOM);
-    expect(x.specialistes).toEqual(SPECIALISTES);
+    expect(offertA(NOM)).toEqual(expect.arrayContaining(SPECIALISTES));
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
     expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["sujet", "application"]);
     expect(x.workflow.inputSchema.required).toEqual(["sujet"]);
-    // La rédaction suit le premier spécialiste (consigneRedaction) : sans garde-fou, aucune règle juridique ni de santé.
-    expect(gardeFousDe(definition(), SPECIALISTES[0])).toEqual([]);
-    for (const [i, s] of SPECIALISTES.entries()) {
-      const g = WORKFLOWS.get(`${s}.${NOM}`)!;
-      expect(g, s).toBeDefined();
+    // Lancée par le clone, la rédaction (consigneRedaction) ne porte aucune règle juridique ni de santé.
+    expect(gardeFousDesMetiers(NOM)).toEqual([]);
+    for (const s of SPECIALISTES) {
+      const g = workflowDe(`${s}.${NOM}`)!;
+      expect(g, s).not.toBeNull();
       expect(g.metadata.version).toBe(1);
-      expect(copieDuClone(g), g.id).toBe(i === 0);
       expect(toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : [])), g.id).toEqual(["clone_voir_agenda", "clone_envoyer_mail", "geste_crm__creer_tache"]);
       expect(choixAuLancement(g), g.id).toBe(true);
       expect(reserveAuTitulaire(g), g.id).toBe(true);
@@ -339,20 +339,23 @@ describe("le suivi des rendez-vous d'hier, deux CRM branchés (checklist de la s
     expect(await lancerPar(titulaire, { ...ENTREE, application: "zendesk" })).toEqual({ refus: "application" });
   });
 
-  it("une routine ne le lance jamais : il n'est offert ni à une routine ni à un agent, et un lancement sans le titulaire est refusé", async () => {
+  it("une routine ne le lance jamais : il n'est offert ni à une routine ni à un agent en lecture seule, et un lancement sans le titulaire est refusé", async () => {
     const { titulaire } = await deuxCrm("w14b-deux-routine@exemple.fr");
     const offerts = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
       const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
       return {
         routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
-        agents: SPECIALISTES.flatMap((s) => enumDe(workflows.lanceur(v, s, { outils: ["voir_agenda", "envoyer_mail"], applications: ["pipedrive", "hubspot"], lecture: false }))),
+        agents: SPECIALISTES.map((s) => enumDe(workflows.lanceur(v, s, { outils: ["voir_agenda", "envoyer_mail"], applications: ["pipedrive", "hubspot"], lecture: false }))),
+        enLecture: SPECIALISTES.flatMap((s) => enumDe(workflows.lanceur(v, s, { outils: ["voir_agenda", "envoyer_mail"], applications: ["pipedrive", "hubspot"], lecture: true }))),
         titulaire: enumDe(workflows.lanceur(v)),
       };
     });
-    expect(offerts.routine.filter((x) => x.endsWith(`.${NOM}`))).toEqual([]);
-    expect(offerts.agents.filter((x) => x.endsWith(`.${NOM}`))).toEqual([]);
-    expect(offerts.titulaire.filter((x) => x.endsWith(`.${NOM}`))).toEqual([ID]);
+    expect(offerts.routine.filter((x) => x === NOM)).toEqual([]);
+    expect(offerts.enLecture.filter((x) => x === NOM)).toEqual([]);
+    // Offert à un agent qui écrit (lot A3.1).
+    for (const l of offerts.agents) expect(l.filter((x) => x === NOM)).toEqual([ID]);
+    expect(offerts.titulaire.filter((x) => x === NOM)).toEqual([ID]);
     expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, ID, ENTREE, { parLeTitulaire: false }))).toEqual({ refus: "titulaire" });
     expect(await lignes(titulaire, "SELECT id FROM workflows")).toEqual([]);
   });
@@ -363,9 +366,9 @@ describe("le suivi des rendez-vous d'hier, deux CRM branchés (checklist de la s
 // des écritures proposées. Chaque famille croisée n'a qu'une application pour son geste (Linear, Zendesk, QuickBooks) : le
 // choix entre deux applications branchées d'une même famille n'a pas de cas ici.
 
-const ODJ = "project-management-project-shepherd.ordre-du-jour";
-const RETOURS = "engineering-it-service-manager.retours-vers-backlog";
-const BUDGET = "finance-fpa-analyst.budget-reel";
+const ODJ = "ordre-du-jour";
+const RETOURS = "retours-vers-backlog";
+const BUDGET = "budget-reel";
 const UUID_EQUIPE = "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f";
 const reglerW3 = (w3: Json) => reglerConnexions({ w3 });
 const lancerUn = (titulaire: string, id: string, entree: Json, o: Json = {}) =>
@@ -391,16 +394,15 @@ describe("les trois workflows à une seule lecture : relus au chargement", () =>
       // W17 ajoute echeancier-fournisseurs, point-creances et cloture-mois après budget-reel (test/workflows-w17-finance.test.ts).
       // W18 ajoute tickets-en-attente, noter-ticket et ticket-depuis-mail après retours-vers-backlog (test/workflows-w18-support.test.ts).
       const suivants = famille === "gestion_projet" ? 3 : famille === "comptabilite" ? 3 : famille === "support_client" ? 3 : 0;
-      expect((PARTAGES_PAR_FAMILLE as Record<string, Json[]>)[famille].at(-1 - suivants)!.nom, nom).toBe(nom);
+      expect(deFamille(famille).at(-1 - suivants)!.nom, nom).toBe(nom);
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(specialistes);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(specialistes));
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
       expect(Object.keys(x.workflow.inputSchema.properties), nom).toEqual(entree);
-      expect(gardeFousDe(definition(), specialistes[0]), nom).toEqual([]);
-      for (const [i, s] of specialistes.entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
-        expect(copieDuClone(g), g.id).toBe(i === 0);
+      expect(gardeFousDesMetiers(nom), nom).toEqual([]);
+      for (const s of specialistes) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
         const tools = toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
         expect(tools, g.id).toEqual(outils);
         // Une seule lecture d'application, et la première de ses étapes outil.
@@ -656,7 +658,7 @@ describe("les trois workflows à une seule lecture : l'application de chaque fam
 
   it("sans nom, la seule application branchée sert ; le nom tapé, celle-là ; un nom non branché, ou qu'il n'a pas tapé, est refusé", async () => {
     for (const [id, slugs, entree, noms, absente] of CAS) {
-      const { titulaire } = await titulaireAvec(`w14b-familles-${id.split(".")[1]}@exemple.fr`, { pipedrive: false, slugs });
+      const { titulaire } = await titulaireAvec(`w14b-familles-${id}@exemple.fr`, { pipedrive: false, slugs });
       await evenementLe(titulaire, "2026-12-15", "Point hebdo atelier");
       await themesLus([{ titre: "Livraisons en retard", description: "Deux demandes." }]);
       await dans(titulaire, async (m) => (m as unknown as VraiMagasin).poser("credits_offerts", "200"));
@@ -684,7 +686,7 @@ describe("les trois workflows à une seule lecture : l'application de chaque fam
     });
     for (const [id, , entree] of CAS) {
       expect(offerts.routine, id).not.toContain(id);
-      expect(offerts.agent.filter((x) => x.endsWith(`.${id.split(".")[1]}`)), id).toEqual([]);
+      expect(offerts.agent, id).not.toContain(id);
       expect(offerts.titulaire, id).toContain(id);
       expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, entree, { parLeTitulaire: false })), id).toEqual({ refus: "titulaire" });
     }

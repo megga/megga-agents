@@ -122,9 +122,10 @@ describe("le sas : un nom tient sur une ligne, une valeur masquée l'est partout
 });
 
 describe("les gabarits du catalogue dans le sas", () => {
-  it("les empreintes de la passerelle sont celles du catalogue (sinon : node outils/empreintes-catalogue.mjs)", async () => {
+  it("les empreintes de la passerelle sont celles du catalogue, gabarits et garde-fous des métiers (sinon : node outils/empreintes-catalogue.mjs)", async () => {
     const d = definition();
-    const attendues = (await Promise.all(d.specialistes.map((s) => empreinteSha256(gabarit(d, s.id) as string)))).sort();
+    const gardes = [...new Set(Object.values(d.metiers).flatMap((m) => m.garde_fous))].map((g) => d.garde_fous[g]);
+    const attendues = (await Promise.all([...gardes, ...d.specialistes.map((s) => gabarit(d, s.id) as string)].map(empreinteSha256))).sort();
     expect(empreintes).toEqual(attendues);
   });
 

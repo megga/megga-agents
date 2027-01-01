@@ -11,6 +11,7 @@ import type { Geste } from "@/lib/clone-transmis";
 import { type AgentVu, couleurDe, PREMIER, specialiteDe } from "@/lib/clone-agents";
 import { useAgents, useCouleurClone, VisageAgent } from "./agents";
 import { useProfilClone, VisageClone } from "./mascotte";
+import type { Vie } from "./visages/visage";
 
 export { COLONNE, FIL } from "./styles";
 
@@ -34,16 +35,20 @@ export type MenuBulle = { onContextMenu: (e: React.MouseEvent<HTMLDivElement>) =
  */
 export const Interlocuteur = createContext<AgentVu | null>(null);
 
-/** Le clone, ou l'agent de la conversation, parle : son visage, puis sa bulle (ou ses cartes, en dessous). */
-export function MessageClone({ children, cartes, cible, menu }: { children?: React.ReactNode; cartes?: React.ReactNode; cible?: string; menu?: MenuBulle }) {
+/**
+ * Le clone, ou l'agent de la conversation, parle : son visage, puis sa bulle (ou ses cartes, en dessous). `visage` : il vit dans la
+ * dernière bulle, il pense dans celle qui s'écrit ; ailleurs, l'image fixe, ou les yeux fermés quand il est en pause.
+ */
+export function MessageClone({ children, cartes, cible, menu, visage }: { children?: React.ReactNode; cartes?: React.ReactNode; cible?: string; menu?: MenuBulle; visage?: "vit" | "pense" }) {
   // La couleur du clone, choisie dans sa fiche (le bleu de la toile sinon) ; celle de l'agent dans sa conversation.
   const couleurClone = useCouleurClone();
   const agent = useContext(Interlocuteur);
   const { versions } = useAgents();
   const couleur = agent ? couleurDe(agent) : couleurClone;
+  const vie: Vie = { place: "bulle", vit: !!visage, humeur: visage === "pense" ? "pense" : undefined };
   return (
     <div className="flex max-w-[88%] items-start gap-2.5 @max-[700px]:max-w-[94%]" style={{ "--b": couleur } as React.CSSProperties}>
-      {agent ? <VisageAgent agent={agent} className="mt-1.5 size-8" version={versions[agent.id]} /> : <VisageClone className="mt-1.5 size-8" />}
+      {agent ? <VisageAgent agent={agent} {...vie} className="mt-1.5 size-8" version={versions[agent.id]} /> : <VisageClone {...vie} className="mt-1.5 size-8" />}
       <div className="flex min-w-0 flex-col items-start gap-2 text-c-texte">
         {/*
           Les cartes vivent DANS la bulle, comme la toile (`.bulle` contient `.cx-carte` et `.ro-carte` ; décision de
@@ -52,8 +57,8 @@ export function MessageClone({ children, cartes, cible, menu }: { children?: Rea
           Une réponse faite d'une seule carte garde donc sa bulle.
         */}
         {(children || cartes) && (
-          <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`bulle max-w-full rounded-[6px_20px_20px_20px] [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-fond))] bg-[var(--c-bulle)] px-4 py-2.5 text-c-texte ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
-            {children && <p className="m-0 whitespace-pre-wrap">{children}</p>}
+          <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`bulle max-w-full rounded-[6px_20px_20px_20px] [--c-bulle:color-mix(in_srgb,var(--b)_var(--c-mix-bulle),var(--c-bulle-base))] bg-[var(--c-bulle)] px-4 py-2.5 text-c-texte ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
+            {children && <p className="m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{children}</p>}
             {cartes}
           </div>
         )}
@@ -65,10 +70,10 @@ export function MessageClone({ children, cartes, cible, menu }: { children?: Rea
 /** Vous parlez : votre bulle, à droite ; ou une pièce jointe, dans sa propre bulle (la toile, .msg-moi .doc-msg). */
 export function MessageMoi({ children, pieces, cible, menu }: { children: React.ReactNode; pieces?: React.ReactNode; cible?: string; menu?: MenuBulle }) {
   return (
-    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-champ))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
+    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-bulle-moi))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${pieces ? "" : "[overflow-wrap:anywhere]"} ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
       {pieces ? (
         <>
-          {children ? <p className="m-0">{children}</p> : null}
+          {children ? <p className="m-0 [overflow-wrap:anywhere]">{children}</p> : null}
           {pieces}
         </>
       ) : (
@@ -81,7 +86,7 @@ export function MessageMoi({ children, pieces, cible, menu }: { children: React.
 /** Le clone écrit : ses trois points, dans sa bulle. */
 export function CloneEcrit() {
   return (
-    <MessageClone>
+    <MessageClone visage="pense">
       <span className="points flex h-6 items-center" aria-hidden>
         <i />
         <i />
@@ -218,7 +223,7 @@ export function EnTeteConversation() {
         type="button"
         aria-label={TC.toutesConversations}
         onClick={ouvrirListe}
-        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-champ hover:text-c-texte @max-[700px]:grid"
+        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-eleve hover:text-c-texte @max-[700px]:grid"
       >
         <IconeClone nom="chevronGauche" className="size-5" />
       </button>
@@ -232,9 +237,9 @@ export function EnTeteConversation() {
           ouvrirFiche(PREMIER, departDePastille(e.currentTarget));
         }}
         data-pastille-clone=""
-        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
+        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-survol"
       >
-        <VisageClone className="size-9" />
+        <VisageClone place="entete" className="size-9" />
         <span className="min-w-0">
           <span className="block truncate text-[15px] leading-5 font-[600]">{nom}</span>
           <span className="block text-[12.5px] leading-4 text-c-texte-2">{TC.votreClone}</span>
@@ -260,7 +265,7 @@ export function EnTeteAgent({ agent }: { agent: AgentVu }) {
         type="button"
         aria-label={TC.toutesConversations}
         onClick={ouvrirListe}
-        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-champ hover:text-c-texte @max-[700px]:grid"
+        className="absolute top-3 left-2 hidden size-10 place-items-center rounded-full text-c-texte-2 hover:bg-c-eleve hover:text-c-texte @max-[700px]:grid"
       >
         <IconeClone nom="chevronGauche" className="size-5" />
       </button>
@@ -273,9 +278,9 @@ export function EnTeteAgent({ agent }: { agent: AgentVu }) {
           ouvrirFiche(agent.id, departDePastille(e.currentTarget));
         }}
         data-pastille-agent=""
-        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-champ"
+        className="flex h-12 max-w-full items-center gap-2.5 rounded-[28px] border-0 bg-c-carte pr-[18px] pl-1.5 text-left text-c-texte hover:bg-c-survol"
       >
-        <VisageAgent agent={agent} className="size-9" version={versions[agent.id]} />
+        <VisageAgent agent={agent} place="entete" className="size-9" version={versions[agent.id]} />
         <span className="min-w-0">
           <span className="block truncate text-[15px] leading-5 font-[600]">{agent.prenom}</span>
           {metier && <span className="block truncate text-[12.5px] leading-4 text-c-texte-2">{metier}</span>}

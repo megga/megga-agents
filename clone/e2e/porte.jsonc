@@ -15,7 +15,8 @@
   "ratelimits": [
     { "name": "DEBIT_ADRESSE", "namespace_id": "1001", "simple": { "limit": 1000, "period": 60 } },
     { "name": "DEBIT_TITULAIRE", "namespace_id": "1002", "simple": { "limit": 1000, "period": 60 } },
-    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 1000, "period": 60 } }
+    { "name": "DEBIT_NAISSANCES", "namespace_id": "1003", "simple": { "limit": 1000, "period": 60 } },
+    { "name": "DEBIT_NAISSANCES_ADRESSE", "namespace_id": "1004", "simple": { "limit": 1000, "period": 60 } }
   ],
   "services": [
     { "binding": "PASSERELLE", "service": "megga-clone-passerelle-e2e", "entrypoint": "Passerelle" },
@@ -25,6 +26,8 @@
     "ZONES_OUVERTES": "europe",
     "PLACES_GRATUITES": "1000",
     "MODE": "essai",
+    // La ligne Voix de la fiche, fermée en production (wrangler.jsonc), jouée ici.
+    "VOIX_AGENTS": "ouverte",
     "CLE_SESSION": "cle-de-session-e2e",
     "CLE_ANNUAIRE": "cle-annuaire-e2e",
     "CLE_ZONE_EUROPE": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",

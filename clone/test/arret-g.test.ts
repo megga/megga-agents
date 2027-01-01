@@ -300,11 +300,16 @@ describe("ce qui est fait, ce qui attend", () => {
   it("l'agent a envoyé seul, puis l'arrêt annule son mail : aucune carte confiée de la demande ne garde de réponse", async () => {
     const { jeton, titulaire } = await envoisSeuls("arret-confiee-envoi@exemple.fr");
     expect((await appel("/agents", jeton, { prenom: "Margaux", specialite: { catalogue: COMPTABLE }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    // Un agent n'envoie plus rien seul (lot A3.1). Un mail parti seul avant ce lot peut encore être dans sa fenêtre : la garde
+    // reste, jouée ici en cachant à la décision que la tâche est celle d'un agent, le temps qu'elle travaille.
+    await lignes(titulaire, "CREATE TRIGGER sans_agent AFTER INSERT ON taches WHEN NEW.agent IS NOT NULL BEGIN UPDATE taches SET agent = NULL WHERE id = NEW.id; END");
     // Le tour du clone qui suit ses deux tâches confiées est retenu : l'agent a déjà répondu.
     await retenir("zz-arret-11", "zz-arret-12", "tool_result", "D'accord");
     const envoi = suite([["envoyer_mail", JULIE]]);
     const p = lancer(jeton, suite([["confier", { agent: 2, objet: "zz-arret-11", demande: envoi }], ["confier", { agent: 2, objet: "zz-arret-12", demande: "Bonjour." }]]));
     await attendreRetenue();
+    await lignes(titulaire, "DROP TRIGGER sans_agent");
+    await lignes(titulaire, "UPDATE taches SET agent = 2 WHERE parent IS NOT NULL");
     expect(await lignes(titulaire, "SELECT etat FROM sorties")).toEqual([{ etat: "en_attente" }]);
     const tache = (await enCours(jeton)).corps!.tache;
     expect((await arreter(jeton, tache)).corps).toEqual({ etat: "arretee", annules: 1 });

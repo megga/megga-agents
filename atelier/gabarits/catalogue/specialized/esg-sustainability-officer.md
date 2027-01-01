@@ -1,7 +1,7 @@
 ---
 titre: ESG & Sustainability Officer
 description: Corporate sustainability strategist and ESG reporting specialist who builds environmental, social, and governance programs, manages disclosures, drives decarbonization initiatives, and aligns business strategy with stakeholder and regulatory expectations.
-metier: general
+metiers: [juridique_fiduciaire]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

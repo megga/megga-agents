@@ -53,11 +53,17 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   await passerPremiersPas(page, APP, "Je suis graphiste.");
   await expect(page).toHaveURL(`${APP}/clone`);
 
+  // Le premier message du clone est déjà là. Sa réponse est donc la deuxième bulle ; ses trois points (il écrit) n'en sont pas une.
+  const bulles = page.locator(".bulle:visible").filter({ hasNot: page.locator(".points") });
+  await expect(bulles).toHaveCount(1);
+  await expect(bulles.first()).toContainText("Bonjour Camille.");
+  await image("0-premier-message");
+
   // Un message au clone : il reste dans sa conversation.
   const champ = page.getByRole("textbox", { name: "Votre message" });
   await champ.fill("Bonjour, ceci est pour mon clone.");
   await page.getByRole("button", { name: "Envoyer" }).click();
-  await expect(page.locator(".bulle:visible").first()).toBeVisible({ timeout: 60_000 });
+  await expect(bulles).toHaveCount(2, { timeout: 60_000 });
 
   // La barre : le clone d'abord, « Votre clone » là où les autres diront leur métier.
   const barre = page.getByRole("navigation", { name: "Vos agents" });
@@ -74,7 +80,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   const adresseAgent = page.url();
 
   // Sa pastille : son prénom et son métier ; la conversation est vide, celle du clone n'y est pas.
-  const pastille = page.locator("header button[data-pastille-agent]");
+  const pastille = page.locator("header button[data-pastille-agent]").filter({ visible: true });
   await expect(pastille).toContainText("Lea");
   await expect(pastille).toContainText("Comptable");
   await expect(page.getByText("ceci est pour mon clone")).toBeHidden();
@@ -98,18 +104,20 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
 
   // Un message commencé pour l'agent reste le sien : il ne passe pas dans la saisie du clone, et l'attend à son retour.
   const saisieVue = () => page.getByRole("textbox", { name: "Votre message" }).filter({ visible: true });
+  // Rechargée, la page a un instant deux pastilles : celle que React dessine, et la copie du serveur, cachée, qui attend son tour.
+  const pastilleClone = page.locator("header button[data-pastille-clone]").filter({ visible: true });
   await saisieVue().fill("Brouillon pour Lea");
   // D'abord sans recharger : Next garde l'écran quitté, caché, et le remontre tel quel.
   await barre.getByRole("link", { name: /Votre clone/ }).click();
   await expect(page).toHaveURL(`${APP}/clone`);
-  await expect(page.locator("header button[data-pastille-clone]")).toBeVisible();
+  await expect(pastilleClone).toBeVisible();
   await expect(saisieVue()).toHaveValue("");
   await barre.getByRole("link", { name: "Lea" }).click();
   await expect(page).toHaveURL(adresseAgent);
   await expect(saisieVue()).toHaveValue("Brouillon pour Lea");
   // Puis rechargé : le brouillon est gardé dans l'onglet, sous la clé de cette conversation.
   await page.goto(`${APP}/clone`);
-  await expect(page.locator("header button[data-pastille-clone]")).toBeVisible();
+  await expect(pastilleClone).toBeVisible();
   await expect(saisieVue()).toHaveValue("");
   await page.goto(adresseAgent);
   await expect(saisieVue()).toHaveValue("Brouillon pour Lea");
@@ -137,6 +145,8 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
     await (await demande.response())?.finished();
     return demande.postDataJSON() as { texte: string; transmis?: string[] };
   };
+  // Un texte remis à la saisie, son curseur est posé à la fin à l'image suivante : une sélection faite avant serait défaite.
+  const curseurPose = () => page.evaluate(() => new Promise<void>((fini) => requestAnimationFrame(() => requestAnimationFrame(() => fini()))));
   const transmettre = async () => {
     await barre.getByRole("link", { name: "Lea" }).click();
     await expect(page).toHaveURL(adresseAgent);
@@ -149,6 +159,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   await expect.poll(() => page.evaluate(() => Object.keys(sessionStorage).some((k) => k.startsWith("clone-transmis:")))).toBe(true);
   await page.reload();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.fill(`${pose}\n\nQu'en penses-tu ?`);
   expect(await envoyer()).toEqual({ texte: `${pose}\n\nQu'en penses-tu ?`, transmis: [pose] });
   await expect(saisie).toHaveValue("");
@@ -156,13 +167,16 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Transmis deux fois, refusé une fois (le message revient au champ), puis une copie retouchée : tout est déclaré.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.fill(`${pose}\n\nMes mots.`);
   await transmettre();
   const double = `${pose}\n\n${pose}\n\nMes mots.`;
   await expect(saisie).toHaveValue(double);
+  await curseurPose();
   await page.route("**/api/clone/messages", (r) => r.fulfill({ status: 429, json: { erreur: "Refus d'essai" } }), { times: 1 });
   expect((await envoyer()).transmis).toEqual([pose]);
   await expect(saisie).toHaveValue(double);
+  await curseurPose();
   const retouche = double.replace("Mes mots.", "Mes mots à moi.").replace("a répondu", "répond");
   await saisie.fill(retouche);
   expect(await envoyer()).toEqual({ texte: retouche, transmis: [retouche] });
@@ -171,17 +185,20 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Vidé, puis annulé : le texte revient, et sa déclaration avec lui.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.press("ControlOrMeta+a");
   await saisie.press("Backspace");
   await expect(saisie).toHaveValue("");
   await saisie.press("ControlOrMeta+z");
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   expect((await envoyer()).transmis).toEqual([pose]);
   await expect(saisie).toHaveValue("");
 
   // Retouché, vidé, puis annulé : tout ce qui revient est déclaré.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.press("ControlOrMeta+a");
   await saisie.press("ArrowRight");
   await saisie.pressSequentially(" retouche");
@@ -201,6 +218,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Tout sélectionné, puis ses mots tapés par-dessus : le message part sans rien déclarer.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.press("ControlOrMeta+a");
   await saisie.pressSequentially("Mes mots par-dessus.");
   expect(await envoyer()).toEqual({ texte: "Mes mots par-dessus." });
@@ -209,6 +227,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   // Vidé, puis ses propres mots : le message part sans rien déclarer.
   await transmettre();
   await expect(saisie).toHaveValue(pose);
+  await curseurPose();
   await saisie.press("ControlOrMeta+a");
   await saisie.press("Backspace");
   await saisie.pressSequentially("Mes mots seuls.");
@@ -225,7 +244,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
   await expect(page).toHaveURL(`${APP}/clone`);
   await expect(page.getByText("ceci est pour mon clone")).toBeVisible();
   await expect(page.getByText("ceci est pour ma comptable")).toBeHidden();
-  await page.locator("header button[data-pastille-clone]").click();
+  await pastilleClone.click();
   await expect(page.locator(".ag-fiche")).toContainText("Il a appris de vous.");
   await page.waitForTimeout(900);
   await image("5-fiche-clone");
@@ -240,7 +259,7 @@ test("un agent a sa conversation et sa fiche, à part de celles du clone", async
 
   // Supprimé depuis sa propre conversation : retour à celle du clone, la barre ne le montre plus.
   await page.goto(adresseAgent);
-  await page.locator("header button[data-pastille-agent]").click();
+  await pastille.click();
   await page.locator(".ag-fiche").getByRole("button", { name: "Supprimer" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer" }).click();
   await expect(page).toHaveURL(`${APP}/clone`);

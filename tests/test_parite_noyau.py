@@ -414,7 +414,7 @@ def test_plafonds_par_role():
     for _ in range(3):
         assert p.libre(GREG, "gestionnaire") is None
         p.compter(GREG, "gestionnaire")
-    assert p.libre(GREG, "gestionnaire") == "personne" and p._total == 0
+    assert p.libre(GREG, "gestionnaire") == "personne" and p._compte("", "plafond:client") == 0
     p.compter(MOI, "visiteur")
     assert p.libre(MOI, "visiteur") == "personne"
     d = Debit(maximum=1, fenetre=600)

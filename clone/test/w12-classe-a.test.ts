@@ -106,7 +106,8 @@ describe("les détecteurs de classe A lisent le texte sans invisibles et en NFKC
     const t = "Été 👩‍💻 ".repeat(100_000);
     const debut = Date.now();
     expect(contientA(t)).toBe(false);
-    expect(Date.now() - debut).toBeLessThan(1000);
+    // Large pour une CI chargée : une lecture au carré de la longueur prendrait des minutes.
+    expect(Date.now() - debut).toBeLessThan(5000);
   }, 30_000);
 });
 
@@ -216,7 +217,8 @@ describe("la garde de mémoire de la lecture : classe A d'office, sans lire au-d
     const juste = "Été ".repeat(LECTURE_MAX / 4);
     debut = Date.now();
     expect(classer([juste], true)).toEqual({ classe: "B", raisons: [] });
-    expect(Date.now() - debut).toBeLessThan(2000);
+    // Un temps qui s'emballe avec la longueur passe de loin cette limite. Une machine lente de la CI, elle, a pris 2,4 s.
+    expect(Date.now() - debut).toBeLessThan(4000);
   }, 30_000);
 });
 

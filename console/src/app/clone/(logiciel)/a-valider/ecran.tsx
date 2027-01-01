@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useFileAValider } from "@/components/clone/coquille";
 import { IconeClone } from "@/components/clone/icones";
 import { type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
 import { useAgents } from "@/components/clone/agents";
@@ -11,6 +12,7 @@ import type { Brouillon } from "@/lib/clone-accueil";
 import { eclater, useCible } from "@/lib/clone-cible";
 import { PREMIER } from "@/lib/clone-agents";
 import { lignesDeCarte } from "@/lib/clone-menu";
+import { ligneDePiece } from "@/lib/clone-pieces";
 import {
   type Apercu,
   type ApercuModification,
@@ -21,17 +23,21 @@ import {
   estEvenement,
   estMail,
   estModification,
+  estQuestion,
   estReponse,
   estTiers,
   groupe,
   heuresRestantes,
+  longueurMax,
   phrase,
   plage,
   serviceDe,
+  texteCorrigeable,
   valeurArgument,
   verbe,
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
+import { TSF } from "@/lib/clone-savoir-faire";
 import { TC } from "@/lib/textes-clone";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRelecture } from "../gestes";
@@ -96,7 +102,7 @@ export function EcranAValider({
     dernier.current = chemin;
     if (cloneAttend && chemin === "/clone/a-valider") router.refresh();
   }, [chemin, cloneAttend, router]);
-  const [liste, setListe] = useState<Carte[]>(initial);
+  const [liste, relire] = useFileAValider(initial);
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
   // La carte choisie (la toile, `choisi`). Au téléphone, le détail ouvert (`ouvert`) prend la place de la liste ; il se
   // referme quand sa carte part.
@@ -133,7 +139,7 @@ export function EcranAValider({
     });
   }, []);
   const corrigees = new Set(
-    liste.filter((c) => estMail(c.apercu) && editions.has(c.id) && editions.get(c.id) !== c.apercu.corps).map((c) => c.id),
+    liste.filter((c) => texteCorrigeable(c.apercu) !== null && editions.has(c.id) && editions.get(c.id) !== texteCorrigeable(c.apercu)).map((c) => c.id),
   );
   const maintenant = useMinute();
   // Le lot en route : ses boutons attendent la réponse de la porte.
@@ -157,7 +163,6 @@ export function EcranAValider({
   // leur réponse : une relecture venue entre-temps peut ôter la carte de la liste sans que son geste soit fini.
   const [enRoute, setEnRoute] = useState<Set<number>>(new Set());
   const [mailsEnRoute, setMailsEnRoute] = useState<Set<number>>(new Set());
-  const relire = useRelecture<Carte[]>("/api/clone/a-valider", setListe);
   const relireBrouillons = useRelecture<Brouillon[]>("/api/clone/brouillons", setBrouillons);
   const occuper = useCallback((id: number, oui: boolean, mail: boolean) => {
     setEnRoute((s) => basculer(s, id, oui));
@@ -236,14 +241,29 @@ export function EcranAValider({
   const lots = new Map<string, Carte[]>();
   for (const c of liste) if (c.lot && TC.genresAction[groupe(c)]) lots.set(groupe(c), [...(lots.get(groupe(c)) ?? []), c]);
   const enLot = [...lots].filter(([, l]) => l.length > 1);
-  const validerLot = async (g: string, l: Carte[]) => {
+  // Les cartes d'un même lancement, deux au moins ; pas quand elles sont toutes dans un lot déjà offert au-dessus.
+  const lancements = new Map<string, { titre: string; l: Carte[] }>();
+  for (const c of liste) if (c.lancement) lancements.set(c.lancement.id, { titre: c.lancement.titre, l: [...(lancements.get(c.lancement.id)?.l ?? []), c] });
+  const groupes: { cle: string; titre: string; l: Carte[]; corps: Record<string, unknown> }[] = [
+    ...enLot.map(([g, l]) => ({ cle: g, titre: TC.genresAction[g], l, corps: { geste: "lot", domaine: g.split(":")[0], genre: g.split(":")[1] } })),
+    ...[...lancements]
+      .filter(([, { l }]) => l.length > 1 && !enLot.some(([, x]) => l.every((c) => x.includes(c))))
+      .map(([id, { titre, l }], _i, tous) => {
+        // Deux lancements du même travail : numérotés, pour qu'on les distingue.
+        const memes = tous.filter(([, x]) => x.titre === titre);
+        const n = memes.findIndex(([x]) => x === id) + 1;
+        return { cle: id, titre: memes.length > 1 ? TSF.lancement(titre, n) : titre, l, corps: { geste: "lancement", lancement: id } };
+      }),
+  ];
+  /** La carte part-elle avec le groupe en route ? Ses gestes attendent alors. */
+  const dansLeLot = (c: Carte) => lotEnRoute !== null && ((!!c.lot && groupe(c) === lotEnRoute) || c.lancement?.id === lotEnRoute);
+  const validerLot = async (g: string, l: Carte[], corps: Record<string, unknown>) => {
     if (cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))) return;
     setNote(null);
     setLotEnRoute(g);
     try {
-      const [domaine, genre] = g.split(":");
       const ids = l.map((c) => c.id);
-      const r = await poster("/api/clone/a-valider", { geste: "lot", domaine, genre, ids });
+      const r = await poster("/api/clone/a-valider", { ...corps, ids });
       // Le clone attend désormais : la page se relit, « Tout valider » s'éteint ; le refus se dit en attendant.
       if (r.corps.attente === true) {
         setNote(typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale);
@@ -276,14 +296,15 @@ export function EcranAValider({
       )}
     </div>
   );
-  // Les brouillons du premier service, à la suite de la file (ils ne sont pas dans la toile).
+  // Les brouillons du premier service, à la suite de la file (ils ne sont pas dans la toile). Leur clé et celle de leur colonne,
+  // les mêmes dans les deux mises en page : la file se vide ou se remplit sans perdre une correction ni un geste en route.
   const suite = (
-    <>
+    <Fragment key="suite">
       {brouillons?.map((b) => (
         <CarteBrouillon key={`${b.id}-${b.etat}`} brouillon={b} relire={relireBrouillons} />
       ))}
       {brouillons && <PreparerBrouillons relire={relireBrouillons} eteint={cloneAttend} />}
-    </>
+    </Fragment>
   );
   const fenetreAnnuler = (
     <Confirmer
@@ -354,10 +375,10 @@ export function EcranAValider({
     return (
       <div ref={racine} className="flex min-h-0 flex-1 flex-col overflow-y-auto p-8 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4">
         <div className="flex flex-1 flex-col items-center justify-center gap-3">
-          <VisageClone className="size-24" />
+          <VisageClone place="milieu" className="size-24" />
           <h1 className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.rienAValider}</h1>
         </div>
-        <div className="mx-auto flex w-full max-w-[640px] flex-col gap-4">
+        <div key="colonne" className="mx-auto flex w-full max-w-[640px] flex-col gap-4">
           {zoneNote}
           {suite}
         </div>
@@ -373,18 +394,18 @@ export function EcranAValider({
       ref={racine}
       className="mx-auto grid min-h-0 w-full max-w-[1160px] flex-1 grid-cols-[340px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-6 p-8 @max-[700px]:flex @max-[700px]:flex-col @max-[700px]:gap-0 @max-[700px]:px-4 @max-[700px]:pt-1 @max-[700px]:pb-4"
     >
-      <div className={`flex min-h-0 flex-col gap-1 overflow-y-auto [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
+      <div key="colonne" className={`-m-[3px] flex min-h-0 flex-col gap-1 overflow-y-auto p-[3px] [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] ${detailOuvert ? "@max-[700px]:hidden" : ""}`}>
         <h1 className={TITRE_A_VALIDER}>{TC.aValider}</h1>
-        {enLot.map(([g, l]) => (
+        {groupes.map(({ cle: g, titre, l, corps }) => (
           <div key={g} className="mb-2 flex items-center justify-between gap-3 rounded-[14px] bg-c-carte p-3 text-c-texte" data-testid={`lot-${g}`}>
-            <b className="min-w-0 truncate text-[14px] font-medium">{TC.genresAction[g]}</b>
+            <b className="min-w-0 text-[14px] leading-5 font-medium">{titre}</b>
             <button
               type="button"
               className={`${PLEIN} ${cloneAttend ? ETEINT : OCCUPE}`}
               disabled={l.some((c) => corrigees.has(c.id) || !montrees.has(c.id))}
               aria-disabled={cloneAttend || lotEnRoute !== null || l.some((c) => enRoute.has(c.id))}
-              aria-label={`${TC.toutValider(l.length)}\u00a0: ${TC.genresAction[g]}`}
-              onClick={() => void validerLot(g, l)}
+              aria-label={`${TC.toutValider(l.length)}\u00a0: ${titre}`}
+              onClick={() => void validerLot(g, l, corps)}
             >
               {TC.toutValider(l.length)}
             </button>
@@ -398,7 +419,7 @@ export function EcranAValider({
           // Ses lignes, lues à l'ouverture, aux conditions de ses boutons : rien pendant un geste en route sur elle, sur son lot
           // ou sur la carte montrée (on n'en change pas avant sa réponse).
           const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
-            const corps = estMail(c.apercu) ? c.apercu.corps : null;
+            const corps = texteCorrigeable(c.apercu);
             const edite = editions.get(c.id);
             const edition = corps !== null && edite !== undefined;
             // La ligne vient peut-être d'arriver sous le pointeur (la liste a changé, ou le détail vient de changer de carte
@@ -408,7 +429,7 @@ export function EcranAValider({
             const montreeIci = aLEcran(c.id);
             const lignes = lignesDeCarte(
               { plancher: !!c.plancher, mail: corps !== null, montree: montreeIci, vide: corps !== null && !(edition ? edite : corps).trim(), edition },
-              { attend: figee || enRoute.has(c.id) || (lotEnRoute !== null && !!c.lot && groupe(c) === lotEnRoute), eteinte: cloneAttend },
+              { attend: figee || enRoute.has(c.id) || dansLeLot(c), eteinte: cloneAttend },
               { valider: () => demander(c.id, "valider"), modifier: () => demander(c.id, "modifier"), ecarter: () => demander(c.id, "ecarter") },
               { geste: estModification(c.apercu) ? TC.valider : verbe(c.apercu), modifier: TC.modifier, ecarter: TC.ecarter },
             );
@@ -435,7 +456,7 @@ export function EcranAValider({
                   if (!ligne.getClientRects().length) racine.current?.querySelector<HTMLElement>("[data-carte]")?.focus();
                 });
               }}
-              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 select-none focus-visible:-outline-offset-2 @max-[700px]:px-2 ${SANS_MENU_SYSTEME_TEL} ${on ? "bg-c-champ" : "bg-transparent hover:bg-c-carte"}`}
+              className={`flex w-full items-center gap-3.5 rounded-[14px] border-0 p-3 text-left text-[13px] leading-5 text-c-texte-2 select-none @max-[700px]:px-2 ${SANS_MENU_SYSTEME_TEL} ${on ? "bg-c-choisi" : "bg-transparent hover:bg-c-carte"}`}
             >
               <LogoOutil service={service} />
               <span className="min-w-0">
@@ -460,7 +481,7 @@ export function EcranAValider({
           }}
           partie={partie}
           stable={stable}
-          bloquee={lotEnRoute !== null && !!courant.lot && groupe(courant) === lotEnRoute}
+          bloquee={dansLeLot(courant)}
           eteinte={cloneAttend}
           occuper={occuper}
           facteurs={facteurs}
@@ -590,16 +611,43 @@ function Modifie({ apercu: a, Rangee }: { apercu: ApercuModification; Rangee: ty
 }
 
 /**
- * Ce qui partira, hors du texte d'un mail : à qui, l'objet ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
- * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider).
+ * Ce qui partira, hors du texte d'un mail : à qui, l'objet, les pièces jointes ; quand, les invités ; l'étiquette ; avant et après. `Rangee` :
+ * la forme d'un champ (une ligne pour le journal, une paire de cellules pour la grille d'À valider). `disparues` : les pièces du
+ * mail qui n'existent plus, que l'aperçu ne porte pas (À valider ; le journal n'en sait rien).
  */
-export function ApercuFixe({ apercu: a, Rangee = Ligne }: { apercu: Apercu; Rangee?: typeof Ligne }) {
-  if (estMail(a))
+export function ApercuFixe({ apercu: a, disparues = 0, Rangee = Ligne }: { apercu: Apercu; disparues?: number; Rangee?: typeof Ligne }) {
+  if (estMail(a)) {
+    const pieces = a.pieces ?? [];
     return (
       <>
         {/* Sans nom confirmé, l'action dit déjà l'adresse. */}
         {a.a.nom && <Rangee nom={TC.a}>{a.a.adresse}</Rangee>}
         <Rangee nom={TC.objet}>{a.sujet}</Rangee>
+        {/* Ce que le mail emporte, avant son texte : une pièce par ligne. */}
+        {pieces.length + disparues > 0 && (
+          <Rangee nom={TC.pieces.duMail(pieces.length + disparues)}>
+            {pieces.map((p, i) => (
+              <span key={i} className="block" data-testid="piece-du-mail">
+                {ligneDePiece(p)}
+              </span>
+            ))}
+            {disparues > 0 && (
+              <span className="block font-medium" data-testid="pieces-disparues">
+                {TC.pieces.disparues(disparues)}
+              </span>
+            )}
+          </Rangee>
+        )}
+      </>
+    );
+  }
+  // La question d'un visiteur, en entier : ses retours à la ligne et ses mots, tels qu'il les a écrits. Le journal n'en a plus le
+  // texte une fois la réponse remise.
+  if (estQuestion(a))
+    return (
+      <>
+        {a.sujet && <Rangee nom={TC.sujet}>{a.sujet}</Rangee>}
+        {a.question && <Rangee nom={TC.question} brut>{a.question}</Rangee>}
       </>
     );
   if (estArchive(a)) return a.mail ? <Rangee nom={TC.objet}>{a.mail.sujet}</Rangee> : null;
@@ -670,7 +718,7 @@ function DetailAValider({
   demandeFaite: () => void;
 }) {
   const router = useRouter();
-  const corps = estMail(c.apercu) ? c.apercu.corps : null;
+  const corps = texteCorrigeable(c.apercu);
   // La lecture, puis « Modifier » qui ouvre l'édition (la toile) ; « Annuler » rend le texte du clone.
   const edition = corps !== null && edite !== undefined;
   const texte = edition ? edite : (corps ?? "");
@@ -715,6 +763,8 @@ function DetailAValider({
   const { agents } = useAgents();
   const nomClone = useProfilClone().nom;
   const par = c.agent === undefined ? null : c.agent === PREMIER ? nomClone : (agents?.find((a) => a.id === c.agent)?.prenom ?? null);
+  // Une routine à relais : l'agent dont le clone a repris le travail.
+  const relais = c.cause?.genre === "routine" ? c.cause.relais : undefined;
   const titre = phrase(c.apercu);
   const attend = occupe || bloquee;
   const aConfirmer = c.genre === "engager" && !c.plancher;
@@ -832,7 +882,7 @@ function DetailAValider({
       data-testid={`carte-${c.id}`}
       data-carte
       tabIndex={-1}
-      className={`flex max-h-full min-h-0 flex-col gap-5 self-start overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
+      className={`flex max-h-full min-h-0 flex-col gap-5 self-start overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
     >
       {/* Au téléphone, le retour à la liste (la toile, .retour-tel). */}
       <button
@@ -855,12 +905,18 @@ function DetailAValider({
               {origine}
             </b>
           )}
-          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{TC.preparePar(par)}</span>}
+          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{relais === undefined ? TC.preparePar(par) : TC.prepareDApres(par, agents?.find((a) => a.id === relais)?.prenom ?? null)}</span>}
+          {relais !== undefined && <span className="mt-1 block text-c-texte">{TC.relaisPrudence}</span>}
+          {c.signaux?.map((x) => (
+            <span key={x} className="mt-1 block text-c-texte" data-testid={`signal-${x}`}>
+              {TC.signaux[x]}
+            </span>
+          ))}
         </span>
       </div>
-      <div className="flex flex-col gap-3 rounded-[14px] bg-c-fond px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
+      <div className="flex flex-col gap-3 rounded-[14px] bg-c-creux px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
         <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[14px] leading-[22px] empty:hidden">
-          <ApercuFixe apercu={c.apercu} Rangee={Champ} />
+          <ApercuFixe apercu={c.apercu} disparues={c.piecesDisparues} Rangee={Champ} />
           {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
           {estMail(c.apercu) && c.apercu.signature && <Champ nom={TC.signature}>{c.apercu.signature}</Champ>}
         </div>
@@ -875,9 +931,9 @@ function DetailAValider({
               value={texte}
               readOnly={attend}
               ref={champ}
-              maxLength={20000}
+              maxLength={longueurMax(c.apercu)}
               onChange={(e) => editer(c.id, e.target.value)}
-              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-champ px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-carte px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)]"
             />
           </>
         )}
@@ -952,7 +1008,7 @@ function DetailAValider({
 /** Le cadenas de la toile (Font Awesome 6 Solid, 18 px, 8 px avant le mot), sur le bouton d'une action au plancher : la preuve d'identité y tient lieu de confirmation. */
 function Cadenas() {
   return (
-    <svg viewBox="-96 -64 640 640" className="mr-2 size-[18px] flex-none" aria-hidden="true" focusable="false">
+    <svg viewBox="-96 -64 640 640" className="mr-0.5 size-[18px] flex-none" aria-hidden="true" focusable="false">
       <path
         fill="currentColor"
         d="M144 144v48h160v-48c0-44.2-35.8-80-80-80s-80 35.8-80 80m-64 48v-48C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64v192c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64z"

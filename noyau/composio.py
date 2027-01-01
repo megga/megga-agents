@@ -16,10 +16,13 @@ laisser faire à l'agent sans relecture.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
 from typing import Any
+from urllib.parse import quote
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -30,6 +33,8 @@ API = "https://backend.composio.dev/api/v3.1"
 SLUG = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")  # 64 caractères au plus : la limite d'un nom d'outil chez les modèles
 AUTH_CONFIG = re.compile(r"^ac_[A-Za-z0-9_-]{4,60}$")
 DELAI = 30.0  # secondes, pour un outil
+PAGES_COMPTES = 10  # pages lues au plus avant de supprimer des comptes
+DELAI_DEBRANCHER = 25.0  # secondes en tout : moins que l'attente de la console (lib/accueil.ts), qui ne coupe pas avant
 DELAI_LISTE = 10.0  # secondes, pour la liste lue au démarrage : un Composio lent ne retarde pas l'agent
 RESULTAT_MAX = 20000  # caractères rendus au modèle ; au-delà, tronqué
 # Ce que l'agent lit quand il a des connecteurs : ils agissent dans les vrais comptes de l'entreprise.
@@ -65,6 +70,13 @@ class ComposioErreur(Exception):
 
 def _entetes(cle: str) -> dict[str, str]:
     return {"x-api-key": cle, "content-type": "application/json"}
+
+
+def _comptes_lus(lu: Any) -> list[dict]:
+    """Les comptes d'une page de la liste ; une page d'une autre forme est refusée, jamais prise pour une liste vide."""
+    if not isinstance(lu, dict) or not isinstance(lu.get("items"), list) or not all(isinstance(a, dict) for a in lu["items"]):
+        raise ComposioErreur(None, "liste des comptes illisible")
+    return lu["items"]
 
 
 def _reponse(r: httpx.Response) -> dict:
@@ -168,5 +180,38 @@ async def comptes(cle: str, utilisateur: str, transport: Any = None) -> list[dic
     """Les comptes que le client a connectés : leur boîte d'outils et leur état, sans aucun jeton."""
     async with httpx.AsyncClient(transport=transport, timeout=DELAI) as c:
         lu = _reponse(await c.get(f"{API}/connected_accounts", headers=_entetes(cle), params={"user_ids": utilisateur}))
-    return [{"id": a.get("id"), "boite": (a.get("toolkit") or {}).get("slug"), "etat": a.get("status"),
-             "cree": a.get("created_at")} for a in lu.get("items") or []]
+    return [{"id": a.get("id"), "boite": a["toolkit"].get("slug") if isinstance(a.get("toolkit"), dict) else None, "etat": a.get("status"),
+             "cree": a.get("created_at")} for a in _comptes_lus(lu)]
+
+
+async def debrancher(cle: str, utilisateur: str, boite: str, transport: Any = None) -> int:
+    """Supprime chez Composio tous les comptes de ce client dans cette boîte d'outils, quel que soit leur état : l'agent ne
+    peut plus s'en servir dès maintenant. Rend leur nombre. L'accès donné chez le service n'y est pas révoqué : chez Google, le
+    révoquer couperait aussi les autres applications que le client a connectées par le même éditeur.
+
+    La liste est lue en entier avant la première suppression : un compte reconnecté pendant ce temps n'est jamais touché."""
+    async with asyncio.timeout(DELAI_DEBRANCHER), httpx.AsyncClient(transport=transport, timeout=DELAI) as c:
+
+        async def lister(qui: str) -> list[dict]:
+            lus, params = [], {"user_ids": qui, "toolkit_slugs": boite}
+            for _ in range(PAGES_COMPTES):
+                lu = _reponse(await c.get(f"{API}/connected_accounts", headers=_entetes(cle), params=params))
+                lus += _comptes_lus(lu)
+                if not lu.get("next_cursor"):
+                    return lus
+                params = {**params, "cursor": lu["next_cursor"]}
+            raise ComposioErreur(None, "trop de comptes à lire")
+
+        # Le propriétaire d'un compte ne se lit plus sûrement dans la liste (user_id, que Composio retire). Avant de supprimer,
+        # le filtre se prouve donc : un client inventé n'a aucun compte. S'il en a, le filtre est ignoré, et rien n'est supprimé.
+        if await lister(f"verification-{uuid4().hex}"):
+            raise ComposioErreur(None, "le filtre par client ne s'applique pas")
+        siens = await lister(utilisateur)
+        if any(a.get("user_id") not in (None, utilisateur) for a in siens):
+            raise ComposioErreur(None, "un compte d'un autre client dans la liste")
+        cibles = {str(a["id"]) for a in siens if a.get("id") and isinstance(a.get("toolkit"), dict) and a["toolkit"].get("slug") == boite}
+        for ident in sorted(cibles):
+            r = await c.delete(f"{API}/connected_accounts/{quote(ident, safe='')}", headers=_entetes(cle))
+            if r.status_code != 404:  # 404 : déjà supprimé
+                _reponse(r)
+    return len(cibles)

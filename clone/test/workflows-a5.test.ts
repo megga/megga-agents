@@ -18,7 +18,6 @@ import { GESTES, lireGestes } from "../commun/gestes";
 import { contientSecret } from "../commun/secrets";
 import specialistesJson from "../commun/specialistes.json";
 import { FICHIERS_APPLICATIONS } from "../commun/tables-applications";
-import { PARTAGES } from "../commun/workflows";
 import { contientA } from "../passerelle/src/classes";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -68,7 +67,6 @@ async function titulaireChargebee(courriel: string) {
   await viderJournaux();
   return t;
 }
-const premier = (nom: string) => `${(PARTAGES as Json[]).find((y) => y.nom === nom)!.specialistes[0]}.${nom}`;
 
 beforeEach(async () => {
   await viderJournaux();
@@ -309,7 +307,7 @@ describe("les coupes des lectures", () => {
 });
 
 describe("point-paiements, avec Chargebee", () => {
-  const ID = "finance-bookkeeper-controller.point-paiements";
+  const ID = "point-paiements";
 
   it("les factures échues, 20 au plus, lues seules et coupées ; le point va au titulaire", async () => {
     const { jeton, titulaire } = await titulaireChargebee("a5-point@exemple.fr");
@@ -348,7 +346,7 @@ describe("point-paiements, avec Chargebee", () => {
 });
 
 describe("paiements-echoues, avec Chargebee", () => {
-  const ID = premier("paiements-echoues");
+  const ID = "paiements-echoues";
 
   it("les tentatives échouées, 20 au plus, lues seules et coupées ; aucune adresse ni carte n'arrive à la rédaction", async () => {
     const { jeton, titulaire } = await titulaireChargebee("a5-echecs@exemple.fr");

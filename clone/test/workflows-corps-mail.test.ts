@@ -10,7 +10,7 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nomTiers } from "../commun/gestes";
-import { besoinDuTitulaire, choixAuLancement, copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, redactionsDe, reserveAuTitulaire, toutesLesEtapes, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
+import { besoinDuTitulaire, choixAuLancement, redactionsDe, reserveAuTitulaire, toutesLesEtapes, verifier, WorkflowInvalide, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import { faire } from "../src/titulaire/faire";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -18,6 +18,7 @@ import { CORPS_PREMIER_MAX } from "../src/titulaire/mains";
 import { executerOutil } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, toutDechiffre, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -27,8 +28,8 @@ const RATTACHES = [
   "project-manager-senior", "project-management-project-shepherd", "specialized-chief-of-staff", "product-manager", "project-management-studio-producer",
   "project-management-jira-workflow-steward", "operations-manager",
 ];
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const ID = `${RATTACHES[0]}.${NOM}`;
+const partage = entreeDe;
+const ID = NOM;
 const EQUIPE = "9a7f1e3c-4d5b-4a7f-8e9d-0a1b2c3d4e5f";
 /** Une suite reconnaissable du corps : elle ne doit jamais rester dans l'instance. */
 const MARQUEUR = "MARQUEUR-CORPS-7Q4";
@@ -206,11 +207,11 @@ describe("le corps du premier mail, dans une étape de workflow seulement", () =
 
 describe("la souillure du corps, dans un workflow", () => {
   /** Un graphe d'essai, ajouté le temps de la fonction aux workflows livrés (le lanceur et l'interprète le voient). */
-  const ESSAI = "specialized-chief-of-staff.essai-corps";
+  const ESSAI = "essai-corps";
   /** `brut` : sans la relecture du chargement, pour voir la garde de l'exécution (comme test/workflows-w0.test.ts). */
   async function avecGraphe<T>(etapes: Json[], f: (id: string) => Promise<T>, brut = false): Promise<T> {
     const d = {
-      id: ESSAI, metadata: { specialiste: "specialized-chief-of-staff", version: 1, source: "MEGGA" },
+      id: ESSAI, metadata: { metiers: ["projet"], sauf: [], version: 1, source: "MEGGA" },
       inputSchema: { type: "object", properties: { objet: { type: "string" } }, required: ["objet"] }, outputSchema: { type: "object" }, graph: etapes,
     };
     WORKFLOWS.set(ESSAI, brut ? (d as never) : verifier(d));
@@ -257,7 +258,7 @@ describe("la souillure du corps, dans un workflow", () => {
   it("vers une clé hors texte libre : refusé au chargement, et à l'exécution une correspondance qui le porte finit en échec", async () => {
     const vers = (cfg: Json) => () =>
       verifier({
-        id: ESSAI, metadata: { specialiste: "specialized-chief-of-staff", version: 1, source: "MEGGA" },
+        id: ESSAI, metadata: { metiers: ["projet"], sauf: [], version: 1, source: "MEGGA" },
         inputSchema: { type: "object", properties: { objet: { type: "string" } }, required: ["objet"] }, outputSchema: { type: "object" },
         graph: [...RECHERCHE, correspondance("prep", cfg), { type: "tool", id: "tache", toolId: "geste_gestion_projet__creer_tache" }],
       });
@@ -272,10 +273,10 @@ describe("la souillure du corps, dans un workflow", () => {
 });
 
 describe("la déclaration du corps, étape par étape", () => {
-  const ESSAI = "specialized-chief-of-staff.essai-declaration";
+  const ESSAI = "essai-declaration";
   const correspondance = (id: string, cfg: Json) => ({ type: "mapping", id, mapConfig: JSON.stringify(cfg) });
   const graphe = (outil: Json) => ({
-    id: ESSAI, metadata: { specialiste: "specialized-chief-of-staff", version: 1, source: "MEGGA" },
+    id: ESSAI, metadata: { metiers: ["projet"], sauf: [], version: 1, source: "MEGGA" },
     inputSchema: { type: "object", properties: { objet: { type: "string" } }, required: ["objet"] }, outputSchema: { type: "object" },
     graph: [correspondance("req", { requete: { template: "${initData.objet}" } }), outil, correspondance("prep", { prompt: { template: "<email>${stepResults.mail.contenu}</email>" } }), { type: "agent", id: "fin", agentId: "redaction" }],
   });
@@ -302,9 +303,8 @@ describe("la déclaration du corps, étape par étape", () => {
     const declare: string[] = [];
     const sans: string[] = [];
     for (const g of WORKFLOWS.values())
-      if (copieDuClone(g))
-        for (const e of toutesLesEtapes(g))
-          if (e.type === "tool" && e.toolId === "clone_chercher_mails") (e.corps === true ? declare : sans).push(`${g.id.split(".")[1]}:${e.id}`);
+      for (const e of toutesLesEtapes(g))
+        if (e.type === "tool" && e.toolId === "clone_chercher_mails") (e.corps === true ? declare : sans).push(`${g.id}:${e.id}`);
     expect(declare.sort()).toEqual([
       "fiche-avant-rendez-vous:echanges", "fixer-rendez-vous:demande", "preparer-rendez-vous:echanges", "relancer-prospect:echange", "repondre-prospect:demande",
       "repondre-prospect:relecture", "tache-depuis-mail:mail",
@@ -342,7 +342,7 @@ describe("la déclaration du corps, étape par étape", () => {
     const parAgent = (agent: number, outils: string[]) =>
       avec(recherche({ corps: true }), (id) =>
         dans(titulaire, async (m) =>
-          workflows.lancer(vrai(m), id, { objet: "Travaux" }, { parLeTitulaire: true, agent, droits: { outils, applications: [], lecture: true }, tapes: ["objet"], exacts: ["objet"] }),
+          workflows.lancer(vrai(m), id, { objet: "Travaux" }, { parLeTitulaire: true, agent, specialiste: "specialized-chief-of-staff", droits: { outils, applications: [], lecture: true }, tapes: ["objet"], exacts: ["objet"] }),
         ),
       ) as Promise<Json>;
     const sans = await parAgent(2, ["chercher_mails"]);
@@ -392,21 +392,14 @@ describe("la déclaration du corps, étape par étape", () => {
 });
 
 describe("tache-depuis-mail, au chargement", () => {
-  it("à la fin du fichier de la gestion de projet, version 1, de MEGGA, recopié sous ses sept spécialistes ; le clone voit la copie du premier", () => {
-    expect((PARTAGES_PAR_FAMILLE.gestion_projet as Json[]).at(-1)!.nom).toBe(NOM);
+  it("à la fin du fichier de la gestion de projet, version 1, de MEGGA, offert à ses sept spécialistes d'avant", () => {
+    expect(deFamille("gestion_projet").at(-1)!.nom).toBe(NOM);
     const x = partage(NOM);
-    expect(x.specialistes).toEqual(RATTACHES);
+    expect(offertA(NOM)).toEqual(expect.arrayContaining(RATTACHES));
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA" });
     expect(x.workflow.description.length).toBeLessThanOrEqual(500);
     expect(x.workflow.inputSchema.required).toEqual(["objet", "equipe"]);
     expect(Object.keys(x.workflow.inputSchema.properties)).toEqual(["objet", "de", "equipe"]);
-    for (const [i, s] of RATTACHES.entries()) {
-      const g = WORKFLOWS.get(`${s}.${NOM}`)!;
-      expect(g, s).toBeDefined();
-      expect(g.metadata.specialiste).toBe(s);
-      expect(copieDuClone(g)).toBe(i === 0);
-      expect(g.graph).toEqual(WORKFLOWS.get(ID)!.graph);
-    }
   });
 
   it("les étapes : la recherche, l'extraction de dix tâches au plus (le seul appel de modèle), la boucle de dix, le geste ; aucune échéance", () => {

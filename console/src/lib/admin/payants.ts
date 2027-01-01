@@ -39,7 +39,7 @@ export function bornerPayants(a: Acces, v: VuePayants): VuePayants {
   const clients = v.clients
     .filter((l) => voitClient(a, l.client))
     .sort((x, y) => Number(y.proche) - Number(x.proche) || y.revenu - x.revenu || x.client.localeCompare(y.client));
-  return { ...v, clients, totaux: totauxDe(clients, v.devise, v.devise_couts) };
+  return { ...v, clients, totaux: totauxDe(clients, v.devise, v.devise_couts), demandes: v.demandes?.filter((d) => voitClient(a, d.client)) };
 }
 
 /** La part consommée de l'enveloppe, en % arrondi ; null sans enveloppe. */

@@ -1,12 +1,60 @@
 # 31. Le plan : une entreprise sur le moteur du clone (26.E)
 
-Plan du 25.12.2026, relu par Thomas le 26.12.2026. Hors d'E1, rien n'est écrit ni déployé avant leur accord.
+Plan du 25.12.2026, relu par Thomas le 26.12.2026. Au 01.01.2027, E0, E1, E2 et E3 sont fusionnés dans `main` et rien n'est en ligne.
 
 Il est tiré d'une lecture seule de `main` (d4611007), des PR ouvertes, et de la documentation officielle de Cloudflare et de Meta, lue le même jour. Une vérification l'a ensuite relu contre le code, les pages et les PR, et ses corrections sont dans ce texte. Chaque constat de code porte son fichier et sa ligne. Ce qui n'a pas pu être vérifié est marqué « non vérifié » et repris en section 12.
 
 Une relecture de sécurité des sections 5 et 8, le 26.12.2026, a rendu vingt constats. Ils sont reportés dans ce texte, chacun confronté au code. Les pages de Cloudflare et de Meta que ce texte cite pour eux ont été lues ce jour-là ; ce qui n'a pas été relu est en section 12.
 
 Thomas a relu ce plan le 26.12.2026. Son avis, que Julien a accepté en entier le même jour, est reporté dans ce texte : E1 peut partir, et un sous-lot E0 passe avant E2.
+
+## Où en est le plan, au 01.01.2027
+
+| | PR | Dans `main` le | Commit de fusion |
+|---|---|---|---|
+| E1 | [825](https://github.com/megga/megga-agents/pull/825), puis [827](https://github.com/megga/megga-agents/pull/827) | 31.12.2026 | `4481ecdfa`, `56ef70c3f` |
+| E0 | [828](https://github.com/megga/megga-agents/pull/828) | 31.12.2026 | `758d23468` |
+| E2 | [831](https://github.com/megga/megga-agents/pull/831) | 01.01.2027 | `f1356d8d5` |
+| E3 | [833](https://github.com/megga/megga-agents/pull/833) | 01.01.2027 | `e54466233` |
+
+Les dates sont à l'heure suisse. Ces fusions ne déploient rien. L'identifiant de la base de routage vaut encore zéro dans `clone/entreprises/wrangler.jsonc`, l'administration y est fermée, et la route « ouvrir » refuse en production jusqu'à E2b.
+
+La section 7 fait relire E0, E2 et E3 par Thomas avant leur fusion. Il était absent et aucune de ces PR ne porte sa relecture : elle reste à faire. La suite est E4, avec E2b à côté.
+
+Le reste de ce texte est celui du 26.12.2026. Ses renvois au code datent de `d4611007` et des lignes ont bougé depuis. Là où il diffère de ce qui suit, le code fait foi.
+
+### Ce qui a changé par rapport au plan
+
+E0 :
+
+- `clone/commun/domaines.ts` a suivi la recherche de liens, qui en dépend.
+- La section 4 réserve `clone/src/` à E0. E3 y a touché aussi : `garder`, `schemaPropre` et `nettoyer` sont passés de `tiers.ts` à `clone/commun/outils-gardes.ts`, sans changement de comportement.
+
+E1 :
+
+- Une route de plus, `configurer`, remplace la configuration d'une entreprise créée. Sans elle, une faute de saisie obligeait à effacer l'entreprise, et son identifiant ne ressert pas.
+- Les secrets du Worker se posent après son premier déploiement : `secrets.sh` lit d'abord ceux d'un Worker existant.
+- Une instance effacée puis réveillée garde une ligne, la version de son schéma.
+
+E2 :
+
+- La configuration prend deux textes de plus, `main` et `identite`. Un tour exige cinq textes (`mention`, `alerte`, `panne`, `main`, `identite`) et les trois plafonds ; la route refuse et nomme ce qui manque.
+- Une conversation a 20 messages et 12 000 signes en attente au plus.
+- Quand l'agent a passé la main et que personne ne l'a prise, un mot d'alerte fait partir le texte d'alerte de l'entreprise, une fois par passage de main (Julien, 31.12.2026).
+- L'évaluation n'est pas jouée : le dépôt a des échanges fictifs, et le score de départ attend l'accord de Julien.
+
+E3 :
+
+- Le contrat est dans [32-contrat-gestes.md](32-contrat-gestes.md), ses cas partagés dans `clone/commun/enveloppe.cas.json`.
+- Le serveur d'une entreprise n'a pas de session : chaque requête porte sa propre enveloppe, sans `initialize` ni pagination.
+- Le relais dit à l'instance l'adresse de sa liste, l'instance signe pour elle, et le relais refuse une enveloppe faite pour une autre. Une adresse changée redemande l'accord de MEGGA.
+- Une première liste de gestes naît en pause et attend cet accord, comme une liste modifiée.
+- L'instance signe avec la plus ancienne version de clés active : une rotation ne coupe rien.
+- La réponse d'un geste se lit dans `structuredContent`, contre la forme que le serveur annonce.
+- Un argument est du texte libre, passé par le filtre d'E0 (Julien, 01.01.2027). Le serveur de l'entreprise vérifie donc lui-même que l'enregistrement rendu est celui de la personne de l'enveloppe.
+- Un prix ne se dit que si un geste du même tour l'a rendu. Le contrôle compare des chiffres : il ne sait pas de quel service le prix parle.
+- La route des signaux et l'envoi vers Meta sont écrits dans le relais et n'ont pas encore d'appelant.
+- L'attaque « le dossier d'une autre personne » ne s'essaie pas dans ce dépôt : elle revient au serveur de chaque entreprise.
 
 ## 1. Le but
 

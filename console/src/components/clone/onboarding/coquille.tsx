@@ -1,23 +1,24 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { poppins } from "@/app/admin/police";
 import { LogoMegga } from "@/components/admin/logo-megga";
+import { Nilo } from "@/components/nilo/nilo";
+import type { NomScene } from "@/components/nilo/scenes";
+import type { Mascotte } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 
 // La coquille commune de l'onboarding K (pré-production validée par Julien le 20.12.2026) : le dégradé sur tout l'écran, le
-// logo dedans, la liste des étapes à gauche, puis la colonne de droite (le titre, la carte blanche, son pied fixe). Clair
-// seulement. Les mesures et les couleurs sont dans onboarding.css (variables --ob-*). Sur un téléphone (moins de 960 px), la
-// liste reste pour les lecteurs d'écran, masquée, et ses étapes ne sont plus des boutons. Chaque écran entre par sa colonne
-// (260 ms) ; à chaque écran, son titre prend le focus et l'onglet prend le nom de l'étape.
+// logo dedans, Nilo à gauche (Julien, 29.12.2026 ; sous le titre, sur un téléphone), puis la colonne de droite (le titre, la
+// carte blanche, son pied fixe). Clair seulement. Les mesures et les couleurs sont dans onboarding.css (variables --ob-*). La
+// liste des étapes ne se voit nulle part : elle reste pour les lecteurs d'écran. Chaque écran entre par sa colonne (260 ms) ; à
+// chaque écran, son titre prend le focus et l'onglet prend le nom de l'étape.
 
 export type Panneau = "rose" | "eau" | "lilas";
 
 /** Les icônes Font Awesome 6 Solid de la pré-production (CC BY 4.0, MENTIONS.md), dans leur cadre. */
 const FA = {
-  flecheDroite: ["0 0 448 512", "M438.6 278.6c12.5-12.5 12.5-32.8 0-45.3l-160-160c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L338.8 224 32 224c-17.7 0-32 14.3-32 32s14.3 32 32 32l306.7 0L233.4 393.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0l160-160z"],
   coche: ["0 0 448 512", "M438.6 105.4c12.5 12.5 12.5 32.8 0 45.3l-256 256c-12.5 12.5-32.8 12.5-45.3 0l-128-128c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0L160 338.7 393.4 105.4c12.5-12.5 32.8-12.5 45.3 0z"],
-  moins: ["0 0 448 512", "M432 256c0 17.7-14.3 32-32 32L48 288c-17.7 0-32-14.3-32-32s14.3-32 32-32l352 0c17.7 0 32 14.3 32 32z"],
   enveloppe: ["0 0 512 512", "M48 64C21.5 64 0 85.5 0 112c0 15.1 7.1 29.3 19.2 38.4L236.8 313.6c11.4 8.5 27 8.5 38.4 0L492.8 150.4c12.1-9.1 19.2-23.3 19.2-38.4c0-26.5-21.5-48-48-48L48 64zM0 176L0 384c0 35.3 28.7 64 64 64l384 0c35.3 0 64-28.7 64-64l0-208L294.4 339.2c-22.8 17.1-54 17.1-76.8 0L0 176z"],
   chevronBas: ["0 0 512 512", "M233.4 406.6c12.5 12.5 32.8 12.5 45.3 0l192-192c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L256 338.7 86.6 169.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3l192 192z"],
   croix: ["0 0 384 512", "M342.6 150.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0L192 210.7 86.6 105.4c-12.5-12.5-32.8-12.5-45.3 0s-12.5 32.8 0 45.3L146.7 256 41.4 361.4c-12.5 12.5-12.5 32.8 0 45.3s32.8 12.5 45.3 0L192 301.3 297.4 406.6c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L237.3 256 342.6 150.6z"],
@@ -47,23 +48,23 @@ export function Fa({ nom, className }: { nom: NomFa; className?: string }) {
   );
 }
 
-/** Le téléphone de la pré-production : moins de 960 px de large. */
-const TELEPHONE = "(max-width: 959px)";
-
 /**
- * La page : le dégradé, le logo, la liste des étapes, et la colonne de l'écran (children). `aller(k)` : l'étape k, faite, mène
- * à son écran (null : elle n'est pas cliquable, comme la connexion une fois le compte créé, ou une question après l'envoi).
- * Avant la lecture du navigateur, `children` est vide : la page ne montre que son fond et son dégradé. La connexion n'a pas
- * d'étapes : sans `liste`, `onglet` donne le nom de l'onglet.
+ * La page : le dégradé, le logo, Nilo, et la colonne de l'écran (children). Avant la lecture du navigateur, la page ne montre
+ * que son dégradé et Nilo : `children` est vide, ou invisible quand la carte fixe la hauteur du dégradé (la présentation). La
+ * connexion, une preuve d'identité et une suppression n'ont ni étapes ni Nilo : sans `liste`, `onglet` donne le nom de
+ * l'onglet ; sans `scene`, le dégradé reste seul.
  */
-export function Coquille({ liste = [], ici = 0, onglet, passees, aller, panneau, children }: {
+export function Coquille({ liste = [], ici = 0, onglet, passees, scene, mascotte, panneau, children }: {
   liste?: readonly string[];
   onglet?: string;
-  /** Les étapes passées sans réponse (leur place dans la liste) : un tiret, « passée » pour les lecteurs d'écran. */
+  /** Les étapes passées sans réponse (leur place dans la liste). */
   passees?: readonly number[];
   /** L'étape de l'écran, dans la liste (0 : la première). */
   ici?: number;
-  aller?: (k: number) => (() => void) | null;
+  /** Ce que Nilo joue à cet écran. */
+  scene?: NomScene;
+  /** Le visage choisi pour le clone, qui prend la place de Nilo dès le choix ; undefined : pas encore lu. */
+  mascotte?: Mascotte | null;
   panneau: Panneau;
   children?: React.ReactNode;
 }) {
@@ -88,81 +89,27 @@ export function Coquille({ liste = [], ici = 0, onglet, passees, aller, panneau,
     return () => tete.disconnect();
   }, [nom]);
   return (
-    <div className={`onboarding ${poppins.variable}`}>
+    <div className={`onboarding${scene ? " ob-avec-nilo" : ""} ${poppins.variable}`}>
       <div className={`ob-panneau ob-${panneau}`}>
         <LogoMegga className="ob-logo" />
+        {scene && <Nilo scene={scene} mascotte={mascotte} />}
       </div>
-      {liste.length > 0 && <Etapes liste={liste} ici={ici} passees={passees} aller={aller} />}
+      {liste.length > 0 && <Etapes liste={liste} ici={ici} passees={passees} />}
       {children}
     </div>
   );
 }
 
-/** Le téléphone, lu dans le navigateur (le serveur dessine l'ordinateur) : ses étapes faites ne sont pas des boutons. */
-const suivreTelephone = (prevenir: () => void) => {
-  const m = window.matchMedia(TELEPHONE);
-  m.addEventListener("change", prevenir);
-  return () => m.removeEventListener("change", prevenir);
-};
-const useTelephone = () => useSyncExternalStore(suivreTelephone, () => window.matchMedia(TELEPHONE).matches, () => false);
-
-function Etapes({ liste, ici, passees = [], aller }: {
-  liste: readonly string[];
-  ici: number;
-  passees?: readonly number[];
-  aller?: (k: number) => (() => void) | null;
-}) {
-  const tel = useTelephone();
+/** Où l'on en est, pour les lecteurs d'écran seulement (.ob-etapes) ; aucun bouton, qui serait un arrêt de clavier invisible. */
+function Etapes({ liste, ici, passees = [] }: { liste: readonly string[]; ici: number; passees?: readonly number[] }) {
   return (
     <nav aria-label={TC.onboarding.etapes}>
       <ol className="ob-etapes">
-        {liste.map((n, k) => {
-          const passee = passees.includes(k);
-          const ic = k === ici ? "flecheDroite" : k < ici && !passee ? "coche" : "moins";
-          const icone = (
-            <span className="ob-ic">
-              <Fa nom={ic} />
-            </span>
-          );
-          if (k === ici)
-            return (
-              <li key={n}>
-                <span className="ob-ici" aria-current="step">
-                  {icone}
-                  {n}
-                </span>
-              </li>
-            );
-          if (k < ici) {
-            const etat = <span className="ob-cache"> {passee ? TC.onboarding.passee : TC.onboarding.fait}</span>;
-            const va = tel ? null : (aller?.(k) ?? null);
-            return (
-              <li key={n}>
-                {va ? (
-                  <button type="button" className="ob-fait" onClick={va}>
-                    {icone}
-                    {n}
-                    {etat}
-                  </button>
-                ) : (
-                  <span className="ob-fait-fixe">
-                    {icone}
-                    {n}
-                    {etat}
-                  </span>
-                )}
-              </li>
-            );
-          }
-          return (
-            <li key={n}>
-              <span>
-                {icone}
-                {n}
-              </span>
-            </li>
-          );
-        })}
+        {liste.map((n, k) => (
+          <li key={n}>
+            {k === ici ? <span aria-current="step">{n}</span> : k < ici ? `${n} ${passees.includes(k) ? TC.onboarding.passee : TC.onboarding.fait}` : n}
+          </li>
+        ))}
       </ol>
     </nav>
   );

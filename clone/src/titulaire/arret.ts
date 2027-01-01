@@ -24,8 +24,9 @@ export const racineDe = (m: Magasin, tache: string): string | null =>
 /**
  * La demande qui tourne (Magasin.enCours), de l'annonce de son identifiant à sa fin (la reprise figée ou non) : un arrêt
  * demandé à tout moment de ce temps est relu, par la boucle ou par reprise.figer, même avant que sa ligne de taches existe.
+ * `relaie` : la tâche de l'agent dont celle-ci prend la suite (routines.ts, relayer) ; l'arrêter arrête celle-ci.
  */
-export async function pendant<T>(m: Magasin, x: { tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; preparation?: { fin?: number } }, f: () => Promise<T>): Promise<T> {
+export async function pendant<T>(m: Magasin, x: { tache: string; relaie?: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; preparation?: { fin?: number } }, f: () => Promise<T>): Promise<T> {
   m.enCours = { ...x, debut: Date.now() };
   try {
     return await f();

@@ -247,7 +247,7 @@ export function Outils({ p, on = [], saisie, filtre, vide }: { p: string; on?: s
 export function Mascotte({ m, on, cls }: { m: string; on?: boolean; cls?: string }) {
   return (
     <button type="button" className={fx("ds-mascotte", { cls })} role="radio" aria-checked={!!on}>
-      <span className="ds-place"><span className="ds-coche" aria-hidden="true"><Ic n="check" /></span></span>{m}
+      <span className="ds-place" />{m}
     </button>
   );
 }

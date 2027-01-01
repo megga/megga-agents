@@ -143,6 +143,7 @@ describe("la veille, paiement réel simulé", () => {
     expect((await ligne(t.titulaire)).veille_le).toBe(maintenant);
     const [avis] = await veilles();
     expect(avis).toBeDefined();
+    expect(avis.texte).toContain("Votre abonnement est terminé");
     expect(await veilles()).toHaveLength(1);
     // « Camille garde tout jusqu'au … » : douze mois après le dernier signe de vie, dans le fuseau du titulaire.
     const date = dateFr(new Date(effacementLe({ sans_le: avant.sans_le, vu_le: avant.vu_le })), "Europe/Zurich");
@@ -334,6 +335,9 @@ describe("la veille d'un compte né en paiement réel et jamais abonné", () => 
     // La date de fin d'abonnement reste vide : il n'y en a pas eu.
     expect(await ligne(t.titulaire)).toMatchObject({ veille_le: maintenant, sans_le: null });
     const [avis] = await veilles();
+    // Il n'a jamais eu d'abonnement : l'e-mail ne dit pas que le sien est terminé.
+    expect(avis.texte.replace(/\u00A0/g, " ")).toContain("Vous ne vous êtes pas connecté depuis 30 jours.");
+    expect(avis.texte).not.toContain("abonnement est terminé");
     const date = dateFr(new Date(effacementLe({ sans_le: null, cree_le, vu_le: null })), "Europe/Zurich");
     expect(JSON.stringify(avis)).toContain(JSON.stringify(francais(`garde tout jusqu'au ${date}.`)).slice(1, -1));
     // Aucun client : Stripe n'a rien été demandé.

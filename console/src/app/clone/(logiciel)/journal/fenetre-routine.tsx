@@ -20,6 +20,7 @@ import {
   type Routine,
 } from "@/lib/clone-routines";
 import { TC } from "@/lib/textes-clone";
+import { Inter } from "../reglages/general";
 
 // La fenêtre d'une routine, selon la planche (Journal : .rt-fen) : créer ou modifier. Qui (les agents, la tête et le nom),
 // la consigne, Quand (une fois, chaque jour, chaque semaine, chaque mois), les jours pour une routine par semaine (au moins
@@ -34,15 +35,15 @@ const TYPES: readonly Type[] = ["une", "jour", "semaine", "mois"];
 const JOUR_MS = 86_400_000;
 const DATES = 14;
 
-/** Une puce (la toile, .rt-puce) : 36 px, ronde ; avec la tête de l'agent, 6 px à gauche ; choisie, le bleu. */
+/** Une puce (la toile, .rt-puce) : 36 px ; avec la tête de l'agent, 6 px à gauche ; choisie, le fond d'un choix. */
 export const PUCE =
-  "inline-flex h-9 flex-none cursor-pointer items-center gap-2 rounded-[40px] border-0 px-3.5 text-[14px] font-medium whitespace-nowrap transition-colors duration-200";
+  "inline-flex h-9 flex-none cursor-pointer items-center gap-2 rounded-[10px] border-0 px-3.5 text-[14px] font-medium whitespace-nowrap transition-colors duration-200";
 /** Le libellé d'un champ (la toile, .rt-champ > .lib). */
 const LIB = "text-[13px] leading-[18px] font-medium text-c-texte-2";
-/** Une puce dans la fenêtre (la toile, .fen .rt-puce) : le gris de la fenêtre, plus marqué au survol ; choisie, le bleu. */
-const puce = (on: boolean) => `${PUCE} ${on ? "bg-c-accent text-white" : "bg-c-champ-5 text-c-texte-2 hover:bg-c-trait hover:text-c-texte"}`;
+/** Une puce dans la fenêtre (la toile, .fr-puce) : creuse. */
+const puce = (on: boolean) => `${PUCE} ${on ? "bg-c-choisi text-c-texte" : "bg-c-creux text-c-texte-2 hover:bg-c-survol hover:text-c-texte"}`;
 
-export type Brouillon = { agent: number; consigne: string; type: Type; jours: number[]; jourMois: number; dans: number; heure: string };
+export type Brouillon = { agent: number; consigne: string; type: Type; jours: number[]; jourMois: number; dans: number; heure: string; relais: boolean };
 
 /** Le jour local (a, mo, j) à `dans` jours d'aujourd'hui, dans le fuseau. */
 function jourLocal(maintenant: number, dans: number, fuseau: string) {
@@ -52,7 +53,7 @@ function jourLocal(maintenant: number, dans: number, fuseau: string) {
 
 export function depart(r: Routine | null, agentDepart: number | null, agents: readonly AgentVu[], fuseau: string, maintenant: number): Brouillon {
   const connu = (id: number) => id === PREMIER || agents.some((a) => a.id === id);
-  if (!r) return { agent: agentDepart !== null && connu(agentDepart) ? agentDepart : PREMIER, consigne: "", type: "semaine", jours: [1], jourMois: 1, dans: 1, heure: "09:00" };
+  if (!r) return { agent: agentDepart !== null && connu(agentDepart) ? agentDepart : PREMIER, consigne: "", type: "semaine", jours: [1], jourMois: 1, dans: 1, heure: "09:00", relais: false };
   const f = r.frequence;
   const type: Type = "une_fois" in f ? "une" : "jour" in f ? "jour" : "semaine" in f ? "semaine" : "mois";
   // Une fois passée, même plus tôt aujourd'hui : demain, à la même heure (la date montrée, qui partira avec la reprise).
@@ -66,6 +67,7 @@ export function depart(r: Routine | null, agentDepart: number | null, agents: re
     jourMois: "mois" in f ? f.mois : 1,
     dans: dans >= 0 ? dans : 1,
     heure: heureDe(f, fuseau),
+    relais: r.relais,
   };
 }
 
@@ -88,13 +90,16 @@ export function frequenceDu(b: Brouillon, fuseau: string, maintenant: number): F
 export function ecritureDeLaFenetre(routine: Routine | null, b: Brouillon, touche: { agent: boolean; quand: boolean }, fuseau: string, maintenant: number): EcritureRoutine | null {
   const f = frequenceDu(b, fuseau, maintenant);
   const consigne = b.consigne.trim();
-  if (!routine) return { agent: b.agent, consigne, frequence: f };
+  // Le clone ne se passe pas le relais à lui-même.
+  const relais = b.relais && b.agent !== PREMIER;
+  if (!routine) return { agent: b.agent, consigne, frequence: f, ...(relais ? { relais } : {}) };
   const corps: EcritureRoutine = {};
   if (touche.agent && b.agent !== routine.agent) corps.agent = b.agent;
   if (consigne !== routine.consigne) Object.assign(corps, { consigne, titre: null });
   // Une fois dont la date est passée : la date montrée (demain) est celle qui part, sans quoi la routine ne repartirait pas.
   const passee = "une_fois" in routine.frequence && routine.frequence.une_fois <= maintenant;
   if ((touche.quand || passee) && !memeFrequence(f, routine.frequence)) corps.frequence = f;
+  if (relais !== routine.relais) corps.relais = relais;
   if (!routine.active) corps.active = true;
   return Object.keys(corps).length ? corps : null;
 }
@@ -148,6 +153,7 @@ export function FenetreRoutine({
     ...agents.filter((a) => !a.premier && a.id !== PREMIER).map((a) => ({ id: a.id, nom: a.prenom, agent: a })),
   ];
   const idsQui = qui.map((q) => q.id);
+  const preparateur = b.agent === PREMIER ? null : (qui.find((q) => q.id === b.agent)?.nom ?? null);
 
   const valider = async () => {
     if (!ok || occupe) return;
@@ -223,9 +229,19 @@ export function FenetreRoutine({
           value={b.consigne}
           maxLength={CONSIGNE_MAX}
           onChange={(e) => maj({ consigne: e.target.value.slice(0, CONSIGNE_MAX) })}
-          className="box-border max-h-[180px] min-h-[88px] w-full resize-none rounded-[14px] border-0 bg-c-champ-5 px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_var(--fin)_var(--c-texte-3)]"
+          className="box-border max-h-[180px] min-h-[88px] w-full resize-none rounded-[14px] border-0 bg-c-creux px-3.5 py-2.5 text-[15px] leading-[22px] text-c-texte transition-shadow duration-200 ease-[ease] outline-none focus:bg-c-carte focus:shadow-[inset_0_0_0_1px_var(--c-accent)]"
         />
       </label>
+
+      {preparateur && (
+        <div className="flex items-center justify-between gap-4">
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-[15px] leading-[22px] font-medium text-c-texte">{TC.prevu.passerLeRelais(nomClone)}</span>
+            <span id="relais-sous" className="text-[13px] leading-[18px] text-c-texte-2">{TC.prevu.relaisSous(preparateur, nomClone)}</span>
+          </span>
+          <Inter libelle={TC.prevu.passerLeRelais(nomClone)} coche={b.relais} decritPar="relais-sous" basculer={() => maj({ relais: !b.relais })} />
+        </div>
+      )}
 
       <div role="radiogroup" aria-label={TC.prevu.quand} className="flex flex-col gap-2" onKeyDown={(e) => flechesRadio(e, TYPES, TYPES.indexOf(b.type), (v) => maj({ type: v }))}>
         <span className={LIB} aria-hidden>
@@ -278,7 +294,7 @@ export function FenetreRoutine({
               id={`${idFen}-${o.cle}`}
               aria-label={`${o.lib} : ${o.valeur}`}
               onClick={() => setListe(ouverte ? "" : o.cle)}
-              className="inline-flex h-9 cursor-pointer items-center justify-between gap-2 self-start rounded-[40px] border-0 bg-c-champ-5 pr-2.5 pl-3.5 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-trait aria-expanded:bg-c-trait"
+              className="inline-flex h-9 cursor-pointer items-center justify-between gap-2 self-start rounded-[10px] border-0 bg-c-creux pr-2.5 pl-3.5 text-[14px] font-medium whitespace-nowrap text-c-texte hover:bg-c-survol aria-expanded:bg-c-survol"
             >
               {o.valeur}
               <svg width="14" height="14" viewBox="-160 -64 640 640" aria-hidden="true" className="text-c-texte-3">
@@ -297,7 +313,7 @@ export function FenetreRoutine({
                   const c = m?.querySelector<HTMLElement>('[aria-selected="true"]');
                   if (m && c) m.scrollTop += c.getBoundingClientRect().top - m.getBoundingClientRect().top - m.clientHeight / 2 + c.offsetHeight / 2;
                 }}
-                className="max-h-[196px] overflow-y-auto rounded-[16px] bg-c-champ-5 p-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]"
+                className="max-h-[196px] overflow-y-auto rounded-[16px] bg-c-creux p-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]"
               >
                 {o.choix.map((c) => {
                   const on = c.k === o.actuel;
@@ -313,7 +329,7 @@ export function FenetreRoutine({
                         // Le focus revient au choix, que la liste fermée emporterait sinon.
                         requestAnimationFrame(() => document.getElementById(`${idFen}-${o.cle}`)?.focus());
                       }}
-                      className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-2.5 rounded-[10px] border-0 bg-transparent px-3 py-1.5 text-left text-[14px] leading-5 text-c-texte hover:bg-c-trait ${on ? "font-medium" : "font-normal"}`}
+                      className={`flex min-h-10 w-full cursor-pointer items-center justify-between gap-2.5 rounded-[10px] border-0 bg-transparent px-3 py-1.5 text-left text-[14px] leading-5 text-c-texte hover:bg-c-survol ${on ? "font-medium" : "font-normal"}`}
                     >
                       {c.nom}
                       <svg width="16" height="16" viewBox="-96 -64 640 640" aria-hidden="true" className={`flex-none ${on ? "visible" : "invisible"}`}>

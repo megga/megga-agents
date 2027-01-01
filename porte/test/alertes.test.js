@@ -41,6 +41,12 @@ async function journaux(f) {
   return lignes;
 }
 
+/** Toutes les images d'un e-mail viennent du site, et il y en a. */
+const imagesDuSite = (html) => {
+  const images = [...html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map((m) => new URL(m[1]));
+  return images.length > 0 && images.every((u) => u.origin === "https://megga.ai" && u.pathname.startsWith("/courriels/"));
+};
+
 test("l'ancienne forme : une adresse, un sujet d'une ligne, un texte borné", () => {
   assert.deepEqual(courrielValide(COURRIEL), COURRIEL);
   for (const faux of [
@@ -63,6 +69,7 @@ test("la nouvelle forme : les e-mails de l'atelier seulement, des champs bornés
   }
   const { seuil, ...sansSeuil } = PERMIS["i-regle"];
   assert.ok(seuil && donneesValides(sansSeuil)); // le seuil est facultatif (Rétabli, Sans données)
+  assert.deepEqual(donneesValides({ ...PERMIS["e-inscrit"], plein: true }), { ...PERMIS["e-inscrit"], plein: true }); // facultatif
   // Un e-mail qui n'est pas celui de l'atelier : refusé (codes, sécurité, argent, relais de la porte, inconnu).
   for (const id of ["c-inscription", "s-connexion", "a-refus", "p-parrain", "n-achat", "i-relais", "reponse", "x", "__proto__", "constructor", "toString"])
     assert.equal(donneesValides({ ...exemple(id), id }), null, id);
@@ -96,6 +103,9 @@ test("la nouvelle forme : les e-mails de l'atelier seulement, des champs bornés
     { ...r, etat: "Panique" },
     { ...r, regle: " " },
     { ...r, periode: undefined },
+    { ...PERMIS["e-inscrit"], plein: "oui" },
+    { ...PERMIS["e-inscrit"], plein: false },
+    { ...PERMIS["e-plafond"], plein: true },
     { id: "e-plafond", lien: "https://app.megga.ai" },
     null,
     [],
@@ -127,7 +137,7 @@ test("la porte rend la nouvelle forme avec le gabarit, l'ancienne en texte seul 
       const m = envoyes.pop();
       assert.deepEqual(m, { to: COURRIEL.a, from: { email: "alertes@megga.ai", name: "MEGGA" }, subject: rendu.sujet, text: rendu.texte, html: rendu.html });
       assert.ok(!/megga\.ch/.test(m.html + m.text), d.id); // les images viennent de megga.ai
-      assert.ok(m.html.includes("https://megga-ai.api-963.workers.dev/courriels/") && m.html.includes(`href="${d.lien}"`), d.id);
+      assert.ok(imagesDuSite(m.html) && m.html.includes(`href="${d.lien}"`), d.id);
     }
   assert.ok(rendreCourriel(PERMIS["i-regle"], { theme: "sombre" }).html !== rendreCourriel(PERMIS["i-regle"]).html);
   // Le code du filleul et les nombres arrivent dans l'e-mail ; un nom d'entreprise est échappé.

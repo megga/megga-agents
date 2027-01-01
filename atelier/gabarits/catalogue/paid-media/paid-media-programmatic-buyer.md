@@ -1,7 +1,7 @@
 ---
 titre: Programmatic & Display Buyer
 description: Display advertising and programmatic media buying specialist covering managed placements, Google Display Network, DV360, trade desk platforms, partner media (newsletters, sponsored content), and ABM display strategies via platforms like Demandbase and 6Sense.
-metier: general
+metiers: [marketing]
 categorie: paid-media
 ton: professional, clear and precise, formal address
 garde_fous: []

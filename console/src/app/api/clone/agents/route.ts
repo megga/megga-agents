@@ -8,8 +8,8 @@ import { connection } from "next/server";
 
 // Les agents du titulaire (lot A du multi-agents) : la liste (GET /agents de la porte, le clone d'abord) et la création
 // (POST /agents) depuis la fenêtre « Nouvel agent ». La création part relue : un prénom, une spécialité du catalogue ou ses
-// mots, une mascotte ou une image importée ; jamais d'outils ni de consigne (la porte lui donne la lecture seule). Un réglage
-// d'apparence du logiciel : la session du titulaire suffit, sans preuve d'identité.
+// mots, une mascotte ou une image importée ; jamais d'outils ni de consigne (la porte lui donne ceux de départ de sa
+// spécialité). Un réglage d'apparence du logiciel : la session du titulaire suffit, sans preuve d'identité.
 
 export async function GET(requete: Request): Promise<Response> {
   await connection(); // à la requête seulement, jamais pré-rendue à la construction

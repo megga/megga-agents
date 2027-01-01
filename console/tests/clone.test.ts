@@ -8,9 +8,9 @@ import { POST as deconnecter } from "@/app/api/clone/deconnexion/route";
 import { ContenuReglages } from "@/app/clone/(logiciel)/reglages/contenu";
 import PageSecuriteClone from "@/app/clone/(logiciel)/securite/page";
 import { gardeClone } from "@/lib/clone-garde";
-import { ENTETE_CLONE, estClone, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
+import { cloneDe, ENTETE_ADRESSE_CLIENT, ENTETE_CLONE, inscriptionsDefaites, jetonInscriptionClone, revoquerClone } from "@/lib/clone";
 import { purgerAttentes } from "@/lib/fournisseurs";
-import { cleDeCode, codeVivant, nouveauCode, oublierCode, purgerCodes, verifierCode } from "@/lib/clone-code";
+import { cleDeCode, codeVivant, demandePermise, nouveauCode, oublierCode, purgerCodes, sujetDeDemande, verifierCode } from "@/lib/clone-code";
 import type { Base } from "@/lib/donnees/base";
 import { TC } from "@/lib/textes-clone";
 import { baseEssai } from "./admin/aides";
@@ -59,6 +59,7 @@ beforeEach(async () => {
       if (porte.statut === 403) return Response.json({ erreur: "pays non ouvert" }, { status: 403 });
       if (porte.statut === 418) return Response.json({ erreur: "bloqué par le pare-feu" }, { status: 403 });
       if (porte.statut === 503) return Response.json({ erreur: "panne" }, { status: 503 });
+      if (porte.statut === 429) return Response.json({ erreur: "trop" }, { status: 429 });
       if (porte.statut === 409) return Response.json({ erreur: "Un compte existe déjà pour ce courriel." }, { status: 409 });
       const courriel = String(JSON.parse(String(init.body)).courriel);
       return Response.json({ titulaire: courriel === "ondine@exemple.fr" ? "t_essai" : `t_${courriel}`, zone: "europe", ...(porte.deja ? { deja: true } : {}), ...(porte.parrainage ? { parrainage: porte.parrainage } : {}) }, { status: porte.deja ? 200 : 201 });
@@ -75,7 +76,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", accordConditions: true, accordConfidentialite: true };
+const CORPS = { prenom: "Ondine", courriel: "Ondine@exemple.fr", motDePasse: "un-bon-mot-de-passe", pays: "FR", majeur: true, accordConditions: true, accordConfidentialite: true };
 /** Le formulaire avec le bon code, demandé juste avant (comme le fait l'écran). */
 const avecCode = async (c: Record<string, unknown>) => ({ ...c, code: await nouveauCode(etat.db, String(c.courriel).toLowerCase()) });
 const envoyer = (c: unknown) => inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "http://localhost" }, body: JSON.stringify(c) }));
@@ -107,7 +108,7 @@ describe("l'inscription d'un clone", () => {
     const liens = await etat.db.tous<{ email: string; titulaire: string }>('SELECT u.email, c.titulaire FROM clone_compte c JOIN "user" u ON u.id = c.utilisateur');
     expect(liens.map((l) => l.titulaire).sort()).toEqual(adresses.map((a) => `t_${a}`).sort());
     expect(liens.every((l) => l.titulaire === `t_${l.email}`)).toBe(true);
-    expect((await etat.db.un<{ n: number }>("SELECT count(*) AS n FROM compte_accord"))?.n).toBe(8);
+    expect((await etat.db.un<{ n: number }>("SELECT count(*) AS n FROM compte_accord"))?.n).toBe(12);
     expect((await etat.db.un<{ n: number }>('SELECT count(*) AS n FROM session WHERE "preuveLe" IS NOT NULL'))?.n).toBe(4);
     expect(porte.appels.filter((a) => a.chemin === "/interne/effacer")).toEqual([]);
   });
@@ -128,16 +129,25 @@ describe("l'inscription d'un clone", () => {
     expect(accords.map(({ accord, version, retire_le }) => ({ accord, version, retire_le }))).toEqual([
       { accord: "conditions", version: VERSIONS.conditions, retire_le: null },
       { accord: "confidentialite", version: VERSIONS.confidentialite, retire_le: null },
+      { accord: "majeur", version: VERSIONS.majeur, retire_le: null },
     ]);
     expect(Date.now() - Date.parse(accords[0].donne_le)).toBeLessThan(60_000);
-    // Un compte de clone : refusé aux API des entreprises (estClone), ses sessions de la porte révocables.
+    // Un compte de clone : lié à son clone, ses sessions de la porte révocables.
     const id = (await etat.db.un<{ id: string }>('SELECT id FROM "user"'))!.id;
-    expect(await estClone(etat.db, id)).toBe(true);
-    expect(await estClone(etat.db, "une-entreprise")).toBe(false);
+    expect(await cloneDe(etat.db, id)).toBeDefined();
+    expect(await cloneDe(etat.db, "une-entreprise")).toBeUndefined();
     porte.appels.length = 0;
     await revoquerClone(etat.db, id);
     await revoquerClone(etat.db, "une-entreprise");
     expect(porte.appels).toEqual([{ chemin: "/interne/revoquer", corps: { titulaire: "t_essai" } }]);
+  });
+
+  it("relaie à la porte l'adresse du visiteur, celle qu'écrit l'hébergement", async () => {
+    const c = await avecCode(CORPS);
+    const r = await inscrire(new Request("http://localhost/api/clone/inscription", { method: "POST", headers: { origin: "http://localhost", "x-forwarded-for": "198.51.100.7" }, body: JSON.stringify(c) }));
+    expect(r.status).toBe(201);
+    const naissance = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/interne/titulaires"))!;
+    expect(new Headers(naissance[1]!.headers).get(ENTETE_ADRESSE_CLIENT)).toBe("198.51.100.7");
   });
 
   it("refuse sans rien créer : champs, accords, courriel déjà pris, porte absente", async () => {
@@ -146,10 +156,18 @@ describe("l'inscription d'un clone", () => {
       [{ ...CORPS, pays: "ZZ" }, 400, TC.erreurChamps],
       [{ ...CORPS, pays: "fr" }, 400, TC.erreurChamps],
       [{ ...CORPS, prenom: "" }, 400, TC.erreurChamps],
+      // Une adresse à deux-points pourrait valoir la clé du code d'un compte (lib/clone-code.ts) : jamais admise.
+      [{ ...CORPS, courriel: "oubli:abcdefghijklmnopqrstuvwxyz012345:lea@essai.ch" }, 400, TC.erreurChamps],
       [{ ...CORPS, motDePasse: "court" }, 400, TC.erreurMotDePasseCourt],
       [{ ...CORPS, accordConditions: false }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConfidentialite: undefined }, 400, TC.erreurChamps],
       [{ ...CORPS, accordConditions: "oui" }, 400, TC.erreurChamps],
+      // L'âge confirmé, comme les accords : jamais supposé, jamais une date de naissance.
+      [{ ...CORPS, majeur: undefined, accordConditions: false }, 400, TC.erreurChamps],
+      // Une page ouverte avant la mise en ligne n'envoie pas l'âge : il faut la recharger.
+      [{ ...CORPS, majeur: undefined }, 400, TC.erreurPageAncienne],
+      [{ ...CORPS, majeur: false }, 400, TC.erreurChamps],
+      [{ ...CORPS, majeur: 18 }, 400, TC.erreurChamps],
     ];
     for (const [c, statut, erreur] of cas) {
       const r = await envoyer(c);
@@ -285,6 +303,10 @@ describe("l'inscription d'un clone", () => {
     porte.statut = 503;
     const autre = await avecCode({ ...CORPS, courriel: "panne@exemple.fr" });
     expect((await envoyer(autre)).status).toBe(503);
+    // Trop d'inscriptions dans la minute : la phrase dit d'attendre, et le code vaut encore.
+    porte.statut = 429;
+    const trop = await envoyer(autre);
+    expect([trop.status, ((await trop.json()) as { erreur: string }).erreur]).toEqual([429, TC.erreurTropDInscriptions]);
     porte.statut = 201;
     expect((await envoyer(autre)).status).toBe(201);
   });
@@ -482,6 +504,91 @@ describe("le code envoyé au courriel", () => {
     for (let i = 0; i < 6; i++) parCourriel.push((await demander(`198.51.100.${i}`, "cible@exemple.fr")).status);
     expect(parCourriel).toEqual([204, 204, 204, 204, 204, 429]);
     expect((await demander("203.0.113.9", "pas-un-courriel")).status).toBe(400);
+  });
+
+  it("redemander un code ne rend pas d'essais sans fin : après dix mauvais codes en 24 heures, seul un code à douze chiffres vaut", async () => {
+    const k = cleDeCode("oubli", "u1", "u@exemple.fr");
+    const t0 = new Date("2026-12-21T10:00:00Z");
+    const env = process.env;
+    // Deux codes à six chiffres, cinq mauvais essais chacun : dix mauvais codes pour la clé.
+    for (let n = 0; n < 2; n++) {
+      expect(await nouveauCode(etat.db, k, env, t0)).toMatch(/^\d{6}$/);
+      for (let i = 0; i < 5; i++) expect(await verifierCode(etat.db, k, "000000x", env, t0)).toBeNull();
+    }
+    // Le code suivant a douze chiffres. Deviner six chiffres ne sert plus à rien : refusé sans être comparé, sans prendre
+    // d'essai au code en cours. Le vrai code, lu dans l'e-mail, passe : personne n'a fermé le compte en se trompant exprès.
+    const long = await nouveauCode(etat.db, k, env, t0);
+    expect(long).toMatch(/^\d{12}$/);
+    for (let i = 0; i < 20; i++) expect(await verifierCode(etat.db, k, String(i).padStart(6, "0"), env, t0)).toBeNull();
+    expect(await verifierCode(etat.db, k, `${long.slice(0, 4)} ${long.slice(4, 8)} ${long.slice(8)}`, env, t0)).not.toBeNull();
+    // Un code long garde ses cinq essais, comme un autre.
+    const autreLong = await nouveauCode(etat.db, k, env, t0);
+    for (let i = 0; i < 5; i++) expect(await verifierCode(etat.db, k, "000000000000", env, t0)).toBeNull();
+    expect(await verifierCode(etat.db, k, autreLong, env, t0)).toBeNull();
+    // Une autre clé du même compte garde ses six chiffres ; et vingt-quatre heures plus tard, celle-ci aussi.
+    expect(await nouveauCode(etat.db, cleDeCode("preuve", "u1", "u@exemple.fr"), env, t0)).toMatch(/^\d{6}$/);
+    const demain = new Date(t0.getTime() + 24 * 3600_000 + 1000);
+    const lendemain = await nouveauCode(etat.db, k, env, demain);
+    expect(lendemain).toMatch(/^\d{6}$/);
+    expect(await verifierCode(etat.db, k, lendemain, env, demain)).not.toBeNull();
+    // Un tiret ou une espace dans la saisie ne coûte rien.
+    const tirets = cleDeCode("oubli", "u3", "w@exemple.fr");
+    const c3 = await nouveauCode(etat.db, tirets, env, t0);
+    expect(await verifierCode(etat.db, tirets, `${c3.slice(0, 3)}-${c3.slice(3)}`, env, t0)).not.toBeNull();
+    // Un bon code ne compte pas comme un mauvais.
+    const b2 = cleDeCode("oubli", "u2", "v@exemple.fr");
+    for (let i = 0; i < 12; i++) expect(await verifierCode(etat.db, b2, await nouveauCode(etat.db, b2, env, t0), env, t0)).not.toBeNull();
+    expect(await nouveauCode(etat.db, b2, env, t0)).toMatch(/^\d{6}$/);
+  });
+
+  it("un code à six chiffres encore en cours quand le seuil tombe ne vaut plus, et l'écran le sait mort", async () => {
+    const k = cleDeCode("preuve", "u9", "z@exemple.fr");
+    const t0 = new Date("2026-12-21T10:00:00Z");
+    const env = process.env;
+    // Dix mauvais codes sur trois codes : cinq, trois, puis deux sur le dernier, à qui il reste trois essais.
+    let dernier = "";
+    for (const faux of [5, 3, 2]) {
+      dernier = await nouveauCode(etat.db, k, env, t0);
+      for (let i = 0; i < faux; i++) expect(await verifierCode(etat.db, k, "00000x", env, t0)).toBeNull();
+    }
+    expect(await codeVivant(etat.db, k, t0)).toBe(true);
+    // Même juste, il est refusé ; il part, et le prochain envoi en crée un long, qui passe.
+    expect(await verifierCode(etat.db, k, dernier, env, t0)).toBeNull();
+    expect(await codeVivant(etat.db, k, t0)).toBe(false);
+    const long = await nouveauCode(etat.db, k, env, t0);
+    expect(long).toMatch(/^\d{12}$/);
+    // Un code court deviné ne fait pas partir le code long en cours.
+    expect(await verifierCode(etat.db, k, "123456", env, t0)).toBeNull();
+    expect(await codeVivant(etat.db, k, t0)).toBe(true);
+    expect(await verifierCode(etat.db, k, long, env, t0)).not.toBeNull();
+  });
+
+  it("le budget des demandes se compte par motif : un inconnu qui épuise celui d'une adresse ne bloque pas le compte connecté", async () => {
+    const maintenant = new Date("2026-12-21T10:00:00Z");
+    const courriel = "victime@exemple.fr";
+    const permise = (ip: string, sujet: string, destination: string | null) => demandePermise(etat.db, ip, sujet, destination, process.env, maintenant);
+    // Tout ce qu'un inconnu peut demander pour cette adresse, depuis dix adresses IP : cinq oublis, cinq inscriptions, puis refus.
+    for (let i = 0; i < 5; i++) expect(await permise(`203.0.113.${i}`, sujetDeDemande("oubli", courriel), courriel)).toBe(true);
+    expect(await permise("203.0.113.9", sujetDeDemande("oubli", courriel), courriel)).toBe(false);
+    for (let i = 0; i < 5; i++) expect(await permise(`203.0.113.${20 + i}`, sujetDeDemande("inscription", courriel), courriel)).toBe(true);
+    expect(await permise("203.0.113.29", sujetDeDemande("inscription", courriel), courriel)).toBe(false);
+    // Les codes que le compte de cette adresse demande une fois connecté gardent tout leur budget : cinq par motif.
+    for (const motif of ["preuve", "actuelle", "connexion"] as const) {
+      for (let i = 0; i < 5; i++) expect(await permise(`198.51.100.${motif.length * 10 + i}`, sujetDeDemande(motif, "compte-de-la-victime"), null)).toBe(true);
+      expect(await permise("198.51.100.99", sujetDeDemande(motif, "compte-de-la-victime"), null)).toBe(false);
+    }
+  });
+
+  it("une adresse ne reçoit pas plus de dix codes par heure, tous motifs et tous comptes confondus", async () => {
+    const maintenant = new Date("2026-12-21T10:00:00Z");
+    const cible = "cible@exemple.fr";
+    // Dix comptes différents, dix adresses IP, qui demandent chacun un code à la même nouvelle adresse : le onzième est refusé.
+    for (let i = 0; i < 10; i++) expect(await demandePermise(etat.db, `203.0.113.${i}`, sujetDeDemande("nouvelle", `compte-${i}`), cible, process.env, maintenant)).toBe(true);
+    expect(await demandePermise(etat.db, "203.0.113.99", sujetDeDemande("nouvelle", "compte-99"), cible, process.env, maintenant)).toBe(false);
+    expect(await demandePermise(etat.db, "203.0.113.98", sujetDeDemande("oubli", cible), cible, process.env, maintenant)).toBe(false);
+    // Une heure plus tard, de nouveau ; et une autre adresse n'a jamais été touchée.
+    expect(await demandePermise(etat.db, "203.0.113.97", sujetDeDemande("nouvelle", "compte-97"), "autre@exemple.fr", process.env, maintenant)).toBe(true);
+    expect(await demandePermise(etat.db, "203.0.113.96", sujetDeDemande("oubli", cible), cible, process.env, new Date(maintenant.getTime() + 3600_000 + 1000))).toBe(true);
   });
 
   it("un code jamais essayé s'efface une fois expiré, avec l'adresse que sa clé porte ; un code vivant reste", async () => {

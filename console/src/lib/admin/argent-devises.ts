@@ -81,7 +81,8 @@ export type FactureAtelier = {
   id: string;
   client: string;
   quand: number;
-  genre: "abonnement" | "recharge";
+  /** usage : les conversations au-delà du forfait, facturées après la fin du mois. */
+  genre: "abonnement" | "recharge" | "usage";
   statut: "payee" | "refusee";
   devise: string;
   montant: number;
@@ -156,7 +157,7 @@ export const tauxEcrit = (de: string, vers: string, t: number) => `1 ${de} = ${e
 
 // Les rentrées du mois (toile, page « Rentrées » et dossier d'une facture)
 
-export type GenreRentree = "abonnement" | "recharge" | "refusee";
+export type GenreRentree = FactureAtelier["genre"] | "refusee";
 
 /** Une rentrée prête à montrer : les textes sont écrits au serveur, le navigateur filtre et additionne. */
 export type Rentree = {

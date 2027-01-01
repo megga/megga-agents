@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ceQuiSArrete } from "@/app/clone/(logiciel)/reglages/confidentialite";
 import { useAttentePreuve } from "@/components/clone/avec-preuve";
+import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
 import { useChemin, useRecherche } from "@/components/clone/onboarding/chemin";
 import { Coquille, LienDiscret } from "@/components/clone/onboarding/coquille";
 import { useSuppression } from "@/components/clone/suppression";
+import { reagir } from "@/components/nilo/vivant";
 import { TS } from "@/lib/admin/textes-securite";
 import { authClient } from "@/lib/auth-client";
 import type { Manque } from "@/lib/clone-facteur";
@@ -55,7 +57,9 @@ const avancerAvec = (v: Vue, poser: () => void) =>
   });
 const reprendreChamp = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
-export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espace, supprimer, adresse = null }: {
+export function EtapeSecurite({ utilisateur, obligatoire, manque, facteurs, motDePasse, espace, supprimer, adresse = null }: {
+  /** Le compte que l'écran montre. */
+  utilisateur: string;
   obligatoire: boolean;
   manque: Manque;
   facteurs: Facteurs;
@@ -67,6 +71,9 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
   /** L'adresse demandée au serveur, sa recherche comprise, pour le premier rendu. */
   adresse?: string | null;
 }) {
+  // Hors du logiciel, l'écran dit lui-même le compte de l'onglet : la clé, l'application, les codes, la preuve et la
+  // suppression n'agissent que sur lui (components/clone/compte-onglet.ts).
+  useLayoutEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // L'adresse perd sa requête au temps suivant : lue une fois.
   const requete = useRecherche(adresse);
   const [ignore] = useState(() => requete.get("parrainage") === "ignore");
@@ -177,9 +184,14 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
     const { error } = await demander(async () => authClient.passkey.addPasskey({ name: navigateurDe(navigator.userAgent) }));
     setEnvoi(null);
     if (error?.code === PREUVE_ATTENDUE) return demanderPreuve(ajouterCle);
-    if (error) return setRefus({ texte: TS.erreurCle, champ: false });
-    if (!obligatoire) return allerAuClone();
+    if (error) return setRefus({ texte: error.status === 401 ? TC.sessionExpiree : TS.erreurCle, champ: false });
+    if (!obligatoire) {
+      reagir("oui");
+      return allerAuClone();
+    }
     avancerAvec("codes", () => setAttend("codes"));
+    // Après l'écran, dont l'arrivée le couperait.
+    reagir("oui");
     await creerCodes();
   }
 
@@ -211,11 +223,18 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
     const { error } = await demander(() => authClient.twoFactor.verifyTotp({ code: code.replace(/\s/g, "") }));
     setEnvoi(null);
     if (error) {
-      setRefus(refusDe(error, "INVALID_CODE", TC.erreurCode));
+      const r = refusDe(error, "INVALID_CODE", TC.erreurCode);
+      // Un mauvais code seulement : ni une panne, ni une session finie.
+      if (r.champ) reagir("desole");
+      setRefus(r);
       return void reprendreChamp("code");
     }
-    setCodes(appli.codes);
-    setAppli(null);
+    // L'écran des codes d'abord : son arrivée couperait le oui.
+    flushSync(() => {
+      setCodes(appli.codes);
+      setAppli(null);
+    });
+    reagir("oui");
   }
 
   /** « Annuler » : l'étape, sans rien garder de la suppression commencée. */
@@ -336,8 +355,10 @@ export function EtapeSecurite({ obligatoire, manque, facteurs, motDePasse, espac
       />
     );
 
+  // Devant les codes de secours, Nilo se détourne ; sans la liste des étapes, il n'est pas là.
+  const scene = onglet ? undefined : vue === "codes" ? "secret" : "securite";
   return (
-    <Coquille liste={onglet ? undefined : TC.onboarding.listeK} ici={1} onglet={onglet} panneau={eau ? "eau" : "rose"}>
+    <Coquille liste={onglet ? undefined : TC.onboarding.listeK} ici={1} onglet={onglet} scene={scene} panneau={eau ? "eau" : "rose"}>
       {ecran}
     </Coquille>
   );

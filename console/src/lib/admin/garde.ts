@@ -5,15 +5,16 @@ import { cache } from "react";
 import { Refus } from "@/lib/agents";
 import { codeMailAttendu, PAGE_CODE_MAIL, session, sessionDe } from "@/lib/auth";
 import { pret } from "@/lib/base";
-import { lireJson } from "@/lib/corps-borne";
+import { type Delais, lireJson } from "@/lib/corps-borne";
+import { avecPlace } from "@/lib/corps-en-vol";
 import type { Base } from "@/lib/donnees/base";
 import { exiger, exigerClient, peut, voitClient, type Acces } from "./acces";
-import { cheminEspace } from "@/lib/espace";
+import { cheminEspace, CHOIX_ESPACE } from "@/lib/espace";
 import { atelierBranche, RefusChamps } from "./atelier";
 import type { Droit } from "./droits";
 import { noter } from "./journal";
 import { prechauffer } from "./prechauffage";
-import { accesDe } from "./membres";
+import { accesDe, adresseAProuver } from "./membres";
 import { TA } from "./textes";
 import { CODE_RECOPIE } from "@/lib/recopie-confirmee";
 import { entetes, surApp, versApp } from "@/lib/hotes";
@@ -28,7 +29,8 @@ export const GARDE = Symbol("garde");
  * detail : ce que le journal garde du geste (puis nettoyé et coupé), au lieu du corps entier ; pour un corps qui porte ce
  * qu'un autre membre ne doit pas lire au journal (les tarifs d'achat, réservés à couts.voir).
  * corpsMax : la limite du corps, en octets, pour un geste qui en envoie plus de 64 Kio (CORPS_MAX, lib/corps-borne.ts), et la
- * phrase de son refus (413) ; sans phrase, TA.corpsObjet.
+ * phrase de son refus (413) ; sans phrase, TA.corpsObjet. Un tel corps tient une place du membre (la réserve admin de
+ * lib/corps-en-vol.ts, ADMIN_MAX octets au plus) jusqu'à la fin du geste.
  */
 export type Regle<P> = {
   droit: Droit;
@@ -65,19 +67,27 @@ export function origineAdmise(requete: Request, env: Record<string, string | und
 
 const lecture = (requete: Request) => requete.method === "GET" || requete.method === "HEAD";
 
-/**
- * Le corps d'une écriture, lu jusqu'à sa limite : null s'il est illisible. Trop lourd, il est null aussi pour le journal, et
- * borner lève son refus, à appeler juste avant traiter.
- */
-async function lireCorps(requete: Request, max?: { octets: number; refus?: string }): Promise<{ corps: unknown; borner: () => void }> {
-  const lu = lecture(requete) ? null : await lireJson(requete, max?.octets);
+/** Le corps d'une écriture : null s'il est illisible ou n'a pas été lu ; borner lève alors son refus, juste avant traiter. */
+type Lu = { corps: unknown; borner: () => void };
+
+/** Le corps, lu jusqu'à sa limite ; trop lourd, il est null aussi pour le journal, et son refus est un 413. */
+async function lireCorps(requete: Request, max?: number, refus: string = TA.corpsObjet, delais?: Delais): Promise<Lu> {
+  const lu = lecture(requete) ? null : await lireJson(requete, max, delais);
   return {
     corps: lu && lu !== "trop" ? lu.corps : null,
     borner: () => {
-      if (lu === "trop") throw new Refus(413, max?.refus ?? TA.corpsObjet);
+      if (lu === "trop") throw new Refus(413, refus);
     },
   };
 }
+
+/** Un gros corps sans place : pas lu, null pour le journal ; le refus d'une panne passagère. */
+const SANS_PLACE: Lu = {
+  corps: null,
+  borner: () => {
+    throw new Refus(503, TA.erreurInterne);
+  },
+};
 
 /** Un refus en JSON : sa phrase, et pour un refus de l'atelier, ses messages champ par champ (ErreursChamps). */
 function reponseRefus(e: Refus): Response {
@@ -135,7 +145,9 @@ const marquer = <P>(f: (requete: Request, ctx: { params: Promise<P> }) => Promis
 
 /**
  * Ordre : session (401), membre en cours (404), hors GET l'origine (403), le droit (403), le client (404), le corps trop lourd
- * (413), puis traiter.
+ * (413) ou sans place (503), puis traiter. Le corps se lit avant l'origine, le droit et le client : le journal garde aussi ce
+ * que demandait un geste refusé (cible, detail). Avec corpsMax, il ne se lit que pour un membre : un autre ne laisse rien au
+ * journal.
  */
 export function garde<P extends Record<string, string>>(regle: Regle<P>, traiter: (c: Contexte<P>) => Promise<unknown>): Gestionnaire<P> {
   return gardeDe(regle, traiter);
@@ -164,28 +176,41 @@ function gardeDe<P extends Record<string, string>>(
     // Entré par son mot de passe seul, un membre n'agit qu'après le code reçu par e-mail.
     if (codeMailAttendu(s)) return Response.json({ erreur: TA.codeMailAttendu }, { status: 401 });
     const db = await pret();
+    // Un membre qui n'a pas prouvé son adresse, même si sa session ne porte pas la marque : la table fait foi.
+    if (await adresseAProuver(db, s.user.id)) return Response.json({ erreur: TA.codeMailAttendu }, { status: 401 });
     const params = await ctx.params;
-    const { corps, borner } = await lireCorps(requete, regle.corpsMax);
-    let membre = false; // un non-membre (404) ne laisse rien au journal : l'inscription est ouverte, le journal ne doit pas grossir de ses appels
-    let precis: { detail: unknown } | null = null;
-    const detail = () => (precis ? precis.detail : regle.detail ? regle.detail(corps, params) : corps);
-    const noterMembre = journaliste(db, s.user, regle.action, cibleDe(regle, params, corps), detail);
-    const noterIssue = async (resultat: string) => {
-      if (membre) await noterMembre(resultat);
-    };
-    return issue(async () => {
-      const acces = await accesDe(db, s.user);
-      if (!acces) throw new Refus(404, TA.introuvable);
-      membre = true;
-      if (!lecture(requete) && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
-      if (regle.droit) exiger(acces, regle.droit);
-      if (regle.client) exigerClient(acces, regle.client(params));
-      borner();
-      const preciser = (d: unknown) => {
-        precis = { detail: d };
+    const geste = ({ corps, borner }: Lu) => {
+      let membre = false; // un non-membre (404) ne laisse rien au journal : l'inscription est ouverte, le journal ne doit pas grossir de ses appels
+      let precis: { detail: unknown } | null = null;
+      const detail = () => (precis ? precis.detail : regle.detail ? regle.detail(corps, params) : corps);
+      const noterMembre = journaliste(db, s.user, regle.action, cibleDe(regle, params, corps), detail);
+      const noterIssue = async (resultat: string) => {
+        if (membre) await noterMembre(resultat);
       };
-      return traiter({ acces, params, corps, requete, db, preciser });
-    }, noterIssue);
+      return issue(async () => {
+        const acces = await accesDe(db, s.user);
+        if (!acces) throw new Refus(404, TA.introuvable);
+        membre = true;
+        if (!lecture(requete) && !origineAdmise(requete)) throw new Refus(403, TA.origineRefusee);
+        if (regle.droit) exiger(acces, regle.droit);
+        if (regle.client) exigerClient(acces, regle.client(params));
+        borner();
+        const preciser = (d: unknown) => {
+          precis = { detail: d };
+        };
+        return traiter({ acces, params, corps, requete, db, preciser });
+      }, noterIssue);
+    };
+    const { corpsMax } = regle;
+    if (!corpsMax) return geste(await lireCorps(requete));
+    // L'accès est relu après la lecture (geste) : retiré pendant que le corps arrivait, il ne vaut plus.
+    const membreDAbord = async () => {
+      if (!(await accesDe(db, s.user))) throw new Refus(404, TA.introuvable);
+      const reponse = await avecPlace("admin", s.user.id, requete, async ({ max, delais }) =>
+        geste(await lireCorps(requete, Math.min(max, corpsMax.octets), corpsMax.refus, delais)));
+      return reponse ?? geste(SANS_PLACE);
+    };
+    return issue(membreDAbord, async () => {});
   });
 }
 
@@ -226,8 +251,8 @@ const accesDuRendu = cache(async (id: string, email: string, name: string) => ac
  */
 export async function gardePage(droit?: Droit, client?: string): Promise<Acces> {
   const a = await gardeMembrePage(droit, client);
-  // Un client d'une seule entreprise n'a rien dans l'admin : chaque page le renvoie à son espace, avant d'en rien calculer.
-  const espace = espaceDArrivee(a);
+  // Un client n'a rien dans l'admin : chaque page le renvoie à son espace (ou au choix de l'entreprise), avant d'en rien calculer.
+  const espace = arriveeDuClient(a);
   if (espace) redirect(versApp(espace, await entetes()));
   // Une fois la réponse partie, les lectures de l'atelier que les sections du membre feront sont relancées si elles manquent
   // (prechauffage.ts) : à l'ouverture comme à chaque clic, le clic suivant les trouve gardées. Une lecture déjà gardée, ou en
@@ -247,7 +272,7 @@ export async function gardeMembrePage(droit?: Droit, client?: string): Promise<A
   // mène à /admin.
   if (!s) redirect(surApp(await entetes()) ? "/connexion" : "/admin/connexion");
   // Entré par son mot de passe seul : le code reçu par e-mail d'abord.
-  if (codeMailAttendu(s)) redirect(PAGE_CODE_MAIL);
+  if (codeMailAttendu(s) || (await adresseAProuver(await pret(), s.user.id))) redirect(PAGE_CODE_MAIL);
   const a = await accesDuRendu(s.user.id, s.user.email, s.user.name);
   if (!a || (droit && !peut(a, droit)) || (client !== undefined && !voitClient(a, client))) notFound();
   return a;
@@ -256,14 +281,25 @@ export async function gardeMembrePage(droit?: Droit, client?: string): Promise<A
 /** Le droit de l'espace du client, en plus de clients.voir : préparer ses versions (DROIT_ACCUEIL de lib/accueil.ts). */
 export const DROIT_ESPACE = "versions.preparer" as const;
 
+/** Les entreprises dont la règle de l'espace ouvre l'espace à un client : externe, clients.voir, versions.preparer, l'atelier branché. */
+export function espacesDuClient(a: Acces): string[] {
+  if (!a.externe || a.perimetre === "tous" || !peut(a, "clients.voir") || !peut(a, DROIT_ESPACE) || !atelierBranche()) return [];
+  return a.perimetre.filter((c) => voitClient(a, c));
+}
+
 /**
- * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise, s'il n'en a qu'une et que la règle de
- * l'espace la lui ouvre (externe, clients.voir, versions.preparer, une adresse de client valable, l'atelier branché). Sinon
- * null : l'admin, comme avant, plutôt qu'une page introuvable.
+ * L'espace d'un client d'une seule entreprise, si la règle de l'espace la lui ouvre ; sinon null. Un client de plusieurs
+ * entreprises n'a pas d'espace à lui seul : arriveeDuClient le mène au choix.
  */
 export function espaceDArrivee(a: Acces): string | null {
-  if (!a.externe || a.perimetre === "tous" || a.perimetre.length !== 1) return null;
-  const client = a.perimetre[0];
-  if (!voitClient(a, client) || !peut(a, "clients.voir") || !peut(a, DROIT_ESPACE) || !atelierBranche()) return null;
-  return cheminEspace(client);
+  const siens = espacesDuClient(a);
+  return a.perimetre.length === 1 && siens.length === 1 ? cheminEspace(siens[0]) : null;
+}
+
+/**
+ * Où arrive un client après sa connexion ou son invitation : l'espace de son entreprise ; s'il en a plusieurs, la page où il
+ * choisit (app/accueil/page.tsx). Null pour les autres : l'admin, comme avant, plutôt qu'une page introuvable.
+ */
+export function arriveeDuClient(a: Acces): string | null {
+  return espacesDuClient(a).length > 1 ? CHOIX_ESPACE : espaceDArrivee(a);
 }

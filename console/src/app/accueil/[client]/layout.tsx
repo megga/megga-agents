@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { RailEspace } from "@/components/console/rail-espace";
-import { ficheDuRendu, gardeEspace } from "@/lib/accueil";
+import { espacesDuClient, ficheDuRendu, gardeEspace } from "@/lib/accueil";
 import { atelierBranche, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { imageDe } from "@/lib/admin/photo";
 import { pret } from "@/lib/base";
@@ -40,6 +40,7 @@ export default async function EspaceClient({ children, params }: LayoutProps<"/a
         image={await imageDe(await pret(), a.utilisateur)}
         megga={!a.externe}
         clone={await cloneDuCompte(a.externe, a.utilisateur)}
+        plusieurs={espacesDuClient(a).length > 1}
       />
       <div className="flex min-w-0 flex-1 flex-col">{children}</div>
     </div>

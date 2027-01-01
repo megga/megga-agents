@@ -6,10 +6,10 @@
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FICHES_LUES, FORMES_FERMEES, GESTES } from "../commun/gestes";
-import { PARTAGES, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { AVANT, ENTREES, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -95,18 +95,18 @@ describe("les gestes de P2 : la table, et chacun au pont", () => {
     for (const v of ["", "11a", "-1", "1234567890123456"]) expect(FORMES_FERMEES.affaires_pipedrive.test(v), v).toBe(false);
   });
 
-  it("avancer-affaire : version 1, de MEGGA, réservé au titulaire, recopié sous ses six spécialistes", () => {
-    const x = (PARTAGES as Json[]).find((y) => y.nom === "avancer-affaire")!;
+  it("avancer-affaire : version 1, de MEGGA, réservé au titulaire, donné à ses six spécialistes d'avant", () => {
+    const x = ENTREES.find((y) => y.nom === "avancer-affaire")!;
     expect(x.workflow.metadata).toEqual({ version: 1, source: "MEGGA", parLeTitulaire: true });
-    expect(x.specialistes).toHaveLength(6);
-    for (const s of x.specialistes as string[]) expect(WORKFLOWS.get(`${s}.avancer-affaire`)!.graph, s).toEqual(WORKFLOWS.get(`${x.specialistes[0]}.avancer-affaire`)!.graph);
+    expect(AVANT["avancer-affaire"]).toHaveLength(6);
+    expect(offertA("avancer-affaire")).toEqual(expect.arrayContaining([...AVANT["avancer-affaire"]]));
     expect((x.workflow.graph as Json[]).map((e) => e.id)).toEqual(["affaire-prepare", "affaire", "affaire-lue", "etape-consigne", "etape-lue", "etape-prepare", "etape", "note-prepare", "noter"]);
     expect(JSON.stringify(x.workflow)).not.toMatch(/hubspot|pipedrive/i);
   });
 });
 
 describe("noter-echange avec Pipedrive", () => {
-  const ID = "sales-outreach.noter-echange";
+  const ID = "noter-echange";
   const ENTREE = { courriel: ADR, sujet: "Rendez-vous du 12" };
 
   it("la note proposée sur la personne de l'adresse ; au « oui », écrite en HTML échappé, puis la tâche à sept jours", async () => {
@@ -164,7 +164,7 @@ describe("noter-echange avec Pipedrive", () => {
 });
 
 describe("creer-affaire avec Pipedrive", () => {
-  const ID = "sales-outreach.creer-affaire";
+  const ID = "creer-affaire";
   const ENTREE = { objet: "Devis vitrine" };
 
   it("le titre et le montant tirés de l'e-mail, l'affaire proposée sans étape ; au « oui », créée", async () => {
@@ -210,7 +210,7 @@ describe("creer-affaire avec Pipedrive", () => {
 });
 
 describe("avancer-affaire avec Pipedrive", () => {
-  const ID = "sales-outreach.avancer-affaire";
+  const ID = "avancer-affaire";
   const ENTREE = { courriel: ADR, etape: "Premier contact", note: "Visite faite, l'offre suit." };
   /** L'extraction relit l'étape dans le titre de l'affaire, où l'essai pose sa réponse. */
   const etapeLue = (etape_actuelle: string, autour = "Affaire essai") => reglerApplications({ pdTitre: `${autour} ${extraitUri({ etape_actuelle })}` });

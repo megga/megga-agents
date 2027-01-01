@@ -99,7 +99,7 @@ export function EcranPrevu() {
   const liste = etat.genre === "pret" ? etat.routines : [];
   // Les routines que le clone dit lancées : la liste est relue tant qu'il y en a une, le compteur repartant à chaque lancement.
   const lancees = liste
-    .filter((r) => r.lancee)
+    .filter((r) => r.lancee || r.relaisEtat === "en_cours")
     .map((r) => r.id)
     .join(",");
   const [relance, setRelance] = useState(0);
@@ -198,7 +198,7 @@ export function EcranPrevu() {
     return (
       <div role="status" className="flex flex-col gap-2.5" aria-busy="true" aria-label={TC.chargement}>
         {[0, 1, 2, 3].map((k) => (
-          <span key={k} className="block h-[60px] animate-[rt-sq_1.4s_ease-in-out_infinite] rounded-[14px] bg-c-carte motion-reduce:animate-none" />
+          <span key={k} className="block h-[60px] animate-[rt-sq_1.4s_ease-in-out_infinite] rounded-[14px] bg-c-eteint motion-reduce:animate-none" />
         ))}
       </div>
     );
@@ -250,7 +250,7 @@ export function EcranPrevu() {
                     setFiltre(v);
                     setOuvert(null);
                   }}
-                  className={`${PUCE} ${v === "tous" ? "" : "pl-1.5"} ${on ? "bg-c-accent text-white" : "bg-c-carte text-c-texte-2 hover:bg-c-champ hover:text-c-texte"}`}
+                  className={`${PUCE} ${v === "tous" ? "" : "pl-1.5"} ${on ? "bg-c-choisi text-c-texte" : "bg-c-carte text-c-texte-2 hover:bg-c-survol hover:text-c-texte"}`}
                 >
                   {v !== "tous" && (v === PREMIER ? <VisageClone className="size-6" /> : a ? <VisageAgent agent={a} className="size-6" /> : null)}
                   {v === "tous" ? TC.prevu.tous : nomDe(v) || TC.prevu.filtres}
@@ -268,7 +268,7 @@ export function EcranPrevu() {
             setNote(null);
             setFenetre({ routine: null });
           }}
-          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-champ aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte aria-disabled:hover:bg-eteint-fond"
+          className="grid size-9 flex-none cursor-pointer place-items-center rounded-full border-0 bg-c-carte text-c-texte hover:bg-c-survol aria-disabled:cursor-default aria-disabled:bg-eteint-fond aria-disabled:text-eteint-texte aria-disabled:hover:bg-eteint-fond"
         >
           <svg width="20" height="20" viewBox="-96 -64 640 640" aria-hidden="true">
             <path
@@ -282,7 +282,7 @@ export function EcranPrevu() {
       {!liste.length ? (
         // .rt-vide : la tête du clone et « Aucune routine », au milieu de ce qui reste de la colonne.
         <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-16">
-          <VisageClone className="size-24" />
+          <VisageClone place="milieu" className="size-24" />
           <p className="m-0 text-[24px] leading-[30px] font-medium text-c-texte">{TC.prevu.aucune}</p>
         </div>
       ) : !vues.length ? (
@@ -376,12 +376,24 @@ function etatDeLaLigne(r: Routine, nomClone: string): { texte: string; rouge: bo
   if ("une_fois" in r.frequence && r.derniere !== null && !r.active) return { texte: TC.prevu.terminee, rouge: false };
   if (!r.active) return { texte: TC.prevu.enPause, rouge: false };
   if (r.etat && r.etat !== "faite") return { texte: texteEtat(r.etat, nomClone), rouge: r.etat === "panne" };
+  // L'agent a fini : ce que le clone a fait de sa remise.
+  if (r.relaisEtat === "en_cours") return { texte: TC.prevu.enCours, rouge: false };
+  if (r.relaisEtat === "sans_remise") return { texte: TC.prevu.relaisIncomplet, rouge: false };
+  if (r.relaisEtat && r.relaisEtat !== "faite") return { texte: texteEtat(r.relaisEtat, nomClone), rouge: r.relaisEtat === "panne" };
   return null;
 }
 
 function texteEtat(e: NonNullable<Routine["etat"]>, nomClone: string): string {
   const t = TC.prevu.etats[e];
   return typeof t === "function" ? t(nomClone) : t;
+}
+
+/** Le relais dans le détail : le clone seul tant qu'il n'a rien reçu, sinon ce qui lui est arrivé. */
+function relaisEnMots(e: Routine["relaisEtat"], nomClone: string): string {
+  if (!e) return nomClone;
+  if (e === "sans_remise") return TC.prevu.relaisEtat(nomClone, TC.prevu.relaisSansRemise);
+  const t = e === "en_cours" ? TC.prevu.enCours : e === "pause" ? TC.prevu.enPause : texteEtat(e, nomClone);
+  return TC.prevu.relaisEtat(nomClone, t.charAt(0).toLowerCase() + t.slice(1));
 }
 
 function LigneRoutine({
@@ -511,6 +523,22 @@ function LigneRoutine({
               <>
                 <dt className="text-c-texte-3">{TC.prevu.reponse}</dt>
                 <dd className="m-0 whitespace-pre-line text-c-texte [overflow-wrap:anywhere]">{r.reponse}</dd>
+              </>
+            )}
+            {r.relais && (
+              <>
+                <dt className="text-c-texte-3">{TC.prevu.relais}</dt>
+                <dd className="m-0 text-c-texte [overflow-wrap:anywhere]">
+                  <span className={r.relaisEtat === "panne" && !lancee ? "text-c-rouge" : undefined}>
+                    {lancee ? nomClone : relaisEnMots(r.relaisEtat, nomClone)}
+                  </span>
+                  {r.relaisEtat === "a_valider" && !lancee && (
+                    <Link href="/clone/a-valider" aria-label={`${TC.prevu.voir} : ${r.titre}`} className="ml-2.5 leading-normal font-medium text-c-texte-2 no-underline hover:text-c-texte hover:underline">
+                      {TC.prevu.voir}
+                    </Link>
+                  )}
+                  {r.relaisReponse && !lancee && <p className="m-0 mt-1 whitespace-pre-line">{r.relaisReponse}</p>}
+                </dd>
               </>
             )}
           </dl>

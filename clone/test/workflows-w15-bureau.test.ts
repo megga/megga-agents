@@ -15,11 +15,12 @@ import { couperReponse, COUPES_REPONSE, coupeReponseCle, coupeReponseDe, type Co
 import { ecritureControlee } from "../commun/ecritures";
 import { GESTES, gesteDe, nomTiers } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
-import { besoinDuTitulaire, choixAuLancement, copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, redactionsDe, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { besoinDuTitulaire, choixAuLancement, redactionsDe, reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { genreTiers } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, gardeFousDesMetiers, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -34,7 +35,7 @@ const RETARD = "taches-en-retard";
 const RETROUVER = "retrouver-document";
 const COMPLETER = "completer-page";
 
-/** Les spécialistes rattachés, dans l'ordre : le premier porte la copie que le clone lance. */
+/** Les spécialistes rattachés à la main avant les métiers. */
 const RATTACHES: Record<string, string[]> = {
   [CREER]: [
     "project-manager-senior", "project-management-meeting-notes-specialist", "project-management-project-shepherd", "product-sprint-prioritizer", "specialized-chief-of-staff",
@@ -55,8 +56,7 @@ const RATTACHES: Record<string, string[]> = {
 /** Écartés de la page complétée, parce qu'une règle de leurs garde-fous contredit sa consigne (checklist « Un workflow »). */
 const ECARTES = ["legal-document-review", "support-legal-compliance-checker", "healthcare-marketing-compliance", "healthcare-clinical-evidence-agent", "healthcare-innovation-strategist", "healthcare-sovereign-health-systems-agent"];
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 
 const worker = () => (env as unknown as { APPLICATIONS_ESSAI: ApplicationsRpc }).APPLICATIONS_ESSAI;
 const vrai = (m: unknown) => m as VraiMagasin;
@@ -160,46 +160,44 @@ afterEach(async () => {
 });
 
 describe("W15 (tâches et notes) : les quatre graphes, relus au chargement", () => {
-  it("chacun à la suite de son fichier, version 1, de MEGGA, recopié sous chacun de ses spécialistes ; le clone ne voit que la copie du premier", () => {
+  it("chacun à la suite de son fichier, version 1, de MEGGA, offert à ses rattachés d'avant", () => {
     // Le lot du corps ajoute tache-depuis-mail après eux (test/workflows-corps-mail.test.ts).
-    expect((PARTAGES_PAR_FAMILLE.gestion_projet as Json[]).slice(-3, -1).map((x) => x.nom)).toEqual([CREER, RETARD]);
-    expect((PARTAGES_PAR_FAMILLE.documents_notes as Json[]).slice(-2).map((x) => x.nom)).toEqual([RETROUVER, COMPLETER]);
+    expect(deFamille("gestion_projet").slice(-3, -1).map((x) => x.nom)).toEqual([CREER, RETARD]);
+    expect(deFamille("documents_notes").slice(-2).map((x) => x.nom)).toEqual([RETROUVER, COMPLETER]);
     for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(RATTACHES[nom]));
       const parLui = nom === RETARD || nom === RETROUVER;
       expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", ...(parLui ? { parLeTitulaire: true } : {}) });
       expect(x.workflow.description.length, nom).toBeLessThanOrEqual(500);
-      for (const [i, s] of RATTACHES[nom].entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
-        expect(g.metadata.specialiste).toBe(s);
+      for (const s of RATTACHES[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
         expect(g.metadata.version).toBe(1);
-        expect(copieDuClone(g), g.id).toBe(i === 0);
-        expect(g.graph).toEqual(WORKFLOWS.get(premier(nom))!.graph);
+        expect(g.graph).toEqual(WORKFLOWS.get(nom)!.graph);
       }
     }
   });
 
   it("les étapes : un geste chacun, la rédaction et l'e-mail au titulaire pour les deux lectures ; l'échéance calculée, sans heure", () => {
-    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
+    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
     expect(outils(CREER)).toEqual(["geste_gestion_projet__creer_tache"]);
     expect(outils(RETARD)).toEqual(["geste_gestion_projet__taches_en_retard", "clone_envoyer_mail"]);
     expect(outils(RETROUVER)).toEqual(["geste_documents_notes__chercher", "clone_envoyer_mail"]);
     expect(outils(COMPLETER)).toEqual(["geste_documents_notes__completer_page"]);
-    expect(redactionsDe(WORKFLOWS.get(premier(CREER))!)).toBe(0);
-    for (const nom of [RETARD, RETROUVER, COMPLETER]) expect(redactionsDe(WORKFLOWS.get(premier(nom))!), nom).toBe(1);
-    for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) expect(choixAuLancement(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
+    expect(redactionsDe(WORKFLOWS.get(CREER)!)).toBe(0);
+    for (const nom of [RETARD, RETROUVER, COMPLETER]) expect(redactionsDe(WORKFLOWS.get(nom)!), nom).toBe(1);
+    for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) expect(choixAuLancement(WORKFLOWS.get(nom)!), nom).toBe(true);
     // L'échéance : aujourd'hui plus les jours de l'entrée, une date sans heure ; aucune étape « instant ».
-    const calculs = toutesLesEtapes(WORKFLOWS.get(premier(CREER))!).flatMap((e) => (e.type === "calcul" ? [e] : []));
+    const calculs = toutesLesEtapes(WORKFLOWS.get(CREER)!).flatMap((e) => (e.type === "calcul" ? [e] : []));
     expect(calculs).toEqual([{ type: "calcul", id: "echeance", op: "date_plus_jours", args: { date: { horloge: "aujourdhui" }, jours: { initData: true, path: "jours" } } }]);
     expect(partage(CREER).workflow.inputSchema.required).toEqual(["titre", "equipe", "jours"]);
     expect(partage(COMPLETER).workflow.inputSchema.required).toEqual(["demande", "page"]);
   });
 
   it("qui les lance : tous les quatre réservés au titulaire ; la tâche et la page parce que l'équipe ou la page vient de l'entrée", () => {
-    for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
-    for (const nom of [CREER, COMPLETER]) expect(besoinDuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
+    for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) expect(reserveAuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(true);
+    for (const nom of [CREER, COMPLETER]) expect(besoinDuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(true);
   });
 
   it("les consignes, en anglais, tiennent les données entre balises ; la liste dite incomplète à vingt ; ni nom de fichier ni domaine", () => {
@@ -422,7 +420,7 @@ describe("W15 : la page complétée dans Coda, de forme fermée", () => {
 });
 
 describe("creer-tache", () => {
-  const ID = premier(CREER);
+  const ID = CREER;
   const EQUIPES: Record<string, string> = { linear: UUID_EQUIPE, trello: "5abbe4b7ddc1b351ef961414", asana: "1205766922013215", jira: "OPS", clickup: "901234567890", monday: "1234567890", microsoft_planner: "xqQg5FS2LkCp935s-FIFm2QAFkHM" };
   const OUTIL: Record<string, string> = {
     linear: "LINEAR_CREATE_LINEAR_ISSUE", trello: "TRELLO_ADD_CARDS", asana: "ASANA_CREATE_A_TASK", jira: "JIRA_CREATE_ISSUE", clickup: "CLICKUP_CREATE_TASK", monday: "MONDAY_CREATE_ITEM", microsoft_planner: "MICROSOFT_PLANNER_CREATE_TASK",
@@ -524,7 +522,7 @@ describe("creer-tache", () => {
     const { titulaire } = await titulaireAvec("w15-tache-lanceurs@exemple.fr", "linear");
     const o = await offerts(titulaire, "project-manager-senior", { outils: [], applications: ["linear"], lecture: false });
     expect(o.agent).toContain(ID);
-    expect(o.routine.filter((x) => x.endsWith(`.${CREER}`))).toEqual([]);
+    expect(o.routine.filter((x) => x === CREER)).toEqual([]);
     expect((await offerts(titulaire, "project-manager-senior", { outils: [], applications: ["linear"], lecture: true })).agent).not.toContain(ID);
     const c = await sansLeTitulaire(titulaire, ID, entree("linear"));
     expect(c.etat ?? c.refus).toBeTruthy();
@@ -534,7 +532,7 @@ describe("creer-tache", () => {
 });
 
 describe("taches-en-retard", () => {
-  const ID = premier(RETARD);
+  const ID = RETARD;
   const LECTURE: Record<string, { outil: string; args: Json }> = {
     jira: { outil: "JIRA_SEARCH_FOR_ISSUES_USING_JQL_GET", args: { jql: JQL_RETARD, max_results: 20, fields: JIRA_CHAMPS } },
     trello: { outil: "TRELLO_GET_SEARCH", args: RECHERCHE_TRELLO },
@@ -623,17 +621,19 @@ describe("taches-en-retard", () => {
     expect(await lancer(titulaire, ID, { sujet: "En retard", application: "linear" })).toMatchObject({ refus: "application" });
   });
 
-  it("par le titulaire seul : jamais offert à un agent ni à une routine", async () => {
+  it("par le titulaire seul : offert à un agent qui écrit, jamais en lecture seule ni à une routine", async () => {
     const { titulaire } = await titulaireAvec("w15-retard-lanceurs@exemple.fr", "jira");
     const o = await offerts(titulaire, "project-manager-senior", { outils: ["envoyer_mail"], applications: ["jira"], lecture: false });
-    expect(o.titulaire.filter((x) => x.endsWith(`.${RETARD}`))).toEqual([ID]);
-    expect(o.routine.filter((x) => x.endsWith(`.${RETARD}`))).toEqual([]);
-    expect(o.agent.filter((x) => x.endsWith(`.${RETARD}`))).toEqual([]);
+    expect(o.titulaire.filter((x) => x === RETARD)).toEqual([ID]);
+    expect(o.routine.filter((x) => x === RETARD)).toEqual([]);
+    expect(o.agent.filter((x) => x === RETARD)).toEqual([ID]);
+    const lit = await offerts(titulaire, "project-manager-senior", { outils: ["envoyer_mail"], applications: ["jira"], lecture: true });
+    expect(lit.agent.filter((x) => x === RETARD)).toEqual([]);
   });
 });
 
 describe("retrouver-document", () => {
-  const ID = premier(RETROUVER);
+  const ID = RETROUVER;
   const ENTREE = { termes: "ouverture", sujet: "Le document" };
 
   it("normal, Notion : les termes partent seuls vers la recherche, coupée ; la liste va au titulaire", async () => {
@@ -748,17 +748,19 @@ describe("retrouver-document", () => {
     expect(await lu({ ...ENTREE, application: "Notion" })).toEqual(["NOTION_SEARCH_NOTION_PAGE"]);
   });
 
-  it("par le titulaire seul : jamais offert à un agent ni à une routine", async () => {
+  it("par le titulaire seul : offert à un agent qui écrit, jamais en lecture seule ni à une routine", async () => {
     const { titulaire } = await titulaireAvec("w15-doc-lanceurs@exemple.fr", "notion");
     const o = await offerts(titulaire, "zk-steward", { outils: ["envoyer_mail"], applications: ["notion"], lecture: false });
-    expect(o.titulaire.filter((x) => x.endsWith(`.${RETROUVER}`))).toEqual([ID]);
-    expect(o.routine.filter((x) => x.endsWith(`.${RETROUVER}`))).toEqual([]);
-    expect(o.agent.filter((x) => x.endsWith(`.${RETROUVER}`))).toEqual([]);
+    expect(o.titulaire.filter((x) => x === RETROUVER)).toEqual([ID]);
+    expect(o.routine.filter((x) => x === RETROUVER)).toEqual([]);
+    expect(o.agent.filter((x) => x === RETROUVER)).toEqual([ID]);
+    const lit = await offerts(titulaire, "zk-steward", { outils: ["envoyer_mail"], applications: ["notion"], lecture: true });
+    expect(lit.agent.filter((x) => x === RETROUVER)).toEqual([]);
   });
 });
 
 describe("completer-page", () => {
-  const ID = premier(COMPLETER);
+  const ID = COMPLETER;
   const DEMANDE = "Le stand ouvre à 9 h, samedi.";
 
   it("normal, Notion : le texte rédigé d'après la demande, proposé en un paragraphe sous la page tapée ; au « oui », il part tel quel", async () => {
@@ -861,7 +863,7 @@ describe("completer-page", () => {
     const { titulaire } = await titulaireAvec("w15-page-lanceurs@exemple.fr", "notion");
     const o = await offerts(titulaire, "engineering-technical-writer", { outils: [], applications: ["notion"], lecture: false });
     expect(o.agent).toContain(ID);
-    expect(o.routine.filter((x) => x.endsWith(`.${COMPLETER}`))).toEqual([]);
+    expect(o.routine.filter((x) => x === COMPLETER)).toEqual([]);
     expect((await offerts(titulaire, "engineering-technical-writer", { outils: [], applications: ["notion"], lecture: true })).agent).not.toContain(ID);
   });
 });
@@ -873,7 +875,7 @@ describe("W15 : les rattachements", () => {
       for (const s of specs) {
         expect(specialiste(definition(), s), s).toBeTruthy();
         const siennes = applicationsDe(definition(), s);
-        for (const e of toutesLesEtapes(WORKFLOWS.get(`${s}.${nom}`)!)) {
+        for (const e of toutesLesEtapes(workflowDe(`${s}.${nom}`)!)) {
           const x = e.type === "tool" ? gesteDe(e.toolId) : null;
           if (!x) continue;
           gestes++;
@@ -884,7 +886,7 @@ describe("W15 : les rattachements", () => {
     expect(gestes).toBe(37);
   });
 
-  it("rédigés : aucun rattaché n'a un garde-fou que la consigne contredit ; les écartés de la page complétée en portent un ; la copie du clone, jamais sous garde-fou", () => {
+  it("rédigés : aucun rattaché n'a un garde-fou que la consigne contredit ; les écartés de la page complétée en portent un ; lancés par le clone, aucun", () => {
     const d = definition();
     // La sécurité (défensive) et le droit (consigner sans qualifier) laissent écrire le texte demandé ; la santé, jamais rattachée.
     for (const nom of [RETARD, RETROUVER, COMPLETER])
@@ -894,6 +896,6 @@ describe("W15 : les rattachements", () => {
       expect(RATTACHES[COMPLETER], s).not.toContain(s);
       expect(gardeFousDe(d, s)!.length, s).toBeGreaterThan(0);
     }
-    for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) expect(gardeFousDe(d, RATTACHES[nom][0]), nom).toEqual([]);
+    for (const nom of [CREER, RETARD, RETROUVER, COMPLETER]) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });

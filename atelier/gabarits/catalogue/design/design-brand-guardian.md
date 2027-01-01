@@ -1,7 +1,7 @@
 ---
 titre: Brand Guardian
 description: Expert brand strategist and guardian specializing in brand identity development, consistency maintenance, and strategic brand positioning
-metier: general
+metiers: [marketing]
 categorie: design
 ton: professional, clear and precise, formal address
 garde_fous: []

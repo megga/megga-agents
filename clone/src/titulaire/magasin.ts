@@ -49,7 +49,7 @@ export class Magasin {
    * `confiee` : l'agent à qui le clone a confié une tâche, et son objet, le temps que cet agent travaille (delegation.ts) ;
    * `debut` : quand elle a commencé à tourner.
    */
-  enCours?: { debut: number; tache: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; ligne?: string; arret?: true; annules?: number; preparation?: { fin?: number }; confiee?: { agent: number; objet?: string } };
+  enCours?: { debut: number; tache: string; relaie?: string; agent: number; genre: "demande" | "reprise" | "routine"; quoi?: string; ligne?: string; arret?: true; annules?: number; preparation?: { fin?: number }; confiee?: { agent: number; objet?: string } };
 
   /** Poser une carte pour ce tour : une seule fois chacune (même genre, même objet). */
   carte(c: Carte): void {

@@ -62,6 +62,8 @@ const PANNES_CONNUES = [
   "code invalide", "code invalide ou expiré", "accès refusé par Google", "accès refusé par Microsoft",
   // commun/ levé depuis le relais : une table de coupes ou une réponse que MEGGA ne sait pas lire.
   "coupe inconnue", "nombre non fini", "valeur hors du JSON",
+  // commun/enveloppe.ts, signer : appelé par une instance, jamais par le relais.
+  "secret absent", "enveloppe invalide",
   NON_CONFIGURE,
 ];
 

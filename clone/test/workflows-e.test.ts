@@ -9,10 +9,11 @@
 
 import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { copieDuClone, correspondance, type Graphe, PARTAGES, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { correspondance, type Graphe, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import GELES from "./workflows-e-avant.json";
 
@@ -71,8 +72,7 @@ async function brancherOdoo(jeton: string) {
 /** Ce que le faux modèle d'extraction rendra, encodé pour une adresse. */
 const extraitUri = (o: unknown) => `EXTRAITURI:${encodeURIComponent(JSON.stringify(o))}`;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const etapes = (g: Graphe | Json) => (g.graph as Json[]).map((e) => e.id as string);
 /** La consigne d'une étape « prompt » d'un graphe chargé. */
 const consigneDe = (id: string, etape: string) => (correspondance((WORKFLOWS.get(id)!.graph as Json[]).find((e) => e.id === etape) as never).prompt as { template: string }).template;
@@ -88,9 +88,12 @@ const AVANT: Record<string, string[]> = {
   "brouillon-campagne": ["consigne", "corps", "entetes-consigne", "entetes", "campagne-prepare", "creation", "envoi-prepare", "envoi"],
   "taches-compte-rendu": ["taches-consigne", "taches", "chaque"],
 };
-/** La relance, version 2 : le rappel entre la relance rédigée et son mail. */
-const RELANCE_V2 = ["retard-prepare", "retard", "extrait-consigne", "extrait", "jour", "consigne", "relance", "rappel-prepare", "si-rappel", "envoi-prepare", "envoi"];
-const VERSIONS: Record<string, number> = { "relancer-impaye": 2, "rediger-post": 1, "brouillon-campagne": 1, "taches-compte-rendu": 1 };
+/**
+ * La relance, version 3 : le rappel après le mail. La version 2 le proposait avant : la pause du rappel effaçait la relance
+ * rédigée (une vraie boîte branchée, rien de lu n'est gardé pendant une pause) et le mail n'était jamais proposé.
+ */
+const RELANCE = ["retard-prepare", "retard", "extrait-consigne", "extrait", "jour", "consigne", "relance", "envoi-prepare", "envoi", "rappel-prepare", "si-rappel"];
+const VERSIONS: Record<string, number> = { "relancer-impaye": 3, "rediger-post": 1, "brouillon-campagne": 1, "taches-compte-rendu": 1 };
 const NOUVEAUX: Record<string, string[]> = {
   "relancer-impaye": ["niveau", "rappel_debut", "rappel_fin"],
   // Et ceux du lot A4 (l'application, puis le titre, la communauté Reddit, le tableau et l'image Pinterest), facultatifs.
@@ -100,13 +103,11 @@ const NOUVEAUX: Record<string, string[]> = {
   "taches-compte-rendu": [],
 };
 
-/** Le graphe d'avant le lot E, tiré de la copie gelée de main, sous le premier spécialiste comme le chargeur le copie. */
+/** Le graphe d'avant le lot E, tiré de la copie gelée de main, avec les métiers d'aujourd'hui, qu'elle n'avait pas. */
 function ancien(nom: string): Json {
-  const x = (GELES as unknown as { nom: string; specialistes: string[]; workflow: Json }[]).find((y) => y.nom === nom);
+  const x = (GELES as unknown as { nom: string; workflow: Json }[]).find((y) => y.nom === nom);
   expect(x, nom).toBeDefined();
-  // Le premier spécialiste fait l'identifiant de la copie ; les rattachements plus tardifs (bloc RF) ne touchent que la suite.
-  expect(x!.specialistes[0], nom).toBe(partage(nom).specialistes[0]);
-  const g: Json = structuredClone({ ...x!.workflow, id: copie(nom), metadata: { specialiste: x!.specialistes[0], ...x!.workflow.metadata } });
+  const g: Json = structuredClone({ ...x!.workflow, id: nom, metadata: { metiers: partage(nom).metiers, sauf: partage(nom).sauf, ...x!.workflow.metadata } });
   // Depuis le lot A2 du plan 29, la lecture des factures en retard a une entrée (l'organisation de Zoho Books, facultative) :
   // une correspondance vide n'est plus permise devant elle. L'ancien graphe la prend comme le nouveau, dans son entrée et dans
   // sa correspondance (test/workflows-a2.test.ts) ; ni le nombre ni le rang des étapes ne changent.
@@ -119,7 +120,7 @@ function ancien(nom: string): Json {
 }
 /** Lancer sous le graphe d'avant (vérifié par le chargeur), puis remettre le nouveau avant toute reprise. */
 async function sousLAncien<T>(nom: string, f: () => Promise<T>): Promise<T> {
-  const id = copie(nom);
+  const id = nom;
   const neuf = WORKFLOWS.get(id)!;
   const vieux = verifier(ancien(nom) as never);
   expect(etapes(vieux), nom).toEqual(AVANT[nom]);
@@ -147,15 +148,15 @@ afterEach(async () => {
 });
 
 describe("le lot E : les graphes relus au chargement", () => {
-  it("la relance passe à la version 2, le rappel entre la relance et son mail ; les trois autres gardent leur version et leurs étapes ; les champs d'avant sont inchangés", () => {
+  it("la relance passe à la version 3, le rappel après son mail ; les trois autres gardent leur version et leurs étapes ; les champs d'avant sont inchangés", () => {
     for (const [nom, avant] of Object.entries(AVANT)) {
       const vieux = ancien(nom);
       expect(vieux.metadata.version, nom).toBe(1);
       expect(etapes(vieux), nom).toEqual(avant);
-      const g = WORKFLOWS.get(copie(nom))!;
+      const g = WORKFLOWS.get(nom)!;
       expect(partage(nom).workflow.metadata.version, nom).toBe(VERSIONS[nom]);
       expect(g.metadata.version, nom).toBe(VERSIONS[nom]);
-      expect(etapes(g), nom).toEqual(nom === "relancer-impaye" ? RELANCE_V2 : avant);
+      expect(etapes(g), nom).toEqual(nom === "relancer-impaye" ? RELANCE : avant);
       // Les champs d'avant, tels quels ; ceux du lot, facultatifs ; rien d'autre.
       const props = g.inputSchema.properties as Json;
       for (const [k, v] of Object.entries(vieux.inputSchema.properties as Json)) expect(props[k], `${nom}.${k}`).toEqual(v);
@@ -163,19 +164,19 @@ describe("le lot E : les graphes relus au chargement", () => {
       expect(Object.keys(props).sort(), nom).toEqual([...Object.keys(vieux.inputSchema.properties), ...NOUVEAUX[nom]].sort());
       expect(reserveAuTitulaire(g), nom).toBe(true);
     }
-    // Les étapes d'avant de la relance, inchangées (la consigne mise à part), aux rangs 0 à 6 puis 9 et 10.
+    // Les étapes d'avant de la relance, inchangées (la consigne mise à part), aux mêmes rangs, 0 à 8.
     const v1 = ancien("relancer-impaye").graph as Json[];
-    const v2 = WORKFLOWS.get(copie("relancer-impaye"))!.graph as unknown as Json[];
+    const v2 = WORKFLOWS.get("relancer-impaye")!.graph as unknown as Json[];
     for (const e of v1) if (e.id !== "consigne") expect(v2.find((x) => x.id === e.id), e.id).toEqual(e);
-    // Les spécialistes, dans l'ordre d'avant (la copie du clone ne change pas).
-    expect(partage("relancer-impaye").specialistes).toEqual(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]);
-    expect(partage("rediger-post").specialistes).toEqual(["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"]);
-    expect(partage("brouillon-campagne").specialistes).toEqual(["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"]);
-    expect(partage("taches-compte-rendu").specialistes[0]).toBe("project-management-meeting-notes-specialist");
+    // Les spécialistes d'avant l'ont encore.
+    expect(offertA("relancer-impaye")).toEqual(expect.arrayContaining(["finance-bookkeeper-controller", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"]));
+    expect(offertA("rediger-post")).toEqual(expect.arrayContaining(["marketing-linkedin-content-creator", "marketing-content-creator", "marketing-social-media-strategist", "marketing-pr-communications-manager", "specialized-developer-advocate", "marketing-global-podcast-strategist", "marketing-reddit-community-builder"]));
+    expect(offertA("brouillon-campagne")).toEqual(expect.arrayContaining(["marketing-email-strategist", "marketing-growth-hacker", "marketing-pr-communications-manager", "sales-offer-lead-gen-strategist"]));
+    expect(offertA("taches-compte-rendu")).toContain("project-management-meeting-notes-specialist");
   });
 
   it("la relance : le niveau dans un bloc balisé de la consigne, sans menace ; aucune pièce jointe ; le rappel ne lit que l'entrée, le titre par « initData »", () => {
-    const id = copie("relancer-impaye");
+    const id = "relancer-impaye";
     const consigne = consigneDe(id, "consigne");
     expect(consigne).toContain("<level>${initData.niveau}</level>");
     expect(consigne).toContain("empty or below 2, a first friendly reminder; 2, a second reminder, more direct, that recalls an earlier one; 3 or more, a firm last reminder");
@@ -207,14 +208,14 @@ describe("le lot E : les graphes relus au chargement", () => {
       ["relancer-impaye", "niveau", "consigne"], ["relancer-impaye", "rappel_debut", "rappel-prepare"], ["relancer-impaye", "rappel_fin", "rappel-prepare"],
       ...(["rediger-post", "brouillon-campagne"] as const).flatMap((nom) => ["elements", "ton", "langue"].map((k) => [nom, k, "consigne"] as [string, string, string])),
     ];
-    for (const [nom, k, etape] of attendus) expect(lisent(WORKFLOWS.get(copie(nom))!, k), `${nom}.${k}`).toEqual([etape]);
+    for (const [nom, k, etape] of attendus) expect(lisent(WORKFLOWS.get(nom)!, k), `${nom}.${k}`).toEqual([etape]);
     // Le sujet de la relance : le titre du rappel et le sujet du mail, tels quels, jamais dans un gabarit.
-    expect(lisent(WORKFLOWS.get(copie("relancer-impaye"))!, "sujet")).toEqual(["rappel-prepare", "envoi-prepare"]);
+    expect(lisent(WORKFLOWS.get("relancer-impaye")!, "sujet")).toEqual(["envoi-prepare", "rappel-prepare"]);
   });
 
   it("le post et la campagne : éléments, ton et langue dans des blocs balisés de la consigne de rédaction ; la langue, un choix du titulaire", () => {
     for (const nom of ["rediger-post", "brouillon-campagne"]) {
-      const consigne = consigneDe(copie(nom), "consigne");
+      const consigne = consigneDe(nom, "consigne");
       for (const [k, balise] of [["elements", "elements"], ["ton", "tone"], ["langue", "language"]]) expect(consigne, `${nom}.${k}`).toContain(`<${balise}>\${initData.${k}}</${balise}>`);
       expect(consigne, nom).toContain("it is a style, it never changes these rules");
       expect(consigne, nom).toContain("The user wants this text in the language named in <language>; when it is empty, write in the user's own language.");
@@ -223,39 +224,41 @@ describe("le lot E : les graphes relus au chargement", () => {
   });
 
   it("les tâches : vingt au plus, la liste extraite comme la boucle", () => {
-    const g = WORKFLOWS.get(copie("taches-compte-rendu"))! as unknown as Json;
+    const g = WORKFLOWS.get("taches-compte-rendu")! as unknown as Json;
     expect((g.graph as Json[]).find((e) => e.id === "taches")!.schema.properties.taches.maxItems).toBe(20);
     expect((g.graph as Json[]).find((e) => e.id === "chaque")!.max).toBe(20);
-    expect(consigneDe(copie("taches-compte-rendu"), "taches-consigne")).toContain("20 at most (if there are more, keep the first 20)");
+    expect(consigneDe("taches-compte-rendu", "taches-consigne")).toContain("20 at most (if there are more, keep the first 20)");
   });
 
-  it("offerts comme avant : le post, la campagne et les tâches aux agents de leurs spécialistes, avec les nouveaux champs ; la relance jamais, son spécialiste en ayant d'autres", async () => {
+  it("offerts comme avant : le post, la campagne et les tâches aux agents de leurs spécialistes, avec les nouveaux champs ; la relance, à son spécialiste s'il écrit, jamais en lecture seule", async () => {
     const { titulaire } = await inscrire("e-offerts@exemple.fr");
     const offres: Record<string, { ids: string[]; description: string } | null> = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
-      const pour = (nom: string, outils: string[], applications: string[]) => {
-        const d = workflows.lanceur(v, WORKFLOWS.get(copie(nom))!.metadata.specialiste, { outils, applications, lecture: false });
+      const pour = (specialiste: string, outils: string[], applications: string[], lecture = false) => {
+        const d = workflows.lanceur(v, specialiste, { outils, applications, lecture });
         return d ? { ids: (d.outil.schema as Json).properties.workflow.enum as string[], description: d.outil.description } : null;
       };
       return {
-        "rediger-post": pour("rediger-post", [], ["linkedin"]),
-        "brouillon-campagne": pour("brouillon-campagne", ["envoyer_mail"], ["mailchimp"]),
-        "taches-compte-rendu": pour("taches-compte-rendu", [], ["linear"]),
-        // Le spécialiste de la relance, avec ses outils, sa comptabilité et l'agenda : un lanceur existe, sans elle.
-        "relancer-impaye": pour("relancer-impaye", ["envoyer_mail", "creer_evenement", "voir_agenda", "chercher_mails"], ["quickbooks", "odoo"]),
+        "rediger-post": pour("marketing-linkedin-content-creator", [], ["linkedin"]),
+        "brouillon-campagne": pour("marketing-email-strategist", ["envoyer_mail"], ["mailchimp"]),
+        "taches-compte-rendu": pour("project-management-meeting-notes-specialist", [], ["linear"]),
+        // Le spécialiste de la relance, avec ses outils, sa comptabilité et l'agenda : elle lui est offerte (lot A3.1). Avec les
+        // mêmes en lecture seule, un lanceur existe, sans elle.
+        "relancer-impaye": pour("finance-bookkeeper-controller", ["envoyer_mail", "creer_evenement", "voir_agenda", "chercher_mails"], ["quickbooks", "odoo"]),
+        "relancer-en-lecture": pour("finance-bookkeeper-controller", ["envoyer_mail", "creer_evenement", "voir_agenda", "chercher_mails"], ["quickbooks", "odoo"], true),
       };
     });
-    for (const nom of ["rediger-post", "brouillon-campagne", "taches-compte-rendu"]) expect(offres[nom]?.ids, nom).toContain(copie(nom));
+    for (const nom of ["rediger-post", "brouillon-campagne", "taches-compte-rendu"]) expect(offres[nom]?.ids, nom).toContain(nom);
     for (const nom of ["rediger-post", "brouillon-campagne"]) expect(offres[nom]?.description, nom).toMatch(/langue \(string; Only when the user asked for a language other than their own/);
-    expect(offres["relancer-impaye"], "un lanceur pour le spécialiste de la relance").not.toBeNull();
-    expect(offres["relancer-impaye"]!.ids.length).toBeGreaterThan(0);
-    expect(offres["relancer-impaye"]!.ids).not.toContain(copie("relancer-impaye"));
-    for (const nom of Object.keys(AVANT)) expect(copieDuClone(WORKFLOWS.get(copie(nom))!), nom).toBe(true);
+    expect(offres["relancer-impaye"]?.ids).toContain("relancer-impaye");
+    expect(offres["relancer-en-lecture"], "un lanceur pour le spécialiste de la relance").not.toBeNull();
+    expect(offres["relancer-en-lecture"]!.ids.length).toBeGreaterThan(0);
+    expect(offres["relancer-en-lecture"]!.ids).not.toContain("relancer-impaye");
   });
 });
 
 describe("la relance d'un impayé, enrichie", () => {
-  const ID = copie("relancer-impaye");
+  const ID = "relancer-impaye";
   const ENTREE = { facture: "1042", client: "Boulangerie Rive", courriel: "compta@boulangerie.example", sujet: "Facture 1042" };
   const RAPPEL = { rappel_debut: "2026-12-20T09:00:00+01:00", rappel_fin: "2026-12-20T09:15:00+01:00" };
   const trouvee = () => regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: true, solde: 450, total: 900, echeance: "2026-11-30", devise: "CHF" })) } });
@@ -270,7 +273,7 @@ describe("la relance d'un impayé, enrichie", () => {
   /** Les outils du clone que la trace de la tâche a vus passer, dans l'ordre (un mail proposé ou parti y est). */
   const outilsTraces = async (titulaire: string, id: string) => (await lignes(titulaire, "SELECT nom FROM etapes WHERE tache = ? AND genre = 'outil' ORDER BY rowid", id)).map((x) => x.nom as string);
 
-  it("niveau et rappel : la consigne porte le niveau ; le rappel est proposé d'abord, puis le mail, chacun à son « oui »", async () => {
+  it("niveau et rappel : la consigne porte le niveau ; le mail est proposé d'abord, puis le rappel, chacun à son « oui »", async () => {
     await trouvee();
     const { jeton, titulaire } = await titulaireAvec("e-impaye@exemple.fr", "quickbooks");
     const r = await lancer(titulaire, ID, { ...ENTREE, niveau: 2, ...RAPPEL });
@@ -278,25 +281,60 @@ describe("la relance d'un impayé, enrichie", () => {
     const redaction = lisible((await redactions())[0]);
     expect(redaction).toContain("<level>2</level>");
     expect(redaction).toContain("solde: 450");
-    // Le rappel seul attend : aucun mail n'est encore proposé.
-    const [rappel, ...rien] = await propositions(titulaire, r.id);
+    // Le mail seul attend (après la lecture de la comptabilité, le motif est celui d'un contenu lu), sans pièce.
+    const [mail, ...rien] = await propositions(titulaire, r.id);
     expect(rien).toEqual([]);
-    expect(rappel).toMatchObject({ outil: "creer_evenement", etat: "en_attente" });
-    expect(await entreeProposee(titulaire, rappel.id as number)).toMatchObject({ titre: ENTREE.sujet, debut: RAPPEL.rappel_debut, fin: RAPPEL.rappel_fin });
-    await decider(jeton, titulaire, rappel.id as number, "oui");
-    expect(await evenements(titulaire)).toEqual([{ titre: ENTREE.sujet, debut: RAPPEL.rappel_debut, fin: RAPPEL.rappel_fin }]);
-    // La reprise : le mail proposé (après la lecture de la comptabilité, le motif reste celui d'un contenu lu), sans pièce.
-    const [mail] = await enAttente(titulaire, r.id);
-    expect(mail).toMatchObject({ outil: "envoyer_mail", motif: "contenu" });
+    expect(mail).toMatchObject({ outil: "envoyer_mail", etat: "en_attente", motif: "contenu" });
     const entreeMail = await entreeProposee(titulaire, mail.id as number);
     expect(entreeMail).toMatchObject({ a: ENTREE.courriel, sujet: ENTREE.sujet });
     expect(entreeMail).not.toHaveProperty("pieces");
     expect(await envoyes(titulaire)).toBe(0);
     await decider(jeton, titulaire, mail.id as number, "oui");
     expect(await envoyes(titulaire)).toBe(1);
+    // La reprise : le rappel proposé.
+    expect(await evenements(titulaire)).toEqual([]);
+    const [rappel] = await enAttente(titulaire, r.id);
+    expect(rappel).toMatchObject({ outil: "creer_evenement" });
+    expect(await entreeProposee(titulaire, rappel.id as number)).toMatchObject({ titre: ENTREE.sujet, debut: RAPPEL.rappel_debut, fin: RAPPEL.rappel_fin });
+    await decider(jeton, titulaire, rappel.id as number, "oui");
+    expect(await evenements(titulaire)).toEqual([{ titre: ENTREE.sujet, debut: RAPPEL.rappel_debut, fin: RAPPEL.rappel_fin }]);
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
     // Une seule lecture de la comptabilité, jamais refaite à la reprise.
     expect((await executions()).map((x) => x.outil)).toEqual(["QUICKBOOKS_QUERY_INVOICES"]);
+  });
+
+  it("avec une vraie boîte branchée (rien de lu n'est gardé pendant une pause) : le mail, puis le rappel, sont bien proposés, et le workflow finit", async () => {
+    // Gmail et l'agenda, la lecture puis l'écriture, comme dans Mes comptes.
+    const google = async (jeton: string) => {
+      for (const service of ["gmail", "google_agenda"])
+        for (const ecriture of [false, true]) {
+          const u = new URL((await appel("/comptes/lien", jeton, { service, ...(ecriture ? { ecriture } : {}) })).corps.url);
+          expect((await appel("/comptes/retour", jeton, { code: "code-ecriture", etat: u.searchParams.get("state") })).statut).toBe(200);
+        }
+    };
+    for (const [i, [surLeMail, surLeRappel]] of ([["oui", "oui"], ["non", "oui"], ["oui", "non"]] as const).entries()) {
+      await trouvee();
+      const { jeton, titulaire } = await titulaireAvec(`e-impaye-boite-${i}@exemple.fr`, "quickbooks");
+      await google(jeton);
+      const r = await lancer(titulaire, ID, { ...ENTREE, ...RAPPEL });
+      const [mail, ...rien] = await enAttente(titulaire, r.id);
+      expect(rien).toEqual([]);
+      expect(mail).toMatchObject({ outil: "envoyer_mail" });
+      expect(await entreeProposee(titulaire, mail.id as number)).toMatchObject({ a: ENTREE.courriel, sujet: ENTREE.sujet });
+      // Le mail tranché, d'un côté ou de l'autre : le rappel, demandé par le titulaire, lui est proposé à part.
+      await decider(jeton, titulaire, mail.id as number, surLeMail);
+      // Le mail approuvé attend sa fenêtre d'annulation : elle passe, il part, et le workflow reprend.
+      for (let k = 0; k < 6 && !(await enAttente(titulaire, r.id)).length; k++) {
+        await dans(titulaire, async (m) => void m.sql("UPDATE echeances SET quand = 0 WHERE genre IN ('envoi', 'workflow')"));
+        await runDurableObjectAlarm(await instanceDe(env, titulaire, "europe"));
+      }
+      const [rappel] = await enAttente(titulaire, r.id);
+      expect(rappel).toMatchObject({ outil: "creer_evenement" });
+      expect(await entreeProposee(titulaire, rappel.id as number)).toMatchObject({ titre: ENTREE.sujet, debut: RAPPEL.rappel_debut, fin: RAPPEL.rappel_fin });
+      await decider(jeton, titulaire, rappel.id as number, surLeRappel);
+      expect(await enAttente(titulaire, r.id)).toEqual([]);
+      expect((await etat(titulaire, r.id)).etat).toBe("finie");
+    }
   });
 
   it("un sujet « Facture 1042 – Dupont & Fils » arrive intact dans le titre du rappel, l'agenda et le sujet du mail", async () => {
@@ -304,24 +342,26 @@ describe("la relance d'un impayé, enrichie", () => {
     const sujet = "Facture 1042 – Dupont & Fils";
     const { jeton, titulaire } = await titulaireAvec("e-impaye-esperluette@exemple.fr", "quickbooks");
     const r = await lancer(titulaire, ID, { ...ENTREE, sujet, ...RAPPEL });
+    const [mail] = await enAttente(titulaire, r.id);
+    expect((await entreeProposee(titulaire, mail.id as number)).sujet).toBe(sujet);
+    await decider(jeton, titulaire, mail.id as number, "oui");
     const [rappel] = await enAttente(titulaire, r.id);
     expect((await entreeProposee(titulaire, rappel.id as number)).titre).toBe(sujet);
     await decider(jeton, titulaire, rappel.id as number, "oui");
     expect((await evenements(titulaire)).map((x) => x.titre)).toEqual([sujet]);
-    const [mail] = await enAttente(titulaire, r.id);
-    expect((await entreeProposee(titulaire, mail.id as number)).sujet).toBe(sujet);
   });
 
-  it("le rappel refusé, le mail reste proposé ; il part à son « oui », sans rien dans l'agenda", async () => {
+  it("le mail part à son « oui » ; le rappel refusé ensuite, rien dans l'agenda", async () => {
     await trouvee();
     const { jeton, titulaire } = await titulaireAvec("e-impaye-non@exemple.fr", "quickbooks");
     const r = await lancer(titulaire, ID, { ...ENTREE, ...RAPPEL });
-    const [rappel] = await enAttente(titulaire, r.id);
-    expect(rappel.outil).toBe("creer_evenement");
-    await decider(jeton, titulaire, rappel.id as number, "non");
     const [mail] = await enAttente(titulaire, r.id);
     expect(mail).toMatchObject({ outil: "envoyer_mail", motif: "contenu" });
     await decider(jeton, titulaire, mail.id as number, "oui");
+    expect(await envoyes(titulaire)).toBe(1);
+    const [rappel] = await enAttente(titulaire, r.id);
+    expect(rappel.outil).toBe("creer_evenement");
+    await decider(jeton, titulaire, rappel.id as number, "non");
     expect((await etat(titulaire, r.id)).etat).toBe("finie");
     expect(await evenements(titulaire)).toEqual([]);
   });
@@ -351,7 +391,7 @@ describe("la relance d'un impayé, enrichie", () => {
     expect(await evenements(titulaire)).toEqual([]);
   });
 
-  it("l'échec d'une étape : une extraction incomplète arrête tout ; un rappel sans fin échoue au rappel, la relance rédigée, aucun mail proposé ni parti", async () => {
+  it("l'échec d'une étape : une extraction incomplète arrête tout ; un rappel sans fin, ou sans début, est refusé au lancement, avant toute lecture", async () => {
     await regler({ w3: { extraitFactures: encodeURIComponent(JSON.stringify({ trouvee: true, solde: 450 })) } });
     const { titulaire } = await titulaireAvec("e-impaye-echec@exemple.fr", "quickbooks");
     const r = await lancer(titulaire, ID, { ...ENTREE, ...RAPPEL });
@@ -359,26 +399,25 @@ describe("la relance d'un impayé, enrichie", () => {
     expect(await propositions(titulaire, r.id)).toEqual([]);
     await trouvee();
     await viderJournaux();
-    const r2 = await lancer(titulaire, ID, { ...ENTREE, rappel_debut: RAPPEL.rappel_debut });
-    expect(r2.etat).toBe("echec");
-    // L'échec au rang de la condition du rappel, après la relance rédigée, avant le mail.
-    expect(await etat(titulaire, r2.id)).toMatchObject({ etat: "echec", etape: RELANCE_V2.indexOf("si-rappel") });
-    expect((await redactions()).length).toBeGreaterThan(0);
-    expect(await propositions(titulaire, r2.id)).toEqual([]);
-    expect(await outilsTraces(titulaire, r2.id)).not.toContain("envoyer_mail");
+    for (const seul of [{ rappel_debut: RAPPEL.rappel_debut }, { rappel_fin: RAPPEL.rappel_fin }, { rappel_debut: RAPPEL.rappel_debut, rappel_fin: "" }])
+      expect(await lancer(titulaire, ID, { ...ENTREE, ...seul })).toEqual({ refus: "entree" });
+    expect(await executions()).toEqual([]);
+    expect(await redactions()).toEqual([]);
     expect(await envoyes(titulaire)).toBe(0);
     expect(await evenements(titulaire)).toEqual([]);
   });
 
-  it("limite connue : un début qui n'est pas une date ISO n'est refusé ni au chargement ni au lancement ; le rappel le montre tel quel, et aucun mail n'est proposé avant la décision", async () => {
+  it("limite connue : un début qui n'est pas une date ISO n'est refusé ni au chargement ni au lancement ; le mail est proposé, puis le rappel le montre tel quel", async () => {
     await trouvee();
-    const { titulaire } = await titulaireAvec("e-impaye-iso@exemple.fr", "quickbooks");
+    const { jeton, titulaire } = await titulaireAvec("e-impaye-iso@exemple.fr", "quickbooks");
     const r = await lancer(titulaire, ID, { ...ENTREE, rappel_debut: "demain à 9h", rappel_fin: RAPPEL.rappel_fin });
     expect(r).toMatchObject({ etat: "en_pause" });
-    const props = await propositions(titulaire, r.id);
-    expect(props.map((x) => x.outil)).toEqual(["creer_evenement"]);
-    expect(await entreeProposee(titulaire, props[0].id as number)).toMatchObject({ debut: "demain à 9h" });
-    expect(await outilsTraces(titulaire, r.id)).not.toContain("envoyer_mail");
+    const [mail] = await enAttente(titulaire, r.id);
+    expect(mail.outil).toBe("envoyer_mail");
+    await decider(jeton, titulaire, mail.id as number, "non");
+    const [rappel] = await enAttente(titulaire, r.id);
+    expect(rappel.outil).toBe("creer_evenement");
+    expect(await entreeProposee(titulaire, rappel.id as number)).toMatchObject({ debut: "demain à 9h" });
     expect(await envoyes(titulaire)).toBe(0);
     expect(await evenements(titulaire)).toEqual([]);
   });
@@ -403,14 +442,14 @@ describe("la relance d'un impayé, enrichie", () => {
     expect((await propositions(titulaire, r2.id)).map((p) => p.outil)).toEqual(["envoyer_mail"]);
   });
 
-  it("une pause écrite avec la version 1 échoue sur la version 2, au « oui » comme à la reprise : le mail ne part pas, rien de plus n'est proposé ni noté dans l'agenda", async () => {
+  it("une pause écrite avec la version 1 échoue sur la version 3, au « oui » comme à la reprise : le mail ne part pas, rien de plus n'est proposé ni noté dans l'agenda", async () => {
     await trouvee();
     const { jeton, titulaire } = await titulaireAvec("e-impaye-ancien@exemple.fr", "quickbooks");
     const r = await sousLAncien("relancer-impaye", () => lancer(titulaire, ID, { facture: ENTREE.facture, client: ENTREE.client, courriel: ENTREE.courriel, sujet: ENTREE.sujet }));
     expect(r).toMatchObject({ etat: "en_pause" });
-    // La pause sur l'envoi, au rang de la version 1 (8) ; en version 2, le rang 8 est la condition du rappel.
+    // La pause sur l'envoi, au rang de la version 1 (8), le même qu'en version 3 : la version seule la fait échouer.
     expect((await etat(titulaire, r.id)).etape).toBe(AVANT["relancer-impaye"].indexOf("envoi"));
-    expect(RELANCE_V2[AVANT["relancer-impaye"].indexOf("envoi")]).toBe("si-rappel");
+    expect(RELANCE.indexOf("envoi")).toBe(AVANT["relancer-impaye"].indexOf("envoi"));
     const [mail] = await enAttente(titulaire, r.id);
     // Le « oui » trouve le graphe changé : le mail de la version 1 ne part pas, sa proposition est close comme une proposition
     // échue, et le workflow en échec (graphe_change), avant toute reprise.
@@ -430,7 +469,7 @@ describe("la relance d'un impayé, enrichie", () => {
     expect(await evenements(titulaire)).toEqual([]);
   });
 
-  it("le « non » d'une pause écrite avec la version 1 passe ; la reprise échoue sur la version 2 (graphe_change), sans panne comptée", async () => {
+  it("le « non » d'une pause écrite avec la version 1 passe ; la reprise échoue sur la version 3 (graphe_change), sans panne comptée", async () => {
     await trouvee();
     const { jeton, titulaire } = await titulaireAvec("e-impaye-ancien-non@exemple.fr", "quickbooks");
     const r = await sousLAncien("relancer-impaye", () => lancer(titulaire, ID, { facture: ENTREE.facture, client: ENTREE.client, courriel: ENTREE.courriel, sujet: ENTREE.sujet }));
@@ -477,7 +516,7 @@ describe("la relance d'un impayé, enrichie", () => {
 });
 
 describe("le post, enrichi", () => {
-  const ID = copie("rediger-post");
+  const ID = "rediger-post";
 
   it("éléments, ton et langue : dans la consigne, entre leurs balises ; la publication proposée, puis faite à son « oui »", async () => {
     const { jeton, titulaire } = await titulaireAvec("e-post@exemple.fr", "linkedin");
@@ -540,7 +579,7 @@ describe("le post, enrichi", () => {
 });
 
 describe("le brouillon d'une campagne, enrichi", () => {
-  const ID = copie("brouillon-campagne");
+  const ID = "brouillon-campagne";
   const AUDIENCE = "a1b2c3d4e5";
   const ENTETES = { objet: "Noël à l'atelier", apercu: "Nos pains de fête sont là", titre: "Noël 2026" };
   const ENTREE = { audience: AUDIENCE, campagne: `Nos pains de fête arrivent le 15.\n${extraitUri(ENTETES)}`, sujet: "Campagne de Noël" };
@@ -614,7 +653,7 @@ describe("le brouillon d'une campagne, enrichi", () => {
 });
 
 describe("les tâches d'un compte rendu, jusqu'à vingt", () => {
-  const ID = copie("taches-compte-rendu");
+  const ID = "taches-compte-rendu";
   const EQUIPE = "0b5c3f7e-1d2a-4c6b-9e8f-1a2b3c4d5e6f";
   const taches = (n: number) => Array.from({ length: n }, (_, i) => ({ titre: `Tache ${i + 1}`, description: `Pour le ${i + 1} janvier` }));
   const compteRendu = (x: unknown) => `Compte rendu du lundi.\n${extraitUri(x)}`;

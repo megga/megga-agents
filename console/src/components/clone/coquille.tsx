@@ -2,16 +2,19 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useRelecture } from "@/app/clone/(logiciel)/gestes";
 import { FournirHabitsCompte } from "@/components/compte/habits";
 import { oublierPremiersPas, type Profil } from "@/lib/clone-premiers-pas";
 import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clone-agents";
+import { enPauseDansLaBarre } from "@/lib/clone-pause";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { lignesDuRail } from "@/lib/clone-menu";
+import type { Carte } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
-import { CompteOnglet, enteteCompte, retenirCompteOnglet } from "./compte-onglet";
+import { CompteOnglet, retenirCompteOnglet } from "./compte-onglet";
 import { FicheAgent } from "./fiche-agent";
 import { CompterFournisseur, departDePastille, NombreFournisseur } from "./pastille-conv";
 import { useEcouterDepartReglages } from "./depart-reglages";
@@ -46,6 +49,23 @@ const RACCOURCIS: Raccourci[] = [
 /** Téléphone : montrer la liste (la conversation l'ouvre depuis son en-tête, comme la toile). */
 const ListeContexte = createContext<() => void>(() => {});
 export const useOuvrirListe = () => useContext(ListeContexte);
+
+/**
+ * À valider : la dernière file lue, la même pour la barre et pour l'écran. Le contexte donne de quoi la suivre et la relire,
+ * jamais la file : sa valeur reste stable (voir `ouvrirListe`).
+ */
+type FileAValider = { derniere: () => Carte[] | null; suivre: (f: () => void) => () => void; relire: () => Promise<void> };
+const FileContexte = createContext<FileAValider>({ derniere: () => null, suivre: () => () => {}, relire: async () => {} });
+/**
+ * La liste de l'écran À valider, et de quoi la relire : la dernière file lue depuis que l'écran existe (Next le garde, caché,
+ * d'une visite à l'autre), sinon `initial`, celle de sa page, en attendant la lecture de l'arrivée.
+ */
+export function useFileAValider(initial: Carte[]): [Carte[], () => Promise<void>] {
+  const { derniere, suivre, relire } = useContext(FileContexte);
+  const lue = useSyncExternalStore(suivre, derniere, () => null);
+  const [avant] = useState(lue);
+  return [lue && lue !== avant ? lue : initial, relire];
+}
 
 /** La fenêtre « Nouvel agent », chargée à sa première ouverture (le catalogue des spécialistes et ses icônes avec elle). */
 const NouvelAgent = lazy(() => import("./nouvel-agent"));
@@ -136,22 +156,40 @@ function rabattreBarre(r: boolean) {
   ABONNES.forEach((f) => f());
 }
 
-/** Le nombre de propositions qui attendent l'accord du titulaire (encore ouvertes), relu à chaque écran : rien tant qu'il est inconnu. */
-function useAValider(chemin: string): number | null {
+/**
+ * Le nombre de propositions qui attendent l'accord du titulaire (encore ouvertes), et leur file, relus ensemble : à chaque
+ * écran, et quand l'écran À valider le demande (après une décision). Rien tant qu'il est inconnu.
+ */
+function useAValider(chemin: string): [number | null, FileAValider] {
   const [n, setN] = useState<number | null>(null);
+  const lue = useRef<Carte[] | null>(null);
+  const abonnes = useRef(new Set<() => void>());
+  const recevoir = useCallback((file: Carte[]) => {
+    lue.current = file;
+    setN(file.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);
+    abonnes.current.forEach((f) => f());
+  }, []);
+  const relire = useRelecture("/api/clone/a-valider", recevoir);
   useEffect(() => {
+    // La lecture demandée pour un écran ne vaut plus une fois qu'on l'a quitté : la page suivante a pu apporter une file plus récente.
     let vivant = true;
-    void fetch("/api/clone/a-valider", { cache: "no-store", headers: enteteCompte() })
-      .then((r) => (r.ok ? (r.json() as Promise<{ expire?: string }[]>) : null))
-      .catch(() => null)
-      .then((l) => {
-        if (vivant && Array.isArray(l)) setN(l.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);
-      });
+    void relire(() => vivant);
     return () => {
       vivant = false;
     };
-  }, [chemin]);
-  return n;
+  }, [chemin, relire]);
+  const file = useMemo<FileAValider>(
+    () => ({
+      derniere: () => lue.current,
+      suivre: (f) => {
+        abonnes.current.add(f);
+        return () => void abonnes.current.delete(f);
+      },
+      relire,
+    }),
+    [relire],
+  );
+  return [n, file];
 }
 
 export function Coquille({
@@ -200,8 +238,9 @@ export function Coquille({
       // le stockage refusé
     }
   }, [utilisateur]);
-  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts).
-  useEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
+  // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts). Dit avant les
+  // effets des écrans, dont les premières lectures le portent déjà ; oublié quand le logiciel se démonte ou se cache.
+  useLayoutEffect(() => retenirCompteOnglet(utilisateur), [utilisateur]);
   // Le thème choisi sur cet appareil avant que le compte le garde passe au compte, une fois (les e-mails le suivent).
   useEffect(() => void reprendreThemeAuCompte(utilisateur), [utilisateur]);
   // Les Réglages grandissent depuis le lien cliqué (depart-reglages.ts).
@@ -214,7 +253,7 @@ export function Coquille({
   // Celle d'un agent (segment « agents ») porte le sien de même.
   const conversationAffichee = segment === null || segment === "agents";
   const router = useRouter();
-  const nombre = useAValider(chemin);
+  const [nombre, file] = useAValider(chemin);
   // Téléphone : la liste (la barre en plein écran) à la place de l'écran ; elle se referme dès qu'on va ailleurs.
   const [liste, setListe] = useState(false);
   // Une valeur stable : une nouvelle à chaque rendu (le compte d'À valider qui arrive) obligerait React à refaire côté
@@ -243,6 +282,7 @@ export function Coquille({
     <FournirProfil value={profil}>
     <FournirHabitsCompte habits={HABITS_COMPTE}>
       <ListeContexte.Provider value={ouvrirListe}>
+      <FileContexte.Provider value={file}>
       <FournirAgents avantFiche={fermerListe}>
         <div className={`logiciel-clone ${police} @container relative h-dvh overflow-hidden bg-c-fond text-c-texte-2 antialiased`}>
           <ActiverLogiciel classes={police} />
@@ -284,7 +324,7 @@ export function Coquille({
                       key={r.href}
                       href={r.href}
                       aria-current={actif ? "page" : undefined}
-                      className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:hidden ${actif ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                      className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:hidden ${actif ? "bg-c-choisi text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
                     >
                       <IconeClone nom={r.icone} />
                       {r.nom}
@@ -297,7 +337,7 @@ export function Coquille({
                 <Link
                   href="/clone/marketplace"
                   aria-current={surMarketplace ? "page" : undefined}
-                  className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px] ${surMarketplace ? "bg-c-champ text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
+                  className={`flex h-10 flex-none items-center gap-3 rounded-[10px] px-3 text-[14px] font-medium no-underline group-data-repliee/barre:size-11 group-data-repliee/barre:justify-center group-data-repliee/barre:gap-0 group-data-repliee/barre:px-0 group-data-repliee/barre:text-[0px] @max-[700px]:group-data-repliee/barre:h-10 @max-[700px]:group-data-repliee/barre:w-auto @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:gap-3 @max-[700px]:group-data-repliee/barre:px-3 @max-[700px]:group-data-repliee/barre:text-[14px] ${surMarketplace ? "bg-c-choisi text-c-texte" : "text-c-texte-2 hover:bg-c-eleve hover:text-c-texte"}`}
                 >
                   <IconeClone nom="marketplace" />
                   {TC.marketplace.titre}
@@ -324,7 +364,7 @@ export function Coquille({
                   aria-current={chemin.startsWith("/clone/reglages") ? "page" : undefined}
                   className={`${MOI} ${
                     chemin.startsWith("/clone/reglages")
-                      ? "bg-c-champ"
+                      ? "bg-c-choisi"
                       : "bg-transparent hover:bg-c-eleve group-has-[.theme-clone:hover]/bas:bg-c-eleve"
                   }`}
                 >
@@ -379,6 +419,7 @@ export function Coquille({
           )}
         </div>
       </FournirAgents>
+      </FileContexte.Provider>
       </ListeContexte.Provider>
     </FournirHabitsCompte>
     </FournirProfil>
@@ -468,7 +509,9 @@ function AgentsDuRail({ conversation, chemin, nom, fermerListe }: { conversation
  * c'est la sienne.
  */
 function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boolean; nom: string; fermerListe: () => void; menu: MenuLigne }) {
-  const { fiche } = useAgents();
+  const { fiche, agents, etatClone } = useAgents();
+  // En pause, par vous ou par MEGGA : la ligne le dit sur tous les écrans ; le bandeau de la conversation dit lequel.
+  const enPause = enPauseDansLaBarre(etatClone, agents);
   // La planche marque la carte du clone aussi dans la liste du téléphone (`.app.liste-tel .barre .b-tuile.on`, écrit
   // exprès dans Rail.dc.html, là où elle démarque les lignes d'agents) : seule la fiche d'un autre agent la démarque.
   const marque = conversation && !(fiche && fiche.id !== PREMIER);
@@ -479,12 +522,12 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
       onClick={fermerListe}
       onContextMenu={menu.onContextMenu}
       onPointerDown={menu.onPointerDown}
-      className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-champ" : "hover:bg-c-eleve"}`}
+      className={`${SANS_MENU_SYSTEME} flex min-h-[52px] flex-none items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-c-texte no-underline group-data-repliee/barre:size-14 group-data-repliee/barre:rounded-[16px] group-data-repliee/barre:justify-center group-data-repliee/barre:p-0 @max-[700px]:group-data-repliee/barre:size-auto @max-[700px]:group-data-repliee/barre:rounded-[12px] @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 @max-[700px]:group-data-repliee/barre:py-2 ${marque ? "bg-c-choisi" : "hover:bg-c-eleve"}`}
     >
-      <VisageClone className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
+      <VisageClone place="barre" className="size-9 group-data-repliee/barre:size-10 @max-[700px]:group-data-repliee/barre:size-9" />
       <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
         <b className="text-[14px] leading-5 font-medium">{nom}</b>
-        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{TC.votreClone}</span>
+        <span className="truncate text-[12.5px] leading-5 text-c-texte-2">{enPause ? TC.prevu.enPause : TC.votreClone}</span>
       </span>
     </Link>
   );
@@ -497,7 +540,7 @@ function LienClone({ conversation, nom, fermerListe, menu }: { conversation: boo
  * l'appareil décide, le bouton montre le thème rendu et en pose un explicite.
  *
  * Son `outline:none` n'est pas repris, et ce n'est pas un arbitrage : dans la toile aussi l'anneau gagne, `app.css` le
- * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau d'encre et le fond au
+ * donnant à tout bouton (`.app button:focus-visible`, 0,2,1) contre `.b-theme` (0,1,0). L'anneau bleu et le fond au
  * focus sont donc la planche autant que globals.css ; au clavier les deux rendent la même chose. Au clic de souris elles
  * diffèrent, et c'est le second écart ci-dessous.
  *
@@ -523,7 +566,7 @@ function BoutonTheme() {
 }
 
 /** Un outil en tête de la barre (la toile, Rail, .b-outil) : la loupe et le « + ». */
-const OUTIL = "grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-[var(--c-champ-3)]";
+const OUTIL = "grid size-10 flex-none place-items-center rounded-[12px] bg-c-eleve text-c-texte hover:bg-c-btn2-survol";
 
 /** Le « + » de la barre (la toile, Rail, .b-outil) : il ouvre la fenêtre « Nouvel agent ». */
 function BoutonNouvelAgent() {
@@ -566,9 +609,9 @@ function ListeAgents({ autres, menuDe, chemin, fermerListe }: { autres: AgentVu[
                 {...menuDe(a.id, a.prenom)}
                 aria-label={a.prenom}
                 aria-current={ici ? "page" : undefined}
-                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-champ @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
+                className={`${SANS_MENU_SYSTEME} flex w-full items-center gap-3 rounded-[14px] border-0 px-2.5 py-2 text-left text-c-texte no-underline group-data-repliee/barre:w-14 group-data-repliee/barre:justify-center group-data-repliee/barre:p-2 @max-[700px]:group-data-repliee/barre:w-full @max-[700px]:group-data-repliee/barre:justify-start @max-[700px]:group-data-repliee/barre:px-2.5 ${on ? "bg-c-choisi @max-[700px]:bg-transparent" : "bg-transparent hover:bg-c-eleve"}`}
               >
-                <VisageAgent agent={a} className="size-10" version={versions[a.id]} />
+                <VisageAgent agent={a} place="barre" className="size-10" version={versions[a.id]} />
                 <span className="flex min-w-0 flex-1 flex-col group-data-repliee/barre:hidden @max-[700px]:group-data-repliee/barre:flex">
                   <b className="truncate text-[14.5px] leading-5 font-[600]">{a.prenom}</b>
                   <span className="truncate text-[12.5px] leading-[18px] text-c-texte-2">{specialiteDe(a)}</span>

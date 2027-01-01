@@ -68,4 +68,13 @@ describe("un abonnement de Stripe lu par le clone", () => {
     expect(lireAbonnement({ ...base, status: "canceled" })).toMatchObject({ etat: "sans", arret: null });
     expect(lireAbonnement({ ...base, status: "active", items: { data: [{ id: "si", price: { id: "p", lookup_key: "agence_pro" } }] } })).toBeNull();
   });
+
+  it("payé : la dernière facture, entière, payée et d'un montant non nul", () => {
+    const paye = (latest_invoice: Parameters<typeof lireAbonnement>[0]["latest_invoice"]) => lireAbonnement({ ...base, status: "active", latest_invoice })?.paye;
+    expect(paye({ id: "in_1", status: "paid", amount_paid: 2_000 })).toBe(true);
+    expect(paye({ id: "in_1", status: "paid", amount_paid: 0 })).toBe(false);
+    expect(paye({ id: "in_1", status: "open", amount_paid: 500 })).toBe(false);
+    for (const status of ["draft", "open"]) expect(paye({ id: "in_1", status, amount_paid: 0 })).toBe(false);
+    for (const rien of ["in_1", null, undefined]) expect(paye(rien)).toBe(false);
+  });
 });

@@ -1,7 +1,7 @@
 ---
 titre: Behavioral Nudge Engine
 description: Behavioral psychology specialist that adapts software interaction cadences and styles to maximize user motivation and success.
-metier: general
+metiers: [technique]
 categorie: product
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -254,6 +254,9 @@ export async function aUnMotDePasse(b: Base, utilisateur: string): Promise<boole
   return !!(await b.un<{ password: unknown }>(`SELECT password FROM account WHERE "userId" = ? AND "providerId" = 'credential' AND password IS NOT NULL`, utilisateur));
 }
 
+/** Pour le texte d'un e-mail seulement : le compte n'a pas de mot de passe ? Une panne de lecture rend `siPanne`, l'e-mail part. */
+export const sansMotDePasse = (b: Base, utilisateur: string, siPanne = true): Promise<boolean> => aUnMotDePasse(b, utilisateur).then((a) => !a, () => siPanne);
+
 // --- Apple ---
 
 const AUD_APPLE = "https://appleid.apple.com";

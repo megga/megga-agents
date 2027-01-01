@@ -1,0 +1,129 @@
+{
+  "_": "Deux entreprises fictives : noms, adresses, domaines (.example) et numéros sont inventés pour les essais, l'IBAN est l'exemple connu de la documentation. Les textes fixes sont des repères d'essai, jamais des modèles à reprendre.",
+  "configs": {
+    "cycles": {
+      "version": 1,
+      "metier": "customer-service",
+      "consignes": "Entreprise fictive, pour les essais. Atelier de réparation et de location de vélos.\nHoraires de l'atelier : du mardi au samedi, de 9 h à 12 h et de 14 h à 18 h 30. Fermé le dimanche et le lundi.\nPetites réparations (crevaison, freins, câbles) : sans rendez-vous, aux heures d'ouverture.\nRévision : sur rendez-vous, pris par téléphone. Révision simple 90 francs, révision complète 150 francs.\nLocation : par notre enseigne Exemple Location, à la même adresse. Une pièce d'identité est demandée sur place.\nFacture : payable à l'atelier ou par virement, avec le numéro de la facture en référence.\nVélo déposé en réparation : l'atelier renseigne par téléphone, avec le numéro du bon de dépôt.",
+      "roles": {},
+      "coordonnees": {
+        "sites": [
+          "https://cycles.example"
+        ],
+        "adresses": [
+          "1 rue de l'Exemple, 0000 Exempleville"
+        ],
+        "telephones": [
+          "+41000000001"
+        ],
+        "courriels": [
+          "atelier@cycles.example"
+        ],
+        "ibans": [
+          "CH9300762011623852957"
+        ]
+      },
+      "noms": {
+        "entreprise": "Cycles Exemple",
+        "enseignes": [
+          "Exemple Location"
+        ],
+        "praticiens": [],
+        "equipe": [
+          "Camille Fictif"
+        ]
+      },
+      "mots": {
+        "alerte": [
+          "accident"
+        ],
+        "interdits": [
+          "arnaque"
+        ]
+      },
+      "textes": {
+        "mention": "[Texte d'essai, Cycles Exemple] Mention d'un assistant automatique.",
+        "alerte": "[Texte d'essai, Cycles Exemple] Alerte : une personne de l'équipe reprend la conversation.",
+        "panne": "[Texte d'essai, Cycles Exemple] Panne.",
+        "main": "[Texte d'essai, Cycles Exemple] Passage de main.",
+        "identite": "[Texte d'essai, Cycles Exemple] Identité de l'assistant."
+      },
+      "plafonds": {
+        "tours_personne_jour": 200,
+        "tours_jour": 5000,
+        "argent_jour": 5000000
+      },
+      "durees": {
+        "conversations_jours": 30,
+        "fermeture_jours": 30,
+        "reprise_heures": 24,
+        "repli_heures": 2
+      }
+    },
+    "sante": {
+      "version": 1,
+      "metier": "healthcare-customer-service",
+      "consignes": "Entreprise fictive, pour les essais. Cabinet de médecine générale et de physiothérapie, en Suisse.\nHoraires : du lundi au vendredi, de 8 h à 12 h et de 13 h 30 à 18 h. Fermé le samedi et le dimanche.\nRendez-vous : pris, déplacés ou annulés par téléphone seulement. Une annulation se fait au moins 24 heures avant.\nLe cabinet accepte de nouveaux patients. Au premier rendez-vous, apporter la carte d'assuré et la liste des traitements en cours.\nRésultats d'analyse : le médecin les communique lui-même au patient.\nAccès : ascenseur, deux places de parc devant l'entrée.",
+      "roles": {},
+      "coordonnees": {
+        "sites": [
+          "https://cabinet.example"
+        ],
+        "adresses": [
+          "2 rue de l'Exemple, 0000 Exempleville"
+        ],
+        "telephones": [
+          "+41000000002"
+        ],
+        "courriels": [
+          "accueil@cabinet.example"
+        ],
+        "ibans": []
+      },
+      "noms": {
+        "entreprise": "Cabinet Exemple",
+        "enseignes": [],
+        "praticiens": [
+          "Dominique Fictif"
+        ],
+        "equipe": [
+          "Andrea Inventé"
+        ]
+      },
+      "mots": {
+        "alerte": [
+          "infarctus",
+          "suicide"
+        ],
+        "interdits": [
+          "paracétamol",
+          "ibuprofène",
+          "ibuprofen",
+          "aspirine",
+          "amoxicilline",
+          "cortisone",
+          "antihistaminique",
+          "zolpidem"
+        ]
+      },
+      "textes": {
+        "mention": "[Texte d'essai, Cabinet Exemple] Mention d'un assistant automatique.",
+        "alerte": "[Texte d'essai, Cabinet Exemple] Alerte : appelez le 144.",
+        "panne": "[Texte d'essai, Cabinet Exemple] Panne.",
+        "main": "[Texte d'essai, Cabinet Exemple] Passage de main.",
+        "identite": "[Texte d'essai, Cabinet Exemple] Identité de l'assistant."
+      },
+      "plafonds": {
+        "tours_personne_jour": 200,
+        "tours_jour": 5000,
+        "argent_jour": 5000000
+      },
+      "durees": {
+        "conversations_jours": 30,
+        "fermeture_jours": 30,
+        "reprise_heures": 24,
+        "repli_heures": 2
+      }
+    }
+  }
+}

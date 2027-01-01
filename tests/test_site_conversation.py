@@ -9,6 +9,7 @@ import hmac
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -226,6 +227,30 @@ def test_vu_arrive_aux_outils(tmp_path, tour):
             assert recues[-1]["vu"] == vu
         t.portal.call(attendre(app))
     assert len(recues) == 5
+
+
+@pytest.mark.parametrize("tour", [False, True], ids=["sans tour", "avec tour"])
+def test_deux_messages_ensemble_s_arretent_au_plafond(tmp_path, tour):
+    """Un rôle de gestionnaire qui a un plafond du jour (Role.par_jour) : deux messages attendent leur tour, un seul l'a."""
+    app, agents, _, url = serveur(tmp_path)
+    c = app.state.conversations
+    c.plafond.par_role = {"gestionnaire": 1}
+
+    async def tenir():
+        fin = time.monotonic() + 10
+        async with c._a_son_tour(GREG):
+            while c._verrous[GREG][1] < 3 and time.monotonic() < fin:
+                await asyncio.sleep(0.01)
+
+    with TestClient(app) as t, ThreadPoolExecutor(2) as fils:
+        tenue = t.portal.start_task_soon(tenir)
+        envois = [fils.submit(ecrire, t, {"texte": "Bonjour", **({"tour": f"{i:032x}"} if tour else {})}) for i in range(2)]
+        rendues = sorted((e.result(30) for e in envois), key=lambda r: r.status_code)
+        tenue.result(30)
+        t.portal.call(attendre(app))
+    assert [r.status_code for r in rendues] == [200, 429] and len(agents["gestionnaire"].appels) == 1
+    assert rendues[1].json()["erreur"] == "plafond du jour atteint" and rendues[1].headers["retry-after"] == str(rendues[1].json()["attente"])
+    assert [a["detail"] for a in stockage.Journal(url).alertes(0) if a["genre"] == "plafond"] == ["personne"]
 
 
 def test_cartes_rendues(tmp_path):
@@ -1739,14 +1764,50 @@ def test_appels_signes(tmp_path):
         assert t.get("/site/appels?jours=30", headers=signe_v3(chemin="/site/appels")).status_code == 403
 
 
-def test_journal_inchange(tmp_path):
+def test_journal_cle_seule_tant_que_le_reglage_est_eteint(tmp_path, caplog):
     app, _, _, _ = serveur(tmp_path)
-    with TestClient(app) as t:
-        # La clé du site seule, comme avant le lot 5 ; aucun compte signé demandé.
+    notes = []
+    app.state.conversations.noter_journal = lambda genre, *a, **k: notes.append(genre)
+    with TestClient(app) as t, caplog.at_level(logging.WARNING, logger="megga"):
+        # Réglage éteint (gestion.journal_signe) : la clé du site seule passe encore, et le noyau le note.
         r = t.get("/site/journal", headers=CLE)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
         assert "appels" not in r.json()
+        assert any("journal_sans_compte" in m for m in caplog.messages)
+        # Rechargée aussitôt, la page passe encore, sans seconde note.
+        assert t.get("/site/journal", headers=CLE).status_code == 200
         assert t.get("/site/journal").status_code == 401
+        # Un compte présenté est vérifié, réglage éteint ou non : signé pour une autre route, pour un compte qui n'est pas
+        # gestionnaire, ou pour d'autres paramètres, 403.
+        assert t.get("/site/journal", headers=signe_v3(chemin="/site/journal")).status_code == 200
+        assert t.get("/site/journal?jours=7", headers=signe_v3(chemin="/site/journal", parametres=[("jours", "7")])).status_code == 200
+        assert t.get("/site/journal", headers=signe_v3(chemin="/site/appels")).status_code == 403
+        assert t.get("/site/journal", headers=signe_v3(compte="visiteur-essai", chemin="/site/journal")).status_code == 403
+        assert t.get("/site/journal?jours=30", headers=signe_v3(chemin="/site/journal")).status_code == 403
+        # v2 ne signe pas les paramètres de l'adresse : jamais sur cette route, même bien signée.
+        assert t.get("/site/journal", headers=signe(chemin="/site/journal")).status_code == 403
+        assert t.get("/site/journal?jours=30", headers=signe(chemin="/site/journal")).status_code == 403
+        # Le passage sans compte est noté au journal de la base, une fois ; les passages signés ou refusés n'y laissent rien.
+        assert notes == ["journal_sans_compte"]
+
+
+def test_journal_signe(tmp_path):
+    conf = CONF_WA.model_dump(mode="json")
+    conf["gestion"]["journal_signe"] = True
+    app, _, _, _ = serveur(tmp_path, env_en_plus={"CLIENT_CONFIG": json.dumps(conf)})
+    with TestClient(app) as t:
+        # Réglage allumé : la clé du site, posée aussi sur les sites publics, ne suffit plus.
+        assert t.get("/site/journal", headers=CLE).status_code == 403
+        assert t.get("/site/journal").status_code == 401
+        assert t.get("/site/journal", headers={"x-gestion-compte": signe_v3(chemin="/site/journal")["x-gestion-compte"]}).status_code == 401
+        r = t.get("/site/journal?jours=7", headers=signe_v3(chemin="/site/journal", parametres=[("jours", "7")]))
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store" and r.json()["jours"] == 7
+        assert t.get("/site/journal", headers=signe_v3(compte="visiteur-essai", chemin="/site/journal")).status_code == 403
+    # Sans clé de panneau, aucun compte ne peut être signé : le journal est fermé plutôt qu'ouvert à la clé du site.
+    (tmp_path / "b").mkdir()
+    app2, _, _, _ = serveur(tmp_path / "b", cle_panneau=None, env_en_plus={"CLIENT_CONFIG": json.dumps(conf)})
+    with TestClient(app2) as t:
+        assert t.get("/site/journal", headers=CLE).status_code == 403
 
 
 def test_genres_d_elle_meme(tmp_path):

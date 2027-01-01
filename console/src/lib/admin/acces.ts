@@ -31,12 +31,21 @@ export function droitsEffectifs(droits: readonly string[], externe: boolean, sup
   return new Set(externe ? connus.filter((d) => DROITS_EXTERNE.includes(d)) : connus);
 }
 
+/** Le titulaire d'un clone n'appartient à aucune entreprise : aucune liste de clients ne le contient. */
+const DROITS_DES_CLONES: readonly Droit[] = ["clones.voir", "clones.gerer"];
+
+/** Les droits sur les clones valent sur un périmètre complet seulement ; les autres se bornent client par client (voitClient). */
 export function peut(a: Acces, d: Droit): boolean {
-  return a.droits.has(d);
+  return a.droits.has(d) && (a.perimetre === "tous" || !DROITS_DES_CLONES.includes(d));
 }
 
 export function exiger(a: Acces, d: Droit): void {
   if (!peut(a, d)) throw new Refus(403, TA.sansDroit);
+}
+
+/** Pour ce qui porte sur tous les clones, ou sur le compte d'un titulaire : refusé à un membre limité à une liste de clients. */
+export function exigerPerimetreComplet(a: Acces): void {
+  if (a.perimetre !== "tous") throw new Refus(403, TA.sansDroit);
 }
 
 /** Un client se voit s'il est bien formé et dans le périmètre ; une adresse tapée à la main ne passe pas autrement. */
@@ -100,6 +109,19 @@ export function aPuDonner(a: Acces, role: { id: string; droits: readonly Droit[]
   return a.superadmin || (!!role && peutDonnerRole(a, role) && perimetreInclus(a, p));
 }
 
+/**
+ * Ces droits ouvrent-ils à un externe l'espace de son entreprise ? Il n'y entre qu'avec tous ceux qu'un externe peut garder
+ * (la règle de l'espace, gardeEspace de lib/accueil.ts) ; avec un seul, son compte ne mène nulle part.
+ */
+export function ouvreEspace(droits: readonly Droit[]): boolean {
+  return DROITS_EXTERNE.every((d) => droits.includes(d));
+}
+
+/** Les rôles qui valent pour un externe : ceux qui lui ouvrent son espace, jamais Superadmin. */
+export function rolesPourExterne<R extends { id: string; droits: readonly Droit[] }>(roles: readonly R[]): R[] {
+  return roles.filter((r) => r.id !== SUPERADMIN && ouvreEspace(r.droits));
+}
+
 /** Le rôle proposé d'abord à une invitation : le plus étroit (le moins de droits), jamais Superadmin ; à égalité, le premier. */
 export function roleLePlusEtroit(roles: readonly { id: string; droits: readonly Droit[] }[]): string | undefined {
   let choisi: { id: string; droits: readonly Droit[] } | undefined;
@@ -128,10 +150,13 @@ export function peutToucherMembre(a: Acces, cible: { utilisateur: string; role: 
   return peut(a, "equipe.gerer") && cible.role !== SUPERADMIN;
 }
 
-/** Suspendre un compte : jamais le sien ni celui d'un superadmin ; celui d'un membre, superadmin seulement. */
+/**
+ * Suspendre un compte : jamais le sien ni celui d'un superadmin ; celui d'un membre, superadmin seulement. Un compte hors de
+ * l'équipe (le titulaire d'un clone) n'est dans aucune liste de clients : il demande un périmètre complet.
+ */
 export function peutSuspendre(a: Acces, cible: { id: string; membre: { role: string } | null }): boolean {
   if (!peut(a, "comptes.gerer") || cible.id === a.utilisateur) return false;
-  if (!cible.membre) return true;
+  if (!cible.membre) return a.perimetre === "tous";
   return a.superadmin && cible.membre.role !== SUPERADMIN;
 }
 
@@ -157,6 +182,16 @@ export function voitReglesAlertes(a: Acces): boolean {
 /** Les alertes se règlent pour tous les clients à la fois : un membre limité à une liste ne les règle pas. */
 export function peutReglerAlertes(a: Acces): boolean {
   return peut(a, "alertes.regler") && a.perimetre === "tous";
+}
+
+/** Les voix et les applications proposées valent pour tous les clients : seul un périmètre complet les lit. */
+export function voitPropositions(a: Acces): boolean {
+  return peut(a, "clients.voir") && a.perimetre === "tous";
+}
+
+/** Ce que MEGGA propose à tous finit dans l'agent en service d'un client : le droit de mettre en service, sur un périmètre complet. */
+export function peutReglerPropositions(a: Acces): boolean {
+  return peut(a, "clients.piloter") && a.perimetre === "tous";
 }
 
 /** La grille des tarifs vaut pour tous les clients : un membre limité à une liste ne la règle pas (il ne voit pas tous les modèles). */

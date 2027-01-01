@@ -1,13 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { estAnnulation, messageErreur } from "@/app/connexion/erreurs";
 import { usePreuveCompte } from "@/components/admin/preuve-compte";
+import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
 import { ChampMotDePasse } from "@/components/clone/champ-mot-de-passe";
 import { pousser, useChemin, useRecherche } from "@/components/clone/onboarding/chemin";
 import { Bouton, Coquille, Ecran, Fa, LienDiscret, type Panneau, Pied, usePouce } from "@/components/clone/onboarding/coquille";
 import { Fournisseurs } from "@/components/clone/onboarding/fournisseurs";
+import type { NomScene } from "@/components/nilo/scenes";
+import { reagir } from "@/components/nilo/vivant";
 import { authClient } from "@/lib/auth-client";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import type { Fournisseur } from "@/lib/fournisseurs";
@@ -29,8 +32,8 @@ import { TC } from "@/lib/textes-clone";
 //    accords ; « Continuer » demande le code ;
 // R2. /clone/inscription/code : « Vérification », le code reçu à l'adresse (l'e-mail, le compte d'une entreprise, ou un compte
 //    né d'un fournisseur dont l'adresse n'est pas garantie), puis la naissance du clone.
-// Les accords (lot 1 de l'audit) : les conditions acceptées, la politique lue, chacune avec le lien vers son texte sur
-// megga.ai, qui s'ouvre sans cocher la case. « Continuer » reste éteint (aria-disabled) tant que l'écran n'est pas rempli.
+// Les accords (lot 1 de l'audit) : 18 ans ou plus et les conditions acceptées, la politique lue, chacune avec le lien vers
+// son texte sur megga.ai, qui s'ouvre sans cocher la case. « Continuer » reste éteint (aria-disabled) tant que l'écran n'est pas rempli.
 // Une adresse qui saute un temps (le code sans l'avoir demandé) revient au temps qui manque. Le code de parrainage
 // (docs/parrainage.md) n'a pas de champ : lu dans le lien d'un parrain (?parrain=CODE), gardé le temps de l'aller-retour chez
 // le fournisseur (l'onglet seulement), il part avec l'inscription ; la porte décide.
@@ -328,6 +331,9 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   // Le compte créé : l'adresse d'après. Le formulaire revu ensuite (Précédent, la page gardée par Next) y renvoie aussitôt.
   const [cree, setCree] = useState<string | null>(null);
   const preuve = usePreuveCompte();
+  // « Presque fini » dit le compte de l'onglet : la preuve demandée à un compte d'entreprise n'agit que sur lui.
+  const utilisateur = compte?.utilisateur;
+  useLayoutEffect(() => (utilisateur ? retenirCompteOnglet(utilisateur) : undefined), [utilisateur]);
   const router = useRouter();
   const chemin = useChemin(demandeeAuServeur);
   const ids = useId();
@@ -493,7 +499,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     if (!choix || envoi || !pretCode) return;
     setErreur(null);
     setEnvoi(true);
-    const accords = { pays: choix.code, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
+    const accords = { pays: choix.code, majeur: conditions, accordConditions: conditions, accordConfidentialite: confidentialite, ...(parrain ? { parrain } : {}) };
     const r = await fetch(compte?.entreprise ? "/api/clone/inscription/compte" : compte ? "/api/clone/inscription/fournisseur" : "/api/clone/inscription", {
       method: "POST",
       headers: { "content-type": "application/json", ...(compte ? { [ENTETE_COMPTE]: compte.utilisateur } : {}) },
@@ -510,7 +516,10 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
       setErreur(corps.erreur ?? TC.erreurGenerale);
       setEnvoi(false);
       // Un code refusé : le curseur revient au champ, qui porte la phrase.
-      if (corps.erreur === TC.erreurCode) requestAnimationFrame(() => document.getElementById("code-courriel")?.focus());
+      if (corps.erreur === TC.erreurCode) {
+        reagir("desole");
+        requestAnimationFrame(() => document.getElementById("code-courriel")?.focus());
+      }
       // Un autre compte connecté depuis (401) : la page est relue, pour le compte de la session.
       if (r?.status === 401) router.refresh();
       return;
@@ -520,6 +529,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
     } catch {
       // rien à effacer
     }
+    if (avecCode) reagir("oui");
     // L'effet plus haut part vers la suite, et y revient si le formulaire se remontre.
     setCree(corps.suite);
   }
@@ -563,13 +573,11 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   }
 
   // La liste et le dégradé de la pré-production : K pour un compte né d'un fournisseur et pour le premier écran ; le repli
-  // (R) pour l'e-mail. Dans le repli, « Connexion » mène au formulaire (R1) tant que le compte n'existe pas.
+  // (R) pour l'e-mail.
   const repli = !compte && vue !== "fournisseurs";
   const liste = repli ? TC.onboarding.listeR : TC.onboarding.listeK;
-  const place: { ici: number; panneau: Panneau } =
-    vue === "code" ? { ici: 1, panneau: "eau" } : vue === "accords" ? { ici: 1, panneau: "rose" } : { ici: 0, panneau: "rose" };
-  // Depuis le code, « Connexion » revient par l'entrée d'avant (l'e-mail), comme « Changer d'adresse ».
-  const versConnexion = repli && place.ici > 0 ? () => window.history.back() : null;
+  const place: { ici: number; panneau: Panneau; scene: NomScene } =
+    vue === "code" ? { ici: 1, panneau: "eau", scene: "code" } : vue === "accords" ? { ici: 1, panneau: "rose", scene: "accords" } : { ici: 0, panneau: "rose", scene: "compte" };
   const dejaUnCompte = <LienDiscret href="/connexion">{TC.dejaUnCompte}</LienDiscret>;
   // Le compte d'une entreprise : la sortie est son espace, jamais « Changer de compte » (qui efface un compte pas fini).
   const versEntreprise = compte?.entreprise?.espace ? <LienDiscret href={compte.entreprise.espace}>{TC.votreEntreprise}</LienDiscret> : undefined;
@@ -654,7 +662,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
             required
             inputMode="numeric"
             autoComplete="one-time-code"
-            maxLength={7}
+            maxLength={14}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             className={`ob-in ob-code${erreurCode ? " ob-err" : ""}`}
@@ -789,7 +797,7 @@ export function FormulaireClone({ pays, fournisseurs = [], compte = null, contac
   }
 
   return (
-    <Coquille liste={liste} ici={place.ici} panneau={place.panneau} aller={(k) => (k === 0 ? versConnexion : null)}>
+    <Coquille liste={liste} ici={place.ici} panneau={place.panneau} scene={place.scene}>
       {ecran}
     </Coquille>
   );

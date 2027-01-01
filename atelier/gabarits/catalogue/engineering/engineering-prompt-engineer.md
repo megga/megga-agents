@@ -1,7 +1,7 @@
 ---
 titre: Prompt Engineer
 description: Specialist in crafting, testing, and systematically optimizing prompts for LLMs, turning vague instructions into reliable, production-grade AI behaviors.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

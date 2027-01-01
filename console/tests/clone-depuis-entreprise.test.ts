@@ -26,6 +26,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/accueil", () => ({
   gardeEspace: async () => ({ utilisateur: "u1", nom: "Ondine", courriel: "ondine@exemple.fr", externe: etat.externe }),
   ficheDuRendu: async () => ({ entreprise: "Fleuriste" }),
+  espacesDuClient: () => ["fleuriste"],
 }));
 vi.mock("@/lib/admin/atelier", () => ({ atelierBranche: () => true, ouRefus: (p: unknown) => p, RefusChamps: class {} }));
 vi.mock("@/lib/admin/photo", () => ({ imageDe: async () => null }));
