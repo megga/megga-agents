@@ -109,6 +109,27 @@ describe("le premier service", () => {
     expect((await appel("/brouillons/999", jeton, { etat: "garde" })).statut).toBe(400);
   });
 
+  it("le numéro d'un brouillon effacé avec sa source ne ressert pas : corriger le suivant garde l'exemple tiré du premier", async () => {
+    const { jeton, titulaire } = await inscrire("premier7@exemple.fr");
+    await brancher(jeton);
+    const preparer = async () => {
+      expect((await appel("/brouillons", jeton, {})).corps).toEqual({ prepares: 1 });
+      return ((await appel("/brouillons", jeton)).corps as Json[])[0].id as number;
+    };
+    const premier = await preparer();
+    await appel(`/brouillons/${premier}`, jeton, { etat: "garde", texte: "Salut Julie, je regarde le devis ce soir. Bises, Camille" });
+    await appel("/sources", jeton, { genre: "gmail_recus" }, "PUT");
+    expect((await appel("/sources/arreter", jeton, { genre: "gmail_recus", effacer: true })).statut).toBe(200);
+    expect((await appel("/brouillons", jeton)).corps).toEqual([]);
+    const suivant = await preparer();
+    expect(suivant).toBeGreaterThan(premier);
+    await appel(`/brouillons/${suivant}`, jeton, { etat: "garde", texte: "Salut Julie, on se voit lundi au bureau. Bises, Camille" });
+    expect(await dans(titulaire, async (m) => Promise.all(m.sql("SELECT texte_c FROM exemples WHERE source = 'retouche' ORDER BY id").map((x) => m.d(x.texte_c, "exemples:texte"))))).toEqual([
+      "Salut Julie, je regarde le devis ce soir. Bises, Camille",
+      "Salut Julie, on se voit lundi au bureau. Bises, Camille",
+    ]);
+  });
+
   it("un clone coupé par MEGGA ne lit rien et n'écrit rien", async () => {
     const { jeton, titulaire } = await inscrire("premier5@exemple.fr");
     await brancher(jeton);

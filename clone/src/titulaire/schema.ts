@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 43;
+export const VERSION_SCHEMA = 44;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -239,6 +239,24 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Le spécialiste de l'agent qui a lancé un workflow (workflows.ts, specialisteDe) : l'identifiant du workflow ne le porte plus.
   // NULL pour les lignes d'avant, dont l'ancien identifiant le nomme encore : rien à recopier.
   43: ["ALTER TABLE workflows ADD COLUMN specialiste TEXT"],
+  // Un numéro de brouillon ne ressert plus : arrêter une source efface ses brouillons, et l'exemple tiré d'une correction garde le
+  // numéro du sien (exemples.ref, négatif). La table est refaite avec AUTOINCREMENT, chaque ligne sous son numéro. La suite part du
+  // plus grand numéro que la base connaît encore : celui d'un exemple, le compteur des brouillons préparés (un de plus par numéro
+  // donné), la suite d'avant si la migration est rejouée. Elle est posée avant la copie, qui la relève si une ligne la dépasse :
+  // posée après, elle ferait une seconde ligne dans sqlite_sequence, que SQLite ne lit pas.
+  44: [
+    `CREATE TABLE brouillons_44 (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose',
+      cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL)`,
+    `INSERT INTO sqlite_sequence (name, seq) SELECT 'brouillons_44', IFNULL(MAX(n), 0) FROM (
+      SELECT -ref AS n FROM exemples WHERE ref < 0
+      UNION ALL SELECT valeur FROM compteurs WHERE nom = 'brouillons_prepares'
+      UNION ALL SELECT seq FROM sqlite_sequence WHERE name = 'brouillons')`,
+    `INSERT INTO brouillons_44 (id, mail, texte_c, etat, cree_le, maj_le)
+      SELECT id, mail, texte_c, etat, cree_le, maj_le FROM brouillons`,
+    "DROP TABLE brouillons",
+    "ALTER TABLE brouillons_44 RENAME TO brouillons",
+  ],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -301,7 +319,10 @@ CREATE INDEX IF NOT EXISTS mails_entetes ON mails (le) WHERE externe IS NOT NULL
 const IDENTIFIANT = (colonne: string, vide = false) =>
   `${colonne} TEXT NOT NULL${vide ? " DEFAULT ''" : ""} CHECK (length(${colonne}) BETWEEN ${vide ? 0 : 1} AND 120 AND ${colonne} NOT GLOB '*[^a-z0-9._:-]*')`;
 
-/** La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée). */
+/**
+ * La version qu'ont les tables d'une instance pas encore née (construite sous une version passée, sa naissance ratée) : la
+ * colonne qui y manque, ou AUTOINCREMENT quand la version suivante refait la table sans rien y ajouter.
+ */
 export const PREUVES: [number, string, string][] = [
   [1, "missions", "corvee_c"],
   [2, "mails", "externe"],
@@ -335,6 +356,7 @@ export const PREUVES: [number, string, string][] = [
   [40, "routines", "proposee"],
   [41, "agents", "voix"],
   [42, "workflows", "specialiste"],
+  [43, "brouillons", "AUTOINCREMENT"],
 ];
 
 export const SCHEMA = `
@@ -377,8 +399,10 @@ CREATE TABLE IF NOT EXISTS decisions (
   dit INTEGER NOT NULL DEFAULT 0, contraires INTEGER NOT NULL DEFAULT 0, expire_le INTEGER);
 -- Les brouillons du premier service (C3.4) : une réponse proposée à un mail reçu, gardée dans l'app, jamais envoyée.
 -- mail : la ligne du mail (son corps est déjà effacé ; il est relu chez Gmail le temps d'écrire). etat : propose, garde, ecarte.
+-- Un numéro ne ressert jamais (AUTOINCREMENT) : l'exemple tiré d'une correction le garde (exemples.ref, négatif), même quand le
+-- brouillon est effacé.
 CREATE TABLE IF NOT EXISTS brouillons (
-  id INTEGER PRIMARY KEY, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose', cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, mail INTEGER NOT NULL UNIQUE, texte_c TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'propose', cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
 -- Le jeu « Qui a écrit ça ? » (C3.5). Une partie : cinq tours au plus ; trompes, les tours où le titulaire a pris la
 -- réponse du clone pour la sienne. Un tour : un fil de Gmail (fil, et le mail envoyé par le titulaire) ; ses textes (le mail
 -- reçu, les deux réponses) n'existent que le temps du tour, puis s'effacent : il ne reste que le résultat.
