@@ -63,6 +63,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [30-workflows-a-l-ecran.md](30-workflows-a-l-ecran.md) | ce qu'un agent sait mener d'un bout à l'autre, sur sa fiche, avec son prix en crédits ; valider ensemble les messages d'un même lancement |
 | [31-plan-entreprises.md](31-plan-entreprises.md) | le plan du sous-lot 26.E : une entreprise servie par le moteur du clone, sur Instagram, WhatsApp et la conversation de son site ; un Worker à part, une instance par entreprise, les données, les sous-lots E0 à E10, la règle de santé refusée pour l'instant, les croisements, les questions pour Julien |
 | [32-contrat-gestes.md](32-contrat-gestes.md) | le contrat du serveur de gestes d'une entreprise (plan 26.E) : l'enveloppe signée et ses cas partagés, la forme d'un geste et de sa réponse, les erreurs, le changement des clés |
+| [33-contrat-routes.md](33-contrat-routes.md) | le contrat des routes d'une entreprise (plan 26.E) : lire ses conversations, répondre à la main, recevoir les signaux, exporter, effacer une personne, les refus |
 
 ## Les principes qui ne bougent pas
 

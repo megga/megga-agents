@@ -19,7 +19,7 @@ Thomas a relu ce plan le 26.12.2026. Son avis, que Julien a accepté en entier l
 
 Les dates sont à l'heure suisse. Ces fusions ne déploient rien. L'identifiant de la base de routage vaut encore zéro dans `clone/entreprises/wrangler.jsonc`, l'administration y est fermée, et la route « ouvrir » refuse en production jusqu'à E2b.
 
-La section 7 fait relire E0, E2 et E3 par Thomas avant leur fusion. Il était absent et aucune de ces PR ne porte sa relecture : elle reste à faire. La suite est E4, avec E2b à côté.
+La section 7 fait relire E0, E2 et E3 par Thomas avant leur fusion. Il était absent et aucune de ces PR ne porte sa relecture : elle reste à faire. E4 est codé et attend sa fusion. La suite est E5, avec E2b à côté.
 
 Le reste de ce texte est celui du 26.12.2026. Ses renvois au code datent de `d4611007` et des lignes ont bougé depuis. Là où il diffère de ce qui suit, le code fait foi.
 
@@ -53,8 +53,19 @@ E3 :
 - La réponse d'un geste se lit dans `structuredContent`, contre la forme que le serveur annonce.
 - Un argument est du texte libre, passé par le filtre d'E0 (Julien, 01.01.2027). Le serveur de l'entreprise vérifie donc lui-même que l'enregistrement rendu est celui de la personne de l'enveloppe.
 - Un prix ne se dit que si un geste du même tour l'a rendu. Le contrôle compare des chiffres : il ne sait pas de quel service le prix parle.
-- La route des signaux et l'envoi vers Meta sont écrits dans le relais et n'ont pas encore d'appelant.
+- La route des signaux et l'envoi vers Meta sont écrits dans le relais. E4 appelle la première, le second attend E5.
 - L'attaque « le dossier d'une autre personne » ne s'essaie pas dans ce dépôt : elle revient au serveur de chaque entreprise.
+
+E4 :
+
+- Le contrat est dans [33-contrat-routes.md](33-contrat-routes.md).
+- Sous la main d'un humain, aucun texte fixe ne part plus, pas même celui qui a clos un tour juste avant la prise. Un mot d'alerte écrit à ce moment est gardé et signalé, sans réponse automatique.
+- Un `message_recu` en attente est remplacé par le suivant, sous un rang neuf, et désigne toujours le premier message non vu. Sans cela, un message arrivé pendant la remise du précédent n'aurait plus eu de signal.
+- Un export écrit un signal par table. Seule la suite exacte de la dernière page rendue continue un export, pendant 24 heures.
+- L'export tait le coût et la route d'un tour.
+- Les signaux `message_refuse`, `message_incertain`, `message_a_lire`, `canal_etat` et ceux des envois programmés naissent avec les canaux (E5 à E7).
+- La déclaration d'un numéro d'équipe n'a pas de route avant E7 : son attaque n'est pas essayée.
+- L'instance pousse la nuit les compteurs de chaque jour clos dans `mesures`. Une panne de la base de routage n'arrête pas la purge.
 
 ## 1. Le but
 
@@ -1018,7 +1029,7 @@ Un plafond borne les envois mis en route par jour (E7). Leur compte est l'issue 
 
 ### Les index et les requêtes
 
-Chaque index nommé est pris par le plan d'au moins une requête, sauf `signaux_attente`, gardé pour sa seule unicité. Le plan est celui de SQLite 3.54.1, sans statistiques ; il est le même sous 3.54.0.
+Chaque index nommé est pris par le plan d'au moins une requête. Le plan est celui de SQLite 3.54.1, sans statistiques ; il est le même sous 3.54.0.
 
 Quatre règles d'écriture en viennent.
 
@@ -1094,10 +1105,10 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `conversations_ouverte` | La conversation ouverte d'une personne sur un compte | `SELECT id, etat FROM conversations WHERE personne = ? AND compte = ? AND etat <> 'close'` | `SEARCH conversations USING INDEX conversations_ouverte (personne=? AND compte=?)` |
 | instance | rang de `conversations` | La prise de main, sous condition ; chaque changement d'état a cette forme | `UPDATE conversations SET etat = 'humain', main_raison = ?, main_par = ?, main_le = ?, reprise_le = ? WHERE id = ? AND etat IN ('agent', 'a_repondre')` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | rang de `conversations` | Un message arrivé pendant une coupure passe la main, dans l'écriture d'arrivée | `UPDATE conversations SET etat = 'a_repondre', main_raison = 'coupure', main_le = ? WHERE id = ? AND etat = 'agent'` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)` |
-| instance | `conversations_personne` | L'historique d'une personne | `SELECT id, etat, ouverte_le, close_le FROM conversations WHERE personne = ? ORDER BY id DESC LIMIT ?` | `SEARCH conversations USING INDEX conversations_personne (personne=?)` |
+| instance | `conversations_personne` | L'historique d'une personne | `SELECT id, etat, main_raison, main_par, ouverte_le, dernier_le, close_le FROM conversations WHERE personne = ? ORDER BY id DESC` | `SEARCH conversations USING INDEX conversations_personne (personne=?)` |
 | instance | `conversations_personne` | L'effacement d'une personne, avant sa ligne | `DELETE FROM conversations WHERE personne = ?` | `SEARCH conversations USING INDEX conversations_personne (personne=?)` |
-| instance | `conversations_file` | La file « à répondre », et celle des conversations qu'un humain tient | `SELECT id, personne, main_raison, dernier_le FROM conversations WHERE etat = ? ORDER BY dernier_le DESC LIMIT ?` | `SEARCH conversations USING INDEX conversations_file (etat=?)` |
-| instance | `conversations_file` | La fermeture, par lots | `SELECT id, etat FROM conversations WHERE etat IN ('agent', 'humain') AND dernier_le < ? LIMIT 500` | `SEARCH conversations USING COVERING INDEX conversations_file (etat=? AND dernier_le<?)` |
+| instance | `conversations_file` | La file « à répondre », et celle des conversations qu'un humain tient, page par page | `SELECT id, personne, main_raison, main_par, main_le, dernier_le FROM conversations WHERE etat = ? AND (dernier_le, id) < (?, ?) ORDER BY dernier_le DESC, id DESC LIMIT ?` | `SEARCH conversations USING INDEX conversations_file (etat=? AND dernier_le<?)` |
+| instance | `conversations_file` | La fermeture, par lots | `SELECT id, etat FROM conversations WHERE etat IN ('agent', 'humain') AND dernier_le < ? AND NOT EXISTS (SELECT 1 FROM tours WHERE conversation = conversations.id AND clos_le IS NULL) AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = conversations.id AND etat = 'a_envoyer') AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = conversations.id AND etat = 'en_cours') AND NOT EXISTS (SELECT 1 FROM echeances WHERE conversation = conversations.id) LIMIT 500` | `SEARCH conversations USING COVERING INDEX conversations_file (etat=? AND dernier_le<?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH tours USING INDEX tours_ouvert (conversation=?) ; CORRELATED SCALAR SUBQUERY 2 ; SEARCH messages USING COVERING INDEX messages_a_envoyer (conversation=?) ; CORRELATED SCALAR SUBQUERY 3 ; SEARCH messages USING COVERING INDEX messages_en_cours (conversation=?) ; CORRELATED SCALAR SUBQUERY 4 ; SEARCH echeances USING PRIMARY KEY (conversation=?)` |
 | instance | rang de `conversations` | La fermeture d'une conversation du lot, qui vide ses valeurs détectées | `UPDATE conversations SET etat = 'close', close_le = ?, main_raison = NULL, main_par = NULL, main_le = NULL, reprise_le = NULL, detectes_c = NULL WHERE id = ? AND etat = ? AND dernier_le < ?` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | rang de `conversations` | Les valeurs détectées d'une conversation, lues à l'ouverture du tour | `SELECT detectes_c FROM conversations WHERE id = ?` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | rang de `conversations`, `messages_supprimes` | Les valeurs détectées, gardées à la clôture du tour si aucun message n'a été supprimé depuis son ouverture | `UPDATE conversations SET detectes_c = ?1 WHERE id = ?2 AND etat <> 'close' AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation = ?2 AND genre = 'supprime' AND maj_le >= ?3)` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; SCALAR SUBQUERY 1 ; SEARCH messages USING COVERING INDEX messages_supprimes (conversation=? AND maj_le>?)` |
@@ -1128,7 +1139,7 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `messages_en_cours` | La mise en route d'un envoi, avant l'appel au canal | `UPDATE messages SET etat = 'en_cours', maj_le = ?1 WHERE id = ?2 AND etat = 'a_envoyer' AND (auteur <> 'agent' OR (SELECT etat FROM conversations WHERE id = messages.conversation) = 'agent') AND (SELECT entrant_le FROM conversations WHERE id = messages.conversation) >= ?3 AND NOT EXISTS (SELECT 1 FROM messages e WHERE e.conversation = messages.conversation AND e.etat = 'en_cours')` | `SEARCH messages USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 2 ; SEARCH conversations USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 3 ; SEARCH e USING COVERING INDEX messages_en_cours (conversation=?)` |
 | instance | `messages_en_cours` | L'envoi en route d'une conversation, pour un écho | `SELECT id FROM messages WHERE conversation = ? AND etat = 'en_cours'` | `SEARCH messages USING COVERING INDEX messages_en_cours (conversation=?)` |
 | instance | `messages_en_cours` | Les envois coupés en route | `SELECT id, conversation FROM messages WHERE etat = 'en_cours' AND maj_le < ?` | `SCAN messages USING INDEX messages_en_cours` |
-| instance | rang de `messages` | L'export, page par page ; de même pour chaque table à rang | `SELECT id, conversation, sens, auteur, genre, texte_c, etat, le FROM messages WHERE id > ? ORDER BY id LIMIT ?` | `SEARCH messages USING INTEGER PRIMARY KEY (rowid>?)` |
+| instance | rang de `messages` | L'export, page par page ; de même pour chaque table à rang | `SELECT id, conversation, sens, auteur, auteur_ref, regle, genre, texte_c, etat, motif, marque, tour, le, canal_le FROM messages WHERE id > ? ORDER BY id LIMIT ?` | `SEARCH messages USING INTEGER PRIMARY KEY (rowid>?)` |
 | instance | rang de `conversations` | L'export des conversations, sans leurs valeurs détectées | `SELECT id, personne, compte, etat, main_raison, main_par, main_le, ouverte_le, entrant_le, dernier_le, close_le FROM conversations WHERE id > ? ORDER BY id LIMIT ?` | `SEARCH conversations USING INTEGER PRIMARY KEY (rowid>?)` |
 | instance | `tours_ouvert` | Le tour ouvert d'une conversation | `SELECT id, ouvert_le, reprises FROM tours WHERE conversation = ? AND clos_le IS NULL` | `SEARCH tours USING INDEX tours_ouvert (conversation=?)` |
 | instance | `tours_ouvert` | L'ouverture d'un tour, refusée si un autre est ouvert | `INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id` | `aucune lecture : l'unicité se contrôle à l'écriture` |
@@ -1154,17 +1165,18 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `envois_clos` | La purge des envois clos et périmés, qui rend leur personne | `DELETE FROM envois_programmes WHERE id IN (SELECT id FROM envois_programmes WHERE clos_le < ?1 AND jusqu_a < ?1 ORDER BY clos_le LIMIT 500) RETURNING personne` | `SEARCH envois_programmes USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH envois_programmes USING INDEX envois_clos (clos_le<?)` |
 | instance | `envois_personne` | L'effacement d'une personne | `DELETE FROM envois_programmes WHERE personne = ?` | `SEARCH envois_programmes USING INDEX envois_personne (personne=?)` |
 | instance | `envois_message` | L'envoi programmé d'un message accusé | `SELECT id, cle FROM envois_programmes WHERE message = ?` | `SEARCH envois_programmes USING INDEX envois_message (message=?)` |
-| instance | `signaux_dus` | Les signaux dus | `SELECT id, genre, personne, conversation, message, donnees_c, essais FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY prochain_le, id LIMIT ?` | `SEARCH signaux USING INDEX signaux_dus (prochain_le<?)` |
+| instance | `signaux_dus` | Les signaux dus | `SELECT id, genre, personne, conversation, message, donnees_c, cree_le FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY prochain_le, id LIMIT ?` | `SEARCH signaux USING INDEX signaux_dus (prochain_le<?)` |
 | instance | rang de `signaux` | Un signal remis ; un essai manqué repousse `prochain_le` de la même façon | `UPDATE signaux SET etat = 'remis', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre'` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | `signaux_dus` | Le prochain réveil | `SELECT MIN(prochain_le) FROM signaux WHERE etat = 'a_remettre'` | `SEARCH signaux USING COVERING INDEX signaux_dus` |
 | instance | `signaux_dus` | La lecture depuis un rang clôt les signaux lus | `UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ?` | `SCAN signaux USING INDEX signaux_dus` |
-| instance | `signaux_dus` | Les mains à prendre ni remises ni lues | `SELECT id, conversation FROM signaux WHERE etat = 'a_remettre' AND genre = 'main_a_prendre' AND alerte_le IS NULL AND cree_le < ?` | `SCAN signaux USING INDEX signaux_dus` |
+| instance | `signaux_dus` | Les mains à prendre ni remises ni lues | `SELECT id, conversation, cree_le FROM signaux WHERE etat = 'a_remettre' AND genre = 'main_a_prendre' AND alerte_le IS NULL AND cree_le < ?` | `SCAN signaux USING INDEX signaux_dus` |
 | instance | rang de `signaux` | La marque de l'alerte, posée une seule fois | `UPDATE signaux SET alerte_le = ? WHERE id = ? AND alerte_le IS NULL AND etat = 'a_remettre'` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | rang de `signaux`, clé primaire de `personnes` | Un `message_a_lire` déjà lu est clos à son heure, sans partir | `UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre' AND message <= (SELECT lu_rang FROM personnes WHERE id = signaux.personne)` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?) ; CORRELATED SCALAR SUBQUERY 1 ; SEARCH personnes USING INTEGER PRIMARY KEY (rowid=?)` |
-| instance | `signaux_attente` | Un seul `message_recu` en attente par conversation | `INSERT INTO signaux (genre, personne, conversation, message, prochain_le, cree_le) VALUES ('message_recu', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING` | `aucune lecture : l'unicité se contrôle à l'écriture` |
+| instance | `signaux_attente` | Un seul `message_recu` en attente par conversation | `INSERT INTO signaux (genre, personne, conversation, message, essais, prochain_le, cree_le) VALUES ('message_recu', ?, ?, ?, ?, ?, ?)` | `aucune lecture : l'unicité se contrôle à l'écriture` |
+| instance | `signaux_attente` | Le `message_recu` en attente d'une conversation, que le suivant remplace | `DELETE FROM signaux WHERE conversation = ? AND genre = 'message_recu' AND etat = 'a_remettre' RETURNING message, essais, prochain_le, cree_le` | `SEARCH signaux USING INDEX signaux_attente (conversation=?)` |
 | instance | `signaux_clos` | La purge des signaux clos | `DELETE FROM signaux WHERE id IN (SELECT id FROM signaux WHERE clos_le < ? ORDER BY clos_le LIMIT 500)` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH signaux USING COVERING INDEX signaux_clos (clos_le<?)` |
 | instance | `signaux_personne` | L'effacement d'une personne | `DELETE FROM signaux WHERE personne = ?` | `SEARCH signaux USING INDEX signaux_personne (personne=?)` |
-| instance | rang de `signaux` | La lecture des signaux depuis un rang, l'export | `SELECT id, genre, etat, donnees_c, cree_le FROM signaux WHERE id > ? ORDER BY id LIMIT ?` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid>?)` |
+| instance | rang de `signaux` | La lecture des signaux depuis un rang | `SELECT id, genre, personne, conversation, message, donnees_c, cree_le FROM signaux WHERE id > ? ORDER BY id LIMIT ?` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid>?)` |
 | instance | clé primaire d'`appels_vus` | Un appel signé ne passe qu'une fois ; `le` est l'heure de son enveloppe | `INSERT INTO appels_vus (id, le) VALUES (?, ?) ON CONFLICT DO NOTHING RETURNING id` | `aucune lecture : l'unicité se contrôle à l'écriture` |
 | instance | `appels_vus_age` | La purge des appels vus, comptée depuis l'heure de l'enveloppe | `DELETE FROM appels_vus WHERE id IN (SELECT id FROM appels_vus WHERE le < ? ORDER BY le LIMIT 500)` | `SEARCH appels_vus USING PRIMARY KEY (id=?) ; LIST SUBQUERY 1 ; SEARCH appels_vus USING COVERING INDEX appels_vus_age (le<?)` |
 | instance | clé primaire d'`echeances` | L'attente d'un regroupement, repoussée à chaque message et plafonnée | `INSERT INTO echeances (conversation, genre, quand, depuis) VALUES (?1, 'tour', ?2, ?3) ON CONFLICT (conversation, genre) DO UPDATE SET quand = MIN(excluded.quand, depuis + ?4)` | `aucune lecture : l'unicité se contrôle à l'écriture` |
