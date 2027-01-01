@@ -28,7 +28,7 @@ const reveiller = async (titulaire: string) =>
 /** Tout ce que l'instance garde, déchiffré, sans la version du schéma. */
 const tout = async (titulaire: string) => {
   const t = await toutDechiffre(titulaire);
-  return { ...t, reglages: t.reglages.replace(/^(2[1-9]|3[0-9]|40|41|42|43|44)$/m, "") };
+  return { ...t, reglages: t.reglages.replace(/^(2[1-9]|3[0-9]|40|41|42|43|44|45)$/m, "") };
 };
 
 beforeEach(viderJournaux);
@@ -47,7 +47,7 @@ describe("la migration 21 → 22", () => {
     expect(MIGRATIONS[22]).toHaveLength(3);
     await reveiller(titulaire);
     await reveiller(titulaire);
-    expect(VERSION_SCHEMA).toBe(44);
+    expect(VERSION_SCHEMA).toBe(45);
     expect(await lignes(titulaire, "SELECT valeur FROM reglages WHERE cle = 'schema'")).toEqual([{ valeur: String(VERSION_SCHEMA) }]);
     expect(await tout(titulaire)).toEqual(donnees);
     expect(await lignes(titulaire, "SELECT id, auteur, canal, texte_c, fil, le, cartes FROM echanges ORDER BY id")).toEqual(echanges);
@@ -71,7 +71,7 @@ describe("la migration 21 → 22", () => {
   it("un clone qui naît a les trois colonnes et l'index", async () => {
     const { jeton, titulaire } = await inscrire("migration-22-neuf@exemple.fr");
     await appel("/messages", jeton, { texte: "Bonjour." });
-    expect(await colonnes(titulaire)).toEqual(["id", "auteur", "canal", "texte_c", "fil", "le", "cartes", "agent", "tache", "pieces", "v_c", "cherche"]);
+    expect(await colonnes(titulaire)).toEqual(["id", "auteur", "canal", "texte_c", "fil", "le", "cartes", "agent", "tache", "pieces", "v_c", "cherche", "photos"]);
     expect(await lignes(titulaire, "SELECT name, \"notnull\", dflt_value FROM pragma_table_info('echanges') WHERE name IN ('agent', 'tache', 'pieces') ORDER BY cid")).toEqual([
       { name: "agent", notnull: 1, dflt_value: "1" },
       { name: "tache", notnull: 0, dflt_value: null },

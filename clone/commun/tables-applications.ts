@@ -260,6 +260,7 @@ export type DeclarationCle = Readonly<{
   exigeOui?: true;
   provenances?: ParOutil<Provenance>;
   controles?: ParOutil<Controle>;
+  depots?: ParOutil<Depot>;
 }>;
 
 /**
@@ -275,6 +276,15 @@ export type Provenance = Readonly<{ champ: string; titulaire: string; dehors: st
  * alors de l'écriture (a_valider.signaux).
  */
 export type Controle = Readonly<{ action: string; sans?: Liste; sauf?: Readonly<Record<string, boolean>>; exige?: Readonly<Record<string, Liste>>; signal?: "public" }>;
+
+/**
+ * Une écriture qui porte des photos (l'agence, ajouter_photos ; src/titulaire/photos-envoi.ts) : `champ`, la liste de leurs
+ * identifiants ; `octets`, le poids d'une photo au plus ; `nombre`, celles d'une écriture ; `total`, celles de la fiche, les
+ * nouvelles comprises ; `deja`, la lecture qui dit celles qu'elle a (`liste`, leur clé dans la réponse, `avec`, les arguments
+ * de l'écriture qu'elle reçoit, `exige`, le champ de la réponse qui, à faux, dit une fiche que le titulaire ne change pas). Après le « oui », chaque photo est déposée seule, hors des arguments, puis l'écriture part
+ * avec ce que l'application a rendu. Sans cette déclaration, aucun fichier ne part vers une application.
+ */
+export type Depot = Readonly<{ champ: string; octets: number; nombre: number; total: number; deja: Readonly<{ action: string; liste: string; avec: Liste; exige?: string }> }>;
 
 export type FichierApplication = Readonly<{
   application: string;
@@ -852,7 +862,7 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
   const s = "cle";
   const d = l.objet(v, s, [], ["rang", "nom", "famille", "genreCle", "champs", "sujet", "logo", "hotes"], [
     "lectureSeule", "hoteDe", "basic", "modeles", "relus", "descriptions", "lecturesDecrites", "actionsAjoutees", "actionsExclues", "champsExclus", "actionsSansTexte", "actionsAuPlancher", "accord",
-    "listesOuvertes", "actionsDesWorkflows", "exigeOui", "provenances", "controles",
+    "listesOuvertes", "actionsDesWorkflows", "exigeOui", "provenances", "controles", "depots",
   ]);
   const vrai = (k: string) => {
     if (d[k] !== undefined && d[k] !== true) l.refus(s, [k], "vrai attendu");
@@ -951,6 +961,23 @@ function lireCle(l: Lecteur, v: unknown): DeclarationCle {
         ...(o.sauf !== undefined ? { sauf: l.dico(o.sauf, s, [...c, "sauf"], CHAMP, (y, k): boolean => (typeof y === "boolean" ? y : l.refus(s, k, "booléen attendu"))) } : {}),
         ...(o.exige !== undefined ? { exige: l.dico(o.exige, s, [...c, "exige"], CHAMP, (y, k) => l.liste(y, s, k, CHAMP)) } : {}),
         ...(o.signal !== undefined ? { signal: "public" as const } : {}),
+      });
+    }),
+    // 20 Mo au plus par fichier : un appel entre nos Workers en porte 32.
+    ...parAction("depots", (x, c): Depot => {
+      const o = l.objet(x, s, c, ["champ", "octets", "nombre", "total", "deja"]);
+      const deja = l.objet(o.deja, s, [...c, "deja"], ["action", "liste", "avec"], ["exige"]);
+      return Object.freeze({
+        champ: l.nom(o.champ, CHAMP, s, [...c, "champ"]),
+        octets: l.entier(o.octets, s, [...c, "octets"], 1, 20_000_000),
+        nombre: l.entier(o.nombre, s, [...c, "nombre"], 1, 20),
+        total: l.entier(o.total, s, [...c, "total"], 1, 1000),
+        deja: Object.freeze({
+          action: l.nom(deja.action, OUTIL, s, [...c, "deja", "action"]),
+          liste: l.nom(deja.liste, CHAMP, s, [...c, "deja", "liste"]),
+          avec: l.liste(deja.avec, s, [...c, "deja", "avec"], CHAMP),
+          ...(deja.exige !== undefined ? { exige: l.nom(deja.exige, CHAMP, s, [...c, "deja", "exige"]) } : {}),
+        }),
       });
     }),
   }) as DeclarationCle;

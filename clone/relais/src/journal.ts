@@ -25,7 +25,7 @@ export async function journalAppel(application: string | null, outil: string, ap
 }
 
 /** Les lieux du relais où un secret ou une liaison peuvent manquer : des noms fixes du code, jamais une valeur. */
-export type LieuNonConfigure = "outilsApplication" | "verifierCle" | "appelerApplication" | "accordApplication" | "connexions";
+export type LieuNonConfigure = "outilsApplication" | "verifierCle" | "appelerApplication" | "deposerFichier" | "accordApplication" | "connexions";
 
 /**
  * Un secret ou une liaison absents du relais (plan 29, lot S9) : une ligne « non-configure » avec le lieu seul, pour qu'ils

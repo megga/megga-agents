@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 44;
+export const VERSION_SCHEMA = 45;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -242,6 +242,9 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Ce que le contrôle d'avant une proposition a laissé à vérifier, ou son silence (controle.ts). NULL pour les propositions
   // d'avant : rien à recopier.
   44: ["ALTER TABLE a_valider ADD COLUMN controle_c TEXT"],
+  // Les photos d'une annonce (photos.ts) : celles d'un message, leurs identifiants sur sa ligne ; les photos, leurs octets et
+  // leurs envois sont des tables neuves (SCHEMA). NULL pour les messages d'avant.
+  45: ["ALTER TABLE echanges ADD COLUMN photos TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -294,6 +297,9 @@ CREATE INDEX IF NOT EXISTS echanges_tache ON echanges (tache) WHERE tache IS NOT
 CREATE INDEX IF NOT EXISTS taches_fil ON taches (id) WHERE fil_c IS NOT NULL;
 CREATE INDEX IF NOT EXISTS taches_demande ON taches (cree_le) WHERE cause_c IS NOT NULL AND origine = 'titulaire';
 CREATE INDEX IF NOT EXISTS mails_entetes ON mails (le) WHERE externe IS NOT NULL AND (de_c <> '' OR a_c <> '' OR sujet_c <> '');
+-- Les photos d'un agent et d'un message (photos.ts) : leur effacement avec eux.
+CREATE INDEX IF NOT EXISTS photos_agent ON photos (agent);
+CREATE INDEX IF NOT EXISTS photos_echange ON photos (echange) WHERE echange IS NOT NULL;
 `;
 
 /**
@@ -339,6 +345,7 @@ export const PREUVES: [number, string, string][] = [
   [41, "agents", "voix"],
   [42, "workflows", "specialiste"],
   [43, "a_valider", "controle_c"],
+  [44, "echanges", "photos"],
 ];
 
 export const SCHEMA = `
@@ -474,6 +481,21 @@ CREATE TABLE IF NOT EXISTS documents (
   origine TEXT NOT NULL, sensible INTEGER NOT NULL DEFAULT 0, texte INTEGER NOT NULL DEFAULT 0, cree_le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS documents_parts (document INTEGER NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, octets_c BLOB NOT NULL, PRIMARY KEY (document, rang));
 CREATE TABLE IF NOT EXISTS morceaux (id INTEGER PRIMARY KEY, document INTEGER NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, texte_c TEXT NOT NULL, v_c TEXT);
+-- Les photos jointes à un message pour une annonce (photos.ts), chacune à un seul agent. id : des lettres tirées au hasard.
+-- type, taille, largeur, hauteur : de l'original gardé, telles qu'on la voit. vignette : la taille de sa petite image. echange :
+-- le dernier message qui la porte, NULL tant qu'aucun, 0 le temps de sa demande. depuis : l'heure d'où courent ses délais (le
+-- dépôt, puis ce message). original : 0 quand l'original est effacé. photos_parts : l'original en morceaux de 1 Mio.
+CREATE TABLE IF NOT EXISTS photos (
+  id TEXT PRIMARY KEY, agent INTEGER NOT NULL, type TEXT NOT NULL, taille INTEGER NOT NULL, largeur INTEGER NOT NULL, hauteur INTEGER NOT NULL,
+  vignette INTEGER NOT NULL, echange INTEGER, depuis INTEGER NOT NULL, original INTEGER NOT NULL DEFAULT 1, vignette_c BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS photos_parts (photo TEXT NOT NULL, agent INTEGER NOT NULL, rang INTEGER NOT NULL, octets_c BLOB NOT NULL, PRIMARY KEY (photo, rang));
+-- L'envoi des photos d'une proposition (photos-envoi.ts), une ligne par proposition. photos : leurs ids, dans l'ordre (JSON).
+-- resultat : valide ou retouche, ce que le « oui » en a dit. deja : celles que l'annonce a déjà, NULL si ce n'est pas lu. etat : NULL avant le « oui », puis en_route, refusee, coupee,
+-- ajoutees. deposees_c : ce que l'application a rendu pour chacune, avec son heure. essais : les reprises de suite. photo et
+-- raison : celle qui est refusée. liste_c : la liste envoyée au rattachement, tant que son issue n'est pas connue.
+CREATE TABLE IF NOT EXISTS photos_envois (
+  proposition INTEGER PRIMARY KEY, agent INTEGER NOT NULL, photos TEXT NOT NULL, deja INTEGER, etat TEXT, deposees_c TEXT, essais INTEGER NOT NULL DEFAULT 0,
+  photo TEXT, raison TEXT, liste_c TEXT, resultat TEXT, maj_le INTEGER NOT NULL);
 -- Les documents dont une tâche a lu un extrait (il est dans son fil) : la suppression du document vide ce fil. Un numéro
 -- négatif n'est pas un document : c'est l'agent que la demande a fait travailler, noté avant que son fil ou sa tâche ne s'efface
 -- (reprise.noterAnciennes, purges.effacerTaches), pour que la suppression de cet agent retire encore ses échanges de la recherche.
@@ -511,12 +533,12 @@ CREATE TABLE IF NOT EXISTS episodes (
 -- whatsapp, ou accueil (l'onboarding, au début du même fil). cartes : ce que l'agent d'accueil a fait apparaître avec sa
 -- réponse, en JSON : des genres et des identifiants seulement, jamais de contenu. agent : à qui appartient l'échange (lot F ;
 -- 1 le clone, accueil compris). tache : la tâche qui a produit la réponse ou que la demande a lancée. pieces : les pièces
--- jointes (lot H), en JSON : des identifiants de documents seulement, jamais de contenu. v_c : le vecteur du texte (un octet
--- signé par dimension, en base64), chiffré avec l'agent et l'échange dans ses données associées ; NULL, à calculer ; vide,
+-- jointes (lot H), en JSON : des identifiants de documents seulement, jamais de contenu ; photos, de même (photos.ts). v_c : le
+-- vecteur du texte (un octet signé par dimension, en base64), chiffré avec l'agent et l'échange dans ses données associées ; NULL, à calculer ; vide,
 -- rien à calculer (un texte trop court). cherche : 0, jamais rendu par la recherche (un secret, un document supprimé qu'il
 -- citait) ; ne repasse jamais à 1.
 CREATE TABLE IF NOT EXISTS echanges (id INTEGER PRIMARY KEY, auteur TEXT NOT NULL, canal TEXT NOT NULL, texte_c TEXT NOT NULL, fil INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL,
-  cartes TEXT, agent INTEGER NOT NULL DEFAULT 1, tache TEXT, pieces TEXT, v_c TEXT, cherche INTEGER NOT NULL DEFAULT 1);
+  cartes TEXT, agent INTEGER NOT NULL DEFAULT 1, tache TEXT, pieces TEXT, v_c TEXT, cherche INTEGER NOT NULL DEFAULT 1, photos TEXT);
 CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, texte_c TEXT NOT NULL, lue INTEGER NOT NULL DEFAULT 0, le INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NULL, quand INTEGER NOT NULL, donnees TEXT NOT NULL DEFAULT '{}');
 -- Les routines (lot E du multi-agents, routines.ts) : une consigne du titulaire qu'un agent mène seul, à heure dite. consigne_c,

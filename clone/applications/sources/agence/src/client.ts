@@ -1,7 +1,9 @@
 // Le client du système de l'agence : le seul endroit de l'intégration qui appelle `fetch`. Une seule adresse, celle de la clé
 // du titulaire, suivie de « /courtier » ; la clé en « Bearer », jamais dans l'adresse. Il passe par le `fetch` filtré du Worker
-// (applications/src/creer.ts). Le service parle le JSON-RPC du protocole MCP : `tools/list`, `tools/call`.
+// (applications/src/creer.ts). Le service parle le JSON-RPC du protocole MCP : `tools/list`, `tools/call`. Un fichier a sa propre
+// adresse, « /courtier/fichiers », et part seul.
 
+import type { IssueDepot, RefusDepot } from "../../../../commun/applications";
 import { Injoignable, RienEnvoye } from "../../../src/moteur";
 
 /** La clé du titulaire : l'adresse du service et le secret du courtier. */
@@ -13,6 +15,10 @@ export type Objet = Record<string, unknown>;
  * requêtes tiennent dans celui de l'action (applications/src/moteur.ts, DELAI_ACTION, 60 s).
  */
 const DELAI = 25_000;
+/** Celui d'un fichier de quinze mégaoctets : plus long, et toujours sous celui de l'action. */
+const DELAI_FICHIER = 50_000;
+/** Ce qu'un refus du service dit du fichier : ses octets, son poids, son type. */
+const REFUS_FICHIER: Readonly<Record<number, RefusDepot>> = { 400: "illisible", 413: "poids", 415: "type" };
 /** Le texte d'une erreur du service rendu au plus long. */
 const ERREUR_MAX = 300;
 /** L'en-tête d'une écriture : l'identifiant du « oui » du titulaire (commun/applications.ts, exigeOui). */
@@ -109,4 +115,26 @@ export async function ecrire(cle: Cle, oui: unknown, geste: string, args: Objet)
   if (r.rendu.fait === true) return r.rendu;
   const motif = typeof r.rendu.motif === "string" && /^[a-z_]{1,60}$/.test(r.rendu.motif) ? r.rendu.motif : "unknown";
   throw new RienEnvoye(`Refused by the agency system, nothing was changed. Reason: ${motif}`);
+}
+
+/**
+ * Un fichier déposé, rattaché à rien : le corps est le fichier seul, et sa longueur part avec lui (un corps en octets, jamais un
+ * flux). Le service l'efface s'il n'est pas rattaché dans les vingt-quatre heures ; il se redépose sans risque. Un 401 qui ne
+ * vient pas de la clé (un corps trop lent) est relu comme pour une écriture.
+ */
+export async function deposer(cle: Cle, type: string, octets: Uint8Array): Promise<IssueDepot> {
+  const r = await fetch(`${cle.adresse.replace(/\/+$/, "")}/courtier/fichiers`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${cle.cle}`, "content-type": type, accept: "application/json" },
+    body: octets as Uint8Array<ArrayBuffer>,
+    signal: AbortSignal.timeout(DELAI_FICHIER),
+  });
+  if (r.status === 201) {
+    const fichier = objet(await r.json().catch(() => null)).fichier;
+    if (typeof fichier === "string") return { fichier };
+    throw new Error("The agency system did not answer");
+  }
+  if (Object.hasOwn(REFUS_FICHIER, r.status)) return { refus: REFUS_FICHIER[r.status] };
+  if (r.status === 401 && (await accepte(cle).catch(() => true))) throw new Error("The agency system did not answer");
+  throw Object.assign(new Error(`Agency system error ${r.status}`), { status: r.status });
 }

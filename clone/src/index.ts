@@ -28,10 +28,11 @@ import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
 import { voixOuverte } from "./titulaire/agents";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
+import { BORNES_PHOTOS, IDENTIFIANT_PHOTO } from "../commun/photos";
 import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
 import { BORNES_TRANSMIS, lireTransmis } from "../commun/transmis";
 import { LANGUES_VOIX, VITESSE, VOIX_MONTREES } from "../commun/voix";
-import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
+import { CORPS_PHOTO, estMultipart, lireMultipart, lirePhoto, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
 import { estGarde } from "./titulaire/garde";
 import type { Ecriture as EcritureGroupes } from "./titulaire/groupes";
@@ -205,19 +206,17 @@ async function demandeAvecPieces(r: Request, moi: DurableObjectStub<Titulaire>, 
     if (!corps.octets) return refusDePiece(refusPiece("pieces_trop_lourdes"));
     const lu = await lireMultipart(corps, r.headers.get("content-type") ?? "");
     if ("erreur" in lu) return refusDePiece(lu);
+    const photos = photosDe(lu.photos, true);
+    if (photos && "erreur" in photos) return refusDePiece(photos);
     if (!lu.pieces.length) {
       rendre();
-      const t = texte(lu.texte, "texte");
-      const transmis = transmisDe(lu.transmis, true);
-      if (agent === 1) return reponse(await moi.message(t, "app", transmis));
-      const x = await moi.messageAgent(agent, t, transmis);
-      return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
+      return await demande({ texte: lu.texte, transmis: transmisDe(lu.transmis, true), photos }, moi, agent);
     }
     const brut = typeof lu.texte === "string" ? lu.texte : "";
     if (brut.length > 4000) throw new Refus("texte trop long");
     const transmis = transmisDe(lu.transmis, true);
     // Les pièces partent avec l'appel (sérialisées à l'envoi) : la porte n'en garde plus rien pendant la tâche.
-    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces, transmis);
+    const appel = moi.messagePieces(agent, brut.trim(), lu.pieces, transmis, photos);
     lu.pieces = [];
     rendre();
     const x = await appel;
@@ -230,6 +229,41 @@ async function demandeAvecPieces(r: Request, moi: DurableObjectStub<Titulaire>, 
     else envoisEnCours.delete(titulaire);
   }
 }
+
+/**
+ * Les photos d'un message, ou celles qu'une proposition garde (commun/photos.ts) : leurs identifiants, 1 à 20 ; aucune, undefined.
+ * En formulaire, la liste arrive en JSON dans un champ. L'instance dit si elles sont à cet agent.
+ */
+function photosDe(v: unknown, enJson = false): string[] | undefined | RefusPiece {
+  if (v === undefined) return undefined;
+  let l: unknown = v;
+  if (enJson)
+    try {
+      l = JSON.parse(String(v));
+    } catch {
+      throw new Refus("photos invalides");
+    }
+  if (Array.isArray(l) && l.length > BORNES_PHOTOS.nombre) return refusPiece("trop_de_pieces");
+  if (!Array.isArray(l) || !l.length || !l.every((x): x is string => typeof x === "string" && IDENTIFIANT_PHOTO.test(x)) || new Set(l).size !== l.length) throw new Refus("photos invalides");
+  return l;
+}
+
+/** Une demande en JSON, au clone (l'agent 1) ou à l'un de ses agents, avec ou sans photos ; avec, son texte peut être vide. */
+async function demande(c: Record<string, unknown>, moi: DurableObjectStub<Titulaire>, agent: number): Promise<Response> {
+  const photos = photosDe(c.photos);
+  if (photos && "erreur" in photos) return refusDePiece(photos);
+  const t = photos && (c.texte === undefined || (typeof c.texte === "string" && !c.texte.trim())) ? "" : texte(c.texte, "texte");
+  const x = await moi.messageAgent(agent, t, transmisDe(c.transmis), photos);
+  return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
+}
+
+/** Les octets d'une photo, pour l'app seule : jamais gardés par un cache, jamais lus comme une page. */
+const octetsDePhoto = (x: { type: string; octets: Uint8Array } | null) =>
+  x
+    ? new Response(x.octets as Uint8Array<ArrayBuffer>, {
+        headers: { "content-type": x.type, "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox" },
+      })
+    : erreur("introuvable", 404);
 
 /** Un nom de fichier pour filename* (RFC 8187) : encodeURIComponent laisse ' ( ) *, qui n'y sont pas permis. */
 const nomRfc8187 = (nom: string) => encodeURIComponent(nom).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -755,7 +789,9 @@ async function route(env: Env, r: Request): Promise<Response> {
   // La même visite gardée par l'instance (src/porte/effacement-douze.ts) : une preuve de retour qui ne dépend pas de l'annuaire.
   if ((ligne.vu_le ?? 0) < admin.debutDuJour()) await moi.noterVisite(admin.debutDuJour());
   // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
-  const cle = `${r.method} ${chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
+  // Une photo a des lettres pour identifiant (commun/photos.ts).
+  const photo = chemin.match(/^\/photos\/([a-z]{26})(?=\/|$)/)?.[1] ?? "";
+  const cle = `${r.method} ${IDENTIFIANT_PHOTO.test(photo) ? chemin.replace(photo, ":photo") : chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
   const id = Number(chemin.match(/\/(\d+)(?:\/[a-z]+)?$/)?.[1]);
 
   switch (cle) {
@@ -1000,8 +1036,7 @@ async function route(env: Env, r: Request): Promise<Response> {
       // Avec des pièces jointes (lot H) : un corps multipart ; sinon le JSON { texte } d'avant, et « transmis » quand le
       // message porte la réponse d'un agent (commun/transmis.ts).
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, 1);
-      const c = await lireCorps(r);
-      return reponse(await moi.message(texte(c.texte, "texte"), "app", transmisDe(c.transmis)));
+      return demande(await lireCorps(r), moi, 1);
     }
     // Arrêter une demande, choisir une option d'une question (lot G du multi-agents) : hors du débit des messages, et hors de
     // la file de l'instance (elles n'attendent pas la tâche qui tourne). L'identifiant d'une tâche va dans le corps.
@@ -1132,6 +1167,35 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "DELETE /documents/:id":
       return (await moi.supprimerDocument(id)) ? reponse({ ok: true }) : erreur("introuvable", 404);
+    // Les photos d'une annonce (commun/photos.ts) : déposées une à une chez un agent, avant le message qui les portera.
+    case "POST /agents/:id/photos": {
+      const enCours = envoisEnCours.get(ligne.id) ?? 0;
+      const rendre = enCours < ENVOIS_SIMULTANES ? reserverEnVol(CORPS_PHOTO) : null;
+      if (!rendre) return erreur("trop de messages : réessayez dans une minute", 429);
+      envoisEnCours.set(ligne.id, enCours + 1);
+      try {
+        const corps = { octets: await lireOctets(r, CORPS_PHOTO) };
+        if (!corps.octets) return refusDePiece(refusPiece("piece_trop_grande"));
+        const lu = await lirePhoto(corps, r.headers.get("content-type") ?? "");
+        if ("erreur" in lu) return refusDePiece(lu);
+        const x = await moi.deposerPhoto(id, lu);
+        return "photo" in x ? reponse(x, 201) : "champ" in x ? refusDePiece(x) : erreur(x.erreur, x.statut);
+      } finally {
+        rendre();
+        const reste = (envoisEnCours.get(ligne.id) ?? 1) - 1;
+        if (reste > 0) envoisEnCours.set(ligne.id, reste);
+        else envoisEnCours.delete(ligne.id);
+      }
+    }
+    case "GET /photos/:photo":
+      return octetsDePhoto(await moi.photo(photo));
+    case "GET /photos/:photo/vignette":
+      return octetsDePhoto(await moi.photo(photo, true));
+    // Retirée seulement tant qu'aucun message ne la porte.
+    case "DELETE /photos/:photo": {
+      const x = await moi.retirerPhoto(photo);
+      return x === "retiree" ? reponse({ ok: true }) : x ? erreur("photo déjà envoyée", 409) : erreur("introuvable", 404);
+    }
     // La conversation d'un agent (lot F) : la sienne seulement ; celle du premier est celle du clone.
     case "GET /agents/:id/conversation": {
       const avant = Number(url.searchParams.get("avant"));
@@ -1140,9 +1204,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /agents/:id/messages": {
       if (estMultipart(r)) return demandeAvecPieces(r, moi, ligne.id, id);
-      const c = await lireCorps(r);
-      const x = await moi.messageAgent(id, texte(c.texte, "texte"), transmisDe(c.transmis));
-      return "statut" in x ? erreur(x.erreur, x.statut) : reponse(x);
+      return demande(await lireCorps(r), moi, id);
     }
     // Les routines (lot E du multi-agents) : une consigne qu'un agent mène seul, à heure dite.
     case "GET /routines": {
@@ -1193,8 +1255,17 @@ async function route(env: Env, r: Request): Promise<Response> {
     }
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
-      if (!["oui", "non", "modifier"].includes(String(c.decision))) throw new Refus("décision : oui, non ou modifier");
-      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined, preuveRecente(session)));
+      if (!["oui", "non", "modifier", "retirer"].includes(String(c.decision))) throw new Refus("décision : oui, non, modifier ou retirer");
+      // Des photos (commun/photos.ts) : « modifier » avec celles qu'il garde, dans l'ordre ; « retirer » avec la photo refusée.
+      const photos = photosDe(c.photos);
+      if (photos && "erreur" in photos) return refusDePiece(photos);
+      const recues = { ...(photos ? { photos } : {}), ...(typeof c.photo === "string" ? { photo: c.photo } : {}) };
+      return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined, preuveRecente(session), recues));
+    }
+    // Où en est l'envoi des photos d'une proposition : l'état seul, suivi pendant qu'il avance.
+    case "GET /a-valider/:id/photos": {
+      const x = await moi.suiviPhotos(id);
+      return x ? reponse(x) : erreur("introuvable", 404);
     }
     case "GET /conversation": {
       const avant = Number(url.searchParams.get("avant"));
@@ -1329,6 +1400,8 @@ export default {
       if (m === "accord indisponible") return erreur(m, 409);
       // Une proposition d'un agent en pause ou archivé (lot M1 de la barre) : elle reste en attente.
       if (/^agent (en pause|archivé) : rien ne part$/.test(m)) return erreur(m, 409);
+      // Les photos d'une proposition sont en route (photos-envoi.ts) : rien ne change tant que l'envoi avance.
+      if (m === "envoi en route : rien ne change") return erreur(m, 409);
       // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
       if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);

@@ -2,10 +2,10 @@
 // seul, par RPC. Il ne garde rien entre deux appels.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { adresseJumelle, adresseSure, applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc, type Cle, type FamilleApplications } from "../../commun/applications";
+import { adresseJumelle, adresseSure, applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc, type Cle, type DepotFichier, type FamilleApplications } from "../../commun/applications";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
 import { LICENCES } from "./licences";
-import { DELAI_ACTION, DELAI_VERIFICATION, executer, outils, verifier, type Integration } from "./moteur";
+import { DELAI_ACTION, DELAI_VERIFICATION, deposer, executer, outils, verifier, type Integration } from "./moteur";
 import { sortieFiltree, type Appel } from "./sortie";
 import { PAGES_ACCORD } from "./sondes";
 
@@ -141,6 +141,10 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
       const { a, i, hotes } = await cle(d.application, d.cle);
       if (!d.arguments || typeof d.arguments !== "object" || Array.isArray(d.arguments) || JSON.stringify(d.arguments).length > ARGUMENTS_MAX) throw new Error("demande invalide");
       return dansUnAppel(hotes, delais.action, (v) => executer(i, a, d.action, d.cle, d.arguments, v, d.oui));
+    }
+    async deposer(d: DepotFichier) {
+      const { a, i, hotes } = await cle(d.application, d.cle);
+      return dansUnAppel(hotes, delais.action, (v) => deposer(i, a, d, v.fin));
     }
     async accord(d: { application: string; adresse: string }) {
       // Une application de la famille qui a sa page d'accord (26.8) ; l'adresse déjà sûre, telle qu'adresseSure la rend.

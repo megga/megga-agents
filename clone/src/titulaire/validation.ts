@@ -14,6 +14,7 @@ import { signature } from "./mains";
 import type { Magasin } from "./magasin";
 import type { Cause, Motif } from "./moteur";
 import { adresseSeule, destinatairesInconnus, reglesDures, texteDe, textesPourRegles } from "./moteur";
+import * as photos from "./photos";
 import { apresDecision } from "./reprise";
 import { aEnvoyer, ecritureLueDuSas, estTiers, nomBrutVu, outilVuDehors } from "./tiers";
 import { nommer, type Noms, pairesRelues, type Vu } from "./noms-vus";
@@ -284,16 +285,20 @@ function avecNoms(m: Magasin, a: Apercu, paires: Vu[]): Apercu {
   return noms ? { ...a, noms } : a;
 }
 
-/** La file : les propositions qui attendent encore (une proposition échue n'y est plus, même avant son alarme). */
+/**
+ * La file : les propositions qui attendent encore (une proposition échue n'y est plus, même avant son alarme ; celle dont les
+ * photos sont en route y reste).
+ */
 export async function attente(m: Magasin) {
   const annu = await annuaire(m);
   const surs = new Map<string, boolean>();
   const l = [];
   for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null; controle_c: string | null; signaux: string | null }>(
-    "SELECT * FROM a_valider WHERE etat = 'en_attente' AND expire_le > ? ORDER BY id",
+    "SELECT * FROM a_valider WHERE etat = 'en_attente' AND (expire_le > ? OR id IN (SELECT proposition FROM photos_envois WHERE etat = 'en_route')) ORDER BY id",
     Date.now(),
   )) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));
+    const carte = await photos.carte(m, v.id, entree);
     const g = groupe(v.domaine, v.genre);
     if (!surs.has(g)) surs.set(g, sur(m, v.domaine, v.genre));
     // Qui a préparé l'action : le clone (1), ou l'agent de la tâche (docs/clones-et-agents.md, règle 5). Son seul identifiant :
@@ -314,9 +319,11 @@ export async function attente(m: Magasin) {
       ...(v.signaux ? { signaux: v.signaux.split(",") } : {}),
       // Ce que le contrôle d'avant la proposition a laissé à vérifier, ou son silence (controle.ts).
       ...(v.controle_c ? { controle: await controleGarde(m, v.controle_c) } : {}),
+      // Les photos d'une annonce, dans l'ordre, et où en est leur envoi (photos-envoi.ts).
+      ...(carte ? { photos: carte } : {}),
       raison: v.raison,
-      // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé.
-      lot: v.motif === "reglage" && !!surs.get(g) && !repos(m, agent),
+      // Jamais en lot pour un agent en pause ou archivé (lot M1 de la barre) : son « oui » est refusé. Ni pour des photos.
+      lot: !carte && v.motif === "reglage" && !!surs.get(g) && !repos(m, agent),
       cree: new Date(v.cree_le).toISOString(),
       expire: new Date(v.expire_le).toISOString(),
     });
@@ -397,7 +404,8 @@ export async function journal(m: Magasin, limite = 100) {
  */
 export async function expirerEchues(m: Magasin, maintenant = Date.now()): Promise<number> {
   let n = 0;
-  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", maintenant)) if (await expirer(m, id)) n++;
+  // Une proposition dont les photos sont en route n'échoit pas : son envoi la clôt, ou lui rend du temps (photos-envoi.ts).
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", maintenant)) if (!photos.enRoute(m, id) && (await expirer(m, id))) n++;
   return n;
 }
 
@@ -406,29 +414,36 @@ export async function identifiantDuOui(m: Magasin, id: number, creeLe: number): 
   return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${m.titulaire}:${id}:${creeLe}`))));
 }
 
-/** Close une proposition : son état, son entrée, ses noms et son contrôle vidés (ce qui est parti reste au journal, chiffré). */
+/** Close une proposition : son état, son entrée, ses noms et son contrôle vidés (ce qui est parti reste au journal, chiffré) ; les originaux de ses photos s'effacent. */
 export function clore(m: Magasin, id: number, etat: string): void {
   m.sql("UPDATE a_valider SET etat = ?, entree_c = '', noms_c = NULL, controle_c = NULL WHERE id = ?", etat, id);
+  photos.close(m, id);
 }
 
 /** Une proposition échue : rien ne part ; elle est écrite au journal, puis close. Sans effet si elle n'attend plus. */
 export async function expirer(m: Magasin, id: number): Promise<boolean> {
   const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
   if (!v || v.etat !== "en_attente") return false;
-  const entree = sansTexte(objet(await m.d(v.entree_c, "a_valider:entree").catch(() => "")));
+  const entree = photos.envoiDe(m, id) ? {} : sansTexte(objet(await m.d(v.entree_c, "a_valider:entree").catch(() => "")));
+  const resume = await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume");
+  // Des photos dont le rattachement est resté sans réponse : il a pu se faire, le journal le dit.
+  const perdu = photos.sansIssue(m, id);
+  const raison = perdu ? await m.c(JSON.stringify({ cle: "sans_reponse" }), "episodes:raison") : null;
   const le = Date.now();
   m.sql(
-    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'expire', ?, ?)",
+    "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c, etape) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     v.tache,
     v.domaine,
     v.genre,
-    await m.c(`${v.outil} ${JSON.stringify(entree)}`, "episodes:resume"),
+    resume,
+    perdu ? "incertain" : "expire",
     le,
+    raison,
     v.etape,
   );
   // Le Journal nomme le mail aussi longtemps que cette ligne.
   citerDesigne(m, v.outil, entree, le);
-  clore(m, id, "expire");
+  clore(m, id, perdu ? "incertain" : "expire");
   m.compter("propositions_expirees");
   // La demande reprend peut-être (lot C, reprise.ts) : sa dernière proposition close, s'il y a eu un oui.
   await apresDecision(m, v.tache);

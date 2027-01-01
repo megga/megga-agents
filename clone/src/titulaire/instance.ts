@@ -78,6 +78,9 @@ import * as trace from "./trace";
 import * as documents from "./documents";
 import { deposerPieces, type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import type { PieceRecue, RefusPiece } from "../../commun/pieces";
+import type { EnvoiPhotos, PhotoRecue, VuePhoto } from "../../commun/photos";
+import * as photos from "./photos";
+import * as photosEnvoi from "./photos-envoi";
 import { EXPEDITEUR_MAX } from "../../commun/expediteur";
 import { motsDuTitulaire } from "../../commun/transmis";
 import { type Carte, OUTILS_ACCUEIL, OUTILS_CLONE, OUTILS_TRI } from "./outils";
@@ -128,6 +131,8 @@ const ACCUEIL_MAX = 80;
  * tiers sont prévenus (Julien, 07.12.2026).
  */
 const HORS_GROUPE = new Set(["inconnu", "pieces", "lien", "coherence", "regle", "tiers"]);
+/** Ce que le titulaire répond à une proposition ; « retirer » : la photo que le service a refusée (photos-envoi.ts). */
+type Decision = "oui" | "non" | "modifier" | "retirer";
 /** Les raisons d'un doute du contrôle de cohérence (coherence.ts), telles qu'une proposition les garde. */
 const DOUTES = new Set<string>(Object.values(RAISONS_COHERENCE));
 
@@ -198,6 +203,9 @@ export class Titulaire extends DurableObject<Env> {
     this.gestes = p.catch(() => undefined);
     return p;
   }
+
+  /** Les dépôts de photos, un à la suite de l'autre (deposerPhoto). */
+  private depotsPhotos: Promise<unknown> = Promise.resolve();
 
   private debit(): void {
     const maintenant = Date.now();
@@ -1231,6 +1239,20 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /**
+   * Une demande avec des photos déjà déposées (photos.ts), au clone ou à l'un de ses agents. Elles sont réservées dès la réception,
+   * hors de la file : ni retirées, ni effacées pendant l'attente. Une demande qui ne s'écrit pas les rend.
+   */
+  private async avecPhotos<T extends object>(agent: number, ids: string[] | undefined, f: () => Promise<T>): Promise<T | { statut: 404; erreur: string }> {
+    if (!ids?.length) return f();
+    if (!photos.reserver(this.m, agent, ids)) return { statut: 404, erreur: "photo introuvable" };
+    try {
+      return await f();
+    } finally {
+      photos.rendre(this.m, ids);
+    }
+  }
+
+  /**
    * La tâche du clone pour une demande du titulaire : ses consignes et son dossier (lot C3.3), ses outils, ses agents à qui
    * confier (lot B ; `deja` : les délégations déjà faites, pour une reprise), ses documents (lot D).
    */
@@ -1268,6 +1290,7 @@ export class Titulaire extends DurableObject<Env> {
     canal: "app" | "whatsapp",
     jointes?: Jointes,
     transmis?: string[],
+    idsPhotos?: string[],
   ): Promise<ResultatTache & { cartes?: Carte[] }> {
     {
       const m = this.m;
@@ -1299,8 +1322,12 @@ export class Titulaire extends DurableObject<Env> {
         if (reponse || avecCartes) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), avecCartes ? JSON.stringify(cartes) : null, null]);
         if (arreteeDepuis?.()) return false;
         const le = Date.now();
-        for (const [auteur, c, k, p] of lignes)
-          m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)", auteur, canal, c, fil, le, k, tache, p);
+        for (const [auteur, c, k, p] of lignes) {
+          // Les photos jointes (photos.ts) : leurs identifiants sur le message, qui les porte désormais.
+          const siennes = auteur === "titulaire" ? idsPhotos : undefined;
+          m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces, photos) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)", auteur, canal, c, fil, le, k, tache, p, photos.gardees(siennes));
+          photos.porter(m, siennes, m.dernier(), le);
+        }
         await planifierVecteurs(m);
         return true;
       };
@@ -1338,12 +1365,15 @@ export class Titulaire extends DurableObject<Env> {
           // part comme après un contenu lu, lectrice de leurs documents.
           lirePar(m, id, jointes);
           r = await executerTache(m, {
-            ...x.tache, id, nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte, ...(canal === "app" ? { choix: { permis: true } } : {}),
+            ...x.tache, id, nouveaux: [photos.messageAvecPhotos(jointes ? messageAvecPieces(demande, jointes) : demande, idsPhotos)], contexte, ...(canal === "app" ? { choix: { permis: true } } : {}),
             // Un texte transmis d'un agent : de même, un contenu joint à ses mots, hors de la demande des contrôles.
             // Une pièce classée A à son dépôt : la tâche part au niveau strict, rien ne sort.
             ...(jointes || mots !== undefined
               ? { demande: [mots === undefined ? demande : texteDe(mots)], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes?.sensible ? { niveau: "strict" as const } : {}) }
-              : {}),
+              : // La ligne des photos (photos.ts) n'est pas ses mots ; elle n'est pas un contenu lu non plus.
+                idsPhotos?.length
+                ? { demande: [demande] }
+                : {}),
           });
         } catch (e) {
           // Une tâche en panne n'a pas de réponse : ses cartes ne sont pas gardées (une ligne du clone sans texte passerait pour
@@ -1701,21 +1731,24 @@ export class Titulaire extends DurableObject<Env> {
    * Une demande du titulaire à l'un de ses agents : la tâche tourne avec les consignes et les outils de cet agent, sous la
    * même décision d'autonomie. Le premier agent est le clone : sa demande est celle de la conversation.
    */
-  async messageAgent(id: number, texte: string, transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
-    if (id === agents.PREMIER) return this.message(texte, "app", transmis);
+  async messageAgent(id: number, texte: string, transmis?: string[], idsPhotos?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
     this.m.titulaire;
+    if (id === agents.PREMIER) {
+      this.debit();
+      return this.avecPhotos(id, idsPhotos, () => this.enSerie(() => this.faireMessage(texte, "app", undefined, transmis, idsPhotos)));
+    }
     // Un agent qui n'existe pas ne compte pas dans le débit des messages ; un agent archivé non plus (lot M1 de la barre).
     if (!agents.existe(this.m, id)) return { statut: 404, erreur: "agent introuvable" };
     if (agents.archive(this.m, id)) return { statut: 409, erreur: "agent archivé" };
     this.debit();
     const recue = this.reception(id);
-    return this.enSerie(async () => {
+    return this.avecPhotos(id, idsPhotos, () => this.enSerie(async () => {
       this.m.titulaire;
       const r = recue.refus();
       if (r) return { statut: 409 as const, erreur: r };
       // Un texte transmis ne compte pas plus comme ses mots chez un agent que chez le clone (commun/transmis.ts).
-      return agents.demander(this.m, id, texte, undefined, transmis, recue);
-    });
+      return agents.demander(this.m, id, texte, undefined, transmis, recue, idsPhotos);
+    }));
   }
 
   /**
@@ -1723,7 +1756,7 @@ export class Titulaire extends DurableObject<Env> {
    * devient un document de cet agent, dans la file comme tout dépôt, juste avant la demande. Une pièce refusée ne lance rien
    * et ne garde rien. Les documents sont dans la fiche de cet agent seulement, et sa conversation les montre.
    */
-  async messagePieces(agent: number, texte: string, recues: PieceRecue[], transmis?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
+  async messagePieces(agent: number, texte: string, recues: PieceRecue[], transmis?: string[], idsPhotos?: string[]): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string } | RefusPiece> {
     this.m.titulaire;
     if (agent !== agents.PREMIER && !agents.existe(this.m, agent)) return { statut: 404, erreur: "agent introuvable" };
     if (agent !== agents.PREMIER && agents.archive(this.m, agent)) return { statut: 409, erreur: "agent archivé" };
@@ -1732,7 +1765,7 @@ export class Titulaire extends DurableObject<Env> {
     const recue = this.reception(agent);
     // Les pièces passent à la file par cette boîte, vidée au dépôt : leurs octets ne restent pas tenus pendant la tâche.
     const boite: { pieces: PieceRecue[] | null } = { pieces: recues };
-    return this.enSerie(async () => {
+    return this.avecPhotos(agent, idsPhotos, () => this.enSerie(async () => {
       this.m.titulaire;
       const pieces = boite.pieces ?? [];
       boite.pieces = null;
@@ -1747,12 +1780,52 @@ export class Titulaire extends DurableObject<Env> {
       // Les octets reçus ne servent plus : la liste est vidée (c'est celle que la liaison RPC tient jusqu'à la fin de l'appel).
       pieces.length = 0;
       if ("erreur" in jointes) return jointes;
-      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes, transmis);
-      const r = await agents.demander(this.m, agent, texte, jointes, transmis, recue);
+      if (agent === agents.PREMIER) return this.faireMessage(texte, "app", jointes, transmis, idsPhotos);
+      const r = await agents.demander(this.m, agent, texte, jointes, transmis, recue, idsPhotos);
       // Un agent qui ne peut pas travailler (409) ne garde pas la demande : ses pièces non plus.
       if ("statut" in r) for (const id of jointes.ids) documents.supprimer(this.m, id);
       return r;
-    });
+    }));
+  }
+
+  // ---------- Les photos d'une annonce (photos.ts, photos-envoi.ts) ----------
+
+  /**
+   * Déposer une photo chez un agent, hors de la file : une demande en cours ne la retient pas, et rien d'autre ne s'écrit. Une à
+   * la fois : ses octets, leur copie et leur chiffré tiennent ensemble en mémoire.
+   */
+  async deposerPhoto(agent: number, recue: PhotoRecue): Promise<{ photo: VuePhoto } | RefusPiece | { statut: 404 | 409; erreur: string }> {
+    this.m.titulaire;
+    const refus = () => (!agents.existe(this.m, agent) ? { statut: 404 as const, erreur: "agent introuvable" } : agents.archive(this.m, agent) ? { statut: 409 as const, erreur: "agent archivé" } : null);
+    const avant = refus();
+    if (avant) return avant;
+    const faire = async () => refus() ?? (await photos.deposer(this.m, agent, recue)) ?? { statut: 404 as const, erreur: "agent introuvable" };
+    const p = this.depotsPhotos.then(faire, faire);
+    this.depotsPhotos = p.catch(() => undefined);
+    return p;
+  }
+
+  /** Retirer une photo qu'aucun message ne porte ; null si elle n'existe pas. */
+  async retirerPhoto(id: string): Promise<"retiree" | "portee" | null> {
+    this.m.titulaire;
+    return photos.retirer(this.m, id);
+  }
+
+  /** L'original d'une photo tant qu'il existe, ou sa petite image ; null sinon. */
+  async photo(id: string, petite = false): Promise<{ type: string; octets: Uint8Array } | null> {
+    this.m.titulaire;
+    if (!petite) return photos.original(this.m, id);
+    const octets = await photos.vignette(this.m, id);
+    return octets && { type: "image/jpeg", octets };
+  }
+
+  /** Où en est l'envoi des photos d'une proposition, pendant qu'il avance et une fois fini ; null sans photos. */
+  async suiviPhotos(id: number): Promise<{ envoi: EnvoiPhotos | null } | null> {
+    this.m.titulaire;
+    const l = photos.envoiDe(this.m, id);
+    if (!l) return null;
+    await photosEnvoi.relancerPerdus(this.m);
+    return { envoi: await photos.etatEnvoi(this.m, l) };
   }
 
   // ---------- Les routines (lot E du multi-agents, routines.ts) ----------
@@ -2590,12 +2663,13 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Le titulaire répond à une proposition : oui, non, ou modifier (le corps d'un mail). L'heure de sa réponse est relevée avant la
-   * file : reçue avant l'échéance, elle tient, même si l'échéance passe avant son tour.
+   * file : reçue avant l'échéance, elle tient, même si l'échéance passe avant son tour. Pour des photos (photos-envoi.ts) :
+   * « modifier » avec celles qu'il garde, dans l'ordre ; « retirer » avec celle que le service a refusée.
    */
-  async trancher(id: number, decision: "oui" | "non" | "modifier", corps?: string, preuve = false): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
+  async trancher(id: number, decision: Decision, corps?: string, preuve = false, recues?: { photos?: string[]; photo?: string }): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     this.m.titulaire;
     const recu = Date.now();
-    return this.enSerie(() => this.trancherUn(id, decision, corps, false, preuve, recu));
+    return this.enSerie(() => this.trancherUn(id, decision, corps, false, preuve, recu, recues));
   }
 
   /**
@@ -2750,10 +2824,21 @@ export class Titulaire extends DurableObject<Env> {
   }
 
   /** enLot : un « oui » donné en lot, écrit à part (valide_lot) : il ne rend pas le genre plus sûr. recu : l'heure de la réponse, avant la file. */
-  private async trancherUn(id: number, decision: "oui" | "non" | "modifier", corps?: string, enLot = false, preuve = false, recu = Date.now()): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
+  private async trancherUn(id: number, decision: Decision, corps?: string, enLot = false, preuve = false, recu = Date.now(), recues: { photos?: string[]; photo?: string } = {}): Promise<{ etat: string; distance?: number; envoi?: number; part?: string }> {
     const m = this.m;
     const v = m.sql<{ tache: string; domaine: string; genre: string; outil: string; entree_c: string; etat: string; cree_le: number; expire_le: number; motif: string | null; etape: string | null }>("SELECT * FROM a_valider WHERE id = ?", id)[0];
     if (!v || v.etat !== "en_attente") throw new Error("proposition introuvable ou déjà traitée");
+    // Des photos à ajouter à une annonce (photos-envoi.ts) : jamais en lot. En route, un second « oui » ne relance rien, et rien
+    // d'autre ne se décide. Une liste déjà partie, dont l'issue n'est pas connue, ne change plus : seul « Réessayer » la redemande.
+    const sesPhotos = photos.envoiDe(m, id);
+    if (sesPhotos && enLot) throw new Error("des photos ne se valident pas en lot");
+    if (sesPhotos?.etat === "en_route") {
+      if (decision === "oui") return { etat: "en_route" };
+      throw new Error("envoi en route : rien ne change");
+    }
+    const gardees = sesPhotos && decision === "modifier" ? photosEnvoi.choisies(sesPhotos, recues.photos) : undefined;
+    if (gardees === null || (!sesPhotos && decision === "retirer")) throw new Error("photos invalides");
+    if (gardees && sesPhotos?.liste_c) throw new Error("envoi en route : rien ne change");
     if (decision === "modifier" && corps && contientSecret(corps)) throw new Error("texte invalide : un secret n'est jamais retenu");
     // Expirée à la réception de la réponse, même si l'alarme qui l'aurait marquée n'est pas encore passée, ou d'un workflow
     // arrêté (ses propositions seront échues au prochain point de contrôle) ou clos pendant que la réponse attendait dans la
@@ -2762,6 +2847,8 @@ export class Titulaire extends DurableObject<Env> {
       await validation.expirer(m, id);
       throw new Error("proposition déjà expirée");
     }
+    // Retirer la photo refusée : rien ne part, les gardes d'un départ attendent le « oui » qui suit.
+    if (decision === "retirer") return photosEnvoi.retirerRefusee(m, id, JSON.parse(await m.d(v.entree_c, "a_valider:entree")) as Record<string, unknown>, recues.photo);
     // Un clone coupé par MEGGA n'agit plus, même validé : seul « non » passe.
     if (decision !== "non" && m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
     // Le clone qui attend (lot 3 de l'audit) : un abonnement, un paiement ou ses crédits ; seul « non » passe.
@@ -2822,16 +2909,21 @@ export class Titulaire extends DurableObject<Env> {
       if (r.decision === "refuser") throw new Error("interdit par une règle du titulaire");
     }
     if (decision === "non") {
+      // Des photos dont le rattachement est resté sans réponse : il a pu se faire, la proposition se clôt comme telle.
+      if (sesPhotos?.liste_c) {
+        await validation.expirer(m, id);
+        return { etat: "incertain" };
+      }
       validation.clore(m, id, "refuse");
       // Une leçon (lot C5) : ce que le titulaire refuse.
-      await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree });
+      await apprendre.noterLecon(m, { domaine: v.domaine, genre: v.genre, outil: v.outil, resultat: "refuse", entree: sesPhotos ? {} : entree });
       const le = Date.now();
       m.sql(
         "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, ?, ?, 'refuse', ?, ?)",
         v.tache,
         v.domaine,
         v.genre,
-        await m.c(`${v.outil} ${JSON.stringify(validation.sansTexte(entree))}`, "episodes:resume"),
+        await m.c(`${v.outil} ${JSON.stringify(sesPhotos ? {} : validation.sansTexte(entree))}`, "episodes:resume"),
         le,
         v.etape,
       );
@@ -2847,7 +2939,8 @@ export class Titulaire extends DurableObject<Env> {
     const auPont = v.outil === pont.REPONDRE_QUESTION;
     const avant = !auPont && typeof entree.corps === "string" ? entree.corps : undefined;
     let exemple: string | undefined;
-    if (decision === "modifier") {
+    const modifiee = gardees ? { ids: gardees, entree_c: await photosEnvoi.entreeAvec(m, entree, gardees) } : undefined;
+    if (decision === "modifier" && !sesPhotos) {
       if (!corps || typeof entree.corps !== "string" || tiers.estTiers(v.outil)) throw new Error("seul le texte d'un message se modifie ici");
       dist = distance(entree.corps, corps);
       entree.corps = corps;
@@ -2865,6 +2958,8 @@ export class Titulaire extends DurableObject<Env> {
     }
     if (m.reglage("coupe_megga") === "1") throw new Error("clone coupé par MEGGA : rien ne part");
     refuserAuRepos();
+    // Des photos : le « oui » met leur envoi en route et répond ; l'alarme avance (photos-envoi.ts).
+    if (sesPhotos) return photosEnvoi.lancer(m, id, modifiee);
     // Ce que le titulaire a réellement écrit devient un exemple de son style (docs/clone-agent/04).
     if (exemple !== undefined) m.sql("INSERT INTO exemples (contexte, texte_c, source, cree_le) VALUES ('mail', ?, 'retouche', ?)", exemple, Date.now());
     mains.oublierNeuves(m);
@@ -3018,7 +3113,7 @@ export class Titulaire extends DurableObject<Env> {
     // la barre) : leur nom, leurs membres dans l'ordre.
     // Leurs documents (lot D) : chacun avec où le télécharger (documents.exporter), jamais le fichier lui-même.
     // Ses workflows (plan 26, W0) : où ils en sont, jamais leur état chiffré. Ses mesures (plan 29, lot S9) : par jour, telles quelles.
-    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), groupes: await groupes.lister(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
+    return { ...(await lectures.exporter(this.m)), agents: await agents.exporter(this.m), groupes: await groupes.lister(this.m), routines: await routines.lister(this.m), routines_proposees: await routinesProposees.exporter(this.m), documents: await documents.exporter(this.m), photos: photos.exporter(this.m), reprises: reprise.exporter(this.m), workflows: workflows.exporter(this.m), etapes: trace.exporter(this.m), applications_defaut: defauts.exporter(this.m), mesures: mesures.exporter(this.m) };
   }
 
   /** Effacer le titulaire : toutes ses données et sa clé. Rien ne reste dans l'instance. Rejouable : une instance déjà vide l'est encore. */
@@ -3128,7 +3223,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 365 * 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier', 'pont')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.coupee', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier', 'pont', 'photos_envoi', 'photos_menage')",
         Date.now() + 365 * 86_400_000,
         Date.now(),
       );
@@ -3138,7 +3233,7 @@ export class Titulaire extends DurableObject<Env> {
     else if (m.reglage("coupe_megga") === "1") {
       reprise.abandonnerDues(m, "coupure");
       routines.mettreDeCote(m, "coupee", Date.now() + 3600_000);
-      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier', 'pont')", Date.now() + 3600_000, Date.now());
+      m.sql("UPDATE echeances SET quand = ? WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'mesures', 'portrait', 'oubli_metier', 'pont', 'photos_envoi', 'photos_menage')", Date.now() + 3600_000, Date.now());
     }
     // Le clone qui attend (lot 3 de l'audit) : les mêmes échéances attendent un jour, marquées ; elles reprennent tout de suite
     // quand l'attente finit par un paiement (abonnement.synchroniser), sinon le lendemain (des crédits revenus). La nuit des
@@ -3147,7 +3242,7 @@ export class Titulaire extends DurableObject<Env> {
       reprise.abandonnerDues(m, "attente");
       routines.mettreDeCote(m, "attente", Date.now() + 86_400_000);
       m.sql(
-        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures', 'portrait', 'oubli_metier', 'pont')",
+        "UPDATE echeances SET quand = ?, donnees = json_set(donnees, '$.attente', 1) WHERE quand <= ? AND genre NOT IN ('expiration', 'envoi', 'abonnement', 'accord', 'revocations', 'source', 'mesures', 'portrait', 'oubli_metier', 'pont', 'photos_envoi', 'photos_menage')",
         Date.now() + 86_400_000,
         Date.now(),
       );
@@ -3156,7 +3251,8 @@ export class Titulaire extends DurableObject<Env> {
     mesures.assurerNuit(m);
     const dues = m.sql<{ id: number; genre: string; donnees: string }>("SELECT id, genre, donnees FROM echeances WHERE quand <= ? ORDER BY quand", Date.now());
     for (const e of dues) {
-      m.sql("DELETE FROM echeances WHERE id = ?", e.id);
+      if (e.genre === photosEnvoi.GENRE) photosEnvoi.prendre(m, e.id);
+      else m.sql("DELETE FROM echeances WHERE id = ?", e.id);
       const donnees = JSON.parse(e.donnees) as Record<string, unknown>;
       if (e.genre === "point_du_jour") {
         await pointDuJour(m);
@@ -3197,7 +3293,12 @@ export class Titulaire extends DurableObject<Env> {
         }).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "apprentissage") await this.enSerie(() => apprentissage.direct(m)).catch(() => this.reprendre(e.genre, donnees));
       else if (e.genre === "revocations") await this.enSerie(() => echeanceRevocations(m, Number(donnees.essai) || 1));
-      else if (e.genre === "expiration") await this.enSerie(() => validation.expirer(m, Number(donnees.id)));
+      // Sauf une proposition dont les photos sont en route, ou dont l'envoi s'est arrêté et lui a rendu du temps (photos-envoi.ts).
+      else if (e.genre === "expiration") await this.enSerie(async () => void (photosEnvoi.attendEncore(m, Number(donnees.id)) || (await validation.expirer(m, Number(donnees.id)))));
+      // Les photos d'une proposition acceptée : une étape, puis l'alarme repasse ; les autres demandes passent entre deux.
+      else if (e.genre === photosEnvoi.GENRE)
+        await this.enSerie(() => photosEnvoi.avancer(m, Number(donnees.id), (t) => this.workflowArrete(t))).catch(() => this.enSerie(() => photosEnvoi.enPanne(m, Number(donnees.id))));
+      else if (e.genre === photos.MENAGE) await this.enSerie(() => photos.menage(m)).catch(() => this.reprendre(e.genre, donnees));
       // La question d'une entreprise à préparer (docs/pont-agent-clone.md) : une panne ne la rejoue pas, elle devient
       // « indisponible » (WhatsApp reste le canal), jamais une seconde dépense à l'insu du titulaire.
       else if (e.genre === pont.ECHEANCE_PONT)
@@ -3239,6 +3340,7 @@ export class Titulaire extends DurableObject<Env> {
     }
     // Les envois restés en attente au-delà de leur fenêtre (une instance redémarrée pendant l'appel).
     await this.enSerie(() => mains.relancerPerdus(m));
+    await photosEnvoi.relancerPerdus(m);
     // Les propositions échues dont l'échéance s'est perdue.
     const maintenant = Date.now();
     if (m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le <= ?", maintenant))

@@ -32,6 +32,7 @@ import { oublierConfiees } from "./confiee";
 import { FIL_RECENT, oublierAgent, outilConversation, planifierVecteurs } from "./conversations";
 import type { Magasin } from "./magasin";
 import { type Delegation, executerTache, pourClient, type Propre, type Reception, type ResultatTache, type Tache, texteDe } from "./moteur";
+import * as photos from "./photos";
 import { type Jointes, lirePar, messageAvecPieces, piecesGardees } from "./pieces";
 import { motsDuTitulaire } from "../../commun/transmis";
 import { AVATAR_MAX, decoderBase64, LIMITES, lireProfil, MASCOTTES, type Mascotte, PRENOM, prenomNormal, type RefusChamp, SECRET, signatureValide, TYPES_AVATAR } from "./onboarding";
@@ -633,6 +634,8 @@ export async function supprimer(m: Magasin, id: number): Promise<{ supprime: tru
     // Sa conversation (lot F, conversations.ts), avec les routines qui y étaient proposées ; celles qui le visent ailleurs
     // et attendent encore sont closes (routines-proposees.ts).
     m.sql("DELETE FROM echanges WHERE agent = ?", id);
+    // Les photos qui y étaient jointes, leurs originaux et leurs envois (photos.ts).
+    photos.effacerAgent(m, id);
     oublierPropositions(m, id);
     // Les missions qui lui étaient confiées (le Portrait de l'onboarding) reviennent au clone : elles sont au titulaire.
     m.sql("UPDATE missions SET agent = NULL WHERE agent = ?", id);
@@ -872,6 +875,7 @@ export async function specialiteDuCatalogue(m: Magasin, id: number): Promise<str
  * L'échange est gardé dans la conversation de l'agent (lot F, conversations.ts), aux mêmes règles que celle du clone : redonné
  * à l'agent seulement si sa tâche est partie vers l'extérieur et a été faite ; un secret retiré, une attente ou une panne
  * restent hors du fil. Ses derniers échanges lui sont redonnés avant la demande, jamais ceux d'un autre agent ni du clone.
+ * `idsPhotos` : les photos jointes au message (photos.ts), déjà réservées par l'appelant.
  */
 export async function demander(
   m: Magasin,
@@ -880,6 +884,7 @@ export async function demander(
   jointes?: Jointes,
   transmis?: string[],
   recue?: Reception,
+  idsPhotos?: string[],
 ): Promise<(ResultatTache & { cartes?: Carte[] }) | { statut: 404 | 409; erreur: string }> {
   if (!existe(m, id) || id === PREMIER) return { statut: 404, erreur: "agent introuvable" };
   const langue = m.config().langue;
@@ -898,8 +903,11 @@ export async function demander(
     if (reponse || cartes.length) lignes.push(["clone", await m.c((reponse ?? "").slice(0, 20_000), "echanges:texte"), cartes.length ? JSON.stringify(cartes) : null, null]);
     if (arreteeDepuis?.()) return false;
     const le = Date.now();
-    for (const [auteur, c, k, p] of lignes)
-      m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces) VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache, p);
+    for (const [auteur, c, k, p] of lignes) {
+      const siennes = auteur === "titulaire" ? idsPhotos : undefined;
+      m.sql("INSERT INTO echanges (auteur, canal, texte_c, fil, le, cartes, agent, tache, pieces, photos) VALUES (?, 'app', ?, ?, ?, ?, ?, ?, ?, ?)", auteur, c, fil, le, k, id, tache, p, photos.gardees(siennes));
+      photos.porter(m, siennes, m.dernier(), le);
+    }
     await planifierVecteurs(m);
     return true;
   };
@@ -944,14 +952,17 @@ export async function demander(
       reprise.fermerLues(m, questions);
       r = await executerTache(m, {
         origine: "titulaire", gamme: "standard", cout: POIDS.tache, ...t, ...(propres.length ? { propres } : {}), id: tache,
-        nouveaux: [jointes ? messageAvecPieces(demande, jointes) : demande], contexte,
+        nouveaux: [photos.messageAvecPhotos(jointes ? messageAvecPieces(demande, jointes) : demande, idsPhotos)], contexte,
         choix: { permis: true },
         ...(recue ? { reception: recue } : {}),
         // Proposer une routine (la routine dite) : pour lui-même seulement ; il ne connaît pas les autres agents.
         routine: { conversation: id, agents: [id] },
         ...(jointes || mots !== undefined
           ? { demande: [mots === undefined ? demande : texteDe(mots)], dejaLu: { aLu: false, aLuTiers: false, aLuPieces: true }, ...(jointes?.sensible ? { niveau: "strict" as const } : {}) }
-          : {}),
+          : // La ligne des photos (photos.ts) n'est pas ses mots ; elle n'est pas un contenu lu non plus.
+            idsPhotos?.length
+            ? { demande: [demande] }
+            : {}),
       });
     } catch (e) {
       m.cartes = [];

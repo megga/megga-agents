@@ -2,8 +2,8 @@
 // simple (commun/outils-gardes.ts, schemaPropre : trente champs, aucun objet dans un objet) ; les objets du service sont donc
 // aplatis (« client_nom », « fr_titre »), et recomposés ici d'après `vers`. Un champ non donné ne part pas ; false, 0 et une
 // liste vide, donnés, partent. Les noms des recherches, des notes et des groupes sortent à côté de leurs identifiants, à la
-// forme que lit src/titulaire/noms-vus.ts : la carte « À valider » les montre. Le dépôt d'un fichier et les accès aux sites de
-// l'agence n'y sont pas.
+// forme que lit src/titulaire/noms-vus.ts : la carte « À valider » les montre. Les photos d'une annonce sont
+// déposées une par une avant leur écriture (src/client.ts, deposer). Les accès aux sites de l'agence n'y sont pas.
 
 import { RienEnvoye } from "../../../src/moteur";
 import { type Cle, ecrire, lire, objet, type Objet, Refuses } from "./client";
@@ -374,6 +374,7 @@ export const actions = [
 
   // Leurs médias.
   lue("lister_medias", "List the photos, videos and documents of a listing, in their order; the first photo is the cover.", { reference_bien: REFERENCE }),
+  ecriture("ajouter_photos", "Add photos the user attached to this conversation to a listing, after those it already has.", { reference_bien: REFERENCE, photos: requis(liste("The ids of the attached photos, in order, 20 at most", ["fichiers"])) }),
   ecriture("ordonner_photos", "Put the named photos first, in this order; the others follow. The first is the cover.", { reference_bien: REFERENCE, version: VERSION, photo_ids: requis(liste("The ids of the photos, from lister_medias", ["photos"])) }),
   ecriture("retirer_photos", "Take photos off a listing and erase them for good.", { reference_bien: REFERENCE, photo_ids: requis(liste("The ids of the photos, from lister_medias", ["photos"])) }, { detruit: true }),
   ecriture("retirer_document", "Take a document off a listing and erase it for good.", { reference_bien: REFERENCE, document_id: requis(texte("From lister_medias", ["document"])) }, { detruit: true }),
