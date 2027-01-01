@@ -1369,10 +1369,10 @@ def court(t, n: int = 200) -> str:
 
 
 def client_de(recherche: dict, sinon: str = "") -> str:
-    """Le nom du client d'une recherche de la gestion, tel qu'un outil le rend au modèle : une donnée (visiteurs.py)."""
-    from .visiteurs import citee  # ici : visiteurs importe ce module
+    """Le prénom et le nom du client d'une recherche de la gestion, tels qu'un outil les rend au modèle : une donnée (visiteurs.py)."""
+    from .visiteurs import citee, nom_du_client  # ici : visiteurs importe ce module
 
-    return citee((recherche.get("client") or {}).get("nom"), 80) or sinon
+    return citee(nom_du_client(recherche.get("client")), 80) or sinon
 
 
 COMMUNES_CITEES, CRITERES_CITES = 500, 800
