@@ -289,6 +289,12 @@
  },
  {
   "base": "instance",
+  "usage": "Renommer les lectures de la liste gardée, geste par geste",
+  "requete": "UPDATE serveur_outils SET lecture = ? WHERE role = ? AND liste = 'gardee' AND geste = ?",
+  "plan": "SEARCH serveur_outils USING PRIMARY KEY (role=? AND liste=? AND geste=?)"
+ },
+ {
+  "base": "instance",
   "usage": "La personne d'un message, à chaque arrivée ; sous la portée `site` et sur la route d'essai, le canal est celui de la route",
   "requete": "SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?",
   "plan": "SEARCH personnes USING INDEX personnes_identifiant (canal=? AND identifiant_e=?)"
@@ -1141,13 +1147,13 @@
  },
  {
   "base": "instance",
-  "usage": "Une panne du serveur, et son repos au seuil",
+  "usage": "Une liste sans réponse, et le repos du serveur au seuil",
   "requete": "UPDATE serveurs SET echecs = echecs + 1, repos_jusqu_a = CASE WHEN echecs + 1 >= ?1 THEN ?2 ELSE repos_jusqu_a END, maj_le = ?3 WHERE role = ?4",
   "plan": "SEARCH serveurs USING PRIMARY KEY (role=?)"
  },
  {
   "base": "instance",
-  "usage": "Un appel réussi remet les pannes à zéro",
+  "usage": "Une liste rendue remet les pannes à zéro",
   "requete": "UPDATE serveurs SET echecs = 0, repos_jusqu_a = NULL, maj_le = ? WHERE role = ? AND echecs > 0",
   "plan": "SEARCH serveurs USING PRIMARY KEY (role=?)"
  }

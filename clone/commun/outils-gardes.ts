@@ -10,7 +10,7 @@ import type { OutilTiers, ServeurCatalogue } from "./tiers";
 
 /**
  * Un texte venu d'un serveur, sans caractère de contrôle ni invisible, ramassé et borné. Brut quant au fournisseur : c'est ce
- * que le sas lit et garde (genre, plancher, empreinte) ; le masque du sous-lot 26.1 ne joue qu'à la sortie (texteVu, plus bas).
+ * que le sas lit et garde (genre, plancher, empreinte) ; le masque du sous-lot 26.1 ne joue qu'à la sortie (texteVu, src/titulaire/tiers.ts).
  */
 export const nettoyer = (t: string, max: number) =>
   t

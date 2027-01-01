@@ -10,11 +10,10 @@
 
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../env";
-import type { RefusSortie } from "../../../commun/relais";
 import { Alarme } from "./alarme";
 import { arriver, type Canal, MESSAGE_MAX, type Rang } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
-import { accorderGestes, relever, type RefusAccord, type Releve } from "./gestes";
+import { accorderGestes, relever, type RefusAccord, type RefusReleve, type Releve } from "./gestes";
 import { lire, type Lecture } from "./lectures";
 import { Magasin, type Naissance, VERSIONS_MAX } from "./magasin";
 import { FIL_SIGNES, signesFil } from "./plafonds";
@@ -160,7 +159,7 @@ export class Entreprise extends DurableObject<Env> {
   }
 
   /** Relire la liste des gestes d'un rôle chez l'entreprise, pour que MEGGA la juge. Coupée, l'entreprise n'appelle rien. */
-  releverGestes(role: string): Promise<Releve | { refus: "role_inconnu" | "coupee" | RefusSortie } | typeof PAS_PRETE> {
+  releverGestes(role: string): Promise<Releve | { refus: RefusReleve } | typeof PAS_PRETE> {
     return this.#servir(async () => (this.#m.prete() ? relever(this.#alarme.x, role) : PAS_PRETE));
   }
 

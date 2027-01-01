@@ -55,6 +55,8 @@ describe("la réserve d'un tour", () => {
 
   it("se calcule aussi pour un métier sorti du catalogue", () => {
     expect(reserveTour({ ...CONFIG_TOUR, metier: "metier-disparu" })).toBeGreaterThan(0);
+    const geste = [{ nom: "t_visiteur__lire", description: "", schema: {} }];
+    expect(reserveTour({ ...CONFIG_TOUR, metier: "metier-disparu" }, geste)).toBeGreaterThan(reserveTour(CONFIG_TOUR));
   });
 });
 

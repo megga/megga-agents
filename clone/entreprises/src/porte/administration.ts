@@ -378,9 +378,11 @@ async function gestes(d: Demande) {
     if (r.refus === "pas_prete") throw aFinir();
     if (r.refus === "role_inconnu") throw new Refus("aucun geste pour ce rôle dans la configuration", 404);
     if (r.refus === "coupee") throw new Refus("entreprise coupée", 409);
+    if (r.refus === "sans_cle") throw new Refus("aucune clé émise vers l'entreprise : « emettre … emis » d'abord", 409);
+    if (r.refus === "changee") throw new Refus("la liste vient de changer : la relire", 409);
     throw new Refus(`liste non lue : ${r.refus}`, 502, { cause: r.refus });
   }
-  await noter(d, "gestes").run();
+  await noter(d, "gestes", role).run();
   return { entreprise: d.entreprise, role, ...r };
 }
 
@@ -403,7 +405,8 @@ async function accorderLaListe(d: Demande) {
     if (r.refus === "pas_prete") throw aFinir();
     throw new Refus(REFUS_ACCORD[r.refus], 409, "geste" in r && r.geste ? { geste: r.geste } : undefined);
   }
-  await noter(d, "accorder").run();
+  // Après l'accord, qui se rejoue : interrompue ici, la même commande le refait à l'identique et le note.
+  await noter(d, "accorder", role).run();
   return { entreprise: d.entreprise, role, ...r };
 }
 

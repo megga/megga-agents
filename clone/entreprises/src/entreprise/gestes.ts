@@ -12,7 +12,7 @@ import { type CleGesteEntreprise, couvre, empreinte, genreEntreprise, gesteEntre
 import { empreintesDe } from "../porte/routage";
 import type { ConfigEntreprise } from "./config";
 import { avantDelai, DELAI } from "./delai";
-import { signerAppel } from "./enveloppe";
+import { aUneCle, signerAppel } from "./enveloppe";
 import { type Contexte, type Personne, roleDe } from "./envoi";
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin } from "./magasin";
@@ -21,7 +21,10 @@ import { RESULTAT_SIGNES } from "./plafonds";
 // À revoir à la mesure, comme GESTES_MAX (plafonds.ts).
 /** Ce qu'une étape d'un geste attend le relais : juste plus que les 15 secondes qu'il laisse au serveur, pour lire son refus. */
 export const GESTE_DELAI_MS = 16_000;
-/** Les pannes à la suite qui mettent un serveur au repos ; une de plus après son repos l'y remet aussitôt. */
+/**
+ * Les listes sans réponse, à la suite, qui mettent un serveur au repos ; une de plus après son repos l'y remet aussitôt. L'échec d'un
+ * geste n'y compte pas : ses arguments viennent d'une personne, qui priverait les autres de tous les gestes.
+ */
 export const ECHECS_MAX = 3;
 export const REPOS_MS = 5 * 60_000;
 /** Le schéma d'un geste ou de sa réponse, en JSON, au plus : la borne des outils d'un titulaire. */
@@ -177,15 +180,19 @@ export interface Releve {
   /** Les gestes que la configuration donne au rôle et que le serveur n'annonce pas, ou annonce sans leur forme. */
   absents: string[];
 }
+export type RefusReleve = "role_inconnu" | "coupee" | "sans_cle" | "changee" | RefusSortie;
 /** Relire la liste d'un rôle, à la demande de MEGGA. Un serveur au repos se relit quand même ; ses échecs ne bougent pas. */
-export async function relever(x: Contexte, role: string): Promise<Releve | { refus: "role_inconnu" | "coupee" | RefusSortie }> {
+export async function relever(x: Contexte, role: string): Promise<Releve | { refus: RefusReleve }> {
   const { m } = x;
   const config = await m.config();
   if (!permis(config, role).length) return { refus: "role_inconnu" };
+  if (!m.coupee() && !aUneCle(m)) return { refus: "sans_cle" };
   const lue = m.coupee() ? { refus: "quitte" as const } : await lireListe(x, role, () => GESTE_DELAI_MS, () => !m.coupee());
   if ("refus" in lue) return { refus: lue.refus === "quitte" ? "coupee" : lue.refus };
   const relue = garderGestes(role, lue.adresse, lue.annonces, permis(config, role));
   const { etat } = await suivre(x, role, config, relue);
+  // Un tour a pu lire une autre liste entre-temps : l'empreinte rendue serait celle de gestes que MEGGA n'a pas sous les yeux.
+  if (etat.attente !== null && etat.attente !== (await empreinte(relue))) return { refus: "changee" };
   const nommees = lectures(m, role).map((l) => l.geste);
   return {
     etat: etat.etat, empreinte: etat.empreinte, attente: etat.attente, ajouts: etat.ajouts === 1,
@@ -195,15 +202,20 @@ export async function relever(x: Contexte, role: string): Promise<Releve | { ref
 }
 
 export type RefusAccord = "rien_en_attente" | "empreinte_depassee" | "liste_vide" | "geste_absent" | "pas_une_lecture";
-/** L'accord de MEGGA sur la liste qu'elle a lue, ses lectures nommées une par une. L'attente changée entre-temps, rien ne s'écrit. */
+/**
+ * L'accord de MEGGA sur la liste qu'elle a lue, ses lectures nommées une par une. L'attente changée entre-temps, rien ne s'écrit. Sur la
+ * liste déjà gardée, il ne fait que renommer les lectures : une lecture oubliée se rattrape, et l'accord se rejoue.
+ */
 export async function accorderGestes(m: Magasin, a: { role: string; empreinte: string; lectures: string[]; maintenant: number }): Promise<{ gestes: number; lectures: number } | { refus: RefusAccord; geste?: string }> {
-  const juste = (): RefusAccord | null => {
-    const attente = etatDe(m, a.role)?.attente ?? null;
-    return attente === null ? "rien_en_attente" : attente === a.empreinte ? null : "empreinte_depassee";
+  const visee = (): "attente" | "gardee" | RefusAccord => {
+    const e = etatDe(m, a.role);
+    if (e?.attente === a.empreinte) return "attente";
+    if (e?.etat === "actif" && e.empreinte === a.empreinte) return "gardee";
+    return e?.attente ? "empreinte_depassee" : "rien_en_attente";
   };
-  const refus = juste();
-  if (refus) return { refus };
-  const gestes = await clairs(m, a.role, m.sql<Rangee>("SELECT geste, outil_c FROM serveur_outils WHERE role = ? AND liste = 'attente'", a.role));
+  const liste = visee();
+  if (liste !== "attente" && liste !== "gardee") return { refus: liste };
+  const gestes = await clairs(m, a.role, liste === "gardee" ? rangees(m, a.role) : m.sql<Rangee>("SELECT geste, outil_c FROM serveur_outils WHERE role = ? AND liste = 'attente'", a.role));
   if (!gestes.length) return { refus: "liste_vide" };
   for (const nom of a.lectures) {
     const g = gestes.find((o) => o.nom === nom);
@@ -212,8 +224,12 @@ export async function accorderGestes(m: Magasin, a: { role: string; empreinte: s
     if (g.genre !== "lire") return { refus: "pas_une_lecture", geste: nom };
   }
   return m.ctx.storage.transactionSync(() => {
-    const passe = juste();
-    if (passe) return { refus: passe };
+    const ici = visee();
+    if (ici !== liste) return { refus: ici === "attente" || ici === "gardee" ? "empreinte_depassee" : ici };
+    if (liste === "gardee") {
+      for (const g of gestes) m.sql("UPDATE serveur_outils SET lecture = ? WHERE role = ? AND liste = 'gardee' AND geste = ?", a.lectures.includes(g.nom) ? 1 : 0, a.role, g.nom);
+      return { gestes: gestes.length, lectures: a.lectures.length };
+    }
     m.sql("DELETE FROM serveur_outils WHERE role = ?1 AND liste = 'gardee' AND (SELECT attente FROM serveurs WHERE role = ?1) = ?2", a.role, a.empreinte);
     m.sql("UPDATE serveur_outils SET liste = 'gardee' WHERE role = ?1 AND liste = 'attente' AND (SELECT attente FROM serveurs WHERE role = ?1) = ?2", a.role, a.empreinte);
     for (const nom of a.lectures) m.sql("UPDATE serveur_outils SET lecture = 1 WHERE role = ?1 AND liste = 'gardee' AND geste = ?2 AND (SELECT attente FROM serveurs WHERE role = ?1) = ?3", a.role, nom, a.empreinte);
@@ -306,13 +322,13 @@ async function mener(x: Contexte, d: Demande, geste: GesteGarde, debut: number, 
   const finir = (i: IssueGeste, r: "fermer" | "quitter"): Rendu => (noterIssue(i), r);
   const auRepos = () => (etatDe(m, role)?.repos_jusqu_a ?? 0) > x.horloge();
   const reste = () => Math.max(0, d.limite - x.horloge());
-  /** Une panne compte ; à la dernière permise, le serveur se repose et le tour se clôt. */
-  const tomber = async (refus: RefusSortie): Promise<Rendu> => {
+  /** Une liste sans réponse compte ; à la dernière permise, le serveur se repose et le tour se clôt. */
+  const tomber = async (refus: RefusSortie, compte: boolean): Promise<Rendu> => {
     await noter(x, "geste-sans-reponse", { refus });
     // Le relais n'a pas, ou plus, d'adresse pour cette entreprise : aucun geste ne partira.
     if (refus === "liste") return finir("arret", "fermer");
     // Un délai que le tour a écourté ne dit rien du serveur.
-    if (!PANNES.includes(refus) || (refus === "delai" && !reste())) return dire("panne", "panne");
+    if (!compte || !PANNES.includes(refus) || (refus === "delai" && !reste())) return dire("panne", "panne");
     const maintenant = x.horloge();
     m.sql("UPDATE serveurs SET echecs = echecs + 1, repos_jusqu_a = CASE WHEN echecs + 1 >= ?1 THEN ?2 ELSE repos_jusqu_a END, maj_le = ?3 WHERE role = ?4", ECHECS_MAX, maintenant + REPOS_MS, maintenant, role);
     return auRepos() ? finir("panne", "fermer") : dire("panne", "panne");
@@ -322,7 +338,8 @@ async function mener(x: Contexte, d: Demande, geste: GesteGarde, debut: number, 
   if (!d.tient()) return finir("quitte", "quitter");
   const lue = await lireListe(x, role, reste, d.tient);
   if (!d.tient()) return finir("quitte", "quitter");
-  if ("refus" in lue) return lue.refus === "quitte" ? finir("quitte", "quitter") : tomber(lue.refus);
+  if ("refus" in lue) return lue.refus === "quitte" ? finir("quitte", "quitter") : tomber(lue.refus, true);
+  m.sql("UPDATE serveurs SET echecs = 0, repos_jusqu_a = NULL, maj_le = ? WHERE role = ? AND echecs > 0", x.horloge(), role);
 
   const relue = garderGestes(role, lue.adresse, lue.annonces, permis(config, role));
   const { gardee } = await suivre(x, role, config, relue);
@@ -343,8 +360,7 @@ async function mener(x: Contexte, d: Demande, geste: GesteGarde, debut: number, 
   if (auRepos()) return finir("repos", "fermer");
   if (etatDe(m, role)?.etat !== "actif" || !lectures(m, role).some((l) => l.geste === geste.nom)) return finir("arret", "fermer");
   const r = await joindre(x, reste(), () => x.env.RELAIS.appelerGeste(signe));
-  if ("refus" in r) return tomber(r.refus);
-  m.sql("UPDATE serveurs SET echecs = 0, repos_jusqu_a = NULL, maj_le = ? WHERE role = ? AND echecs > 0", x.horloge(), role);
+  if ("refus" in r) return tomber(r.refus, false);
   if (r.erreur !== false) return dire("erreur", "erreur");
   let lu: unknown;
   try {

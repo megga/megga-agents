@@ -20,6 +20,9 @@ interface Cle extends Record<string, SqlStorageValue> {
 }
 const cles = (m: Magasin, sens: "recu" | "emis", portee: string) => m.sql<Cle>("SELECT version, secret_c, cle_c FROM cles_echange WHERE sens = ? AND portee = ? ORDER BY version DESC", sens, portee);
 
+/** L'instance a-t-elle de quoi signer ? */
+export const aUneCle = (m: Magasin): boolean => cles(m, "emis", "").length > 0;
+
 /** À qui l'appel part, et pour qui. `adresse` : celle que le relais rend maintenant, jamais une autre. */
 export interface Depart {
   adresse: string;

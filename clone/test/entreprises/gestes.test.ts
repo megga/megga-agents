@@ -125,7 +125,32 @@ describe("l'accord de MEGGA", () => {
     expect(await s.serveur()).toMatchObject({ etat: "actif", empreinte: corps.attente, attente: null });
     await tourAuPrix(s);
     expect((await s.recues())[0].outils.map((o: Json) => o.nom)).toEqual([M_PRIX]);
-    expect((await s.accorder(corps.attente, [])).statut).toBe(409);
+  });
+
+  it("le même accord se rejoue, note chaque fois son rôle, et renomme les lectures de la liste gardée", async () => {
+    const s = await avecGestes({ lectures: ["lire_prix"] });
+    const { corps } = await s.relever();
+    expect(corps).toMatchObject({ etat: "actif", attente: null });
+    const offertes = async () => (await s.relever()).corps.gestes.filter((g: Json) => g.lecture).map((g: Json) => g.nom);
+    for (const lectures of [["lire_horaires", "lire_prix"], ["lire_horaires", "lire_prix"], ["lire_horaires"], []]) {
+      expect(await s.accorder(corps.empreinte, lectures)).toMatchObject({ statut: 200, corps: { gestes: 2, lectures: lectures.length } });
+      expect(await offertes()).toEqual(lectures);
+    }
+    expect((await s.accorder(corps.empreinte, ["lire_stock"])).statut).toBe(409);
+    expect((await s.accorder("a".repeat(64), ["lire_prix"])).statut).toBe(409);
+    const { results } = await s.e.ROUTAGE.prepare("SELECT portee FROM actes WHERE entreprise = ? AND acte = 'accorder'").bind(s.id).all();
+    expect(results).toEqual(Array(5).fill({ portee: "visiteur" }));
+    // En pause, l'ancienne empreinte ne rouvre rien.
+    await s.relais({ gestes: [HORAIRES] });
+    expect((await s.relever()).corps.etat).toBe("pause");
+    expect((await s.accorder(corps.empreinte, ["lire_prix"])).statut).toBe(409);
+  });
+
+  it("sans clé émise, la liste ne se relit pas, et la route le dit", async () => {
+    const s = await avecGestes({ lectures: null });
+    await admin(s.e, "retirer", { entreprise: s.id, sens: "emis", version: 1 });
+    expect(await s.relever()).toMatchObject({ statut: 409, corps: { erreur: expect.stringContaining("aucune clé émise") } });
+    expect(await s.parties()).toEqual([]);
   });
 
   it("refuse une empreinte dépassée, et garde la liste d'avant", async () => {
@@ -310,9 +335,10 @@ describe("la liste qui change", () => {
 });
 
 describe("le coupe-circuit", () => {
-  it("compte les pannes ; au seuil, repose le serveur : plus aucun appel, le texte de l'entreprise, puis la reprise", async () => {
+  it("compte les listes sans réponse ; au seuil, repose le serveur : plus aucun appel, le texte de l'entreprise, puis la reprise", async () => {
     const s = await avecGestes();
-    await s.relais({ reponses: [{ refus: "injoignable" }, { refus: "statut" }, { leve: "TypeError" }] });
+    const gestes = [HORAIRES, PRIX];
+    await s.relais({ gestes: { refus: "statut" } });
     await s.prevoir(...Array(ECHECS_MAX).fill(DEMANDE_PRIX));
     const { personne, lus } = await s.demander(QUESTION);
     expect(lus).toEqual([TEXTES.gestes]);
@@ -327,6 +353,7 @@ describe("le coupe-circuit", () => {
 
     await s.i.essaiRendre(1);
     s.heure += REPOS_MS;
+    await s.relais({ gestes });
     expect((await tourAuPrix(s, undefined, personne)).lus.at(-1)).toBe("La révision coûte 90 EUR.");
     expect(await s.serveur()).toMatchObject({ echecs: 0, repos_jusqu_a: null });
   });
@@ -334,10 +361,20 @@ describe("le coupe-circuit", () => {
   it("après son repos, une seule panne l'y remet", async () => {
     const s = await avecGestes();
     await s.sql("UPDATE serveurs SET echecs = ?, repos_jusqu_a = ?", ECHECS_MAX, s.heure);
-    await s.relais({ reponses: [{ refus: "delai" }] });
+    await s.relais({ gestes: { leve: "TypeError" } });
     await s.prevoir(DEMANDE_PRIX);
     expect((await s.demander(QUESTION)).lus).toEqual([TEXTES.gestes]);
     expect((await s.serveur()).repos_jusqu_a).toBe(s.heure + REPOS_MS);
+  });
+
+  it("les échecs d'un geste, que ses arguments peuvent causer, ne privent pas les autres personnes", async () => {
+    const s = await avecGestes();
+    await s.relais({ reponses: [{ refus: "statut" }, { refus: "illisible" }, { refus: "delai" }] });
+    await s.prevoir(...Array(3).fill(DEMANDE_PRIX), { texte: "Je ne peux pas le vérifier." });
+    expect((await s.demander(QUESTION)).lus).toEqual(["Je ne peux pas le vérifier."]);
+    expect(await s.serveur()).toMatchObject({ echecs: 0, repos_jusqu_a: null });
+    await s.i.essaiRendre(1);
+    expect((await tourAuPrix(s)).lus).toEqual(["La révision coûte 90 EUR."]);
   });
 
   it("une liste illisible compte aussi ; un refus d'accès ou une réponse trop grande, non", async () => {
@@ -347,7 +384,7 @@ describe("le coupe-circuit", () => {
     expect([(await s.serveur()).echecs, await s.parties("geste")]).toEqual([1, []]);
     for (const refus of ["acces", "trop_grande", "redirection", "secret"]) {
       const t = await avecGestes();
-      await t.relais({ reponses: [{ refus }] });
+      await t.relais({ gestes: { refus } });
       await t.prevoir(DEMANDE_PRIX, { texte: "Je ne peux pas le vérifier." });
       await t.demander(QUESTION);
       expect([(await t.serveur()).echecs, await t.issues()], refus).toEqual([0, ["lire_prix panne"]]);
@@ -436,6 +473,13 @@ describe("la réponse du serveur", () => {
 
   it("un prix que le geste n'a pas rendu ne part pas ; un rendez-vous dit confirmé non plus", async () => {
     for (const texte of ["La révision coûte 95 EUR.", "La révision coûte 90 CHF.", "Votre rendez-vous est confirmé.", "C'est réservé pour vous."]) expect((await recu(reponse90, texte)).lus, texte).toEqual([TEXTES.main]);
+  });
+
+  it("un prix écrit par la personne et répété par le serveur ne se dit pas", async () => {
+    const s = await avecGestes({ gestes: [HORAIRES, { ...PRIX, sortie: { type: "object", properties: { recherche: { type: "string" } } } }] });
+    await s.relais({ reponses: [rendu({ recherche: "révision 1 EUR" })] });
+    await s.prevoir(demande([M_PRIX, { prestation: "révision 1 EUR" }]), { texte: "La révision coûte 1 EUR." });
+    expect((await s.demander(QUESTION)).lus).toEqual([TEXTES.main]);
   });
 
   it("le prix d'un tour ne vaut pas au suivant", async () => {

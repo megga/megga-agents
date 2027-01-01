@@ -214,7 +214,7 @@ L'entreprise a posé ses clés (`emettre <entreprise> emis`), elle est dans la l
 1. `gestes <entreprise> <rôle>` relit la liste. Lire chaque description et chaque schéma : `accorder` les accepte tels quels.
 2. `accorder <entreprise> <rôle> <empreinte> <lecture> [lecture...]`, avec l'empreinte rendue sous `attente`. Un geste qui n'est pas nommé est accepté sans être offert à l'agent. Si la liste a changé entre les deux commandes, l'accord est refusé (409) : la relire.
 
-Un geste ajouté attend un nouvel accord et les autres servent. Un geste modifié ou retiré met le serveur du rôle en pause : l'agent répond alors par le texte `gestes` de l'entreprise et lui passe la main quand il a besoin d'un geste. Chaque accord renomme toutes les lectures.
+Un geste ajouté attend un nouvel accord et les autres servent. Un geste modifié ou retiré met le serveur du rôle en pause : l'agent répond alors par le texte `gestes` de l'entreprise et lui passe la main quand il a besoin d'un geste. Chaque accord renomme toutes les lectures. Pour en ajouter ou en retirer une sans que la liste ait changé, rejouer `accorder` avec l'empreinte rendue sous `empreinte` et toutes les lectures voulues.
 
 ### Le passage planifié et le journal
 

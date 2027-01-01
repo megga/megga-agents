@@ -511,9 +511,9 @@ function demandesDe(r: ReponseModele): Extract<Bloc, { type: "outil" }>[] | null
 
 /**
  * Lire la réponse de la passerelle. Seule une réponse finie, écrite par un modèle maison, sans appel d'outil, va au contrôle. `lus` : ce
- * que les gestes de ce tour ont rendu.
+ * que les gestes de ce tour ont rendu ; `dits` : ce que le modèle leur a demandé.
  */
-function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntreprise, cout: number, lus: readonly string[]): Fin {
+function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntreprise, cout: number, lus: readonly string[], dits: readonly string[]): Fin {
   // La route d'abord : partie ailleurs, la demande a quitté ce que l'entreprise permet, quoi que dise la réponse.
   if (r?.route !== "maison") return { issue: "route_refusee", regle: "panne", raison: "route_refusee", oblige: true, route: r?.route === "exterieur" ? "exterieur" : "inconnue", cout };
   const route = "maison";
@@ -524,7 +524,7 @@ function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntrep
   const texte = r.blocs.map((b) => (b.type === "texte" ? b.texte : "")).join("\n").trim();
   if (!texte) return panne("panne", cout, route);
 
-  const v = controler(texte, config, lus);
+  const v = controler(texte, config, lus, dits);
   if (!v.ok) return { issue: "retenu", regle: "main", raison: "controle", retenue: { texte, motif: v.motif }, route, cout };
   const recu = conversationDe(m, t.conversation);
   // La coupure ne se juge pas ici : l'écriture de fin la relit.
@@ -584,6 +584,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
     const connaissances = connus(config);
     const [{ passerelle: titulaire }, tache] = await Promise.all([empreintesDe(env, m.entreprise), m.empreinteTour(t.ref)]);
     const lus: string[] = [];
+    const dits: string[] = [];
     let reste = GESTES_MAX;
     let suite: string | undefined;
     for (let n = 0; ; n++) {
@@ -609,7 +610,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
       cout = avec(cout, t, r);
       const demandes = gestes.length ? demandesDe(r) : null;
       if (!demandes) {
-        f = lireReponse(r, m, t, config, cout, lus);
+        f = lireReponse(r, m, t, config, cout, lus, dits);
         break;
       }
       const resultats = n < GESTES_MAX ? await mener(x, t, p, gestes, demandes, reste, connaissances, debut) : "fermer";
@@ -622,6 +623,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
         break;
       }
       reste -= demandes.length;
+      dits.push(...demandes.map((b) => JSON.stringify(b.entree)));
       lus.push(...resultats.flatMap((b) => (b.erreur ? [] : [b.contenu])));
       nouveaux = [{ role: "titulaire", blocs: resultats }];
       suite = r.fil;

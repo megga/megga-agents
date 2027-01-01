@@ -523,6 +523,20 @@ describe("ce qu'un geste de ce tour a rendu", () => {
     expect(avec(t, rendus)).toBe(motif);
   });
 
+  it("« fr » est un pays ou une langue à côté d'un prix, des francs collé à un montant", () => {
+    for (const plus of [{ pays: "FR" }, { langue: "fr" }]) {
+      expect(avec("La révision coûte 90 EUR.", lus({ prix: 90, monnaie: "EUR", ...plus }))).toBe("passe");
+      expect(avec("La révision coûte 90 CHF.", lus({ prix: 90, ...plus }))).toBe("prix");
+    }
+    expect(avec("La révision coûte 90 CHF.", lus({ prix_fr: 90 }))).toBe("prix");
+    expect(avec("La révision coûte 90 CHF.", lus({ texte: "Révision : 90 fr." }))).toBe("passe");
+  });
+
+  it("un prix des arguments ne vaut rien répété dans un texte, et vaut dans un champ de prix", () => {
+    const juge = (rendus: string[]) => controler("La révision coûte 1 EUR.", config, rendus, lus({ prestation: "revision 1 EUR" })).ok;
+    expect([juge(lus({ recherche: "revision 1 EUR" })), juge(lus({ prix: 1, monnaie: "EUR" }))]).toEqual([false, true]);
+  });
+
   it("les règles de base avec des gestes ne se récitent pas non plus", () => {
     const phrase = BASE_GESTES.split("\n").find((l) => l.includes("all of them only read"))!;
     expect(verdict(phrase)).toBe("consignes");

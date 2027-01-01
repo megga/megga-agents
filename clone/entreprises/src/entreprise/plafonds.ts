@@ -50,20 +50,18 @@ const ECHANGE_SIGNES = SORTIE_MAX * 4 + DEMANDES_MAX * 300;
  * comptent tous comme arrivés dès le premier échange, le modèle pouvant tout demander d'un coup.
  */
 export function reserveTour(c: ConfigEntreprise, gestes: readonly OutilDef[] = []): number {
-  if (gestes.length) {
-    const base = JSON.stringify(consignes(c, true)).length + JSON.stringify(gestes).length;
-    let cout = coutAppel(base);
-    for (let n = 1; n <= GESTES_MAX; n++) cout += coutAppel(base + GESTES_MAX * RESULTAT_SIGNES + n * ECHANGE_SIGNES);
-    return arrondi(cout);
-  }
   let signes: number;
   try {
-    signes = JSON.stringify(consignes(c)).length;
+    signes = JSON.stringify(consignes(c, gestes.length > 0)).length;
   } catch {
     // Un métier sorti du catalogue : aucun appel ne partira (tour.ts, composer).
     signes = JSON.stringify(c).length;
   }
-  return reserveSur(signes);
+  if (!gestes.length) return reserveSur(signes);
+  const base = signes + JSON.stringify(gestes).length;
+  let cout = coutAppel(base);
+  for (let n = 1; n <= GESTES_MAX; n++) cout += coutAppel(base + GESTES_MAX * RESULTAT_SIGNES + n * ECHANGE_SIGNES);
+  return arrondi(cout);
 }
 
 /** Les réserves des tours ouverts, par tour : celles des rôles sans geste et des autres n'ont pas la même taille. */

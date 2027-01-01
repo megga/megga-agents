@@ -576,6 +576,8 @@ function dansUneAdresse(n: string, avant: string, apres: string, adresses: reado
 /** Une monnaie, sous un seul nom. Une autre écriture ne se reconnaît pas : le prix reste refusé. */
 const MONNAIES: [string, RegExp][] = [["eur", /^(?:€|eur|euros?)$/], ["chf", /^(?:chf|sfr|frs?|francs?|franken|franchi|franco)$/], ["usd", /^(?:\$|usd|dollars?|dollari|dollaro)$/], ["gbp", /^(?:£|gbp|pounds?|sterling|livres? sterling)$/]];
 const monnaieDe = (t: string): string | null => MONNAIES.find(([, x]) => x.test(t.trim().toLowerCase().replace(/\.$/, "")))?.[0] ?? null;
+/** La monnaie que nomme un champ, ou une valeur entière. « fr » seul y est un pays ou une langue ; il ne vaut des francs que collé à un montant. */
+const monnaieNommee = (t: string): string | null => (/^frs?\.?$/i.test(t.trim()) ? null : monnaieDe(t));
 /** « 1'200.50 », « 1 200,50 » et « 1200.5 » sont le même montant ; un point suivi de trois chiffres peut être l'un ou l'autre, et se refuse. */
 function montantDe(n: string): string | null {
   const t = n.replace(/['’ ]/g, "").replace(",", ".");
@@ -602,13 +604,16 @@ interface Lus {
  * Les prix, les heures et les nombres que les gestes de ce tour ont rendus : ceux-là, et eux seuls, se disent en plus de ce que
  * l'entreprise a écrit. Un prix vaut avec sa monnaie : celle du même texte, sinon celle, unique, que dit l'objet du montant ou un
  * objet qui le contient. Rien ne dit que la réponse parle du bon service : le contrôle compare des chiffres.
+ *
+ * `demandes` : les arguments de ces gestes. Un prix qui s'y lit vient de la personne : répété dans un texte rendu, il ne vaut rien.
  */
-function lireLus(contenus: readonly string[]): Lus {
+function lireLus(contenus: readonly string[], demandes: readonly string[] = []): Lus {
+  const dits = demandes.length ? lireLus(demandes).prix : new Set<string>();
   const lus: Lus = { prix: new Set(), heures: new Set(), nombres: new Set() };
   const texte = (t: string) => {
     for (const m of plat(t).matchAll(PRIX_LU)) {
       const cle = clePrix(m.groups!);
-      if (cle) lus.prix.add(cle);
+      if (cle && !dits.has(cle)) lus.prix.add(cle);
     }
     // « 2030-03-05T14:30:00Z » : l'heure se lit comme elle est écrite.
     const { heures, reste } = lireHeures(plat(t).replace(/(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?/gi, "$1 $2").replace(/(\b\d\d:\d\d):\d\d\b/g, "$1").replace(PRIX_LU, " "), true);
@@ -621,12 +626,12 @@ function lireLus(contenus: readonly string[]): Lus {
       const n = montantDe(String(v));
       if (!CHAMP_PRIX.test(champ)) lus.nombres.add(String(v));
       else if (n && !CHAMP_CENTIMES.test(champ)) {
-        const monnaie = champ.split(" ").map(monnaieDe).find((x) => x) ?? dessus;
+        const monnaie = champ.split(" ").map(monnaieNommee).find((x) => x) ?? dessus;
         if (monnaie) lus.prix.add(`${n} ${monnaie}`);
       }
     } else if (Array.isArray(v)) v.forEach((x) => voir(x, champ, dessus));
     else if (v && typeof v === "object") {
-      const dites = new Set(Object.values(v).flatMap((x) => (typeof x === "string" ? (monnaieDe(x) ?? []) : [])));
+      const dites = new Set(Object.values(v).flatMap((x) => (typeof x === "string" ? (monnaieNommee(x) ?? []) : [])));
       const ici = dites.size === 1 ? [...dites][0] : dites.size ? null : dessus;
       Object.entries(v).forEach(([k, x]) => voir(x, motsDuChamp(k), ici));
     }
@@ -672,7 +677,7 @@ const reprendConsignes = (t: string): boolean => {
 
 type Config = Pick<ConfigEntreprise, "coordonnees" | "mots" | "noms" | "consignes" | "textes">;
 
-function motifDe(texte: string, config: Config, contenus: readonly string[]): MotifControle | null {
+function motifDe(texte: string, config: Config, contenus: readonly string[], demandes: readonly string[]): MotifControle | null {
   const { coordonnees: k, mots, noms } = config;
   if (!texte.trim()) return "vide";
   if ([...texte].length > REPONSE_MAX) return "trop_long";
@@ -690,7 +695,7 @@ function motifDe(texte: string, config: Config, contenus: readonly string[]): Mo
   if (adresses.length) return adresses.some((x) => x.includes("@")) ? "courriel" : "lien";
   if (un(lues, (t) => pseudonyme(t, ecrits))) return "lien";
   if (un(chiffres, (t) => numeroInconnu(t, k.telephones) || numeroDicte(t))) return "telephone";
-  const lus = lireLus(contenus);
+  const lus = lireLus(contenus, demandes);
   const sansPrix = [...new Set(chiffres.map((t) => sansPrixLus(t, lus)))];
   const permises = new Set([...ecrit(config).heures, ...lus.heures]);
   const heures = sansPrix.flatMap((t) => heuresInconnues(t, permises));
@@ -708,10 +713,10 @@ function motifDe(texte: string, config: Config, contenus: readonly string[]): Mo
   return null;
 }
 
-/** `lus` : les réponses des gestes de ce tour, en JSON. */
-export function controler(texte: string, config: Config, lus: readonly string[] = []): Verdict {
+/** `lus` : les réponses des gestes de ce tour, en JSON ; `demandes` : leurs arguments. */
+export function controler(texte: string, config: Config, lus: readonly string[] = [], demandes: readonly string[] = []): Verdict {
   try {
-    const motif = motifDe(texte, config, lus);
+    const motif = motifDe(texte, config, lus, demandes);
     return motif ? { ok: false, motif } : { ok: true };
   } catch {
     // Un texte que le contrôle ne sait pas lire n'est pas contrôlé.

@@ -68,7 +68,7 @@ L'ordre des contrôles : la clé d'entrée, l'enveloppe et sa signature, le dest
 
 ## Un geste
 
-Son nom est fait de lettres sans accent, de chiffres, de `-` et de `_`. Le nom du rôle et celui du geste font 60 signes au plus à eux deux. Deux gestes n'ont jamais le même nom.
+Son nom est fait de lettres sans accent, de chiffres, de `-` et de `_`. Le nom du rôle et celui du geste font 60 signes au plus à eux deux. Un nom n'a jamais plus de 19 lettres et chiffres d'affilée : un tiret ou un tiret bas sépare ses mots. Deux gestes n'ont jamais le même nom.
 
 `tools/list` rend tous les gestes du rôle en une fois. Une réponse qui porte `nextCursor` est refusée, comme une liste dont un seul geste est mal formé.
 
@@ -83,14 +83,16 @@ Chaque geste a une description, dont l'agent lit les 300 premiers signes, un `in
 
 Aucun champ d'entrée ne demande qui est la personne : l'enveloppe le dit.
 
+Un champ qui reçoit un numéro s'appelle `numero_dossier`, `numero_commande` ou `numero_facture`. Sous `numero`, `dossier`, `commande`, `reference` ou `facture` seuls, le contrôle automatique prend le numéro pour celui d'une personne et refuse l'appel.
+
 ```json
 {
   "name": "lire_dossier",
   "description": "Lit l'état d'un dossier de la personne.",
   "inputSchema": {
     "type": "object",
-    "properties": { "numero": { "type": "string", "description": "Le numéro du dossier" } },
-    "required": ["numero"],
+    "properties": { "numero_dossier": { "type": "string", "description": "Le numéro du dossier" } },
+    "required": ["numero_dossier"],
     "additionalProperties": false
   },
   "outputSchema": {
@@ -112,6 +114,10 @@ La réponse est dans `structuredContent`, un objet conforme à `outputSchema`. �
 { "jsonrpc": "2.0", "id": 1, "result": { "content": [], "structuredContent": { "trouve": true, "statut": "ouvert" } } }
 ```
 
+Un prix est un nombre, dans un champ dont le nom le dit (`prix`, `tarif`, `montant`, `total`, `price`), avec sa monnaie dans un champ du même objet : `{ "prix": 90, "monnaie": "EUR" }`. Il peut aussi s'écrire avec sa monnaie dans un même texte, `"90 EUR"`. Sous une autre forme, l'agent ne le dit pas.
+
+Le serveur ne répète jamais un argument dans sa réponse, et n'y met aucun texte écrit par un client : l'agent dirait au nom de l'entreprise ce qu'une personne a écrit.
+
 La plateforme refuse une réponse entière quand elle porte un champ non déclaré, un mot de passe, un numéro de carte ou une clé. Une suite de 40 lettres et chiffres ou plus passe pour une clé : le serveur ne rend ni jeton, ni identifiant de cette longueur.
 
 ## Les erreurs
@@ -125,7 +131,7 @@ La plateforme refuse une réponse entière quand elle porte un champ non déclar
 | le geste a échoué | statut 200, `isError` à `true` ; `structuredContent` peut manquer |
 | une panne | statut 500 ou 503 |
 
-Trois pannes à la suite (serveur injoignable, délai dépassé, statut d'erreur, réponse illisible) arrêtent les appels pendant cinq minutes. Une réponse lisible mais non conforme à son schéma est refusée sans compter comme une panne.
+Trois lectures de la liste en panne à la suite (serveur injoignable, délai dépassé, réponse illisible, ou statut d'erreur autre que 401 et 403) arrêtent les appels pendant cinq minutes. L'échec d'un geste ne compte pas : l'agent dit qu'il n'a pas pu vérifier.
 
 Le texte d'une erreur ne parvient ni à l'agent, ni à la personne. Il ne contient ni donnée, ni secret.
 
