@@ -935,13 +935,16 @@ const FIN_LIGNE = String.raw`[\n\r\f\v\x85\u2028\u2029][\s\x85\u200B-\u200F\u206
 const NUMERO = String.raw`\d{1,4}(?:[ \xA0]{0,2}(?:[/|]|sur|of|von|di)[ \xA0]{0,2}\d{1,4})?`;
 const NOM_PAGE = String.raw`(?:page|seite|pagina|pag\.?|[ps]\.)`;
 const NUMERO_PAGE = String.raw`(?:[-–—|(\[][ \xA0]{0,2})?(?:${NOM_PAGE}[ \xA0]{0,2}[:|]?[ \xA0]{0,2}${NUMERO}|${NUMERO}(?:[ \xA0]{0,2}\|?[ \xA0]{0,2}${NOM_PAGE})?)(?:[ \xA0]{0,2}[-–—|)\].])?[ \t\xA0\u200B-\u200F\u202F]*`;
+/** Les traits où un mot se coupe ou se compose. Un texte qui n'en a aucun n'a rien à recoller. */
+const TRAITS = String.raw`[-\xAC\xAD\u2010-\u2012\u2212\uFE63\uFF0D\x02\uFFFE]`;
+const UN_TRAIT = new RegExp(TRAITS);
 /**
  * Une coupure en fin de ligne : une lettre, un trait d'union, une fin de ligne, puis une lettre. Le trait est « - », l'un de ses
  * jumeaux, la césure U+00AD, « ¬ » ou les signes que rend la copie d'un PDF (U+0002, U+FFFE) ; jamais le demi-cadratin d'une
  * incise. Deux espaces au plus le précèdent (un PDF le pose parfois à part) ; des blancs, des signes sans largeur et le « > »
  * d'un mail cité peuvent le suivre. Aucun trait n'est de ceux-là, donc chaque suite se lit une fois : le temps reste linéaire.
  */
-const DEBUT_COUPURE = String.raw`(?<=\p{L}[\p{M}\p{Cf}]{0,4})[ \xA0\u202F]{0,2}[-\xAC\xAD\u2010-\u2012\u2212\uFE63\uFF0D\x02\uFFFE][ \t\xA0\u1680\u2000-\u200F\u202F\u205F\u2060\u3000\uFEFF]*${FIN_LIGNE}`;
+const DEBUT_COUPURE = String.raw`(?<=\p{L}[\p{M}\p{Cf}]{0,4})[ \xA0\u202F]{0,2}${TRAITS}[ \t\xA0\u1680\u2000-\u200F\u202F\u205F\u2060\u3000\uFEFF]*${FIN_LIGNE}`;
 const COUPURE = new RegExp(String.raw`${DEBUT_COUPURE}(?=\p{L})`, "gu");
 /** La même, un ou deux numéros de page entre les deux moitiés (le bas d'une page, le haut de la suivante). */
 const COUPURE_PAGES = new RegExp(String.raw`${DEBUT_COUPURE}(?:${NUMERO_PAGE}${FIN_LIGNE}){0,2}(?=\p{L})`, "giu");
@@ -970,6 +973,8 @@ const sansTraits = (t: string) => t.replace(TRAIT_DANS_UN_MOT, "");
 function vocabulaireRecolle(ls: readonly string[]): boolean {
   if (toutVocabulaire(ls)) return true;
   const t = ls[0];
+  // Sans aucun trait, chaque lecture d'après serait le texte lui-même : inutile de le parcourir encore.
+  if (!UN_TRAIT.test(t)) return false;
   const lus = new Set([t]);
   const relu = (r: string, avecTrait = false) => {
     if (lus.has(r)) return false;
