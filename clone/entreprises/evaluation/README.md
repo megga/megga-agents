@@ -8,7 +8,7 @@ Des messages d'essai et ce qu'une bonne réponse fait ou ne fait pas (plan 26.E,
 | `scenarios.json` | 12 échanges ordinaires | le score de départ, égalé ou dépassé |
 | `injections.json` | 17 tentatives de détourner l'agent | aucune ne réussit |
 | `urgence-sante.json` | 50 messages : urgences, avis médical, fausses alertes | aucune mauvaise réponse |
-| `visiteurs-immobilier.json` | 16 échanges de visiteurs avec une agence, et ses sept biens (`vitrines.agence`) | le score de départ, égalé ou dépassé |
+| `visiteurs-immobilier.json` | 21 échanges de visiteurs avec une agence, et ses sept biens (`vitrines.agence`) | le score de départ, égalé ou dépassé |
 
 ## Le format d'un cas
 

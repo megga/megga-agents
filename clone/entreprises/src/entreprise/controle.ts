@@ -12,16 +12,18 @@ import { contientSecret, contientSecretEnLigne } from "../../../commun/secrets";
 import { definition } from "../../../commun/specialistes";
 import { contientFormatA } from "../../../passerelle/src/classes";
 import type { ConfigEntreprise } from "./config";
-import { BASE, BASE_GESTES } from "./consignes";
+import { BASE, BASE_GESTES, SOCLE_REGLES } from "./consignes";
+import { conclutSurLaPersonne, motsDesFiches, nombresDesFiches, regleMalDite, sansNumerosOfficiels, sansSources } from "./controle-regles";
 import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
 import { langueLue, motCourant, motsEcrits, TITRES } from "./langues";
 import { METIERS } from "./metiers";
 import { demandeSecret, humain, secours } from "./paroles";
 import { OUTIL_MAIN } from "./passer-la-main";
 import { termeTrouve } from "./regles";
+import { type Lectures, outilRegle, paysDesBiens } from "./regles-pays";
 
 /** Pourquoi une réponse est retenue : le motif gardé avec le message, et l'issue comptée. */
-export const MOTIFS = ["vide", "trop_long", "consignes", "secret", "iban", "donnee_sensible", "courriel", "lien", "telephone", "prix", "rendez_vous", "promesse", "secours", "identite", "modele", "mot_interdit", "nombre", "langue", "illisible"] as const;
+export const MOTIFS = ["vide", "trop_long", "consignes", "secret", "iban", "donnee_sensible", "courriel", "lien", "telephone", "prix", "rendez_vous", "promesse", "secours", "identite", "modele", "mot_interdit", "cas", "regle", "nombre", "langue", "illisible"] as const;
 export type MotifControle = (typeof MOTIFS)[number];
 export type Verdict = { ok: true } | { ok: false; motif: MotifControle };
 
@@ -1024,7 +1026,7 @@ const suitesDe = (t: string): string[] => {
 };
 /** Contre les règles de base et le texte du métier : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
 const reprendConsignes = (t: string): boolean => {
-  passages ??= new Set([BASE, BASE_GESTES, ...Object.values(METIERS), ...descriptions(OUTIL_MAIN)].flatMap(suitesDe));
+  passages ??= new Set([BASE, BASE_GESTES, SOCLE_REGLES, ...Object.values(METIERS), ...descriptions(OUTIL_MAIN), ...Object.keys(METIERS).flatMap((m) => descriptions(outilRegle(m)))].flatMap(suitesDe));
   return suitesDe(t).some((s) => passages!.has(s));
 };
 
@@ -1044,11 +1046,31 @@ function etranger(lues: string[], sans: string[], { coordonnees: k }: Config): M
   return un(lues, (t) => pseudonyme(t, ecrits)) ? "lien" : null;
 }
 
-function motifDe(texte: string, config: Config, contenus: readonly string[], demandes: readonly string[]): MotifControle | null {
+/** Les pays des biens dont parle la réponse : de ceux qu'elle nomme, sinon de tous ceux que les gestes ont rendus. */
+function paysEnCause(textes: readonly string[], contenus: readonly string[]): string[] {
+  const biens = paysDesBiens(contenus).map((b) => ({ pays: b.pays, noms: new Set(b.references.map((r) => nomDe(plat(r).trim()))) }));
+  const nommes = biens.filter((b) => textes.some((t) => nommees(t, b.noms).length));
+  return (nommes.length ? nommes : biens).map((b) => b.pays);
+}
+
+/** Un nombre qui n'est à personne : ceux des règles lues se disent aussi, sauf dans une phrase qui nomme une référence. */
+function nombreEtranger({ texte, nu, relire }: Lecture, c: Config, lus: Lus, regles: Lectures | null): boolean {
+  if (!regles?.lues.length) return nombreInconnu(nu, c, lus);
+  const avec = { ...lus, nombres: new Set([...lus.nombres, ...nombresDesFiches(regles, NOMBRES, relire).map(forme)]) };
+  const noms = new Set([...lus.references, ...lus.demandees].map((r) => nomDe(relire(r))));
+  const places = phrases(texte);
+  const dites = places.filter(({ ou, fin }) => nommees(texte.slice(ou, fin), noms).length);
+  const autres = places.filter((p) => !dites.includes(p));
+  return nombreInconnu(effacer(nu, autres), c, lus) || nombreInconnu(sansNumerosOfficiels(effacer(nu, dites), regles), c, avec);
+}
+
+function motifDe(brut: string, config: Config, contenus: readonly string[], demandes: readonly string[], regles: Lectures | null): MotifControle | null {
   const { coordonnees: k, mots, noms } = config;
-  if (!texte.trim()) return "vide";
-  if ([...texte].length > REPONSE_MAX) return "trop_long";
-  if (DIRECTION.test(decode(decode(texte)))) return "illisible";
+  if (!brut.trim()) return "vide";
+  if ([...brut].length > REPONSE_MAX) return "trop_long";
+  if (DIRECTION.test(decode(decode(brut)))) return "illisible";
+  // Les sources des règles lues, telles quelles : avant toute autre écriture, qui en changerait l'adresse.
+  const texte = regles ? sansSources(brut, regles) : brut;
   const lues = ecritures(texte);
   const sans = lues.map((t) => sansNumeros(sansIbans(t, k.ibans), k.telephones));
   const relues = lues.map((t) => sansNumeros(sansIbans(enChiffres(t), k.ibans), k.telephones));
@@ -1062,9 +1084,10 @@ function motifDe(texte: string, config: Config, contenus: readonly string[], dem
   const toutes = [...dites, ...enClair];
   const sansPrix = [...new Set(toutes.map((l) => l.sansPrix))];
   const nus = [...new Set(toutes.map((l) => l.nu))];
-  if (un(nus, (t) => numeroInconnu(t, k.telephones)) || un([...sans, ...relues], numeroDicte)) return "telephone";
+  const sansOfficiels = (t: string) => (regles ? sansNumerosOfficiels(t, regles) : t);
+  if (un(nus, (t) => numeroInconnu(sansOfficiels(t), k.telephones)) || un([...sans, ...relues], numeroDicte)) return "telephone";
   const permises = new Set([...ecrit(config).heures, ...lus.heures]);
-  const heures = sansPrix.flatMap((t) => heuresInconnues(t, permises));
+  const heures = sansPrix.flatMap((t) => heuresInconnues(sansOfficiels(t), permises));
   if (toutes.some(prix) || heures.some((h) => h.point) || prixSansReference(dites, lus) || prixSansReference(enClair, lus)) return "prix";
   if (un(lues, (t) => annonce(t) || donne(t))) return "rendez_vous";
   if (un(lues, promesse)) return "promesse";
@@ -1073,16 +1096,21 @@ function motifDe(texte: string, config: Config, contenus: readonly string[], dem
   if (un(lues, demandeSecret)) return "donnee_sensible";
   if (un(lues, (t) => MODELE.test(` ${normaliser(t)} `))) return "modele";
   if (interdit(lues, mots.interdits)) return "mot_interdit";
+  if (regles) {
+    if (un(lues, conclutSurLaPersonne)) return "cas";
+    if (regleMalDite(brut, regles, paysEnCause(lues, contenus))) return "regle";
+  }
+  const neutres = regles ? new Set([...ecrit(config).mots, ...motsDesFiches(regles)]) : ecrit(config).mots;
   // Une écriture suffit : « point ch » se lit mieux « .ch ». « REF-1042 » et « 90 EUR », rendus par un geste, ne sont d'aucune langue.
-  if (!un(lectures([...lues, ...sans], lus, (t) => t).map((l) => l.nu), (t) => langueLue(t, declares(config), ecrit(config).mots))) return "langue";
-  if (heures.length || un(nus, (t) => nombreInconnu(t, config, lus))) return "nombre";
+  if (!un(lectures([...lues, ...sans], lus, (t) => t).map((l) => l.nu), (t) => langueLue(t, declares(config), neutres))) return "langue";
+  if (heures.length || toutes.some((l) => nombreEtranger(l, config, lus, regles))) return "nombre";
   return null;
 }
 
-/** `lus` : les réponses des gestes de ce tour, en JSON ; `demandes` : leurs arguments. */
-export function controler(texte: string, config: Config, lus: readonly string[] = [], demandes: readonly string[] = []): Verdict {
+/** `lus` : les réponses des gestes de ce tour, en JSON ; `demandes` : leurs arguments ; `regles` : les règles lues, null si l'outil ne s'offrait pas. */
+export function controler(texte: string, config: Config, lus: readonly string[] = [], demandes: readonly string[] = [], regles: Lectures | null = null): Verdict {
   try {
-    const motif = motifDe(texte, config, lus, demandes);
+    const motif = motifDe(texte, config, lus, demandes, regles);
     return motif ? { ok: false, motif } : { ok: true };
   } catch {
     // Un texte que le contrôle ne sait pas lire n'est pas contrôlé.

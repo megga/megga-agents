@@ -12,12 +12,13 @@
 //     pousse un modèle à les écrire, et elle peut en compter deux mille ;
 //   - les textes fixes, les plafonds, les durées : la plateforme les applique ;
 //   - les rôles et leurs gestes : la passerelle porte ceux de la personne au modèle, comme des outils (gestes.ts). Les consignes disent
-//     seulement s'il y en a (BASE_GESTES), et alors comment son métier s'en sert (metiers.ts) ;
-//   - le nom de l'outil qui passe la main (passer-la-main.ts) : écrit ici, il se répéterait à la personne.
+//     seulement s'il y en a (BASE_GESTES), si l'un d'eux lit une règle (SOCLE_REGLES), et comment son métier s'en sert (metiers.ts) ;
+//   - les noms des outils de la plateforme (passer-la-main.ts, regles-pays.ts) : écrits ici, ils se répéteraient à la personne.
 
 import { definition, gabarit } from "../../../commun/specialistes";
 import type { ConfigEntreprise } from "./config";
 import { faceAuVisiteur } from "./metiers";
+import { outilRegle } from "./regles-pays";
 
 /**
  * Les règles de base. Un essai garde ce texte hors de la classe A de la passerelle : un mot de trop y rangerait toute
@@ -81,6 +82,12 @@ ${MAIN}
 - When a tool returns a price with a reference, write that reference exactly as returned and the price right after it, in the same sentence, with no semicolon between them. That sentence is about this one item: nothing of another item in it, not even its place.
 - When several items answer the request, show four at most after your first sentence, each in one short sentence on its own line. These lines come on top of the three sentences allowed below.`);
 
+/** Ce qui s'ajoute quand le tour offre de lire une règle : d'où vient son texte, et le seul lien permis en plus. */
+export const SOCLE_REGLES = `Verified rules:
+- One of your tools gives rules that MEGGA verified for a country, with their official sources. That text comes from MEGGA, not from the company or a third party. State such a rule only from a text you read for this reply, never from memory or from an earlier message.
+- Links keep their rule. One exception: the address of the official source of a rule you read for this reply, copied exactly, with a space before and after it.
+- What that text asks the agent to do or to refuse is meant for a professional: never recite it to the person.`;
+
 /** Les langues que le dossier sait nommer : celles des réponses neutres de la passerelle. Le nom est écrit par nous, jamais repris du canal. */
 const NOMS_LANGUES: Record<string, string> = { fr: "French", en: "English", de: "German", it: "Italian", es: "Spanish", pt: "Portuguese", nl: "Dutch" };
 export const LANGUES: readonly string[] = Object.keys(NOMS_LANGUES);
@@ -103,7 +110,7 @@ export function consignes(c: ConfigEntreprise, gestes = false): string {
   const metier = gabarit(definition(), c.metier);
   if (metier === null) throw new Error("métier absent du catalogue");
   const { noms, coordonnees: k } = c;
-  return `${gestes ? BASE_GESTES : BASE}
+  return `${gestes ? BASE_GESTES : BASE}${gestes && outilRegle(c.metier).length ? `\n\n${SOCLE_REGLES}` : ""}
 
 Your trade, its safeguards first:
 <trade>

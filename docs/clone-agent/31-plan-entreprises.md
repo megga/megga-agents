@@ -94,6 +94,15 @@ E6 :
 - La question est gardée comme un message de l'agent, `retenu`, au motif `question`. L'équipe la lit par `/v1/equipe/messages`, la personne jamais. Le signal dit la raison, `question`, sans le texte. Une question qui porterait un lien, un compte ou un numéro que l'entreprise n'a pas déclaré n'est pas gardée : la main passe sans elle.
 - Une phrase qui donne le prix d'un enregistrement et un nom propre qu'un geste a rendu pour un autre est retenue. Le point-virgule sépare deux phrases, comme le point.
 
+Les règles vérifiées d'un pays (`commun/regles.json`) se lisent aussi devant un visiteur, pour un métier qui a des fiches :
+
+- L'outil `lire_regle` prend un pays et un sujet. Il compte parmi les trois lectures d'un tour, entre dans sa réserve d'argent, et laisse une ligne dans `appels_gestes` : `rendu`, `refus`, `sans_regle` ou `autre_pays`.
+- La règle est celle du pays du bien. L'outil refuse un pays qui n'est celui d'aucun bien rendu dans le tour, et le contrôle le revérifie sur la réponse : le bien a pu être lu après la règle.
+- Une réponse qui suit une lecture porte l'adresse d'une source de la fiche et sa date de lecture, et le nom de la région si la fiche n'en vise qu'une. Une fiche à relire ajoute la date où elle devait l'être, et compte sous `regle_a_relire`.
+- Aucun montant d'une fiche ne se dit. Ses autres nombres se disent, sauf dans une phrase qui nomme la référence d'un bien.
+- Une demande restée sans fiche passe la main. Une autre fiche du même pays, lue ensuite, la rachète.
+- Deux motifs de plus retiennent une réponse, `regle` et `cas`. Le second reconnaît une conclusion sur la personne par une liste de tournures en quatre langues.
+
 ## 1. Le but
 
 Le moteur TypeScript (`clone/`) ne sert qu'un titulaire. Ce plan lui fait servir une entreprise : un agent qui répond aux clients de l'entreprise sur ses canaux, avec les gestes que l'entreprise lui offre, sous le même sas.
@@ -240,7 +249,7 @@ Une clé d'entrée de la plateforme a une portée, et n'ouvre que les routes de 
 
 Le jeton d'un canal est propre à l'entreprise (question 9). Il est gardé chiffré dans l'instance, qui le passe au relais à chaque envoi. Le relais ne l'envoie qu'aux deux hôtes de l'API de Meta et pour les seuls comptes de canal que sa liste fermée donne à cette entreprise (E3). La sortie vers Meta par le relais touche à sa liste d'adresses : elle est acceptée avec la question 2 (E3).
 
-Le modèle n'a que deux sortes d'outils : les gestes de la liste figée de son rôle, et « passer la main ». Il n'envoie rien lui-même : l'instance envoie, après le contrôle de la réponse.
+Le modèle n'a que trois sortes d'outils : les gestes de la liste figée de son rôle, « passer la main », et la lecture d'une règle vérifiée, si le tour a des gestes et si le métier a des fiches. Il n'envoie rien lui-même : l'instance envoie, après le contrôle de la réponse.
 
 Le mot « console » désigne deux choses. La console de MEGGA (console.megga.ai) ne sert pas à cette tranche : ses comptes portent un rôle d'administration, jamais un rôle d'agent (section 3), et ses écrans pour une entreprise sur ce moteur n'existent pas (section 10). La console de l'entreprise est dans son propre système : la plateforme n'en reçoit que des appels signés, avec un identifiant opaque d'auteur.
 
@@ -250,7 +259,7 @@ Le mot « console » désigne deux choses. La console de MEGGA (console.megga.ai
 2. Le regroupement. L'attente repart à chaque message de la personne et a un plafond, comme dans le noyau (section 3). Le site n'en a pas.
 3. L'ouverture du tour, en une écriture. Les plafonds passent : tours par personne et par entreprise, argent du jour (E2). Les règles sans modèle passent : un « stop » est enregistré et signalé, un mot d'alerte de la liste de l'entreprise déclenche un texte fixe et le passage de main. La ligne du tour est posée dans tous les cas, et les messages reçus sans tour lui sont rattachés : elle est close aussitôt quand un plafond ou une règle a tranché, ouverte sinon.
 4. L'agent compose, avec les gestes de l'entreprise. L'instance n'a qu'un point d'appel à la passerelle, et jette toute réponse dont la route n'est pas permise à cette entreprise (E2).
-5. La réponse est contrôlée sans modèle : aucun lien, numéro de téléphone, adresse e-mail ni IBAN hors des coordonnées déclarées de l'entreprise, aucun terme de sa liste interdite (pour une entreprise de santé, les noms de médicaments), aucun prix absent des réponses des gestes de ce tour, aucune tournure, d'une liste fixée dans le code, qui annonce un acte que l'agent ne peut pas faire (un rendez-vous confirmé, réservé, annulé ou déplacé). Un écart la retient et passe la main.
+5. La réponse est contrôlée sans modèle : aucun lien, numéro de téléphone, adresse e-mail ni IBAN hors des coordonnées déclarées de l'entreprise, aucun terme de sa liste interdite (pour une entreprise de santé, les noms de médicaments), aucun prix absent des réponses des gestes de ce tour, aucune tournure, d'une liste fixée dans le code, qui annonce un acte que l'agent ne peut pas faire (un rendez-vous confirmé, réservé, annulé ou déplacé). Quand le tour offre la lecture d'une règle, l'adresse exacte de la source lue est permise, et une règle dite sans sa source, sans sa date ou d'un autre pays que le bien est un écart, comme une conclusion sur le cas de la personne. Un écart la retient et passe la main.
 6. La fin du tour, en une écriture sous condition : la conversation est encore à l'état `agent`, et aucun message de la personne n'est arrivé depuis l'ouverture. Alors la réponse est gardée à l'état `a_envoyer` et le tour est clos. Sinon la réponse n'est pas gardée.
 7. L'envoi, par le relais, dans les règles du canal. L'état `en_cours` est écrit avant l'appel, sous la même condition sur l'état de la conversation.
 

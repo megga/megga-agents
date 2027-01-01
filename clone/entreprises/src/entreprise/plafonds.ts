@@ -11,6 +11,7 @@ import { type ConfigEntreprise, TAILLE_MAX } from "./config";
 import { consignes } from "./consignes";
 import type { Magasin } from "./magasin";
 import { OUTIL_MAIN } from "./passer-la-main";
+import { outilRegle } from "./regles-pays";
 
 const JOUR = 86_400_000;
 /** Le jour UTC d'une heure : celui des compteurs. */
@@ -42,6 +43,9 @@ export const DEMANDES_MAX = 2 * GESTES_MAX;
 /** Ce que chaque appel ajoute au suivant : ce que le modèle a écrit (quatre signes par jeton), et les erreurs à côté des résultats. */
 const ECHANGE_SIGNES = SORTIE_MAX * 4 + DEMANDES_MAX * 300;
 
+/** Les outils d'un appel : les gestes, la lecture d'une règle s'il y en a et si le métier en a, et « passer la main », toujours. */
+export const outilsOfferts = (c: ConfigEntreprise, gestes: readonly OutilDef[]): OutilDef[] => [...gestes, ...(gestes.length ? outilRegle(c.metier) : []), OUTIL_MAIN];
+
 /**
  * Ce qu'un appel peut coûter au plus avec cette configuration, en millionièmes de dollar : ses consignes, l'historique et la réponse à
  * leur borne, au prix et à la règle de la passerelle (un jeton pour deux signes), arrondi au-dessus. C'est aussi ce que compte un appel
@@ -58,8 +62,7 @@ export function reserveTour(c: ConfigEntreprise, gestes: readonly OutilDef[] = [
     // Un métier sorti du catalogue : aucun appel ne partira (tour.ts, composer).
     signes = JSON.stringify(c).length;
   }
-  // « Passer la main » s'offre à chaque appel (tour.ts, composer).
-  const base = signes + JSON.stringify([...gestes, OUTIL_MAIN]).length;
+  const base = signes + JSON.stringify(outilsOfferts(c, gestes)).length;
   if (!gestes.length) return reserveSur(base);
   let cout = coutAppel(base);
   for (let n = 1; n <= GESTES_MAX; n++) cout += coutAppel(base + GESTES_MAX * RESULTAT_SIGNES + n * ECHANGE_SIGNES);

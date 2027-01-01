@@ -17,6 +17,7 @@ import { type Contexte, type Personne, roleDe } from "./envoi";
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin } from "./magasin";
 import { RESULTAT_SIGNES } from "./plafonds";
+import { type IssueRegle, LIRE_REGLE } from "./regles-pays";
 
 // À revoir à la mesure, comme GESTES_MAX (plafonds.ts).
 /** Ce qu'une étape d'un geste attend le relais : juste plus que les 15 secondes qu'il laisse au serveur, pour lire son refus. */
@@ -38,6 +39,11 @@ export type GesteGarde = OutilGarde & { sortie: Record<string, unknown>; adresse
 /** Comment un appel de geste s'est passé : la colonne `issue` d'`appels_gestes`. */
 export const ISSUES_GESTE = ["rendu", "erreur", "forme", "panne", "repos", "refus", "arret", "quitte"] as const;
 export type IssueGeste = (typeof ISSUES_GESTE)[number];
+
+/** La ligne d'un appel : rien pour un tour effacé entre-temps. */
+export function noterAppel(x: Contexte, tour: number, geste: string, debut: number, issue: IssueGeste | IssueRegle): void {
+  if (x.m.prete()) x.m.sql("INSERT INTO appels_gestes (tour, geste, le, duree_ms, issue) SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM tours WHERE id = ?1)", tour, geste, debut, Math.max(0, x.horloge() - debut), issue);
+}
 
 interface Etat extends Record<string, SqlStorageValue> {
   etat: string;
@@ -75,10 +81,13 @@ const forme = (v: unknown): Record<string, unknown> | null => {
   return s && JSON.stringify(s).length <= SCHEMA_SIGNES ? s : null;
 };
 
-/** Les gestes annoncés que la configuration donne à ce rôle. Un geste sans forme de réponse, mal formé ou annoncé deux fois est écarté. */
+/** Le nom de l'outil de la plateforme, à la casse et aux signes près : un geste qui le porterait se confondrait avec lui dans `appels_gestes`. */
+const nomReserve = (nom: string): boolean => nom.toLowerCase().replace(/[^a-z0-9]/g, "") === LIRE_REGLE.replace("_", "");
+
+/** Les gestes annoncés que la configuration donne à ce rôle. Un geste sans forme de réponse, mal formé, annoncé deux fois ou au nom réservé est écarté. */
 export function garderGestes(role: string, adresse: string, annonces: readonly GesteAnnonce[], autorises: readonly string[]): GesteGarde[] {
   return [...autorises].sort().flatMap((nom): GesteGarde[] => {
-    const siens = annonces.filter((a) => a.nom === nom);
+    const siens = nomReserve(nom) ? [] : annonces.filter((a) => a.nom === nom);
     const [schema, sortie] = siens.length === 1 ? [forme(siens[0].schema), forme(siens[0].sortie)] : [];
     if (!schema || !sortie || !Object.keys(sortie.properties as object).length) return [];
     return [{
@@ -320,8 +329,7 @@ export async function appelerGeste(x: Contexte, d: Demande): Promise<Rendu> {
     await noter(x, "geste-en-panne", { erreur: nomDe(e) });
     return dire("refus", "panne");
   } finally {
-    // Rien pour un tour effacé entre-temps.
-    if (x.m.prete()) x.m.sql("INSERT INTO appels_gestes (tour, geste, le, duree_ms, issue) SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM tours WHERE id = ?1)", d.tour, geste.nom, debut, Math.max(0, x.horloge() - debut), issue);
+    noterAppel(x, d.tour, geste.nom, debut, issue);
   }
 }
 

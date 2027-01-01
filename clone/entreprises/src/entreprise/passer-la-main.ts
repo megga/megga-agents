@@ -1,5 +1,6 @@
-// « Passer la main » (plan 26.E, section 5) : le seul outil de la plateforme que le modèle d'une entreprise reçoit, à côté des gestes de
-// son rôle. L'appeler finit le tour : la personne lit le texte `main` de l'entreprise, et l'équipe lit la question résumée.
+// « Passer la main » (plan 26.E, section 5) : l'outil de la plateforme que le modèle d'une entreprise reçoit toujours, à côté des gestes
+// de son rôle ; l'autre lit une règle (regles-pays.ts). L'appeler finit le tour : la personne lit le texte `main` de
+// l'entreprise, et l'équipe lit la question résumée.
 
 import type { OutilDef } from "../../../commun/modele";
 import { nettoyer } from "../../../commun/outils-gardes";
