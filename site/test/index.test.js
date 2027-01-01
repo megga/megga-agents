@@ -782,7 +782,7 @@ test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses do
     regles = [];
     on(sel, h) { this.regles.push([sel, h]); return this; }
     transform(r) {
-      for (const [sel, h] of this.regles) h.element({ prepend: (html, o) => posé.push([sel, html, o]), setAttribute: (nom, v) => attributs.push([sel, nom, v]) });
+      for (const [sel, h] of this.regles) h.element({ prepend: (html, o) => posé.push([sel, html, o]), append: () => {}, setAttribute: (nom, v) => attributs.push([sel, nom, v]) });
       return r;
     }
   };
@@ -810,6 +810,30 @@ test("Cookiebot : son script s'ajoute au début du <head> des pages HTML, ses do
   } finally {
     delete globalThis.HTMLRewriter;
   }
+});
+
+test("le favicon : ses liens s'ajoutent à la fin du <head> de chaque page, 404 comprise, et chaque fichier est servi", async () => {
+  const { env } = environnement();
+  const ajouts = [];
+  globalThis.HTMLRewriter = class {
+    on(sel, h) { if (sel === "head") h.element({ prepend: () => {}, append: (html, o) => ajouts.push([html, o]) }); return this; }
+    transform(r) { return r; }
+  };
+  try {
+    for (const chemin of ["/", "/conditions/", "/nulle-part"]) {
+      ajouts.length = 0;
+      await Worker.fetch(new Request(`https://megga.ai${chemin}`), env);
+      assert.equal(ajouts.length, 1, chemin);
+      assert.equal(ajouts[0][1].html, true);
+      const liens = [...ajouts[0][0].matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+      assert.deepEqual(liens, ["/favicon.ico", "/favicon.svg", "/apple-touch-icon.png"]);
+      for (const l of liens) assert.equal((await Worker.fetch(new Request(`https://megga.ai${l}`), env)).status, 200, l);
+    }
+  } finally {
+    delete globalThis.HTMLRewriter;
+  }
+  // Le même dessin que l'espace client.
+  assert.equal(readFileSync(join(PUBLIC, "favicon.svg"), "utf8"), readFileSync(join(PUBLIC, "../../console/src/app/icon.svg"), "utf8"));
 });
 
 test("en ligne : les pages légales et les e-mails par leurs routes, le reste à la page coming soon, et l'ancienne adresse y renvoie", async () => {

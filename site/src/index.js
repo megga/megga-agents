@@ -6,6 +6,7 @@
 //  - les en-têtes de sécurité, sur toutes les réponses ;
 //  - POST /contact/envoyer et POST /entreprises/demande/envoyer : les deux formulaires, envoyés à la seule adresse CONTACT ;
 //  - /.well-known/security.txt (RFC 9116) et le fichier qui prouve le domaine d'éditeur chez Microsoft ;
+//  - le favicon, dans le <head> de chaque page ;
 //  - la page introuvable pour toute autre adresse.
 // Aucun cookie, aucune mesure d'audience ; le journal ne garde jamais une adresse ni un message.
 
@@ -85,15 +86,31 @@ const scriptCookiebot = `<script id="Cookiebot" src="${COOKIEBOT_HOTES[0]}/uc.js
  * Les pages légales gardent le thème choisi : leurs scripts attendent.
  */
 const PAGES_LEGALES = ["/conditions/", "/confidentialite/", "/cookies/", "/mentions-legales/"];
-function avecCookiebot(r, sansAttente) {
+
+/**
+ * Le favicon : le M du logo sur la tuile Glacier (Julien, 01.01.2027), le même que sur app.megga.ai. Ajouté ici et non dans
+ * public/, dont les pages restent la copie exacte de la maquette.
+ */
+const FAVICON = [
+  '<link rel="icon" href="/favicon.ico" sizes="48x48">',
+  '<link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">',
+  '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
+].join("");
+
+function avecAjouts(r, sansAttente) {
   if (typeof HTMLRewriter === "undefined" || !/^text\/html/i.test(r.headers.get("content-type") ?? "")) return r;
-  const page = new HTMLRewriter().on("head", { element: (e) => e.prepend(scriptCookiebot, { html: true }) });
+  const page = new HTMLRewriter().on("head", {
+    element: (e) => {
+      e.prepend(scriptCookiebot, { html: true });
+      e.append(FAVICON, { html: true });
+    },
+  });
   if (sansAttente) page.on("script", { element: (e) => e.setAttribute("data-cookieconsent", "ignore") });
   return page.transform(r);
 }
 
 function avecEntetes(r, sansAttente = false) {
-  const s = new Response(avecCookiebot(r, sansAttente).body, r);
+  const s = new Response(avecAjouts(r, sansAttente).body, r);
   entetesSecurite(s.headers);
   return s;
 }
