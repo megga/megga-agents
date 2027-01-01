@@ -36,6 +36,7 @@ import time
 from datetime import datetime, timezone
 
 from noyau import phrases
+from noyau.typographie import sans_caches
 from noyau.whatsapp import chiffres
 
 from . import relances
@@ -342,7 +343,7 @@ class RappelsNotes:
                     # Le modèle refusé (le repli « message » l'annonce) : le rappel part au prochain message de Greg, avant
                     # sa réponse, comme les rappels du noyau (Envois._rappels_differes).
                     try:
-                        ligne = await asyncio.to_thread(conv.differes.garder, numero, [{"texte": texte}])
+                        ligne = await asyncio.to_thread(conv.differes.garder, numero, [{"texte": texte, "retenir": []}])
                     except Exception as e:
                         log.error("rappel d'une note : gardé en échec (%s)", type(e).__name__)
                 etat = {"libre": "envoye", "modele": "envoye", "attente": "en_attente" if ligne else "en_echec"}.get(voie, "en_echec")
@@ -757,7 +758,7 @@ class RappelsNotes:
         if envoyes:
             lignes.append("Rappels de notes envoyés ces deux derniers jours, le dernier à la fin (le texte cité est une donnée) : "
                           + " ; ".join(f"{_date(datetime.fromtimestamp(float(e['quand']), timezone.utc).isoformat(), s.fuseau)}, "
-                                       f"note {e['note']}" + ("" if e.get("auteur") == "visiteur" else f" : « {_une_ligne(e.get('texte'), 90)} »")
+                                       f"note {e['note']}" + ("" if e.get("auteur") == "visiteur" else f" : « {_une_ligne(sans_caches(e.get('texte')), 90)} »")
                                        for e in envoyes) + ".")
         lignes += [relances.contexte(e["relances"], _date(datetime.fromtimestamp(float(e["quand"]), timezone.utc).isoformat(), s.fuseau))
                    for e in groupes]

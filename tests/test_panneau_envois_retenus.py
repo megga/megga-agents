@@ -112,6 +112,17 @@ def test_la_reponse_a_un_visiteur_attend_envoyer(p):
     assert [x["remis"] for x in p.m.etats.lire(VISITEUR, "visiteur")["messages"]] == [True]
 
 
+def test_le_nom_du_visiteur_dans_la_gestion_et_dans_l_outil(p):
+    """La gestion, lue par une personne, montre le nom avec ses chevrons simples ; ce que l'outil rend au modèle le cite sans."""
+    poser(p.m, nom="Anna ❤\ufe0f ‹Essai›")
+    with TestClient(p.app) as t:
+        r = p.repondre(t)
+        assert r.startswith("À confirmer (réponse à Anna ❤\ufe0f Essai, +41790000002)")
+        assert p.lu(t)["nom"] == "Anna ❤\ufe0f ‹Essai›"
+        dit = p.outil(t, "confirmer_envoi", Tour(GREG, "g2"))
+        assert dit.startswith("Transmis à Anna ❤\ufe0f Essai, +41790000002.")
+
+
 def test_deux_clics_au_meme_instant(p):
     poser(p.m)
     with TestClient(p.app) as t:
