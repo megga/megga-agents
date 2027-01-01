@@ -42,10 +42,11 @@ export function debloquer(m: Magasin, p: Visee): void {
  * encore. Son « stop » reste, pour que rien ne lui reparte, et les compteurs aussi : ils ne nomment personne. L'entreprise l'apprend par un
  * signal qui ne dit pas de qui. Rejoué tant que sa trace reste, l'effacement est déjà fait : ni compte ni signal.
  */
-export async function effacerPersonne({ m, horloge }: Contexte, p: { canal: string; personne: string }, a: { appel: string; cle: number }): Promise<"effacee" | "personne_inconnue" | "coupee"> {
+export async function effacerPersonne(x: Contexte, p: { canal: string; personne: string }, a: { appel: string; cle: number }): Promise<"effacee" | "personne_inconnue" | "coupee"> {
+  const { m, horloge } = x;
   const empreinte = await m.empreinte(p.canal, p.personne);
   const lire = () => m.sql<{ id: number; role: string }>("SELECT id, role FROM personnes WHERE canal = ? AND identifiant_e = ?", p.canal, empreinte)[0];
-  const signal = signalCompte(m, "personne_effacee", a);
+  const signal = signalCompte(x, "personne_effacee", a);
   let vue: ReturnType<typeof lire>;
   return m.ecrire(
     async () => ((vue = lire()) ? [await signal.preparer()] : []),

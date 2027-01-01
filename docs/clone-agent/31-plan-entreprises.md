@@ -62,11 +62,11 @@ E4 :
 - La prise de main retient tout ce qui n'était pas parti, textes fixes compris, même celui qui a clos un tour juste avant.
 - Un mot d'alerte écrit pendant qu'un humain tient la conversation fait partir le texte d'alerte de l'entreprise, une fois par prise. La main reste à l'humain (Julien, 01.01.2027).
 - Un `message_recu` en attente est remplacé par le suivant, sous un rang neuf, et désigne toujours le premier message non vu. Sans cela, un message arrivé pendant la remise du précédent n'aurait plus eu de signal.
-- Un export écrit un signal par table. Seule la suite exacte de la dernière page rendue continue un export, sous la même version de la clé, pendant 24 heures et jusqu'à sa dernière page.
+- Un export écrit un signal par table. Seuls le rang et la suite de la dernière page rendue, présentés ensemble, continuent un export, sous la même version de la clé, pendant 24 heures et jusqu'à sa dernière page.
 - Un signal de plus, `personne_effacee`. Lire les signaux ne clôt ni lui, ni `export_commence`.
 - Prendre la main, ou rendre la conversation à l'agent, clôt son signal `main_a_prendre` : l'équipe le sait.
-- Seul un signal envoyé compte un essai. Le moins essayé part d'abord, et un serveur muet fait attendre toute la file.
-- Les lectures réussies de l'équipe se comptent par jour et par route, sans seuil ni signal.
+- Seul un signal envoyé compte un essai, et le moins essayé part d'abord. Le délai d'un signal suit son âge et ses essais, jamais ceux des autres. Un signal qui n'a pas pu partir en 7 jours est abandonné, sauf une main à prendre.
+- Les lectures réussies de l'équipe se comptent par jour et par route.
 - Une conversation prise ne se ferme pas avant son heure de reprise.
 - L'export tait le coût et la route d'un tour.
 - Les signaux `message_refuse`, `message_incertain`, `message_a_lire`, `canal_etat` et ceux des envois programmés naissent avec les canaux (E5 à E7).
@@ -1172,7 +1172,7 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `envois_clos` | La purge des envois clos et périmés, qui rend leur personne | `DELETE FROM envois_programmes WHERE id IN (SELECT id FROM envois_programmes WHERE clos_le < ?1 AND jusqu_a < ?1 ORDER BY clos_le LIMIT 500) RETURNING personne` | `SEARCH envois_programmes USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SEARCH envois_programmes USING INDEX envois_clos (clos_le<?)` |
 | instance | `envois_personne` | L'effacement d'une personne | `DELETE FROM envois_programmes WHERE personne = ?` | `SEARCH envois_programmes USING INDEX envois_personne (personne=?)` |
 | instance | `envois_message` | L'envoi programmé d'un message accusé | `SELECT id, cle FROM envois_programmes WHERE message = ?` | `SEARCH envois_programmes USING INDEX envois_message (message=?)` |
-| instance | `signaux_dus` | Le prochain signal dû : le moins essayé, une main à prendre avant les autres | `SELECT id, genre, personne, conversation, message, donnees_c, cree_le, essais FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY essais, genre <> 'main_a_prendre', prochain_le, id LIMIT 1` | `SEARCH signaux USING INDEX signaux_dus (prochain_le<?) ; USE TEMP B-TREE FOR ORDER BY` |
+| instance | `signaux_dus` | Le prochain signal dû : le moins essayé, une main à prendre avant les autres | `SELECT id, genre, personne, conversation, message, donnees_c, cree_le FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY essais, genre <> 'main_a_prendre', prochain_le, id LIMIT 1` | `SEARCH signaux USING INDEX signaux_dus (prochain_le<?) ; USE TEMP B-TREE FOR ORDER BY` |
 | instance | rang de `signaux` | Un signal remis ; un essai manqué repousse `prochain_le` de la même façon | `UPDATE signaux SET etat = 'remis', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre'` | `SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)` |
 | instance | `signaux_dus` | Le prochain réveil | `SELECT MIN(prochain_le) FROM signaux WHERE etat = 'a_remettre'` | `SEARCH signaux USING COVERING INDEX signaux_dus` |
 | instance | `signaux_dus` | La lecture depuis un rang clôt les signaux lus, sauf un export et un effacement | `UPDATE signaux SET etat = 'lu', prochain_le = NULL, clos_le = ? WHERE etat = 'a_remettre' AND +id <= ? AND genre NOT IN ('export_commence', 'personne_effacee')` | `SCAN signaux USING INDEX signaux_dus` |

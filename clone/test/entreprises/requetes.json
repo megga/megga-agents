@@ -734,7 +734,7 @@
  {
   "base": "instance",
   "usage": "Le prochain signal dû : le moins essayé, une main à prendre avant les autres",
-  "requete": "SELECT id, genre, personne, conversation, message, donnees_c, cree_le, essais FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY essais, genre <> 'main_a_prendre', prochain_le, id LIMIT 1",
+  "requete": "SELECT id, genre, personne, conversation, message, donnees_c, cree_le FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY essais, genre <> 'main_a_prendre', prochain_le, id LIMIT 1",
   "plan": "SEARCH signaux USING INDEX signaux_dus (prochain_le<?) ; USE TEMP B-TREE FOR ORDER BY"
  },
  {
@@ -1207,7 +1207,7 @@
  },
  {
   "base": "instance",
-  "usage": "Le signal d'un export ou d'un effacement, qui garde les essais et l'heure de celui qu'il remplace",
+  "usage": "Le signal d'un export ou d'un effacement, qui garde l'âge, les essais et l'heure de celui qu'il remplace",
   "requete": "INSERT INTO signaux (genre, donnees_c, essais, prochain_le, cree_le) VALUES (?, ?, ?, ?, ?) RETURNING id",
   "plan": "aucune lecture : une insertion de valeurs"
  },
@@ -1220,7 +1220,7 @@
  {
   "base": "instance",
   "usage": "Le signal d'un export ou d'un effacement qui attendait, remplacé",
-  "requete": "DELETE FROM signaux WHERE id = ? AND etat = 'a_remettre' RETURNING essais, prochain_le",
+  "requete": "DELETE FROM signaux WHERE id = ? AND etat = 'a_remettre' RETURNING essais, prochain_le, cree_le",
   "plan": "SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)"
  },
  {
@@ -1297,9 +1297,9 @@
  },
  {
   "base": "instance",
-  "usage": "Le signal qui a eu son dernier essai",
-  "requete": "UPDATE signaux SET etat = 'abandonne', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre' AND genre <> 'main_a_prendre' AND essais >= ?",
-  "plan": "SEARCH signaux USING INTEGER PRIMARY KEY (rowid=?)"
+  "usage": "Les signaux dus qui ont eu leur dernier essai, ou dont l'âge est passé : un seul, ou tous",
+  "requete": "UPDATE signaux SET etat = 'abandonne', prochain_le = NULL, clos_le = ?1 WHERE etat = 'a_remettre' AND prochain_le <= ?1 AND genre <> 'main_a_prendre' AND (essais >= ?2 OR cree_le < ?1 - ?3) AND (?4 IS NULL OR id = ?4)",
+  "plan": "SEARCH signaux USING INDEX signaux_dus (prochain_le<?)"
  },
  {
   "base": "instance",
@@ -1309,8 +1309,8 @@
  },
  {
   "base": "instance",
-  "usage": "Les signaux dus qui reviennent plus tard : un seul, ou tous ; une main à prendre, au plus tard à l'heure de son alerte",
-  "requete": "UPDATE signaux SET prochain_le = CASE WHEN genre = 'main_a_prendre' AND alerte_le IS NULL AND cree_le + ?3 > ?1 THEN MIN(?1 + ?2, cree_le + ?3) ELSE ?1 + ?2 END WHERE etat = 'a_remettre' AND prochain_le <= ?1 AND (?4 IS NULL OR id = ?4)",
+  "usage": "Les signaux dus qui reviennent plus tard, d'après leur âge et leurs essais : un seul, ou tous ; une main à prendre, au plus tard à l'heure de son alerte",
+  "requete": "UPDATE signaux SET prochain_le = ?1 + MIN(MAX(?2, ?1 - cree_le, ?2 << MIN(essais - 1, 20)), ?3, CASE WHEN genre = 'main_a_prendre' AND alerte_le IS NULL AND cree_le + ?4 > ?1 THEN cree_le + ?4 - ?1 ELSE ?3 END) WHERE etat = 'a_remettre' AND prochain_le <= ?1 AND (?5 IS NULL OR id = ?5)",
   "plan": "SEARCH signaux USING INDEX signaux_dus (prochain_le<?)"
  },
  {

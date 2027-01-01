@@ -60,7 +60,7 @@ La raison d'une conversation est l'une de celles-ci : `coupure`, `alerte`, `conf
 
 `auteur` est la référence que l'entreprise donne à la personne de son équipe : 1 à 64 lettres sans accent, chiffres, `-` ou `_`. Un nom n'y a pas sa place, et une adresse e-mail est refusée par sa forme.
 
-**Prendre.** L'agent se tait aussitôt, et le signal `main_a_prendre` de cette conversation est tenu pour lu. Ce qu'il n'avait pas encore envoyé est retenu, textes fixes de l'entreprise compris. De deux prises en même temps, une seule passe. Un seul texte automatique part encore tant que l'équipe tient la conversation : le texte d'alerte de l'entreprise, une fois par prise, quand la personne écrit un mot d'alerte.
+**Prendre.** L'agent se tait aussitôt, et le signal `main_a_prendre` de cette conversation est tenu pour lu. Ce qu'il n'avait pas encore envoyé est retenu, textes fixes de l'entreprise compris. De deux prises en même temps, une seule passe. Un seul texte automatique part encore tant que l'équipe tient la conversation : le texte d'alerte de l'entreprise, une fois par prise, quand la personne écrit un mot d'alerte. La mention qu'un agent répond passe devant si elle est due.
 
 **Répondre.** La réponse prend la main si personne ne la tient. Elle part sans contrôle ni mention d'un agent, en 4 000 signes au plus sur le canal d'essai. `message` est son rang. Quand la réponse HTTP se perd, relire les messages avant de renvoyer : deux appels font deux messages.
 
@@ -112,21 +112,21 @@ La plateforme les remet par `POST` à l'adresse du serveur de gestes suivie de `
 
 Un signal peut arriver deux fois, ou dans le désordre. Le serveur reconnaît par son rang celui qu'il a déjà.
 
-Sans réponse, la plateforme réessaie après 30 secondes, puis en doublant jusqu'à une heure. Après 20 envois sans succès, elle abandonne le signal, qui reste lisible. `main_a_prendre` n'est jamais abandonné. Si personne ne l'a reçu ni lu au bout de deux heures, sauf autre réglage, MEGGA en est avertie et la personne reçoit le texte de repli de l'entreprise, s'il y en a un.
+Sans réponse, la plateforme réessaie après 30 secondes, puis de moins en moins souvent, une heure au plus entre deux essais. Après 20 envois sans succès, ou 7 jours sans pouvoir l'envoyer, elle abandonne le signal, qui reste lisible. `main_a_prendre` n'est jamais abandonné. Si personne ne l'a reçu ni lu au bout de deux heures, sauf autre réglage, MEGGA en est avertie et la personne reçoit le texte de repli de l'entreprise, s'il y en a un.
 
 ### Les lire
 
-`/v1/equipe/signaux` rend les mêmes signaux, 50 au plus, après `depuis`. Présenter un rang accuse réception de tout ce qui le précède, lui compris : ces signaux ne seront plus remis. Le présenter seulement après les avoir gardés. Un rang que cette route n'a pas encore rendu n'accuse rien de plus. `export_commence` et `personne_effacee` ne s'accusent pas ainsi : ils sont remis quand même.
+`/v1/equipe/signaux` rend les mêmes signaux, 50 au plus, après `depuis`. Présenter un rang accuse réception de tout ce qui le précède, lui compris : ces signaux ne seront plus remis. Le présenter seulement après les avoir gardés. La première lecture part sans `depuis` : seuls les signaux lus à la suite depuis le début s'accusent. `export_commence` et `personne_effacee` ne s'accusent pas ainsi : ils sont remis quand même.
 
 Une entreprise peut ne faire que lire, à intervalles plus courts que le délai de repli.
 
 ## Exporter
 
-`/v1/export` prend `{ table, rang? }` et rend `{ table, lignes, rang, fin }`. Les tables sont `personnes`, `conversations`, `messages`, `passages`, `tours`, `appels_gestes`, `signaux`, `envois_programmes` et `stops`.
+`/v1/export` prend `{ table, rang?, suite? }` et rend `{ table, lignes, rang, suite, fin }`. Les tables sont `personnes`, `conversations`, `messages`, `passages`, `tours`, `appels_gestes`, `signaux`, `envois_programmes` et `stops`.
 
-Une page a 200 lignes et 512 Kio au plus ; une ligne plus lourde part seule. On présente le `rang` rendu pour la page suivante, jusqu'à `fin: true`. Chaque ligne a un `id`, et les autres colonnes s'y rapportent (`conversation`, `personne`, `tour`). Les textes et les identifiants sont en clair. Une valeur illisible vaut `null` et n'arrête pas l'export.
+Une page a 200 lignes et 512 Kio au plus ; une ligne plus lourde part seule. On présente ensemble le `rang` et la `suite` rendus pour la page suivante, jusqu'à `fin: true`, où `suite` vaut `null`. La `suite` se garde comme un secret. Chaque ligne a un `id`, et les autres colonnes s'y rapportent (`conversation`, `personne`, `tour`). Les textes et les identifiants sont en clair. Une valeur illisible vaut `null` et n'arrête pas l'export. Dans la table `signaux`, `cree_le` est l'heure du premier fait que le signal couvre.
 
-Chaque table exportée écrit un signal `export_commence`, avec l'identifiant de l'appel et la version de la clé. Seul le rang rendu par la dernière page continue un export, sous la même version de la clé et pendant 24 heures. Un autre rang, une page redemandée ou un appel après `fin: true` en commence un. Un signal que personne n'attend peut venir d'une clé volée : prévenir MEGGA, qui la retire.
+Chaque table exportée écrit un signal `export_commence`, avec l'identifiant de l'appel et la version de la clé. Seuls le rang et la suite de la dernière page continuent un export, sous la même version de la clé et pendant 24 heures. Un autre rang, une suite absente, une page redemandée ou un appel après `fin: true` en commence un. Un signal que personne n'attend peut venir d'une clé volée : prévenir MEGGA, qui la retire.
 
 ## Les refus
 
@@ -134,7 +134,7 @@ Un refus est `{ "erreur": "…", "motif": "…" }`. Le programme lit `motif` ; `
 
 | Statut | `motif` |
 |---|---|
-| 400 | `corps`, `champs`, `personne`, `rang`, `etat`, `auteur`, `texte`, `table` |
+| 400 | `corps`, `champs`, `personne`, `rang`, `etat`, `auteur`, `texte`, `table`, `suite` |
 | 401 | `forme`, `cle`, `signature`, `destinataire`, `route`, `heure`, `portee`, `deja_vu` ; sans motif quand la clé n'est pas reconnue, ou que l'entreprise n'est pas ouverte ou est coupée |
 | 403 | sans motif : la clé n'a pas la portée de la route |
 | 404 | `conversation_inconnue`, `autre_epoque`, `personne_inconnue` ; sans motif pour une route inconnue |

@@ -23,7 +23,7 @@ export const MOTIFS = {
   // L'enveloppe (commun/enveloppe.ts), dans l'ordre où ses conditions se lisent.
   forme: "enveloppe", cle: "enveloppe", signature: "enveloppe", destinataire: "enveloppe", route: "enveloppe", heure: "enveloppe", portee: "enveloppe", deja_vu: "enveloppe",
   hors_portee: "portee",
-  corps: "corps", champs: "corps", personne: "corps", rang: "corps", etat: "corps", auteur: "corps", texte: "corps", table: "corps",
+  corps: "corps", champs: "corps", personne: "corps", rang: "corps", etat: "corps", auteur: "corps", texte: "corps", table: "corps", suite: "corps",
   personne_inconnue: "inconnu", conversation_inconnue: "inconnu", autre_epoque: "inconnu",
   coupee: "etat", close: "etat", deja_prise: "etat", pas_prise: "etat", jamais_ecrit: "etat", personne_bloquee: "etat", role_equipe: "etat", canal: "etat",
 } as const;
@@ -70,6 +70,8 @@ const rangOuRien = (v: unknown): Rang | null => (v === undefined || v === null ?
 /** Qui agit, dans l'équipe : la référence que l'entreprise lui donne, jamais son nom ni son e-mail. */
 const AUTEUR = /^[A-Za-z0-9_-]{1,64}$/;
 const auteur = (v: unknown): string => (typeof v === "string" && AUTEUR.test(v) ? v : refuser("auteur"));
+/** La suite d'un export, telle que sa dernière page l'a rendue. */
+const suiteOuRien = (v: unknown): string | null => (v === undefined || v === null ? null : typeof v === "string" && v.length <= 64 ? v : refuser("suite"));
 const texte = (v: unknown): string => (typeof v === "string" && v.trim() && v.isWellFormed() ? v : refuser("texte"));
 
 /** Une conversation se lit et s'agit dans son époque : après un retour à un instant donné, son rang peut en désigner une autre. */
@@ -186,8 +188,8 @@ export const ROUTES_SIGNEES: Record<string, RouteSignee> = {
     },
   },
   "/v1/export": {
-    portee: "export", champs: ["table", "rang"], lit: true,
-    faire: ({ x, e, corps }) => (estTable(corps.table) ? exporter(x, { table: corps.table, rang: rangOuRien(corps.rang), appel: e.id, cle: e.cle }) : refuser("table")),
+    portee: "export", champs: ["table", "rang", "suite"], lit: true,
+    faire: ({ x, e, corps }) => (estTable(corps.table) ? exporter(x, { table: corps.table, rang: rangOuRien(corps.rang), suite: suiteOuRien(corps.suite), appel: e.id, cle: e.cle }) : refuser("table")),
   },
 };
 

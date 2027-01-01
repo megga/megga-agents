@@ -8,7 +8,8 @@
 //
 // `adresse` : une chaîne, ou null pour une entreprise hors de la liste. `gestes` : la liste, ou ce que rend une réponse ci-dessous.
 // Une réponse : { contenu, erreur? }, { refus }, avec `leve` pour une exception, `porte` pour la retenir. Un signal est remis, sauf ce
-// que disent les `remises` : des réponses de la même forme, dans l'ordre, ou une seule qui vaut pour toutes.
+// que disent les `remises` : des réponses de la même forme, dans l'ordre, ou une seule qui vaut pour toutes. `muets` : les rangs des
+// signaux qui restent toujours sans réponse.
 import { WorkerEntrypoint } from "cloudflare:workers";
 
 const regles = new Map();
@@ -45,8 +46,9 @@ export class RelaisEntreprises extends WorkerEntrypoint {
   }
   async remettreSignal(d) {
     noter("signal", d);
-    const { vrai, remises } = de(d.entreprise);
+    const { vrai, remises, muets = [] } = de(d.entreprise);
     if (vrai) return this.env.VRAI.remettreSignal({ ...d, entreprise: vrai });
+    if (muets.includes(JSON.parse(new TextDecoder().decode(d.corps)).rang.numero)) return { refus: "delai" };
     return rendre((Array.isArray(remises) ? remises.shift() : remises) ?? { remis: true });
   }
 }

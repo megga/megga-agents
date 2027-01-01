@@ -77,7 +77,7 @@ describe("effacer une personne", () => {
     q.heure += 1000;
     await effacer(q, personnes[1]);
     await q.appeler("/v1/administration/effacer", {}, { personne: personnes[2], enveloppe: { id: "effacement-dernier" } });
-    expect([await q.compteur("effacement"), await signales(q)]).toMatchObject([3, [{ id: 3, essais: 1, prochain_le, cree_le: q.heure, personne: null, details: { appel: "effacement-dernier", cle: 1, nombre: 3 } }]]);
+    expect([await q.compteur("effacement"), await signales(q)]).toMatchObject([3, [{ id: 3, essais: 1, prochain_le, cree_le: q.heure - 1000, personne: null, details: { appel: "effacement-dernier", cle: 1, nombre: 3, le: q.heure } }]]);
   });
 
   it("coupée avant l'écriture : 409, rien ne part", async () => {
@@ -86,6 +86,26 @@ describe("effacer une personne", () => {
     await q.i.essaiAuChiffrement("signaux:1:donnees", [["UPDATE reglages SET valeur = '1' WHERE cle = 'coupe'"]]);
     expect(await effacer(q, personne)).toEqual({ statut: 409, corps: { erreur: expect.any(String), motif: "coupee" } });
     expect([await restes(q), await q.compteur("effacement"), await signales(q)]).toEqual([{ personnes: 1, conversations: 1, messages: 3, tours: 1 }, 0, []]);
+  });
+
+  it("née, ou partie et revenue, pendant la préparation : celle qui est là au moment d'écrire est effacée", async () => {
+    const NEE = "INSERT INTO personnes (id, canal, identifiant_e, identifiant_c, cree_le) VALUES (7, 'essai', ?, 'c', 1)";
+    for (const connue of [false, true]) {
+      const q = await equipe();
+      const personne = connue ? (await servi(q)).personne : "personne-qui-nait";
+      const avant: [string][] = connue ? [["DELETE FROM personnes"]] : [];
+      await q.i.essaiApresPreparation([...avant, [NEE, await q.i.essaiEmpreinte("essai", personne)]]);
+      expect(await effacer(q, personne), String(connue)).toEqual({ statut: 200, corps: { effacee: true } });
+      expect([await q.sql("SELECT id FROM personnes"), await q.compteur("effacement"), (await signales(q)).map((s) => s.details.nombre)], String(connue)).toEqual([[], 1, [1]]);
+    }
+  });
+
+  it("partie pendant la préparation : ni compte ni signal", async () => {
+    const q = await equipe();
+    const { personne } = await servi(q);
+    await q.i.essaiApresPreparation([["DELETE FROM personnes"]]);
+    expect((await effacer(q, personne)).statut).toBe(404);
+    expect([await q.compteur("effacement"), await signales(q)]).toEqual([0, []]);
   });
 
   it("sa trace part après la relivraison de son canal et sa marge, son « stop » reste", async () => {

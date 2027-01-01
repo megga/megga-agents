@@ -2,8 +2,9 @@
 // l'équipe peut aussi les lire. Un signal dit un fait et désigne sa conversation et son message par leur rang, jamais un texte ; il a la
 // même forme dans les deux cas. Il part au moins une fois : l'entreprise reconnaît par son rang celui qu'elle a déjà.
 //
-// Une remise à la fois. Un signal que le serveur refuse se repousse seul ; un serveur qui ne répond pas repousse toute la file d'un coup,
-// de plus en plus longtemps. Seul un signal envoyé compte un essai.
+// Une remise à la fois. Un signal que le serveur refuse se repousse seul ; un serveur qui ne répond pas repousse tous ceux qui sont dus,
+// chacun selon son âge et ses essais. Seul un signal envoyé compte un essai. Celui qu'on n'a pas pu remettre est abandonné après ses
+// essais ou après sept jours, et reste lisible ; une main à prendre attend toujours.
 
 import type { RefusSortie } from "../../../commun/relais";
 import { empreintesDe } from "../porte/routage";
@@ -23,6 +24,8 @@ export const ESSAIS_SIGNAL = 20;
 const ROUTE = "/signaux";
 export const SIGNAUX_MAX = 50;
 const HEURE = 3_600_000;
+/** L'âge où un signal qu'on n'a pas pu remettre est abandonné. */
+const AGE_MAX_MS = 7 * 24 * HEURE;
 
 export interface Signal {
   rang: Rang;
@@ -44,31 +47,28 @@ interface Ligne extends Record<string, SqlStorageValue> {
   donnees_c: string | null;
   cree_le: number;
 }
-/** Un signal dû, et les envois qu'il a déjà eus. */
-interface ADonner extends Ligne {
-  essais: number;
-}
 
 /** Un signal tel que l'entreprise le lit. Lève s'il ne se déchiffre pas. */
 async function signalDe(m: Magasin, l: Ligne): Promise<Signal> {
   const epoque = epoqueDe(m);
   const rang = (numero: number | null) => (numero === null ? null : { epoque, numero });
   const p = l.personne === null ? undefined : m.sql<{ canal: string; identifiant_e: string; identifiant_c: string }>("SELECT canal, identifiant_e, identifiant_c, nom_c, langue FROM personnes WHERE id = ?", l.personne)[0];
-  const { canal: _, personne: __, ...details } = l.donnees_c === null ? {} : (JSON.parse(await m.d(l.donnees_c, `signaux:${l.id}:donnees`)) as Record<string, unknown>);
+  const { canal: _, personne: __, le = l.cree_le, ...details } = l.donnees_c === null ? {} : (JSON.parse(await m.d(l.donnees_c, `signaux:${l.id}:donnees`)) as Record<string, unknown>);
   return {
-    rang: rang(l.id)!, genre: l.genre, le: l.cree_le,
+    rang: rang(l.id)!, genre: l.genre, le: le as number,
     canal: p?.canal ?? null, personne: p ? await m.d(p.identifiant_c, `personnes:${p.canal}:${p.identifiant_e}:identifiant`) : null,
     conversation: rang(l.conversation), message: rang(l.message), details,
   };
 }
 
-/** Le plus grand rang que la lecture a rendu. */
+/** Le plus grand rang que la lecture a rendu, à la suite depuis le début. */
 const RENDUS = "signaux_rendus";
 const rendus = (m: Magasin): number => Number(m.reglage(RENDUS) ?? 0);
 
 /**
- * Les signaux depuis un rang. Le présenter clôt ceux qui le précèdent, parmi ceux que cette lecture a déjà rendus : une réponse perdue ne
- * perd donc aucun signal. Un export et un effacement ne se closent pas ainsi : ils se remettent quand même.
+ * Les signaux depuis un rang. Le présenter clôt ceux qui le précèdent, parmi ceux que cette lecture a déjà rendus à la suite : une réponse
+ * perdue ne perd donc aucun signal. Une page prise plus loin que la suite n'y compte pas. Un export et un effacement ne se closent pas
+ * ainsi : ils se remettent quand même.
  */
 export async function lireSignaux(x: Contexte, depuis: Rang | null): Promise<{ signaux: Signal[]; rang: Rang }> {
   const { m } = x;
@@ -90,14 +90,15 @@ export async function lireSignaux(x: Contexte, depuis: Rang | null): Promise<{ s
   );
   const dernier = lignes.at(-1)?.id ?? numero;
   // Coupée entre-temps, la page ne sera pas rendue (appels.ts).
-  if (lignes.length && !m.coupee()) m.poser(RENDUS, Math.max(rendus(m), dernier));
+  if (lignes.length && numero <= rendus(m) && !m.coupee()) m.poser(RENDUS, Math.max(rendus(m), dernier));
   return { signaux, rang: { epoque, numero: dernier } };
 }
 
 // ---------- Un seul en attente ----------
 
-/** Ce que porte un signal qui en compte plusieurs : le dernier appel, la version de sa clé, et combien de faits depuis celui d'avant. */
+/** Ce que porte un signal qui en compte plusieurs : l'heure du dernier appel, le sien, la version de sa clé, et combien de faits. */
 interface Compte {
+  le: number;
   appel: string;
   cle: number;
   table?: string;
@@ -106,27 +107,25 @@ interface Compte {
 
 /**
  * Le signal d'un fait qui se répète sans personne : un seul attend, par table pour un export. Le neuf remplace celui qui attendait, sous un
- * rang neuf, car l'ancien est peut-être en route. Il compte les faits de l'ancien, et garde ses essais et l'heure de sa remise.
+ * rang neuf, car l'ancien est peut-être en route. Il compte les faits de l'ancien, et garde son âge, ses essais et l'heure de sa remise.
  *
  * `preparer` et `poser` vont dans une même écriture du magasin.
  */
-export function signalCompte(m: Magasin, genre: "export_commence" | "personne_effacee", fait: Omit<Compte, "nombre">) {
+export function signalCompte({ m, horloge }: Contexte, genre: "export_commence" | "personne_effacee", fait: Omit<Compte, "nombre" | "le">) {
   let remplace: { id: number; nombre: number } | undefined;
   return {
     async preparer(): Promise<Texte> {
       const l = m.sql<{ id: number; donnees_c: string }>("SELECT id, donnees_c FROM signaux WHERE etat = 'a_remettre' AND genre = ?", genre);
       const lus = await Promise.all(l.map(async (s) => ({ id: s.id, ...(await m.d(s.donnees_c, `signaux:${s.id}:donnees`).then((t) => JSON.parse(t) as Compte, () => null)) })));
       remplace = lus.find((s): s is Compte & { id: number } => s.nombre !== undefined && s.table === fait.table);
-      return { table: "signaux", texte: JSON.stringify({ ...fait, nombre: (remplace?.nombre ?? 0) + 1 }) };
+      return { table: "signaux", texte: JSON.stringify({ ...fait, nombre: (remplace?.nombre ?? 0) + 1, le: horloge() }) };
     },
     poser(scelle: Scelle, maintenant: number): void {
-      const ancien = remplace && m.sql<{ essais: number; prochain_le: number }>("DELETE FROM signaux WHERE id = ? AND etat = 'a_remettre' RETURNING essais, prochain_le", remplace.id)[0];
+      const ancien = remplace && m.sql<{ essais: number; prochain_le: number; cree_le: number }>("DELETE FROM signaux WHERE id = ? AND etat = 'a_remettre' RETURNING essais, prochain_le, cree_le", remplace.id)[0];
       // Remis pendant le chiffrement : il a dit son compte, le neuf repart de un.
       if (remplace && !ancien) throw new Depasse();
-      m.rang(
-        m.sql<{ id: number }>("INSERT INTO signaux (genre, donnees_c, essais, prochain_le, cree_le) VALUES (?, ?, ?, ?, ?) RETURNING id", genre, scelle.c, ancien?.essais ?? 0, ancien?.prochain_le ?? maintenant, maintenant),
-        scelle,
-      );
+      const { essais, prochain_le, cree_le } = ancien ?? { essais: 0, prochain_le: maintenant, cree_le: maintenant };
+      m.rang(m.sql<{ id: number }>("INSERT INTO signaux (genre, donnees_c, essais, prochain_le, cree_le) VALUES (?, ?, ?, ?, ?) RETURNING id", genre, scelle.c, essais, prochain_le, cree_le), scelle);
     },
   };
 }
@@ -138,32 +137,24 @@ export const prochainSignal = (m: Magasin): number | null => m.sql<Record<"MIN(p
 
 const delaiRepli = async (m: Magasin): Promise<number> => (await m.config()).durees.repli_heures * HEURE;
 
-/** Les échecs de suite de la remise, tous signaux confondus : une remise aboutie les remet à zéro. */
-const ECHECS = "signaux_echecs";
-
-const delaiApres = (echecs: number): number => Math.min(REPLI_MS * 2 ** Math.min(echecs, 20), REPLI_MAX_MS);
-
-/** Ce signal, ou tous ceux qui sont dus, reviennent après ce délai ; une main à prendre, au plus tard à l'heure de son alerte. */
-function repousser(m: Magasin, maintenant: number, delai: number, repli: number, signal: number | null = null): void {
-  m.sql(
-    "UPDATE signaux SET prochain_le = CASE WHEN genre = 'main_a_prendre' AND alerte_le IS NULL AND cree_le + ?3 > ?1 THEN MIN(?1 + ?2, cree_le + ?3) ELSE ?1 + ?2 END WHERE etat = 'a_remettre' AND prochain_le <= ?1 AND (?4 IS NULL OR id = ?4)",
-    maintenant, delai, repli, signal,
-  );
-}
-
-/** Un essai de plus pour ce signal ; au dernier, il est abandonné et reste lisible. */
-function compterEssai(m: Magasin, maintenant: number, signal: number): void {
-  m.sql("UPDATE signaux SET essais = essais + 1 WHERE id = ? AND etat = 'a_remettre'", signal);
-  m.sql("UPDATE signaux SET etat = 'abandonne', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre' AND genre <> 'main_a_prendre' AND essais >= ?", maintenant, signal, ESSAIS_SIGNAL);
-}
-
-/** Rien ne passe : tous les dus reviennent ensemble, plus tard que la fois d'avant. `envoye` : le signal parti sans réponse, s'il y en a un. */
-function repousserTous(m: Magasin, maintenant: number, repli: number, envoye: number | null = null): void {
+/**
+ * Ce qui est dû et n'est pas parti revient plus tard. `envoye` : le signal parti sans succès, qui compte un essai ; `seul` : lui seul
+ * revient, les autres restent dus. Chacun attend d'après lui-même : son âge, ou trente secondes doublées à chaque essai si c'est plus long,
+ * une heure au plus. Une main à prendre revient au plus tard à l'heure de son alerte.
+ */
+function repousser(m: Magasin, maintenant: number, repli: number, envoye: number | null = null, seul = false): void {
+  const vise = seul ? envoye : null;
   m.ctx.storage.transactionSync(() => {
-    const echecs = Number(m.reglage(ECHECS) ?? 0);
-    m.poser(ECHECS, echecs + 1);
-    if (envoye !== null) compterEssai(m, maintenant, envoye);
-    repousser(m, maintenant, delaiApres(echecs), repli);
+    if (envoye !== null) m.sql("UPDATE signaux SET essais = essais + 1 WHERE id = ? AND etat = 'a_remettre'", envoye);
+    m.sql(
+      "UPDATE signaux SET etat = 'abandonne', prochain_le = NULL, clos_le = ?1 WHERE etat = 'a_remettre' AND prochain_le <= ?1 AND genre <> 'main_a_prendre' AND (essais >= ?2 OR cree_le < ?1 - ?3) AND (?4 IS NULL OR id = ?4)",
+      maintenant, ESSAIS_SIGNAL, AGE_MAX_MS, vise,
+    );
+    // Sans essai, le décalage donne quinze secondes : les trente l'emportent.
+    m.sql(
+      "UPDATE signaux SET prochain_le = ?1 + MIN(MAX(?2, ?1 - cree_le, ?2 << MIN(essais - 1, 20)), ?3, CASE WHEN genre = 'main_a_prendre' AND alerte_le IS NULL AND cree_le + ?4 > ?1 THEN cree_le + ?4 - ?1 ELSE ?3 END) WHERE etat = 'a_remettre' AND prochain_le <= ?1 AND (?5 IS NULL OR id = ?5)",
+      maintenant, REPLI_MS, REPLI_MAX_MS, repli, vise,
+    );
   });
 }
 
@@ -176,32 +167,23 @@ export async function remettre(x: Contexte, ouvert: () => boolean): Promise<void
   const repli = await delaiRepli(m);
   let adresse: string | null = null;
   const compte: Record<string, number> = {};
-  const noterRefus = (refus: string) => (compte[refus] = (compte[refus] ?? 0) + 1);
-  /** Le refus est propre à ce signal : il revient d'après ses essais, et la file continue. */
-  const refuserUn = (refus: string, l: ADonner) => {
-    noterRefus(refus);
-    m.ctx.storage.transactionSync(() => {
-      compterEssai(m, horloge(), l.id);
-      repousser(m, horloge(), delaiApres(l.essais), repli, l.id);
-    });
-  };
-  const toutRepousser = (refus: string, envoye: number | null = null) => {
-    noterRefus(refus);
-    repousserTous(m, horloge(), repli, envoye);
+  const manquer = (refus: string, envoye: number | null = null, seul = false) => {
+    compte[refus] = (compte[refus] ?? 0) + 1;
+    repousser(m, horloge(), repli, envoye, seul);
   };
   while (ouvert() && !m.coupee()) {
     // Le moins essayé d'abord : un signal qui laisse le serveur muet ne retient pas les autres.
-    const l = m.sql<ADonner>("SELECT id, genre, personne, conversation, message, donnees_c, cree_le, essais FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY essais, genre <> 'main_a_prendre', prochain_le, id LIMIT 1", horloge())[0];
+    const l = m.sql<Ligne>("SELECT id, genre, personne, conversation, message, donnees_c, cree_le FROM signaux WHERE etat = 'a_remettre' AND prochain_le <= ? ORDER BY essais, genre <> 'main_a_prendre', prochain_le, id LIMIT 1", horloge())[0];
     if (!l) break;
     if (!aUneCle(m)) {
-      toutRepousser("sans_cle");
+      manquer("sans_cle");
       break;
     }
     if (adresse === null) {
       const { relais } = await empreintesDe(env, m.entreprise);
       const d = await joindre(x, GESTE_DELAI_MS, () => env.RELAIS.destination({ entreprise: relais }));
       if ("refus" in d) {
-        toutRepousser(d.refus);
+        manquer(d.refus);
         break;
       }
       ({ adresse } = d);
@@ -212,7 +194,7 @@ export async function remettre(x: Contexte, ouvert: () => boolean): Promise<void
       corps = JSON.stringify(await signalDe(m, l));
     } catch {
       // Le sien seul : il ne se déchiffre pas.
-      refuserUn("abime", l);
+      manquer("abime", l.id, true);
       continue;
     }
     const signe = await signerAppel(x, { adresse, route: ROUTE, role: "", corps });
@@ -221,12 +203,10 @@ export async function remettre(x: Contexte, ouvert: () => boolean): Promise<void
     if (!m.sql("SELECT id FROM signaux WHERE id = ? AND etat = 'a_remettre'", l.id).length) continue;
     const r = await joindre(x, GESTE_DELAI_MS, () => env.RELAIS.remettreSignal(signe));
     if (!m.prete()) return;
-    if (!("refus" in r)) {
-      m.sql("UPDATE signaux SET etat = 'remis', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre'", horloge(), l.id);
-      m.poser(ECHECS, 0);
-    } else if (r.refus === "statut") refuserUn("statut", l);
+    if (!("refus" in r)) m.sql("UPDATE signaux SET etat = 'remis', prochain_le = NULL, clos_le = ? WHERE id = ? AND etat = 'a_remettre'", horloge(), l.id);
+    else if (r.refus === "statut") manquer("statut", l.id, true);
     else {
-      toutRepousser(r.refus, SANS_ENVOI.includes(r.refus) ? null : l.id);
+      manquer(r.refus, SANS_ENVOI.includes(r.refus) ? null : l.id);
       break;
     }
   }
@@ -234,11 +214,16 @@ export async function remettre(x: Contexte, ouvert: () => boolean): Promise<void
   if (!m.coupee()) await alerter(x, repli);
 }
 
-/** Une remise tombée en panne elle-même : tout ce qui est dû revient plus tard, sans compter d'essai. */
-export async function remettreTombee({ m, horloge }: Contexte): Promise<void> {
+/** Une remise tombée en panne elle-même : tout ce qui est dû revient plus tard, sans compter d'essai. Les alertes partent quand même. */
+export async function remettreTombee(x: Contexte): Promise<void> {
+  const { m, horloge } = x;
   if (!m.prete()) return;
   const repli = await delaiRepli(m).catch(() => 2 * HEURE);
-  if (m.prete()) repousserTous(m, horloge(), repli);
+  try {
+    if (m.prete()) repousser(m, horloge(), repli);
+  } finally {
+    if (!m.coupee()) await alerter(x, repli);
+  }
 }
 
 // ---------- L'alerte d'une main à prendre ----------

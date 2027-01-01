@@ -202,7 +202,8 @@ export async function arriver(m: Magasin, canal: Canal, a: { texte: string; pers
 
 /**
  * Un message que l'agent ne traite pas : un seul signal attend par conversation. Le neuf remplace celui qui attendait, sous un rang neuf,
- * car l'ancien est peut-être déjà en route ou lu. Il désigne toujours le premier message en attente, et garde ses essais et son heure.
+ * car l'ancien est peut-être déjà en route ou lu. Il désigne toujours le premier message en attente, et garde son âge, ses essais et
+ * l'heure de sa remise.
  */
 function signalerMessage(m: Magasin, s: { conversation: number; personne: number; message: number }, maintenant: number): void {
   const attend = m.sql<{ message: number; essais: number; prochain_le: number; cree_le: number }>("DELETE FROM signaux WHERE conversation = ? AND genre = 'message_recu' AND etat = 'a_remettre' RETURNING message, essais, prochain_le, cree_le", s.conversation)[0];

@@ -2,9 +2,10 @@
 // une empreinte, une colonne chiffrée, une valeur détectée ou une trace d'effacement n'y sont jamais.
 //
 // Un export qui commence se compte et se signale à l'entreprise, dans la transaction de la lecture : qui tient la clé ne le fait pas en
-// silence. Seule la suite exacte de la dernière page rendue d'une table, sous la même version de la clé, continue un export ; tout autre
-// rang en commence un, et la dernière page le finit.
+// silence. Chaque page rend son rang et une suite tirée au hasard. Seul continue un export l'appel qui présente ensemble ceux de la dernière
+// page rendue de sa table, sous la même version de la clé ; tout autre appel en commence un, et la dernière page le finit.
 
+import { sha256, tirerSecret } from "../porte/routage";
 import { epoqueDe, type Rang } from "./arrivee";
 import type { Contexte } from "./envoi";
 import { noter } from "./journal";
@@ -17,12 +18,13 @@ export const PAGE_LIGNES = 200;
 export const PAGE_OCTETS = 512 * 1024;
 /** Passé ce temps depuis son départ, la suite d'un export compte comme un départ. */
 export const DEPART_MS = 24 * 3_600_000;
-/** Par table, l'export en cours : son départ, la version de la clé, et le rang de sa dernière page rendue. */
+/** Par table, l'export en cours : son départ, la version de la clé, et de sa dernière page rendue, le rang et l'empreinte de la suite. */
 const EXPORTS = "exports";
 interface EnCours {
   le: number;
   cle: number;
-  suite: number | null;
+  rang: number | null;
+  suite: string | null;
 }
 const enCours = (m: Magasin): Partial<Record<TableExport, EnCours>> => JSON.parse(m.reglage(EXPORTS) ?? "{}") as Partial<Record<TableExport, EnCours>>;
 /** Sans export, la table n'en a plus en cours. */
@@ -97,21 +99,24 @@ export interface Page {
   lignes: Record<string, unknown>[];
   /** À présenter pour la page suivante. */
   rang: Rang;
+  /** À présenter avec le rang ; nulle à la fin. Seule son empreinte est gardée. */
+  suite: string | null;
   /** Cette table est finie. */
   fin: boolean;
 }
 
 /** `appel` : l'identifiant de l'appel signé, et la version de la clé qui l'a signé, pour que l'entreprise retrouve qui a demandé. */
-export async function exporter(x: Contexte, e: { table: TableExport; rang: Rang | null; appel: string; cle: number }): Promise<Page> {
+export async function exporter(x: Contexte, e: { table: TableExport; rang: Rang | null; suite: string | null; appel: string; cle: number }): Promise<Page> {
   const { m, horloge } = x;
   const epoque = epoqueDe(m);
   const depuis = e.rang?.epoque === epoque ? e.rang.numero : 0;
   const table: Table = TABLES[e.table];
+  const presentee = e.suite === null ? null : await sha256(e.suite);
   const part = () => {
     const c = enCours(m)[e.table];
-    return !depuis || c?.suite !== depuis || c.cle !== e.cle || horloge() - c.le > DEPART_MS;
+    return !depuis || !presentee || c?.rang !== depuis || c.suite !== presentee || c.cle !== e.cle || horloge() - c.le > DEPART_MS;
   };
-  const depart = signalCompte(m, "export_commence", { appel: e.appel, cle: e.cle, table: e.table });
+  const depart = signalCompte(x, "export_commence", { appel: e.appel, cle: e.cle, table: e.table });
   let commence = false;
   const lues = await m.ecrire(
     async () => ((commence = part()) ? [await depart.preparer()] : []),
@@ -121,7 +126,7 @@ export async function exporter(x: Contexte, e: { table: TableExport; rang: Rang 
         const maintenant = horloge();
         depart.poser(signal, maintenant);
         compter(m, maintenant, "export", "");
-        suivre(m, e.table, { le: maintenant, cle: e.cle, suite: null });
+        suivre(m, e.table, { le: maintenant, cle: e.cle, rang: null, suite: null });
       }
       return m.sql(table.requete, depuis, PAGE_LIGNES + 1);
     },
@@ -139,8 +144,10 @@ export async function exporter(x: Contexte, e: { table: TableExport; rang: Rang 
   if (abimees) await noter(x, "export-illisible", { table: e.table, valeurs: abimees });
   const numero = (lignes.at(-1)?.id as number | undefined) ?? depuis;
   const fin = lignes.length === lues.length;
+  const suite = fin ? null : tirerSecret();
+  const empreinte = suite && (await sha256(suite));
   // Coupée entre-temps, la page ne sera pas rendue (appels.ts) : la suite reste où elle était.
   const c = m.coupee() ? undefined : enCours(m)[e.table];
-  if (c) suivre(m, e.table, fin ? undefined : { ...c, suite: numero });
-  return { table: e.table, lignes, rang: { epoque, numero }, fin };
+  if (c) suivre(m, e.table, fin ? undefined : { ...c, rang: numero, suite: empreinte });
+  return { table: e.table, lignes, rang: { epoque, numero }, suite, fin };
 }

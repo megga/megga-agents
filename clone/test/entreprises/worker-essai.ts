@@ -42,6 +42,23 @@ Magasin.prototype.c = async function (texte, ou) {
   return chiffrer.call(this, texte, ou);
 };
 
+/** De même, joué entre ce qu'une écriture a lu et son chiffrement, même sans texte à chiffrer. */
+const GLISSES_PREPAREES = new WeakMap<DurableObjectState, () => void>();
+const ecrireD = Magasin.prototype.ecrire;
+Magasin.prototype.ecrire = function (preparer, poser) {
+  return ecrireD.call(
+    this,
+    async () => {
+      const textes = await preparer();
+      const jouer = GLISSES_PREPAREES.get(this.ctx);
+      GLISSES_PREPAREES.delete(this.ctx);
+      jouer?.();
+      return textes;
+    },
+    poser,
+  ) as never;
+};
+
 /** Les identifiants de personnes qu'une instance déchiffre en même temps, au plus : chaque ouverture et chaque envoi commence par là. */
 const ENSEMBLE = new WeakMap<DurableObjectState, { ici: number; plus: number }>();
 const dechiffrer = Magasin.prototype.d;
@@ -93,6 +110,11 @@ export class Entreprise extends DeProduction {
   /** Des écritures glissées pendant que le texte de ce lien se chiffre : après ce que l'instance a lu, avant ce qu'elle écrit. */
   async essaiAuChiffrement(ou: string, requetes: [string, ...(string | number | null)[]][]): Promise<void> {
     GLISSES.set(this.ctx, { ou, jouer: () => requetes.forEach(([q, ...p]) => this.ctx.storage.sql.exec(q, ...p)) });
+  }
+
+  /** De même, entre la préparation de la prochaine écriture et son chiffrement. */
+  async essaiApresPreparation(requetes: [string, ...(string | number | null)[]][]): Promise<void> {
+    GLISSES_PREPAREES.set(this.ctx, () => requetes.forEach(([q, ...p]) => this.ctx.storage.sql.exec(q, ...p)));
   }
 
   /** De même, pendant que la valeur de ce lien se déchiffre. */
