@@ -475,7 +475,7 @@ export function EcranForfait({ initial, facteurs, acheterDAbord = false, parrain
                   <EmojiRubrique rubrique="clone" />
                   {F.votreClone}
                 </span>
-                <ListeOffre lignes={[...F.clone[o].map((t) => [t, true] as const), [F.reflexion, o !== "plus"] as const]} />
+                <ListeOffre lignes={F.clone[o].map((t) => [t, true] as const)} />
                 <span className="mb-[9px] flex items-center gap-[7px] text-[13px] leading-[18px] font-medium text-c-texte">
                   <EmojiRubrique rubrique="service" />
                   {F.service}
