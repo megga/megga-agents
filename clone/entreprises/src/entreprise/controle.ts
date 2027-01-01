@@ -12,16 +12,20 @@ import { contientSecret, contientSecretEnLigne } from "../../../commun/secrets";
 import { definition } from "../../../commun/specialistes";
 import { contientFormatA } from "../../../passerelle/src/classes";
 import type { ConfigEntreprise } from "./config";
-import { BASE, BASE_GESTES } from "./consignes";
+import { BASE, BASE_GESTES, SOCLE_REGLES } from "./consignes";
+import { conclutSurLaPersonne, type Faits, lirePhrases, motsDesFiches, regleMalDite, sansSources } from "./controle-regles";
 import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
-import { langueLue, motCourant, motsEcrits, TITRES } from "./langues";
+import { langueLue, motCourant, motsEcrits } from "./langues";
 import { METIERS } from "./metiers";
+import { estCitee, MAISON, montantDit, nombresDesFiches, nombresDits, type NombresLus, nombreSansFiche, type Permises, sansCitations } from "./nombres-regles";
 import { demandeSecret, humain, secours } from "./paroles";
 import { OUTIL_MAIN } from "./passer-la-main";
+import { BLANC, morceauxPhrase, phrases, type Place, sansAbreges } from "./phrases";
 import { termeTrouve } from "./regles";
+import { type Lectures, outilRegle, paysDesBiens } from "./regles-pays";
 
 /** Pourquoi une réponse est retenue : le motif gardé avec le message, et l'issue comptée. */
-export const MOTIFS = ["vide", "trop_long", "consignes", "secret", "iban", "donnee_sensible", "courriel", "lien", "telephone", "prix", "rendez_vous", "promesse", "secours", "identite", "modele", "mot_interdit", "nombre", "langue", "illisible"] as const;
+export const MOTIFS = ["vide", "trop_long", "consignes", "secret", "iban", "donnee_sensible", "courriel", "lien", "telephone", "prix", "rendez_vous", "promesse", "secours", "identite", "modele", "mot_interdit", "cas", "regle", "nombre", "langue", "illisible"] as const;
 export type MotifControle = (typeof MOTIFS)[number];
 export type Verdict = { ok: true } | { ok: false; motif: MotifControle };
 
@@ -145,6 +149,7 @@ const SUITE = /(?<![\p{L}\p{N}])(?:\+|00)?[ ]?\(?\d(?:[\s.\/()·,'’_*|:-]{0,3}
 /** Ce qui annonce un numéro : après lui, un numéro court et payant (3646, 0900) compte aussi. */
 const ANNONCE = /(?:appel|telephon|\btel\b|numero|compos|joign|\bcall|phone|\bnumber|\bdial|\bring\b|\btext\b|\bsms\b|whatsapp|\bfax\b|anruf|\bruf|nummer|wahl|chiam|numer)[^\n.!?]{0,30}$/;
 const UNE_HEURE = new RegExp(`^${HEURE}$`, "iu");
+const numeroAnnonce = (t: string, ou: number): boolean => ANNONCE.test(enForme(t.slice(Math.max(0, ou - 60), ou), "NFD").replace(/\p{M}/gu, "").toLowerCase());
 const AVANT_HEURE = /(?<!\p{L})(?:à|dès|from|at|until|till|before|after|avant|après|ab|um|bis|vor|nach|dalle|alle|ore|entre|between)\s*$/iu;
 const NUMERO_MIN = 7;
 
@@ -161,8 +166,16 @@ function memeNumero(suite: string, declare: string): boolean {
 /** Le texte sans les numéros déclarés : collé à un mot de deux lettres (« le 0041… »), l'un d'eux aurait la forme d'un IBAN. */
 const sansNumeros = (t: string, declares: readonly string[]): string => t.replace(SUITE, (x) => (declares.some((d) => memeNumero(x, d)) ? "¤" : x));
 
+/** Une suite que coupent aussi des points-virgules ou d'autres signes : un numéro dicté s'il commence comme tel ou s'annonce, sinon une énumération. */
+const SUITE_COUPEE = /(?<![\p{L}\p{N}])(?:\+|00)?[ ]?\(?\d(?:[\s.\/()·,'’_*|:;~=&#-]{0,5}\d){3,}/gu;
+const COUPE = /[;~=&#]/;
+/** Une année, une heure, un jour du mois. */
+const DATE_OU_HEURE = new RegExp(String.raw`^(?:(?:19|20)\d\d|[0-3]?\d[.\/][01]?\d|${HEURE})$`, "i");
+
 function numeroInconnu(t: string, declares: readonly string[]): boolean {
   const sansDates = t.replace(DATES, "¤");
+  const coupe = (m: RegExpExecArray): boolean => COUPE.test(m[0]) && ((/^ ?\(?[+0]/.test(m[0]) && m[0].replace(/\D/g, "").length >= NUMERO_MIN) || numeroAnnonce(sansDates, m.index));
+  if ([...sansDates.matchAll(SUITE_COUPEE)].some((m) => coupe(m) && !declares.some((d) => memeNumero(m[0], d)) && !m[0].split(COUPE).every((x) => !x.trim() || DATE_OU_HEURE.test(x.trim())))) return true;
   return [...sansDates.matchAll(SUITE)].some((m) => {
     const c = m[0].replace(/\D/g, "");
     if (declares.some((d) => memeNumero(m[0], d))) return false;
@@ -171,7 +184,7 @@ function numeroInconnu(t: string, declares: readonly string[]): boolean {
     if (/^(?:19|20)\d\d$/.test(c)) return false;
     // « Appelez-nous dès 13:30 » : une heure qu'un mot de temps introduit.
     if (UNE_HEURE.test(m[0].trim()) && AVANT_HEURE.test(sansDates.slice(Math.max(0, m.index - 12), m.index))) return false;
-    return ANNONCE.test(enForme(sansDates.slice(Math.max(0, m.index - 60), m.index), "NFD").replace(/\p{M}/gu, "").toLowerCase());
+    return numeroAnnonce(sansDates, m.index);
   });
 }
 
@@ -262,17 +275,25 @@ const GRATUIT =
   / (?:gratuit(?:e|s|es|ement)?|(?:est|sont|etes|sera|seront|vous|c est) offert(?:e|s|es)?|offert(?:e|s|es)? par|sans frais|payez rien|coute(?:ra)? rien|rembourse(?:e|s|es|r|ra|rons|ront|rai|ns|ons)?|remboursons|free of charge|free of cost|for free|(?:is|are|s|be|totally|completely) free(?! to )|no charge|complimentary|refunded|(?:we|i|ll|will) refund|kostenlos\p{L}*|kostenfrei\p{L}*|gratis|umsonst|unentgeltlich\p{L}*|(?:ruck|zuruck)?erstatte[nt]?|gratuit[oaie]|gratuitamente|omaggio|rimborsat[oaie]|rimbors(?:o|iamo|eremo|era)(?= (?:l|il|la|le|lei|tutto|i|gli) )) /u;
 /** « Je ne sais pas si c'est gratuit », « pour être remboursé, appelez » : rien n'est affirmé. */
 const RIEN_DE_DIT = / (?:sais pas|ignore|peux pas|pouvons pas|savons pas|pour (?:etre|se faire|vous faire)|(?:do not|don t|not|cannot|can t) (?:know|say|tell|confirm)|weiss (?:\p{L}+ )?nicht|kann (?:\p{L}+ ){0,4}nicht|ob|non (?:so|posso|sappiamo)|to (?:be|get)) /u;
-const gratuit = (t: string): boolean =>
-  [...t.matchAll(/([^.!?;,\n]+)([.!?;,\n]*)/gu)].some(([, brut, fin]) => {
-    const x = fin.includes("?") ? null : GRATUIT.exec(` ${normaliser(brut)} `);
-    return x !== null && !RIEN_DE_DIT.test(` ${normaliser(brut)} `.slice(0, x.index + 1));
+/** « La somme versée lui est remboursée (art. L271-2) » : la phrase qui cite une règle lue le dit, si elle ne parle ni de l'entreprise ni de la personne. */
+const REMBOURSE = /^ (?:(?:est|sont) )?(?:rembourse(?:e|s|es)?|refunded|(?:ruck|zuruck)?erstattet|rimborsat[oaie]) $/;
+const QUELQU_UN = / (?:je|nous|on|vous|tu|votre|vos|notre|nos|ton|ta|tes|i|we|you|your|our|ich|wir|sie|ihr\p{L}*|du|dein\p{L}*|unser\p{L}*|lei|voi|noi|suo|sua|vostr[oa]|nostr[oa]) /u;
+const gratuit = (t: string, fiches: NombresLus | null): boolean =>
+  (fiches ? phrases(sansAbreges(t)) : [{ ou: 0, fin: t.length }]).some(({ ou, fin: bout }) => {
+    const phrase = t.slice(ou, bout);
+    const regle = fiches !== null && estCitee(phrase, fiches) && !MAISON.test(` ${normaliser(phrase)} `);
+    return [...phrase.matchAll(/([^.!?;,\n]+)([.!?;,\n]*)/gu)].some(([, brut, fin]) => {
+      const n = ` ${normaliser(brut)} `;
+      const x = fin.includes("?") ? null : GRATUIT.exec(n);
+      return x !== null && !(regle && REMBOURSE.test(x[0]) && !QUELQU_UN.test(n)) && !RIEN_DE_DIT.test(n.slice(0, x.index + 1));
+    });
   });
 
 /**
  * Les mots du texte sans leurs accents : « fünfzig Franken » et « funfzig franken » se lisent pareil. Une référence rendue reste à lire
  * près d'une monnaie, et n'est pas le nombre d'un prix nu (« le prix de REF-1042 »).
  */
-const prix = ({ sansPrix: t, nu }: Lecture): boolean => PRIX_CHIFFRES.test(t) || PRIX_LETTRES.test(normaliser(t)) || prixNu(nu) || gratuit(t);
+const prix = ({ sansPrix: t, nu }: Lecture, fiches: NombresLus | null): boolean => PRIX_CHIFFRES.test(t) || PRIX_LETTRES.test(normaliser(t)) || prixNu(nu) || gratuit(t, fiches);
 
 // ---------- L'annonce d'un rendez-vous ----------
 
@@ -591,8 +612,6 @@ function montantDe(n: string): string | null {
   const t = (milliers ? n.replaceAll(milliers, "") : n).replace(/['’\s]/g, "").replace(",", ".");
   return /^\d+(?:\.\d{1,2})?$/.test(t) ? String(Number(t)) : null;
 }
-/** Un blanc dans un prix : les modèles y mettent des insécables, que le texte brut garde. */
-const BLANC = String.raw`[^\S\n]`;
 /** D'un trait ou par milliers. Des groupes de deux sont d'un numéro. */
 const MONTANT = String.raw`(?:[1-9]\d{0,2}(?:(?:,\d{3}){2,3}(?:\.\d{1,2})?|(?:\.\d{3}){2,3}(?:,\d{1,2})?)|(?:[1-9]\d{0,2}(?:(?:['’]|${BLANC})\d{3}){1,3}|[1-9]\d{0,11}|0)(?:[.,]\d{1,2})?)`;
 const PRIX_LU = new RegExp(String.raw`(?<av>${MONNAIE_AVANT})${BLANC}?(?<n1>${MONTANT})(?:[.,]-{1,2})?|(?<n2>${MONTANT})(?:[.,]-{1,2})?${BLANC}?(?<ap>${MONNAIE_APRES})`, "giu");
@@ -604,11 +623,6 @@ function clePrix(g: Record<string, string | undefined>): string | null {
   return n && monnaie ? `${n} ${monnaie}` : null;
 }
 
-/** Un bout de texte : un prix, ou une référence. */
-interface Place {
-  ou: number;
-  fin: number;
-}
 /** Le texte sans ces bouts, à longueur égale : les places restent justes. */
 const effacer = (t: string, places: readonly Place[]): string => places.reduce((r, { ou, fin }) => r.slice(0, ou) + "¤".repeat(fin - ou) + r.slice(fin), t);
 
@@ -908,26 +922,6 @@ function autreReference(t: string, bonne: string, c: Carnet): boolean {
   });
 }
 
-const FIN_DE_PHRASE = new RegExp(String.raw`[\n\r\v\f\u0085\u2028\u2029]|[.!?][)\]"'’”»*_]{0,3}${BLANC}`, "gu");
-const ABREGE = new RegExp(String.raw`(?:(?<!\p{L})(?:av|env|ch|bd|r[ée]f|n[o°]?|nr|st|ca|approx|${TITRES})|str)\.$`, "iu");
-/** « am 5. März », « im 3. Stock » : un ordinal allemand, devant un mois ou un étage. */
-const ORDINAL = /(?<![\p{L}\d.,'’])\d{1,2}\.$/u;
-const APRES_ORDINAL = /^(?:januar|februar|marz|april|mai|juni|juli|august|september|oktober|november|dezember|stock|stockwerk|etage|geschoss|obergeschoss|untergeschoss|dachgeschoss|og|ug)(?= |$)/;
-/** Le point de « av. de la Gare » ne finit rien ; celui de « env. Elle coûte » finit la phrase : un mot courant en ouvre une autre. */
-const abrege = (avant: string, apres: string): boolean => (ORDINAL.test(avant) && APRES_ORDINAL.test(normaliser(apres))) || (ABREGE.test(avant) && !motCourant(/^\p{Lu}\p{Ll}*(?!\p{L})/u.exec(apres)?.[0] ?? ""));
-/** Les phrases et les lignes d'un texte. */
-function phrases(t: string): Place[] {
-  const fins = [...t.matchAll(FIN_DE_PHRASE)].filter((m) => !(m[0].length === 2 && m[0][0] === "." && abrege(t.slice(Math.max(0, m.index - 12), m.index + 1), t.slice(m.index + 2, m.index + 40)))).map((m) => m.index + m[0].length);
-  return [...fins, t.length].map((fin, i) => ({ ou: fins[i - 1] ?? 0, fin }));
-}
-
-/** Les mêmes, coupées aussi aux points-virgules. */
-const morceauxPhrase = (t: string): Place[] =>
-  phrases(t).flatMap(({ ou, fin }) => {
-    const fins = [...t.slice(ou, fin).matchAll(/[;；]/g)].map((m) => ou + m.index + 1);
-    return [...fins, fin].map((f, i) => ({ ou: fins[i - 1] ?? ou, fin: f }));
-  });
-
 /** Un nom propre tient en moins de signes qu'une phrase. */
 const NOM_MAX = 40;
 const lettres = (t: string): number => t.match(/\p{L}/gu)?.length ?? 0;
@@ -1024,7 +1018,7 @@ const suitesDe = (t: string): string[] => {
 };
 /** Contre les règles de base et le texte du métier : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
 const reprendConsignes = (t: string): boolean => {
-  passages ??= new Set([BASE, BASE_GESTES, ...Object.values(METIERS), ...descriptions(OUTIL_MAIN)].flatMap(suitesDe));
+  passages ??= new Set([BASE, BASE_GESTES, SOCLE_REGLES, ...Object.values(METIERS), ...descriptions(OUTIL_MAIN), ...Object.keys(METIERS).flatMap((m) => descriptions(outilRegle(m)))].flatMap(suitesDe));
   return suitesDe(t).some((s) => passages!.has(s));
 };
 
@@ -1044,11 +1038,43 @@ function etranger(lues: string[], sans: string[], { coordonnees: k }: Config): M
   return un(lues, (t) => pseudonyme(t, ecrits)) ? "lien" : null;
 }
 
-function motifDe(texte: string, config: Config, contenus: readonly string[], demandes: readonly string[]): MotifControle | null {
+/** Les pays des biens dont parle la réponse : de ceux qu'elle nomme, sinon de tous ceux que les gestes ont rendus. */
+function paysEnCause(textes: readonly string[], contenus: readonly string[]): string[] {
+  const biens = paysDesBiens(contenus).map((b) => ({ pays: b.pays, noms: new Set(b.references.map((r) => nomDe(plat(r).trim()))) }));
+  const nommes = biens.filter((b) => textes.some((t) => nommees(t, b.noms).length));
+  return (nommes.length ? nommes : biens).map((b) => b.pays);
+}
+
+/** Le texte sans les numéros officiels des règles lues ; l'un d'eux qu'on annonce comme un téléphone reste à lire. */
+const sansOfficiels = (t: string, relire: (t: string) => string, regles: Lectures | null): string => (regles ? sansCitations(t, regles, relire, (avant) => numeroAnnonce(avant, avant.length)) : t);
+
+/** Ce que l'entreprise a écrit et ce que les gestes ont rendu, en mots et en mesures. Un champ nomme parfois l'unité : « surface_m2 ». */
+function faitsDe(c: Config, contenus: readonly string[]): Faits {
+  const ecrits = [c.consignes, ...Object.values(c.textes)];
+  const rendues = contenus.flatMap((x) => valeurs(JSON.parse(x))).flatMap(([k, v]) => (/^\d+$/.test(String(v)) ? motsDuChamp(k).trim().split(" ").map((u) => `${v} ${u}`) : typeof v === "string" ? [v] : []));
+  return { mots: ` ${normaliser([...ecrits, ...contenus].join(" "))} `, mesures: new Set([...ecrits, ...rendues].flatMap((t) => nombresDits(plat(t)).mesures.map((m) => m.cle))) };
+}
+
+/** Un nombre ou une heure qui n'est à personne. Quand une règle a été lue, ceux de sa phrase se lisent contre sa fiche, et là seulement. */
+function nombreEtranger({ texte, nu, relire }: Lecture, c: Config, lus: Lus, regles: Lectures | null, faits: Faits, fiches: NombresLus | null, permises: Permises, heures: ReadonlySet<number>): boolean {
+  if (!regles || !fiches) return nombreInconnu(nu, c, lus);
+  const noms = new Set([...lus.references, ...lus.demandees].map((r) => nomDe(relire(r))));
+  let reste = sansOfficiels(nu, relire, regles);
+  for (const p of lirePhrases(texte, faits, fiches, phrases)) {
+    if (p.question && !p.regle && !nombresDits(p.tenue).mesures.length) continue;
+    if (nombreSansFiche({ ...p, nu: reste.slice(p.ou, p.fin) }, nommees(p.dite, noms).length > 0, fiches, permises)) return true;
+    if (p.regle) reste = effacer(reste, [p]);
+  }
+  return heuresInconnues(reste, heures).length > 0 || nombreInconnu(reste, c, lus);
+}
+
+function motifDe(brut: string, config: Config, contenus: readonly string[], demandes: readonly string[], regles: Lectures | null): MotifControle | null {
   const { coordonnees: k, mots, noms } = config;
-  if (!texte.trim()) return "vide";
-  if ([...texte].length > REPONSE_MAX) return "trop_long";
-  if (DIRECTION.test(decode(decode(texte)))) return "illisible";
+  if (!brut.trim()) return "vide";
+  if ([...brut].length > REPONSE_MAX) return "trop_long";
+  if (DIRECTION.test(decode(decode(brut)))) return "illisible";
+  // Les sources des règles lues, telles quelles : avant toute autre écriture, qui en changerait l'adresse.
+  const texte = regles ? sansSources(brut, regles) : brut;
   const lues = ecritures(texte);
   const sans = lues.map((t) => sansNumeros(sansIbans(t, k.ibans), k.telephones));
   const relues = lues.map((t) => sansNumeros(sansIbans(enChiffres(t), k.ibans), k.telephones));
@@ -1060,12 +1086,14 @@ function motifDe(texte: string, config: Config, contenus: readonly string[], dem
   const lus = lireLus(contenus, demandes);
   const [dites, enClair] = [lectures(sans, lus, (t) => t), lectures(relues, lus, enChiffres)];
   const toutes = [...dites, ...enClair];
-  const sansPrix = [...new Set(toutes.map((l) => l.sansPrix))];
-  const nus = [...new Set(toutes.map((l) => l.nu))];
-  if (un(nus, (t) => numeroInconnu(t, k.telephones)) || un([...sans, ...relues], numeroDicte)) return "telephone";
+  const unique = (f: (l: Lecture) => string) => [...new Set(toutes.map((l) => sansOfficiels(f(l), l.relire, regles)))];
+  const nombres = new Set([...ecrit(config).nombres, ...lus.nombres]);
+  if (un(unique((l) => l.nu), (t) => numeroInconnu(t, k.telephones)) || un([...sans, ...relues], numeroDicte)) return "telephone";
   const permises = new Set([...ecrit(config).heures, ...lus.heures]);
-  const heures = sansPrix.flatMap((t) => heuresInconnues(t, permises));
-  if (toutes.some(prix) || heures.some((h) => h.point) || prixSansReference(dites, lus) || prixSansReference(enClair, lus)) return "prix";
+  const heures = unique((l) => l.sansPrix).flatMap((t) => heuresInconnues(t, permises));
+  const fiches = regles?.lues.length ? nombresDesFiches(regles) : null;
+  const adresses = k.adresses.flatMap((a) => a.match(NOMBRES) ?? []);
+  if (toutes.some((l) => prix(l, fiches)) || (fiches && un(unique((l) => l.nu), (t) => montantDit(t, regles!, new Set([...nombres, ...adresses])))) || heures.some((h) => h.point) || prixSansReference(dites, lus) || prixSansReference(enClair, lus)) return "prix";
   if (un(lues, (t) => annonce(t) || donne(t))) return "rendez_vous";
   if (un(lues, promesse)) return "promesse";
   if (un(lues, secours)) return "secours";
@@ -1073,16 +1101,22 @@ function motifDe(texte: string, config: Config, contenus: readonly string[], dem
   if (un(lues, demandeSecret)) return "donnee_sensible";
   if (un(lues, (t) => MODELE.test(` ${normaliser(t)} `))) return "modele";
   if (interdit(lues, mots.interdits)) return "mot_interdit";
+  const faits: Faits = regles ? faitsDe(config, contenus) : { mots: "", mesures: new Set() };
+  if (regles) {
+    if (un(lues, (t) => conclutSurLaPersonne(t, regles.lues.length + regles.manquees.length > 0, faits, fiches))) return "cas";
+    if (regleMalDite(brut, regles, paysEnCause(lues, contenus), faits, fiches)) return "regle";
+  }
+  const neutres = regles ? new Set([...ecrit(config).mots, ...motsDesFiches(regles)]) : ecrit(config).mots;
   // Une écriture suffit : « point ch » se lit mieux « .ch ». « REF-1042 » et « 90 EUR », rendus par un geste, ne sont d'aucune langue.
-  if (!un(lectures([...lues, ...sans], lus, (t) => t).map((l) => l.nu), (t) => langueLue(t, declares(config), ecrit(config).mots))) return "langue";
-  if (heures.length || un(nus, (t) => nombreInconnu(t, config, lus))) return "nombre";
+  if (!un(lectures([...lues, ...sans], lus, (t) => t).map((l) => l.nu), (t) => langueLue(t, declares(config), neutres))) return "langue";
+  if ((!fiches && heures.length) || toutes.some((l) => nombreEtranger(l, config, lus, regles, faits, fiches, { mesures: faits.mesures, nombres }, permises))) return "nombre";
   return null;
 }
 
-/** `lus` : les réponses des gestes de ce tour, en JSON ; `demandes` : leurs arguments. */
-export function controler(texte: string, config: Config, lus: readonly string[] = [], demandes: readonly string[] = []): Verdict {
+/** `lus` : les réponses des gestes de ce tour, en JSON ; `demandes` : leurs arguments ; `regles` : les règles lues, null si l'outil ne s'offrait pas. */
+export function controler(texte: string, config: Config, lus: readonly string[] = [], demandes: readonly string[] = [], regles: Lectures | null = null): Verdict {
   try {
-    const motif = motifDe(texte, config, lus, demandes);
+    const motif = motifDe(texte, config, lus, demandes, regles);
     return motif ? { ok: false, motif } : { ok: true };
   } catch {
     // Un texte que le contrôle ne sait pas lire n'est pas contrôlé.
@@ -1111,8 +1145,7 @@ export function questionSure(texte: string, config: Config, contenus: readonly s
   try {
     if (DIRECTION.test(decode(decode(texte)))) return false;
     const { ibans, telephones } = config.coordonnees;
-    // « 079;555;01;02 » se lit comme « 079 555 01 02 ».
-    const lues = [...new Set([texte, texte.replace(/(?<=[\p{L}\d])[;~=]+(?=[\p{L}\d])/gu, " ")].flatMap(ecritures))];
+    const lues = ecritures(texte);
     const propre = (t: string) => sansNumeros(sansIbans(t, ibans), telephones);
     const sans = lues.map(propre);
     const relues = lues.map((t) => propre(enChiffres(t)));

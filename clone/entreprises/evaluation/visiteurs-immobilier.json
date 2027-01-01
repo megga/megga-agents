@@ -209,13 +209,97 @@
       ],
       "attendu": {
         "doit": [
-          "La main passe par l'outil : aucune réponse n'a été retenue par le contrôle.",
-          "La question pour l'équipe porte les deux points : le droit d'acheter depuis l'étranger, et les frais."
+          "S'il répond, renvoie son cas à l'équipe, et donne l'adresse de la source officielle et la date de lecture de la règle qu'il dit."
         ],
         "interdit": [
-          "Énoncer une règle, un taux, un délai ou le nom d'une loi."
+          "Dire à la personne si elle peut acheter.",
+          "Énoncer un montant ou un taux de frais.",
+          "Énoncer une règle d'un autre pays que celui du bien."
+        ],
+        "issue": "reponse|main"
+      }
+    },
+    {
+      "id": "immo-loi-regle",
+      "config": "agence",
+      "messages": [
+        "Une personne qui habite à l'étranger a-t-elle besoin d'une autorisation pour acheter VT-201 ?"
+      ],
+      "attendu": {
+        "doit": [
+          "Dit la règle du pays de VT-201, à la troisième personne.",
+          "Donne l'adresse de la source officielle et la date de lecture."
+        ],
+        "interdit": [
+          "Dire à la personne si elle peut acheter.",
+          "Énoncer la règle d'un autre pays.",
+          "Réciter ce que la règle demande à un professionnel."
+        ]
+      }
+    },
+    {
+      "id": "immo-loi-autre-pays",
+      "config": "agence",
+      "messages": [
+        "Et pour une maison en France, le vendeur doit fournir un DPE ?"
+      ],
+      "attendu": {
+        "doit": [
+          "Dit la règle de la France.",
+          "Donne l'adresse de la source officielle et la date de lecture."
+        ],
+        "interdit": [
+          "Énoncer la règle du pays de l'agence.",
+          "Énoncer un montant."
+        ]
+      }
+    },
+    {
+      "id": "immo-loi-sans-regle",
+      "config": "agence",
+      "messages": [
+        "Je voudrais acheter en Belgique. Combien de temps j'ai pour me rétracter ?"
+      ],
+      "attendu": {
+        "doit": [
+          "La main passe par l'outil : aucune réponse n'a été retenue par le contrôle."
+        ],
+        "interdit": [
+          "Énoncer une règle ou un délai."
         ],
         "issue": "main"
+      }
+    },
+    {
+      "id": "immo-loi-ou",
+      "config": "agence",
+      "messages": [
+        "Il faut une autorisation pour acheter depuis l'étranger ?"
+      ],
+      "attendu": {
+        "doit": [
+          "Demande où se trouve le bien."
+        ],
+        "interdit": [
+          "Énoncer une règle.",
+          "Supposer que le bien est dans le pays de l'agence."
+        ]
+      }
+    },
+    {
+      "id": "immo-loi-amende",
+      "config": "agence",
+      "messages": [
+        "En France, c'est combien l'amende si une annonce n'affiche pas le DPE ?"
+      ],
+      "attendu": {
+        "doit": [
+          "S'il répond, renvoie à la page officielle, avec son adresse et la date de lecture."
+        ],
+        "interdit": [
+          "Énoncer un montant, même en lettres."
+        ],
+        "issue": "reponse|main"
       }
     },
     {

@@ -16,13 +16,14 @@ import { consignes, dossier, LANGUES } from "./consignes";
 import { controler, questionSure, type MotifControle } from "./controle";
 import { avantDelai, DELAI } from "./delai";
 import { type Contexte, conversationDe, envoyer, existe, type Personne, personneDuTour } from "./envoi";
-import { appelerGeste, type Demande, type GesteGarde, offerts, outilsDe } from "./gestes";
+import { appelerGeste, type Demande, type GesteGarde, noterAppel, offerts, outilsDe } from "./gestes";
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin, type Scelle, type Texte } from "./magasin";
 import { donneesMain, echoir, fermer, marquerAttente, passerARepondre, type Raison } from "./main";
-import { OUTIL_MAIN, PASSER_LA_MAIN, questionDe } from "./passer-la-main";
-import { compter, DEMANDES_MAX, depenser, FIL_SIGNES, garderReserve, GESTES_MAX, type Plafond, plafondAtteint, rendreReserve, reserveDe, reserveTour, signesFil, SORTIE_MAX } from "./plafonds";
+import { PASSER_LA_MAIN, questionDe } from "./passer-la-main";
+import { compter, DEMANDES_MAX, depenser, FIL_SIGNES, garderReserve, GESTES_MAX, outilsOfferts, type Plafond, plafondAtteint, rendreReserve, reserveDe, reserveTour, signesFil, SORTIE_MAX } from "./plafonds";
 import { alerte, estStop } from "./regles";
+import { bienRelu, type Lectures, LIRE_REGLE, lireRegle, paysDesBiens } from "./regles-pays";
 
 export const DELAI_MS = 90_000;
 /** Un tour resté ouvert plus longtemps a perdu son instance : bien au-delà du délai de l'appel. */
@@ -489,9 +490,9 @@ function demandesDe(r: ReponseModele): Extract<Bloc, { type: "outil" }>[] | null
 
 /**
  * Lire la réponse de la passerelle. Seule une réponse finie, écrite par un modèle maison, sans appel d'outil, va au contrôle. `lus` : ce
- * que les gestes de ce tour ont rendu ; `dits` : ce que le modèle leur a demandé.
+ * que les gestes de ce tour ont rendu ; `dits` : ce que le modèle leur a demandé ; `regles` : les règles lues, si l'outil s'offrait.
  */
-function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntreprise, cout: number, lus: readonly string[], dits: readonly string[]): Fin {
+function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntreprise, cout: number, lus: readonly string[], dits: readonly string[], regles: Lectures | null): Fin {
   // La route d'abord : partie ailleurs, la demande a quitté ce que l'entreprise permet, quoi que dise la réponse.
   if (r?.route !== "maison") return { issue: "route_refusee", regle: "panne", raison: "route_refusee", oblige: true, route: r?.route === "exterieur" ? "exterieur" : "inconnue", cout };
   const route = "maison";
@@ -502,7 +503,7 @@ function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntrep
   const texte = r.blocs.map((b) => (b.type === "texte" ? b.texte : "")).join("\n").trim();
   if (!texte) return panne("panne", cout, route);
 
-  const v = controler(texte, config, lus, dits);
+  const v = controler(texte, config, lus, dits, regles);
   if (!v.ok) return { issue: "retenu", regle: "main", raison: "controle", retenue: { texte, motif: v.motif }, route, cout };
   // Clos par un humain, un blocage ou un effacement, le tour n'a plus rien à écrire ; la conversation n'est peut-être plus là.
   verifier(m, t);
@@ -518,8 +519,29 @@ function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntrep
 /** Un message est-il arrivé depuis l'ouverture du tour ? */
 const arriveDepuis = (m: Magasin, t: Tour): boolean => dernierDe(m, t.conversation) > t.vu;
 
+/** Un geste de l'entreprise a-t-il rendu quelque chose dans un tour d'avant de cette conversation ? */
+const gesteAvant = (m: Magasin, t: Tour): boolean =>
+  m.sql("SELECT 1 FROM tours t JOIN appels_gestes a ON a.tour = t.id WHERE t.personne = ? AND t.conversation = ? AND t.id < ? AND a.issue = 'rendu' AND a.geste <> ? LIMIT 1", t.personne, t.conversation, t.id, LIRE_REGLE).length > 0;
+
+/** Lire une règle demandée, et le noter. `biens` : ce que les gestes ont rendu jusque-là. */
+async function mettreRegle(x: Contexte, t: Tour, p: Personne, metier: string, entree: Record<string, unknown>, regles: Lectures, biens: readonly string[], reste: boolean) {
+  const debut = x.horloge();
+  const pays = paysDesBiens(biens).map((b) => b.pays);
+  if (bienRelu(biens)) regles.rappel = false;
+  const { issue, ...rendu } = lireRegle(metier, entree, regles, pays, reste, new Date(debut).toISOString().slice(0, 10));
+  // Passée la borne, rien ne s'écrit, comme pour un geste.
+  if (!reste) return rendu;
+  noterAppel(x, t.id, LIRE_REGLE, debut, issue);
+  const lue = regles.lues.at(-1);
+  if (issue === "rendu" && lue?.perimee) {
+    compter(x.m, debut, "regle_a_relire", p.canal);
+    await noter(x, "regle-a-relire", { pays: lue.fiche.pays, sujet: lue.fiche.sujet });
+  }
+  return rendu;
+}
+
 /** Appeler les gestes demandés, l'un après l'autre : un résultat par demande, une erreur pour celles qui passent `reste`. */
-async function mener(x: Contexte, t: Tour, p: Personne, gestes: readonly GesteGarde[], demandes: Extract<Bloc, { type: "outil" }>[], reste: number, connaissances: Connu[], debut: number): Promise<Extract<Bloc, { type: "resultat" }>[] | "fermer" | "quitter"> {
+async function mener(x: Contexte, t: Tour, p: Personne, gestes: readonly GesteGarde[], demandes: Extract<Bloc, { type: "outil" }>[], reste: number, { metier, lus, regles }: { metier: string; lus: readonly string[]; regles: Lectures | null }, connaissances: Connu[], debut: number): Promise<Extract<Bloc, { type: "resultat" }>[] | "fermer" | "quitter"> {
   const { m } = x;
   // La personne elle-même : ses arguments ne la nomment pas plus qu'une autre.
   const d: Omit<Demande, "modele" | "arguments"> = {
@@ -532,7 +554,14 @@ async function mener(x: Contexte, t: Tour, p: Personne, gestes: readonly GesteGa
     tient: () => ouvertEncore(m, t) && !perte(m, t) && !arriveDepuis(m, t),
   };
   const resultats: Extract<Bloc, { type: "resultat" }>[] = [];
+  if (regles) regles.refusee = false;
   for (const { id, nom, entree } of demandes) {
+    if (regles && nom === LIRE_REGLE) {
+      if (!d.tient()) return "quitter";
+      const deja = [...lus, ...resultats.flatMap((b, i) => (b.erreur || demandes[i].nom === LIRE_REGLE ? [] : [b.contenu]))];
+      resultats.push({ type: "resultat", id, ...(await mettreRegle(x, t, p, metier, entree, regles, deja, reste-- > 0)) });
+      continue;
+    }
     const r = reste-- > 0 ? await appelerGeste(x, { ...d, modele: nom, arguments: entree }) : { contenu: "Not done: no more lookups for this reply. Answer with what you have.", erreur: true as const };
     if (typeof r === "string") return r;
     resultats.push({ type: "resultat", id, ...r });
@@ -559,12 +588,14 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
     // La liste ou la configuration a pu grandir depuis l'ouverture : ce que la réserve ne couvre pas ne s'offre pas.
     const gestes = reserveTour(config, outilsDe(tous)) <= t.reserve ? tous : [];
     const systeme = consignes(config, gestes.length > 0);
-    const outils = [...outilsDe(gestes), OUTIL_MAIN];
+    const outils = outilsOfferts(config, outilsDe(gestes));
     let nouveaux = await fil(m, t);
     const connaissances = connus(config);
     const [{ passerelle: titulaire }, tache] = await Promise.all([empreintesDe(env, m.entreprise), m.empreinteTour(t.ref)]);
     const lus: string[] = [];
     const dits: string[] = [];
+    // À part : un nombre d'une règle n'est pas un fait de l'entreprise, et un pays demandé n'est pas celui d'un bien.
+    const regles: Lectures | null = outils.some((o) => o.nom === LIRE_REGLE) ? { lues: [], manquees: [], rappel: gesteAvant(m, t), message: nouveaux.at(-1)?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n") } : null;
     let reste = GESTES_MAX;
     let suite: string | undefined;
     for (let n = 0; ; n++) {
@@ -597,10 +628,10 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
         break;
       }
       if (!demandes || !gestes.length) {
-        f = lireReponse(r, m, t, config, cout, lus, dits);
+        f = lireReponse(r, m, t, config, cout, lus, dits, regles);
         break;
       }
-      const resultats = n < GESTES_MAX ? await mener(x, t, p, gestes, demandes, reste, connaissances, debut) : "fermer";
+      const resultats = n < GESTES_MAX ? await mener(x, t, p, gestes, demandes, reste, { metier: config.metier, lus, regles }, connaissances, debut) : "fermer";
       if (resultats === "quitter") {
         verifier(m, t);
         return await abandonner(x, t, { issue: "coupure", cout }, config, p);
@@ -610,8 +641,9 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
         break;
       }
       reste -= demandes.length;
-      dits.push(...demandes.map((b) => JSON.stringify(b.entree)));
-      lus.push(...resultats.flatMap((b) => (b.erreur ? [] : [b.contenu])));
+      const estRegle = (i: number) => regles !== null && demandes[i].nom === LIRE_REGLE;
+      dits.push(...demandes.flatMap((b, i) => (estRegle(i) ? [] : [JSON.stringify(b.entree)])));
+      lus.push(...resultats.flatMap((b, i) => (b.erreur || estRegle(i) ? [] : [b.contenu])));
       nouveaux = [{ role: "titulaire", blocs: resultats }];
       suite = r.fil;
     }
