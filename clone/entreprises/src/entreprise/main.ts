@@ -15,10 +15,10 @@ import { noter } from "./journal";
 import { Depasse, type Magasin, type Scelle } from "./magasin";
 import { admettreReponse, compter, depenser, rendreReserve, reserveDe } from "./plafonds";
 
-/** Pourquoi une conversation attend une réponse. `equipe` : un humain a pris la main de lui-même. */
+/** Pourquoi une conversation attend une réponse. `question` : l'agent l'a passée (passer-la-main.ts) ; `equipe` : un humain l'a prise de lui-même. */
 export const RAISONS = [
   "coupure", "alerte", "config_incomplete", "plafond_personne", "plafond_tours", "plafond_argent", "panne", "delai", "plafond_passerelle",
-  "interrompu", "route_refusee", "controle", "gestes", "equipe",
+  "interrompu", "route_refusee", "controle", "gestes", "question", "equipe",
 ] as const;
 export type Raison = (typeof RAISONS)[number];
 type Etat = "agent" | "a_repondre" | "humain" | "close";

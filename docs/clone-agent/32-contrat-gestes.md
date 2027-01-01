@@ -124,6 +124,10 @@ Un prix qui appartient à un objet précis porte sa référence dans le même ob
 
 L'agent doit alors nommer cette référence, et aucune autre, dans la phrase ou la ligne qui donne le prix : « L'offre REF-1042 est à 90 EUR. » Sinon sa réponse est retenue. Une référence est unique et jamais vide : avec un champ vide ou nul, le prix ne se dit pas. Un même montant rendu avec et sans référence reste lié à la référence.
 
+La phrase du prix ne nomme pas non plus un autre objet. Un texte qui commence par une majuscule, sans chiffre et de 40 signes au plus (`"commune": "Bulle"`), compte comme un nom. Dit dans la phrase du prix de REF-1042, il la fait retenir s'il n'est pas dans l'objet qui porte REF-1042, même s'il est dans celui qui le contient. Chaque objet porte donc ses propres noms, et un code s'écrit en minuscules : `"type": "maison"`, jamais `"Maison"`.
+
+Le nombre d'objets trouvés se donne dans un champ comme `nombre`. Dans `total`, il serait lu comme un montant, et l'agent ne pourrait pas le dire.
+
 Une référence fait 40 signes au plus, en trois mots au plus. Ses lettres et ses chiffres se suivent ou sont joints par un seul signe, parmi `-`, `/`, `.`, `+` et `#`. Si l'une est trop longue ou mal formée, ou s'il y en a plus de 200 dans un tour, aucun prix lié ne se dit. La forme sûre est un code comme `REF-1042` ou `GE-2026-1042` : une lettre d'abord, douze lettres au plus, deux mots au plus, et six chiffres au plus, ou une année et six autres chiffres. Avec plus de chiffres (`REF-1234567`), ou toute en chiffres, une référence se confond avec un numéro de téléphone, une année ou un code postal, et la réponse peut être retenue.
 
 Le serveur ne répète jamais un argument dans sa réponse, et n'y met aucun texte écrit par un client : l'agent dirait au nom de l'entreprise ce qu'une personne a écrit.

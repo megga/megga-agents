@@ -20,6 +20,7 @@ import { appelerGeste, type Demande, type GesteGarde, offerts, outilsDe } from "
 import { nomDe, noter } from "./journal";
 import { Depasse, type Magasin, type Scelle, type Texte } from "./magasin";
 import { donneesMain, echoir, fermer, marquerAttente, passerARepondre, type Raison } from "./main";
+import { OUTIL_MAIN, PASSER_LA_MAIN, questionDe } from "./passer-la-main";
 import { compter, DEMANDES_MAX, depenser, FIL_SIGNES, garderReserve, GESTES_MAX, type Plafond, plafondAtteint, rendreReserve, reserveDe, reserveTour, signesFil, SORTIE_MAX } from "./plafonds";
 import { alerte, estStop } from "./regles";
 
@@ -39,7 +40,7 @@ const ESSAIS_LECTURE = 5;
 /** Comment un tour s'est clos : son issue dans `tours`, et le compteur du jour. */
 export const ISSUES = [
   "repondu", "alerte", "stop", "config_incomplete", "plafond_personne", "plafond_tours", "plafond_argent", "panne", "delai", "plafond_passerelle",
-  "route_refusee", "identite", "retenu", "gestes", "depasse", "main_prise", "bloquee", "effacee", "coupure", "interrompu",
+  "route_refusee", "identite", "retenu", "gestes", "question", "depasse", "main_prise", "bloquee", "effacee", "coupure", "interrompu",
 ] as const;
 export type Issue = (typeof ISSUES)[number];
 
@@ -50,9 +51,9 @@ interface Fin {
   regle?: Regle;
   /** La conversation passe à l'entreprise, sous cette raison. */
   raison?: Raison;
-  /** La réponse du modèle, contrôlée ; ou retenue, avec son motif. */
+  /** La réponse du modèle, contrôlée ; ou retenue, avec son motif. La question d'un tour qui passe la main se garde ainsi, pour l'équipe. */
   reponse?: string;
-  retenue?: { texte: string; motif: MotifControle | "decision" };
+  retenue?: { texte: string; motif: MotifControle | "decision" | "question" };
   /**
    * Vaut même si la personne a écrit depuis : une route refusée et une configuration incomplète passent toujours la main. Un mot
    * d'alerte arrivé entre-temps se lit alors à la fin (relisant), aucun autre tour ne viendra le juger.
@@ -136,6 +137,8 @@ async function lireTextes(m: Magasin, s: Situation, config: ConfigEntreprise): P
 type Verdict = { faire: "rien" | "attendre" | "couper" | "marquer" | "composer" } | { faire: "clore"; fin: Fin };
 /** Un geste nécessaire ne peut pas partir : le texte de l'entreprise, et la main. */
 const sansGeste = (cout: number): Fin => ({ issue: "gestes", regle: "gestes", raison: "gestes", route: "maison", cout });
+/** Le modèle passe la main : le texte de l'entreprise, et la question pour l'équipe, si l'appel en porte une. */
+const passerLaMain = (question: string | null, cout: number): Fin => ({ issue: "question", regle: "main", raison: "question", ...(question && { retenue: { texte: question, motif: "question" } }), route: "maison", cout });
 const panne = (issue: Plafond | "panne" | "delai" | "plafond_passerelle" | "interrompu", cout: number, route?: string): Fin => ({ issue, regle: "panne", raison: issue, cout, route });
 
 /** Que faire de ce qui attend. L'ordre compte : une coupure arrête tout, et un mot d'alerte passe avant un tour ouvert et les plafonds. */
@@ -502,7 +505,7 @@ function connus(c: ConfigEntreprise): Connu[] {
 const avec = (depense: number, t: Tour, r?: Partial<ReponseModele> | null): number =>
   typeof r?.cout === "number" && Number.isFinite(r.cout) && r.cout >= 0 ? depense + Math.ceil(r.cout) : Math.max(depense, t.reserve);
 
-/** Les gestes demandés, si la réponse n'est que cela : bien formés, d'un modèle maison, pas plus que la borne. Sinon null. */
+/** Les outils demandés, si la réponse n'est que cela : bien formés, d'un modèle maison, pas plus que la borne. Sinon null. */
 function demandesDe(r: ReponseModele): Extract<Bloc, { type: "outil" }>[] | null {
   if (r?.route !== "maison" || r.identite || r.motif?.startsWith("plafond") || r.arret !== "outils" || !Array.isArray(r.blocs) || typeof r.fil !== "string") return null;
   const l = r.blocs.filter((b) => b.type === "outil");
@@ -581,7 +584,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
     // La liste ou la configuration a pu grandir depuis l'ouverture : ce que la réserve ne couvre pas ne s'offre pas.
     const gestes = reserveTour(config, outilsDe(tous)) <= t.reserve ? tous : [];
     const systeme = consignes(config, gestes.length > 0);
-    const outils = outilsDe(gestes);
+    const outils = [...outilsDe(gestes), OUTIL_MAIN];
     let nouveaux = await fil(m, t);
     const connaissances = connus(config);
     const [{ passerelle: titulaire }, tache] = await Promise.all([empreintesDe(env, m.entreprise), m.empreinteTour(t.ref)]);
@@ -610,8 +613,14 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
         break;
       }
       cout = avec(cout, t, r);
-      const demandes = gestes.length ? demandesDe(r) : null;
-      if (!demandes) {
+      const demandes = demandesDe(r);
+      const appel = demandes?.find((b) => b.nom === PASSER_LA_MAIN);
+      // Les gestes demandés avec lui ne partent pas : plus personne n'en lirait la réponse.
+      if (appel) {
+        f = passerLaMain(questionDe(appel.entree), cout);
+        break;
+      }
+      if (!demandes || !gestes.length) {
         f = lireReponse(r, m, t, config, cout, lus, dits);
         break;
       }

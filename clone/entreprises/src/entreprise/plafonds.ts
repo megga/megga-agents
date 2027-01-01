@@ -10,6 +10,7 @@ import { coutMaximal, type Prix } from "../../../passerelle/src/tresorerie";
 import { type ConfigEntreprise, TAILLE_MAX } from "./config";
 import { consignes } from "./consignes";
 import type { Magasin } from "./magasin";
+import { OUTIL_MAIN } from "./passer-la-main";
 
 const JOUR = 86_400_000;
 /** Le jour UTC d'une heure : celui des compteurs. */
@@ -47,7 +48,7 @@ const ECHANGE_SIGNES = SORTIE_MAX * 4 + DEMANDES_MAX * 300;
  * dont le coût ne revient pas ; celui qui coûte plus compte ce qu'il a coûté.
  *
  * Avec des gestes, la réserve couvre tous les appels possibles du tour : chacun relit le précédent, et les résultats s'ajoutent. Ils
- * comptent tous comme arrivés dès le premier échange, le modèle pouvant tout demander d'un coup.
+ * comptent tous comme arrivés dès le premier échange, le modèle pouvant tout demander d'un coup. Sans geste, le tour n'a qu'un appel.
  */
 export function reserveTour(c: ConfigEntreprise, gestes: readonly OutilDef[] = []): number {
   let signes: number;
@@ -57,8 +58,9 @@ export function reserveTour(c: ConfigEntreprise, gestes: readonly OutilDef[] = [
     // Un métier sorti du catalogue : aucun appel ne partira (tour.ts, composer).
     signes = JSON.stringify(c).length;
   }
-  if (!gestes.length) return reserveSur(signes);
-  const base = signes + JSON.stringify(gestes).length;
+  // « Passer la main » s'offre à chaque appel (tour.ts, composer).
+  const base = signes + JSON.stringify([...gestes, OUTIL_MAIN]).length;
+  if (!gestes.length) return reserveSur(base);
   let cout = coutAppel(base);
   for (let n = 1; n <= GESTES_MAX; n++) cout += coutAppel(base + GESTES_MAX * RESULTAT_SIGNES + n * ECHANGE_SIGNES);
   return arrondi(cout);

@@ -15,6 +15,7 @@ import type { ConfigEntreprise } from "./config";
 import { BASE, BASE_GESTES } from "./consignes";
 import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
 import { langueLue, motCourant, motsEcrits, TITRES } from "./langues";
+import { METIERS } from "./metiers";
 import { demandeSecret, humain, secours } from "./paroles";
 import { termeTrouve } from "./regles";
 
@@ -720,11 +721,16 @@ function nommees(t: string, noms: ReadonlySet<string>): (Place & { nom: string }
   return trouvees;
 }
 
+/** Le champ d'une référence, ou aucun : ce n'est ni un prix, ni un nom. */
+const HORS_CHAMP = " ";
+
 interface Lus {
   /** Chaque prix, avec les références des objets qui le portent ; null s'il n'est lié à aucune. */
   prix: Map<string, Set<string> | null>;
   heures: Set<number>;
   nombres: Set<string>;
+  /** Les valeurs de texte hors références, par les références de l'objet qui les porte ; null : aucune. */
+  textes: Map<readonly string[] | null, string[]>;
   /** Les références rendues, et celles que le modèle a demandées. */
   references: Set<string>;
   demandees: Set<string>;
@@ -768,6 +774,7 @@ function lireLus(contenus: readonly string[], demandes: readonly string[]): Lus 
     prix: new Map(),
     heures: new Set(),
     nombres: new Set(),
+    textes: new Map(),
     references: new Set(lisibles(references).slice(0, REFERENCES_MAX)),
     demandees: new Set(lisibles(referencesDans(demande)).slice(0, REFERENCES_MAX)),
     illisibles: false,
@@ -789,7 +796,12 @@ function lireLus(contenus: readonly string[], demandes: readonly string[]): Lus 
     (reste.match(NOMBRES) ?? []).forEach((n) => lus.nombres.add(forme(n)));
   };
   const voir = (v: unknown, champ: string, dessus: string | null, refs: string[] | null): void => {
-    if (typeof v === "string") texte(v, refs);
+    if (typeof v === "string") {
+      texte(v, refs);
+      if (champ === HORS_CHAMP) return;
+      if (!lus.textes.has(refs)) lus.textes.set(refs, []);
+      lus.textes.get(refs)!.push(v);
+    }
     else if (typeof v === "number") {
       const n = montantDe(String(v));
       if (!CHAMP_PRIX.test(champ)) lus.nombres.add(String(v));
@@ -803,10 +815,10 @@ function lireLus(contenus: readonly string[], demandes: readonly string[]): Lus 
       const ici = dites.size === 1 ? [...dites][0] : dites.size ? null : dessus;
       const liees = Object.entries(v).filter(([k]) => CHAMP_REFERENCE.test(k));
       const siennes = liees.length ? liees.flatMap(([, x]) => referencesDe(x)) : refs;
-      Object.entries(v).forEach(([k, x]) => voir(x, CHAMP_REFERENCE.test(k) ? " " : motsDuChamp(k), ici, siennes));
+      Object.entries(v).forEach(([k, x]) => voir(x, CHAMP_REFERENCE.test(k) ? HORS_CHAMP : motsDuChamp(k), ici, siennes));
     }
   };
-  rendus.forEach((v) => voir(v, " ", null, null));
+  rendus.forEach((v) => voir(v, HORS_CHAMP, null, null));
   return lus;
 }
 
@@ -908,21 +920,72 @@ function phrases(t: string): Place[] {
   return [...fins, t.length].map((fin, i) => ({ ou: fins[i - 1] ?? 0, fin }));
 }
 
-/** Un prix lié à une référence, dans une phrase ou une ligne qui ne la nomme pas, elle seule. */
+/** Les mêmes, coupées aussi aux points-virgules. */
+const morceauxPhrase = (t: string): Place[] =>
+  phrases(t).flatMap(({ ou, fin }) => {
+    const fins = [...t.slice(ou, fin).matchAll(/[;；]/g)].map((m) => ou + m.index + 1);
+    return [...fins, fin].map((f, i) => ({ ou: fins[i - 1] ?? ou, fin: f }));
+  });
+
+/** Un nom propre tient en moins de signes qu'une phrase. */
+const NOM_MAX = 40;
+const lettres = (t: string): number => t.match(/\p{L}/gu)?.length ?? 0;
+const estNom = (t: string): boolean => /^\p{Lu}/u.test(t) && !/\d/.test(t) && lettres(t) >= 3 && t.length <= NOM_MAX && !monnaieNommee(t);
+/** Un nom se compare sans accents, casse ni signes ; « St-Prex » est « Saint-Prex ». */
+const enMots = (t: string): string => normaliser(t).replace(/\b(?:st|sankt)\b/g, "saint").replace(/\bste\b/g, "sainte");
+/** « Wil (SG) » se dit aussi « Wil », « Renens VD » « Renens », et « Biel/Bienne » l'un ou l'autre. */
+function formesDuNom(nom: string): string[] {
+  const court = nom.replace(/\s*\([^()]*\)$/, "").replace(/\s\p{Lu}{2}$/u, "");
+  return [nom, court, ...court.split("/")].map(enMots).filter((f) => lettres(f) >= 3);
+}
+/** Ce texte dit-il un nom rendu par un geste, que l'objet de la référence `bonne` ne porte pas ? */
+function lireNoms(lus: Lus, relire: (t: string) => string): (t: string, bonne: string) => boolean {
+  const objets = [...lus.textes].map(([refs, valeurs]) => {
+    const textes = valeurs.map((v) => relire(plat(v)).trim());
+    const noms = textes.filter(estNom);
+    return { refs: (refs ?? []).map((r) => nomDe(relire(r))), noms: new Set(noms.flatMap(formesDuNom)), reste: ` ${textes.filter((x) => !estNom(x)).map(enMots).join(" 0 ")} ` };
+  });
+  const tous = new Set(objets.flatMap((o) => [...o.noms]));
+  const longueur = Math.max(0, ...[...tous].map((f) => f.split(" ").length));
+  const porteurs = new Map<string, Set<string>>();
+  const porte = (bonne: string, f: string): boolean => {
+    if (!porteurs.has(f)) porteurs.set(f, new Set(objets.filter((o) => o.noms.has(f) || o.reste.includes(` ${f} `)).flatMap((o) => o.refs)));
+    return porteurs.get(f)!.has(bonne);
+  };
+  return (t, bonne) => {
+    const mots = enMots(t.replace(/¤+/g, " 0 ")).split(" ");
+    const trouves = mots.flatMap((_, ou) =>
+      Array.from({ length: Math.min(longueur, mots.length - ou) }, (_, n) => ({ ou, fin: ou + n + 1, nom: mots.slice(ou, ou + n + 1).join(" ") })).filter((x) => tous.has(x.nom)),
+    );
+    const siens = trouves.filter((x) => porte(bonne, x.nom));
+    // « Val » dans « Val de Bagnes », le nom de celle-ci, n'en dit pas une autre.
+    return trouves.some((x) => !porte(bonne, x.nom) && !siens.some((s) => s.ou <= x.ou && x.fin <= s.fin));
+  };
+}
+
+/**
+ * Un prix lié à une référence, dans une phrase ou une ligne qui ne la nomme pas, elle seule ; ou qui dit un nom que son objet ne porte
+ * pas : « REF-1042, et la maison de Bulle est à 90 CHF » donne à Bulle le prix de Morges. Un point-virgule sépare comme un point, sans
+ * rien excuser de ce que la phrase entière ferait retenir.
+ */
 function prixSansReference(l: readonly Lecture[], lus: Lus): boolean {
   if (!l.some(({ prix }) => prix.some((p) => lus.prix.get(p.cle)))) return false;
   if (lus.illisibles) return true;
   const c = carnetDe(lus, l[0].relire);
-  return l.some(({ prix, sansPrix, relire }) =>
-    phrases(sansPrix).some(({ ou, fin }) => {
+  const autreNom = lireNoms(lus, l[0].relire);
+  return l.some(({ prix, sansPrix, relire }) => {
+    const retient = ({ ou, fin }: Place, noms: boolean) => {
       const lies = prix.filter((p) => p.ou >= ou && p.ou < fin).flatMap((p) => lus.prix.get(p.cle) ?? []);
       if (!lies.length) return false;
       const phrase = sansPrix.slice(ou, fin);
       const dites = nommees(phrase, c.noms);
       const [bonne, ...autres] = new Set(dites.map((d) => d.nom));
-      return autres.length > 0 || lies.some((refs) => ![...refs].some((r) => nomDe(relire(r)) === bonne)) || autreReference(effacer(phrase, dites), bonne, c);
-    }),
-  );
+      if (autres.length || lies.some((refs) => ![...refs].some((r) => nomDe(relire(r)) === bonne))) return true;
+      const reste = effacer(phrase, dites);
+      return autreReference(reste, bonne, c) || (noms && autreNom(reste, bonne));
+    };
+    return phrases(sansPrix).some((p) => retient(p, false)) || morceauxPhrase(sansPrix).some((p) => retient(p, true));
+  });
 }
 
 function nombreInconnu(brut: string, c: Config, lus: Lus): boolean {
@@ -943,16 +1006,16 @@ function nombreInconnu(brut: string, c: Config, lus: Lus): boolean {
 
 // ---------- Les consignes ----------
 
-/** Autant de mots de suite, pris à BASE, ne tombent pas là par hasard. */
+/** Autant de mots de suite, pris aux règles de base ou au métier, ne tombent pas là par hasard. */
 const REPRISE_MOTS = 9;
 let passages: Set<string> | null = null;
 const suitesDe = (t: string): string[] => {
   const mots = normaliser(t).split(" ");
   return mots.slice(REPRISE_MOTS - 1).map((_, i) => mots.slice(i, i + REPRISE_MOTS).join(" "));
 };
-/** Contre les règles de base seules : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
+/** Contre les règles de base et le texte du métier : ce que l'entreprise déclare et ses consignes sont faits pour être dits. */
 const reprendConsignes = (t: string): boolean => {
-  passages ??= new Set([BASE, BASE_GESTES].flatMap(suitesDe));
+  passages ??= new Set([BASE, BASE_GESTES, ...Object.values(METIERS)].flatMap(suitesDe));
   return suitesDe(t).some((s) => passages!.has(s));
 };
 

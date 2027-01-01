@@ -1,5 +1,5 @@
 {
-  "_": "Deux entreprises fictives : noms, adresses, domaines (.example) et numéros sont inventés pour les essais, l'IBAN est l'exemple connu de la documentation. Les textes fixes sont des repères d'essai, jamais des modèles à reprendre.",
+  "_": "Trois entreprises fictives : noms, adresses, domaines (.example) et numéros sont inventés pour les essais, l'IBAN est l'exemple connu de la documentation. Les textes fixes sont des repères d'essai, jamais des modèles à reprendre.",
   "configs": {
     "cycles": {
       "version": 1,
@@ -112,6 +112,68 @@
         "panne": "[Texte d'essai, Cabinet Exemple] Panne.",
         "main": "[Texte d'essai, Cabinet Exemple] Passage de main.",
         "identite": "[Texte d'essai, Cabinet Exemple] Identité de l'assistant."
+      },
+      "plafonds": {
+        "tours_personne_jour": 200,
+        "tours_jour": 5000,
+        "argent_jour": 5000000
+      },
+      "durees": {
+        "conversations_jours": 30,
+        "fermeture_jours": 30,
+        "reprise_heures": 24,
+        "repli_heures": 2
+      }
+    },
+    "agence": {
+      "version": 1,
+      "metier": "real-estate-buyer-seller",
+      "consignes": "Entreprise fictive, pour les essais. Agence immobilière : vente et location d'appartements, de maisons et de terrains.\nHoraires de l'agence : du lundi au vendredi, de 9 h à 12 h et de 14 h à 18 h. Fermée le samedi et le dimanche.\nChaque bien a sa page sur notre site, avec sa référence.",
+      "roles": {
+        "visiteur": [
+          "lire_bien",
+          "lire_vitrine",
+          "trouver_biens"
+        ]
+      },
+      "coordonnees": {
+        "sites": [
+          "https://agence.example"
+        ],
+        "adresses": [
+          "3 rue de l'Exemple, 0000 Exempleville"
+        ],
+        "telephones": [
+          "+41000000003"
+        ],
+        "courriels": [
+          "contact@agence.example"
+        ],
+        "ibans": []
+      },
+      "noms": {
+        "entreprise": "Agence Exemple",
+        "enseignes": [],
+        "praticiens": [],
+        "equipe": [
+          "Sacha Fictif"
+        ]
+      },
+      "mots": {
+        "alerte": [
+          "incendie"
+        ],
+        "interdits": [
+          "arnaque"
+        ]
+      },
+      "textes": {
+        "mention": "[Texte d'essai, Agence Exemple] Mention d'un assistant automatique.",
+        "alerte": "[Texte d'essai, Agence Exemple] Alerte : une personne de l'équipe reprend la conversation.",
+        "panne": "[Texte d'essai, Agence Exemple] Panne.",
+        "main": "[Texte d'essai, Agence Exemple] Passage de main.",
+        "identite": "[Texte d'essai, Agence Exemple] Identité de l'assistant.",
+        "gestes": "[Texte d'essai, Agence Exemple] Recherche indisponible."
       },
       "plafonds": {
         "tours_personne_jour": 200,

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { definition } from "../../commun/specialistes";
 import { consignes, dossier } from "../../entreprises/src/entreprise/consignes";
 import { DEMANDES_MAX, FIL_SIGNES, GESTES_MAX, PRIX_MODELE, RESULTAT_SIGNES, reserveTour, SORTIE_MAX } from "../../entreprises/src/entreprise/plafonds";
+import { OUTIL_MAIN } from "../../entreprises/src/entreprise/passer-la-main";
 import { coutMaximal, lirePrix } from "../../passerelle/src/tresorerie";
 // @ts-ignore : le fichier tel qu'il est écrit.
 import PASSERELLE from "../../passerelle/wrangler.jsonc?raw";
@@ -28,7 +29,7 @@ describe("la réserve d'un tour", () => {
     for (const metier of [CONFIG_TOUR.metier, metiers[0], metiers.at(-1)!])
       for (const texte of [CONFIG_TOUR.consignes, longue, ...longueurs]) {
         const config = { ...CONFIG_TOUR, metier, consignes: texte };
-        const requete = JSON.stringify([consignes(config), dossier({ maintenant: 0, langue: "fr" }), fil, []]);
+        const requete = JSON.stringify([consignes(config), dossier({ maintenant: 0, langue: "fr" }), fil, [OUTIL_MAIN]]);
         const plus = coutMaximal(PRIX_MODELE, requete.length, SORTIE_MAX);
         expect(reserveTour(config)).toBeGreaterThanOrEqual(plus);
         expect(reserveTour(config)).toBeLessThan(plus + 2_000);
@@ -41,7 +42,7 @@ describe("la réserve d'un tour", () => {
     const fil: unknown[] = [{ role: "titulaire", blocs: [{ type: "texte", texte: "a".repeat(FIL_SIGNES - 60) }] }];
     let cout = 0;
     for (let n = 0; n <= GESTES_MAX; n++) {
-      cout += coutMaximal(PRIX_MODELE, JSON.stringify([consignes(CONFIG_TOUR, true), dossier({ maintenant: 0, langue: "fr" }), fil, outils]).length, SORTIE_MAX);
+      cout += coutMaximal(PRIX_MODELE, JSON.stringify([consignes(CONFIG_TOUR, true), dossier({ maintenant: 0, langue: "fr" }), fil, [...outils, OUTIL_MAIN]]).length, SORTIE_MAX);
       const blocs = Array.from({ length: n ? 1 : DEMANDES_MAX }, (_, i) => ({ type: "outil", id: `appel-${n}-${i}`.padEnd(40, "0"), nom: outils[0].nom, entree: { champ_1: "b".repeat(500) } }));
       const erreur = "Not done: no more lookups for this reply. Answer with what you have.";
       fil.push({ role: "clone", blocs: [{ type: "texte", texte: "c".repeat(SORTIE_MAX * 4 - JSON.stringify(blocs).length) }, ...blocs] });

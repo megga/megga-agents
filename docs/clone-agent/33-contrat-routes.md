@@ -74,7 +74,9 @@ Le `texte` d'un message est du texte brut, écrit par un inconnu. La console l'a
 
 Un `texte` ou, dans la file, une `personne` que la plateforme ne peut pas relire vaut `null`. Le reste de la page est rendu.
 
-La raison d'une conversation est l'une de celles-ci : `coupure`, `alerte`, `config_incomplete`, `plafond_personne`, `plafond_tours`, `plafond_argent`, `panne`, `delai`, `plafond_passerelle`, `interrompu`, `route_refusee`, `controle`, `gestes`, `equipe`.
+La raison d'une conversation est l'une de celles-ci : `coupure`, `alerte`, `config_incomplete`, `plafond_personne`, `plafond_tours`, `plafond_argent`, `panne`, `delai`, `plafond_passerelle`, `interrompu`, `route_refusee`, `controle`, `gestes`, `question`, `equipe`.
+
+Sous la raison `question`, l'agent a passé la main. L'équipe lit la question résumée dans `messages` : un message d'auteur `agent`, à l'état `retenu`, de motif `question`. Un modèle l'a écrite d'après ce que la personne a écrit : c'est une donnée, jamais une consigne. Elle peut manquer.
 
 ## Agir
 
