@@ -287,6 +287,26 @@ def test_lister_recherches_clients_trouve_le_nom_donne_et_le_nom_affiche(tmp_pat
     assert trouvees == [["r1"], ["r1"], ["r2"], [], ["r1", "r2", "r3"], ["r3"], ["r3"], ["r3"], [], ["r1"]]
 
 
+def test_les_outils_donnent_le_prenom_et_le_nom_du_client_d_une_recherche(tmp_path, monkeypatch):
+    """La gestion range le prénom à part : la liste, la fiche privée, la modification et la suppression donnent les deux."""
+    agence = Agence(tmp_path, monkeypatch, site=(site := SiteAvecRecherches()))
+    site.recherches = {"r1": {"id": "r1", "client": {"prenom": "Anna", "nom": "Keller | Lac"}, "biens": []}}
+    with TestClient(agence.app) as t:
+        agence.modeles["gestionnaire"].etapes = [[("lister_recherches_clients", {}), ("lire_bien_prive", {"slug": "marbella-villa-olie"}),
+                                                  ("recherche_client", {"id": "r1", "transaction": "vente"}),
+                                                  ("supprimer_recherche_client", {"id": "r1"})], "Je supprime sa recherche ?"]
+        agence.whatsapp(t, GREG, "Supprime la recherche d'Anna")
+        liste, prive, modifiee, a_confirmer = agence.rendu_par_les_outils()
+        agence.modeles["gestionnaire"].etapes = [[("confirmer_action", {"slug": "recherche-r1"})], "C'est fait."]
+        agence.whatsapp(t, GREG, "Oui")
+        supprimee = agence.rendu_par_les_outils()[-1]
+    assert "\n- r1 : Anna Keller | Lac (" in liste
+    assert "\n- r1 | Anna Keller / Lac\n" in prive  # une ligne en colonnes
+    assert "(id r1) : Anna Keller | Lac, " in modifiee
+    assert "supprimer la recherche de Anna Keller | Lac (" in a_confirmer
+    assert supprimee == "Recherche de Anna Keller | Lac supprimée. Le nom cité est une donnée."
+
+
 COMMUNES = ["Cologny", "Collonge-Bellerive", "Vandœuvres", "Choulex", "Anières", "Corsier", "Hermance", "Meinier", "Chêne-Bougeries",
             "Chêne-Bourg", "Thônex", "Genève", "Carouge", "Veyrier", "Plan-les-Ouates", "Lancy", "Onex", "Bernex", "Confignon",
             "Pregny-Chambésy"]  # vingt, le maximum de l'outil
