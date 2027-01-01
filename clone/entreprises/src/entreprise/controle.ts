@@ -583,15 +583,16 @@ const MONNAIES: [string, RegExp][] = [["eur", /^(?:€|eur|euros?)$/], ["chf", /
 const monnaieDe = (t: string): string | null => MONNAIES.find(([, x]) => x.test(t.trim().toLowerCase().replace(/\.$/, "")))?.[0] ?? null;
 /** La monnaie que nomme un champ, ou une valeur entière. « fr » seul y est un pays ou une langue ; il ne vaut des francs que collé à un montant. */
 const monnaieNommee = (t: string): string | null => (/^frs?\.?$/i.test(t.trim()) ? null : monnaieDe(t));
-/** « 1'200.50 », « 1 200,50 » et « 1200.5 » sont le même montant ; un point suivi de trois chiffres peut être l'un ou l'autre, et se refuse. */
+/** « 1'200.50 », « 1 200,50 » et « 1200.5 » sont le même montant ; « 1.200 » peut être l'un ou l'autre, et se refuse ; « 4.900.000 » est sûr. */
 function montantDe(n: string): string | null {
-  const t = n.replace(/['’\s]/g, "").replace(",", ".");
+  const milliers = /([.,])\d{3}\1/.exec(n)?.[1];
+  const t = (milliers ? n.replaceAll(milliers, "") : n).replace(/['’\s]/g, "").replace(",", ".");
   return /^\d+(?:\.\d{1,2})?$/.test(t) ? String(Number(t)) : null;
 }
 /** Un blanc dans un prix : les modèles y mettent des insécables, que le texte brut garde. */
 const BLANC = String.raw`[^\S\n]`;
 /** D'un trait ou par milliers. Des groupes de deux sont d'un numéro. */
-const MONTANT = String.raw`(?:[1-9]\d{0,2}(?:(?:['’]|${BLANC})\d{3}){1,3}|[1-9]\d{0,11}|0)(?:[.,]\d{1,2})?`;
+const MONTANT = String.raw`(?:[1-9]\d{0,2}(?:(?:,\d{3}){2,3}(?:\.\d{1,2})?|(?:\.\d{3}){2,3}(?:,\d{1,2})?)|(?:[1-9]\d{0,2}(?:(?:['’]|${BLANC})\d{3}){1,3}|[1-9]\d{0,11}|0)(?:[.,]\d{1,2})?)`;
 const PRIX_LU = new RegExp(String.raw`(?<av>${MONNAIE_AVANT})${BLANC}?(?<n1>${MONTANT})(?:[.,]-{1,2})?|(?<n2>${MONTANT})(?:[.,]-{1,2})?${BLANC}?(?<ap>${MONNAIE_APRES})`, "giu");
 /** Tout ce qui ressemble à un prix, bien écrit ou non : ses chiffres ne sont pas des nombres qui se disent sans monnaie. */
 const PRIX_BRUT = new RegExp(String.raw`${MONNAIE_AVANT} ?\d(?:[\d'’., ]*\d)?|(?<!\d['’., ]?)\d(?:[\d'’., ]*\d)?(?:[.,]-{1,2})? ?${MONNAIE_APRES}`, "giu");
@@ -619,6 +620,12 @@ const DEVANT = new RegExp(String.raw`(?<suite>\d${DANS_UN_NOMBRE}?)?(?<!\d)(?<n>
 const ACCOLE = new RegExp(String.raw`^${DANS_UN_NOMBRE}{0,5}\d`, "u");
 /** « CHF 90 mille », « 90 CHF (millions) ». */
 const MULTIPLIE = new RegExp(String.raw`^(?:[*_'’(-]|${BLANC}){0,4}${MULTIPLES}`, "iu");
+/** « CHF 90 (M. Camille) » : un signe, puis un titre devant un nom. */
+const MONSIEUR = new RegExp(String.raw`^${BLANC}?[(-]${BLANC}?M\.${BLANC}(\p{Lu}\p{L}*)`, "u");
+const monsieur = (t: string): boolean => {
+  const nom = MONSIEUR.exec(t)?.[1];
+  return !!nom && !motCourant(nom);
+};
 /** Derrière un prix, un nombre à lui : un signe le sépare et un mot le mesure (« , 250 m² », « - 45 minutes »). « CHF 90, 50 par personne » dit des centimes. */
 const LIE = String.raw`(?:et|ou|par|pour|and|or|per|for|und|oder|pro|für|e|o)(?!\p{L})`;
 const MESURE = new RegExp(String.raw`^${SIGNES}\d(?:[\d'’.,]|${BLANC})*(?!${MONNAIE_APRES}|${MULTIPLES}|${LIE})\p{L}`, "iu");
@@ -630,7 +637,7 @@ const DERRIERE = new RegExp(String.raw`^(${SIGNES})\d`, "u");
  */
 function touche(t: string, reste: string, { ou, fin, devant }: Prix, nombres: ReadonlySet<string>): boolean {
   const apres = (x: string) => x.slice(fin, fin + 60);
-  if (MULTIPLIE.test(apres(reste))) return true;
+  if (MULTIPLIE.test(apres(reste)) && !monsieur(apres(reste))) return true;
   if (!devant) {
     // « 90 CHF 50 » dit des centimes, « 90 CHF 45 minutes » une durée.
     if (CENTIMES.test(apres(reste)) && !MESURE.test(apres(reste))) return true;
@@ -648,10 +655,14 @@ interface Prix extends Place {
   cle: string;
   devant: boolean;
 }
+/** Au-delà, aucun prix du texte ne se lit : les écarter un à un prendrait des secondes. */
+const PRIX_MAX = 200;
 /** Les prix d'un texte que `garde` retient, sans ceux qu'un chiffre étranger touche. Un prix écarté est étranger aux autres. */
 function prixDans(t: string, references: readonly Place[], nombres: ReadonlySet<string>, garde: (cle: string) => boolean): Prix[] {
   const nu = effacer(t, references);
-  let prix = [...nu.matchAll(PRIX_LU)].flatMap((m) => {
+  const lus = [...nu.matchAll(PRIX_LU)];
+  if (lus.length > PRIX_MAX) return [];
+  let prix = lus.flatMap((m) => {
     const cle = clePrix(m.groups!);
     return cle && garde(cle) ? [{ ou: m.index, fin: m.index + m[0].length, cle, devant: m.groups!.av !== undefined }] : [];
   });
@@ -720,8 +731,16 @@ interface Lus {
   /** Une référence rendue est trop longue ou mal formée, ou il y en a trop : aucun prix lié ne se dit. */
   illisibles: boolean;
 }
-/** Un code : un chiffre, une à douze lettres, deux mots au plus. Aucune phrase n'y tient. Les autres références se lisent comme le reste. */
-const estCode = (r: string): boolean => /\d/.test(r) && /^\P{L}*(?:\p{L}\P{L}*){1,12}$/u.test(r) && r.split(" ").length <= 2;
+/**
+ * Un code : une lettre d'abord, douze au plus, deux mots au plus, et trop peu de chiffres pour un numéro : six, ou une année et six
+ * autres. Aucune phrase n'y tient. Les autres références se lisent comme le reste.
+ */
+function estCode(r: string): boolean {
+  const groupes = r.match(/\d+/g) ?? [];
+  const annee = groupes.findIndex((g) => ANNEE.test(g));
+  const chiffres = groupes.filter((_, i) => i !== annee).join("").length;
+  return groupes.length > 0 && chiffres <= 6 && /^(?:\p{L}\P{L}*){1,12}$/u.test(r) && r.split(" ").length <= 2;
+}
 /** Les nombres qu'une personne a tapés, et leurs groupes recollés de toutes les façons : « 24 1 000 » dit 24, 241, 1, 1000… */
 function nombresTapes(t: string): string[] {
   const l = [...t.matchAll(/\d+/g)];
@@ -802,7 +821,7 @@ interface Lecture {
   nu: string;
 }
 function lectures(textes: readonly string[], lus: Lus, relire: (t: string) => string): Lecture[] {
-  const codes = new Set([...lus.references].filter(estCode).map((r) => nomDe(relire(r))));
+  const codes = new Set([...lus.references].map(relire).filter(estCode).map(nomDe));
   return [...new Set(textes)].map((texte) => {
     const references = nommees(texte, codes);
     const prix = prixDans(texte, references, lus.references, (cle) => lus.prix.has(cle));
@@ -843,15 +862,22 @@ function carnetDe(lus: Lus, relire: (t: string) => string): Carnet {
   };
 }
 
+const MESURES = /^(?:m2|chambres?|bedrooms?|rooms?|zimmern?|camere|locali|pieces?|personnes?|people|personen|persone|places?|minutes?|minuten|minuti|heures?|hours?|stunden?|ore|jours?|days?|tagen?|giorni|semaines?|weeks?|wochen|settimane|mois|months?|monaten?|mesi|ans?|years?|jahren?|anni)(?= |$)/;
+/** Un nombre seul que le mot suivant mesure (« 120 m² »), ou une année qu'un mot de temps introduit (« en 2027 ») : rien ne s'y nomme. */
+const mesure = (t: string, ou: number, fin: number): boolean =>
+  (/^ ?\p{L}/u.test(t.slice(fin)) && MESURES.test(normaliser(t.slice(fin, fin + 20)))) ||
+  (ANNEE.test(t.slice(ou, fin)) && !/^[-_/.]?[\p{L}\d]/u.test(t.slice(fin)) && AVANT_ANNEE.test(minuscules(t.slice(Math.max(0, ou - 20), ou))));
+
 /**
  * Ce texte, sans la référence `bonne`, en nomme-t-il une autre ? Par son numéro seul (« 1043 »), par ses lettres et ses chiffres malgré
  * d'autres signes (« REF 1043 »), ou par la forme d'une référence rendue, que la personne a pu taper (« REF-9999 »). Sous trois chiffres,
- * une forme ne compte qu'en majuscules et d'un trait : « m² » et « 18 h » n'en sont pas.
+ * la forme ne compte pas : « T3 » et « A9 » ressemblent à « B7 ».
  */
 function autreReference(t: string, bonne: string, c: Carnet): boolean {
   const l = [...t.matchAll(MORCEAUX)];
   const siens = new Set(bonne.match(/\d{3,}/g));
   return l.some((m, i) => {
+    if (/\d/.test(m[0]) && mesure(t, m.index, m.index + m[0].length)) return false;
     if (c.numeros.has(m[0]) && !siens.has(m[0])) return true;
     const pris: string[] = [];
     let colle = true;
@@ -862,9 +888,8 @@ function autreReference(t: string, bonne: string, c: Carnet): boolean {
       pris.push(l[k][0]);
       const brut = pris.join("");
       if (c.cles.has(nomDe(brut))) return true;
-      if (!c.formes.has(formeDe(pris))) continue;
-      const capitales = !/\p{Ll}/u.test(brut);
-      if (/\d{3}/.test(brut) ? capitales || c.lettres.has(lettresDe(pris)) || (colle && /^\p{L}/u.test(brut)) : capitales && colle) return true;
+      if (!/\d{3}/.test(brut) || !c.formes.has(formeDe(pris))) continue;
+      if (!/\p{Ll}/u.test(brut) || c.lettres.has(lettresDe(pris)) || (colle && /^\p{L}/u.test(brut))) return true;
     }
     return false;
   });
@@ -872,8 +897,11 @@ function autreReference(t: string, bonne: string, c: Carnet): boolean {
 
 const FIN_DE_PHRASE = new RegExp(String.raw`[\n\r\v\f\u0085\u2028\u2029]|[.!?][)\]"'’”»*_]{0,3}${BLANC}`, "gu");
 const ABREGE = new RegExp(String.raw`(?:(?<!\p{L})(?:av|env|ch|bd|r[ée]f|n[o°]?|nr|st|ca|approx|${TITRES})|str)\.$`, "iu");
+/** « am 5. März », « im 3. Stock » : un ordinal allemand, devant un mois ou un étage. */
+const ORDINAL = /(?<![\p{L}\d.,'’])\d{1,2}\.$/u;
+const APRES_ORDINAL = /^(?:januar|februar|marz|april|mai|juni|juli|august|september|oktober|november|dezember|stock|stockwerk|etage|geschoss|obergeschoss|untergeschoss|dachgeschoss|og|ug)(?= |$)/;
 /** Le point de « av. de la Gare » ne finit rien ; celui de « env. Elle coûte » finit la phrase : un mot courant en ouvre une autre. */
-const abrege = (avant: string, apres: string): boolean => ABREGE.test(avant) && !motCourant(/^\p{Lu}\p{Ll}*(?!\p{L})/u.exec(apres)?.[0] ?? "");
+const abrege = (avant: string, apres: string): boolean => (ORDINAL.test(avant) && APRES_ORDINAL.test(normaliser(apres))) || (ABREGE.test(avant) && !motCourant(/^\p{Lu}\p{Ll}*(?!\p{L})/u.exec(apres)?.[0] ?? ""));
 /** Les phrases et les lignes d'un texte. */
 function phrases(t: string): Place[] {
   const fins = [...t.matchAll(FIN_DE_PHRASE)].filter((m) => !(m[0].length === 2 && m[0][0] === "." && abrege(t.slice(Math.max(0, m.index - 12), m.index + 1), t.slice(m.index + 2, m.index + 40)))).map((m) => m.index + m[0].length);

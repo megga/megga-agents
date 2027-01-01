@@ -114,7 +114,7 @@ La réponse est dans `structuredContent`, un objet conforme à `outputSchema`. �
 { "jsonrpc": "2.0", "id": 1, "result": { "content": [], "structuredContent": { "trouve": true, "statut": "ouvert" } } }
 ```
 
-Un prix est un nombre, dans un champ dont le nom le dit (`prix`, `tarif`, `montant`, `total`, `price`), avec sa monnaie dans un champ du même objet : `{ "prix": 90, "monnaie": "EUR" }`. Il peut aussi s'écrire avec sa monnaie dans un même texte, `"90 EUR"`, sauf à partir de sept chiffres : il se lit alors seulement dans un champ de prix, parce qu'un texte peut porter un numéro de téléphone. Sous une autre forme, l'agent ne le dit pas.
+Un prix est un nombre, dans un champ dont le nom le dit (`prix`, `tarif`, `montant`, `total`, `price`), avec sa monnaie dans un champ du même objet : `{ "prix": 90, "monnaie": "EUR" }`. C'est la forme à préférer dans tous les cas, et la seule à partir de sept chiffres : dans un texte, un tel montant se confond avec un numéro de téléphone. Un prix plus court peut aussi s'écrire avec sa monnaie dans un même texte, `"90 EUR"` ; il ne se dit pas si la personne a tapé ce nombre, même dans une date, ou si le texte porte plus de 200 prix. Sous une autre forme, l'agent ne le dit pas.
 
 Un prix qui appartient à un objet précis porte sa référence dans le même objet, ou dans celui qui le contient, dans un champ dont le nom commence par `reference_` :
 
@@ -124,7 +124,7 @@ Un prix qui appartient à un objet précis porte sa référence dans le même ob
 
 L'agent doit alors nommer cette référence, et aucune autre, dans la phrase ou la ligne qui donne le prix : « L'offre REF-1042 est à 90 EUR. » Sinon sa réponse est retenue. Une référence est unique et jamais vide : avec un champ vide ou nul, le prix ne se dit pas. Un même montant rendu avec et sans référence reste lié à la référence.
 
-Une référence fait 40 signes au plus, en trois mots au plus. Ses lettres et ses chiffres se suivent ou sont joints par un seul signe, parmi `-`, `_`, `/`, `.`, `+` et `#`. Si l'une est trop longue ou mal formée, ou s'il y en a plus de 200 dans un tour, aucun prix lié ne se dit. La forme sûre est un code de deux mots au plus, avec un chiffre et une à douze lettres, comme `REF-1042` : toute en chiffres, une référence se confond avec un numéro de téléphone, une année ou un code postal, et la réponse peut être retenue.
+Une référence fait 40 signes au plus, en trois mots au plus. Ses lettres et ses chiffres se suivent ou sont joints par un seul signe, parmi `-`, `/`, `.`, `+` et `#`. Si l'une est trop longue ou mal formée, ou s'il y en a plus de 200 dans un tour, aucun prix lié ne se dit. La forme sûre est un code comme `REF-1042` ou `GE-2026-1042` : une lettre d'abord, douze lettres au plus, deux mots au plus, et six chiffres au plus, ou une année et six autres chiffres. Avec plus de chiffres (`REF-1234567`), ou toute en chiffres, une référence se confond avec un numéro de téléphone, une année ou un code postal, et la réponse peut être retenue.
 
 Le serveur ne répète jamais un argument dans sa réponse, et n'y met aucun texte écrit par un client : l'agent dirait au nom de l'entreprise ce qu'une personne a écrit.
 
