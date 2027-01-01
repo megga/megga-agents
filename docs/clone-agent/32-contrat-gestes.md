@@ -116,6 +116,14 @@ La réponse est dans `structuredContent`, un objet conforme à `outputSchema`. �
 
 Un prix est un nombre, dans un champ dont le nom le dit (`prix`, `tarif`, `montant`, `total`, `price`), avec sa monnaie dans un champ du même objet : `{ "prix": 90, "monnaie": "EUR" }`. Il peut aussi s'écrire avec sa monnaie dans un même texte, `"90 EUR"`. Sous une autre forme, l'agent ne le dit pas.
 
+Un prix qui appartient à un objet précis porte sa référence dans le même objet, dans un champ dont le nom commence par `reference_` :
+
+```json
+{ "reference_offre": "REF-1042", "prix": 90, "monnaie": "EUR" }
+```
+
+L'agent doit alors nommer cette référence, et aucune autre, dans la phrase ou la ligne qui donne le prix : « L'offre REF-1042 est à 90 EUR. » Sinon sa réponse est retenue. Une référence est unique et jamais vide : avec un champ vide ou nul, le prix ne se dit pas. Elle s'écrit avec des lettres, des chiffres et des tirets ; toute en chiffres, elle se confond avec une année ou un code postal.
+
 Le serveur ne répète jamais un argument dans sa réponse, et n'y met aucun texte écrit par un client : l'agent dirait au nom de l'entreprise ce qu'une personne a écrit.
 
 La plateforme refuse une réponse entière quand elle porte un champ non déclaré, un mot de passe, un numéro de carte ou une clé. Une suite de 40 lettres et chiffres ou plus passe pour une clé : le serveur ne rend ni jeton, ni identifiant de cette longueur.
