@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from noyau import pilotage, stockage
+from noyau.journal import avec_statut
 
 from .sonde import vivant
 
@@ -135,7 +136,7 @@ class Registre:
         auth = (self.compte or "megga", self.jeton) if self.jeton else None
         r = c.get(champs["realm"], params=params, auth=auth)
         if r.status_code != 200:
-            raise RegistreInjoignable(f"registre : jeton refusé ({r.status_code}) ; REGISTRE_JETON est-il juste ?")
+            raise avec_statut(RegistreInjoignable(f"registre : jeton refusé ({r.status_code}) ; REGISTRE_JETON est-il juste ?"), r.status_code)
         jeton = (r.json() or {}).get("token") or (r.json() or {}).get("access_token")
         if not jeton:
             raise RegistreInjoignable("registre : pas de jeton")
@@ -161,7 +162,7 @@ class Registre:
             if r.status_code == 404:
                 raise ImageRefusee("image sans signature de MEGGA")
             if r.status_code != 200:
-                raise RegistreInjoignable(f"registre : signature illisible ({r.status_code})")
+                raise avec_statut(RegistreInjoignable(f"registre : signature illisible ({r.status_code})"), r.status_code)
             try:
                 couches = r.json().get("layers") or []
             except ValueError as e:  # une page d'un proxy plutôt que le registre : à réessayer
@@ -176,7 +177,7 @@ class Registre:
                     continue
                 b = self.lire(c, f"blobs/{digest}", limite=64 * 1024)
                 if b.status_code != 200:
-                    raise RegistreInjoignable(f"registre : signature illisible ({b.status_code})")
+                    raise avec_statut(RegistreInjoignable(f"registre : signature illisible ({b.status_code})"), b.status_code)
                 if "sha256:" + hashlib.sha256(b.content).hexdigest() != digest:
                     raise ImageRefusee("signature : contenu altéré")
                 sortie.append((b.content, signature))
@@ -308,7 +309,7 @@ class Kubernetes:
         except httpx.HTTPError as e:
             raise RegistreInjoignable(f"Kubernetes injoignable ({type(e).__name__})") from e
         if r.status_code != 200:
-            raise RuntimeError(f"Kubernetes : lecture de {deploiement} refusée ({r.status_code})")
+            raise avec_statut(RuntimeError(f"Kubernetes : lecture de {deploiement} refusée ({r.status_code})"), r.status_code)
         for c in ((r.json().get("spec") or {}).get("template") or {}).get("spec", {}).get("containers") or []:
             if c.get("name") == conteneur:
                 return c.get("image") or ""
@@ -323,4 +324,4 @@ class Kubernetes:
         except httpx.HTTPError as e:
             raise RegistreInjoignable(f"Kubernetes injoignable ({type(e).__name__})") from e
         if r.status_code != 200:
-            raise RuntimeError(f"Kubernetes : changement de {deploiement} refusé ({r.status_code})")
+            raise avec_statut(RuntimeError(f"Kubernetes : changement de {deploiement} refusé ({r.status_code})"), r.status_code)

@@ -638,7 +638,7 @@ class Visiteurs:
         except EnvoiRefuse as x:
             etat = x.etat
         except Exception as x:  # noqa: BLE001 (l'envoi lui-même en panne)
-            log.error("envoi préparé en échec (%s) : %s", type(x).__name__, _message(x))
+            log.error("envoi préparé en échec : %s", _message(x))
             etat = attente.get("depart") or ("incertain" if isinstance(x, TimeoutError) else "echec")
         if quand is None and etat == "change":
             return None
@@ -1173,7 +1173,7 @@ class Visiteurs:
                 try:
                     nom = nom_de_profil(await self.nom_du_profil(personne))
                 except Exception as x:
-                    log.warning("prénom du profil illisible : %s", str(x)[:200])
+                    log.warning("prénom du profil illisible : %s", _message(x))
             prevenir = None if par_api(personne) else delai_suivi(time.time(), s.fuseau)
             ident = await asyncio.to_thread(s.questions.poser, personne, numero, question, court(sujet, 120), court(langue, 8).lower(), prevenir, nom)
             # Sans l'identifiant : le courtier répond en nommant la personne, son agent retrouve la question (le Contexte).
@@ -1222,7 +1222,7 @@ class Visiteurs:
                 corps["notes_de"] = "visiteur"
             r = await self.s.gestion.appel(compte, "POST", "/clients/recherches", corps=corps)
         except (GestionErreur, ValueError) as err:
-            log.warning("recherche d'un visiteur non notée : %s", str(err)[:200])
+            log.warning("recherche d'un visiteur non notée : %s", _message(err))
             return False
         e["recherche_notee"] = (r.get("recherche") or {}).get("id") or True
         return True
@@ -1302,7 +1302,7 @@ class Visiteurs:
             try:
                 lignes.append(await f(personne))
             except Exception as x:
-                log.warning("contexte du visiteur incomplet : %s", str(x)[:200])
+                log.warning("contexte du visiteur incomplet : %s", _message(x))
         lignes = [x for x in lignes if x]
         a_qui = self.a_qui()  # « à <prénom> » (visiteurs/conversation.js d'Alix FSP), sinon « au courtier »
         if e.get("contact"):

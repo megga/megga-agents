@@ -42,6 +42,7 @@ from . import relances
 from .annonces import Services
 from .gestion import GestionErreur, relances_ouvertes
 from .notes import _date, _une_ligne
+from noyau.stockage import message as _message
 
 log = logging.getLogger("megga")
 
@@ -334,7 +335,7 @@ class RappelsNotes:
                 except Exception as e:
                     # Une panne passagère : la réservation rendue, retenté dans 5 minutes, jusqu'à un jour après l'heure
                     # (ABANDON), comme les rappels du noyau.
-                    log.error("rappel d'une note en échec : %s", str(e)[:200])
+                    log.error("rappel d'une note en échec : %s", _message(e))
                     await self._rendre(compte, note, le, maintenant)
                     return False
                 if voie == "attente" and conv.differes is not None:
@@ -582,7 +583,7 @@ class RappelsNotes:
                     ligne = await asyncio.to_thread(conv.differes.garder, numero, self._messages(reste, tutoie))
                     await self._retenir(numero, entree(reste, ligne))
             except Exception as e:
-                log.error("relances d'envois en échec : %s", str(e)[:200])
+                log.error("relances d'envois en échec : %s", _message(e))
                 if ligne:  # gardée sans être suivie : retirée, elle repart avec la reprise
                     with contextlib.suppress(Exception):
                         await asyncio.to_thread(conv.differes.retirer, ligne)

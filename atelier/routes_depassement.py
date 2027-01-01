@@ -19,6 +19,7 @@ import httpx
 from fastapi import APIRouter, Body, Depends
 from pydantic import ValidationError
 
+from noyau import stockage
 from noyau.config import Modeles
 
 from . import depassement as d
@@ -295,7 +296,7 @@ def monter(r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abonneme
         except StripeErreur as e:
             # Seul un refus de la carte, une fois la facture émise, la termine : elle reste à payer chez Stripe.
             if facture is None or e.statut not in (400, 402):
-                log.warning("dépassement de %s à finir : %s", ident, e.message)
+                log.warning("dépassement de %s à finir : %s", ident, stockage.message(e))
                 await bd(abonnements.fusionner_stripe, ident, {"usage_a_facturer": {**f, "erreur": e.message}}, meme)
                 return "à finir"
             log.warning("dépassement de %s : carte refusée, facture %s à payer", ident, facture["id"])

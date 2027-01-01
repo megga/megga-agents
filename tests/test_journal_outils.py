@@ -14,6 +14,7 @@ import runpy
 import subprocess
 import sys
 import traceback
+import warnings
 import weakref
 from types import SimpleNamespace
 
@@ -94,10 +95,11 @@ def refaire_loggers(flux):
 def sortie(monkeypatch):
     """Ce qui sort des loggers d'Agno, relu. La règle n'est pas posée ; tout est rendu à la fin."""
     fabrique = logging.getLogRecordFactory()
-    gardes = {nom: (logging.getLogger(nom).handlers, logging.getLogger(nom).level) for nom in NOMS}
+    gardes = {nom: (logging.getLogger(nom).handlers, logging.getLogger(nom).level) for nom in (*NOMS, "httpx", "httpx2")}
     logging.setLogRecordFactory(logging.LogRecord)
     monkeypatch.setattr(journal, "_precedente", None)
     monkeypatch.setattr(traceback, "print_exc", journal._print_exc)
+    monkeypatch.setattr(warnings, "formatwarning", warnings.formatwarning)
     monkeypatch.delenv("FORCE_COLOR", raising=False)
     flux = io.StringIO()
     for nom in ("logger", "agent_logger", "team_logger", "workflow_logger", "log_tracebacks"):
@@ -458,13 +460,15 @@ def test_la_fabrique_deja_en_place_reste(sortie):
 
 
 @pytest.mark.parametrize("nom", ["megga", "megga.stockage", "uvicorn.error"])
-def test_les_autres_loggers_ne_changent_pas(lance, nom):
+def test_les_autres_loggers(lance, nom):
+    """Le même message, l'erreur à la fin au lieu de sa trace (test_journal_erreurs.py)."""
     try:
         chercher_bien(ADRESSE)
     except ValueError:
         exc = sys.exc_info()
     r = logging.getLogger(nom).makeRecord(nom, logging.ERROR, __file__, 12, "échec pour %s", (ADRESSE,), exc, "fonction")
-    assert (r.name, r.getMessage(), r.args, r.exc_info, r.lineno, r.funcName) == (nom, f"échec pour {ADRESSE}", (ADRESSE,), exc, 12, "fonction")
+    assert (r.name, r.args, r.exc_info, r.lineno, r.funcName) == (nom, (ADRESSE,), None, 12, "fonction")
+    assert r.getMessage().startswith(f"échec pour {ADRESSE} : ValueError (") and r.getMessage().endswith(f"{origine(chercher_bien, 2)})")
 
 
 def test_un_enregistrement_sans_nom(lance):

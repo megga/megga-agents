@@ -41,6 +41,8 @@ from pathlib import Path
 from pypdf import PdfReader
 from pypdf.generic import ContentStream, DictionaryObject, IndirectObject, NameObject
 
+from noyau.stockage import message as _message
+
 from . import photos_pdf
 
 SERVICE = Path(os.environ.get("MEGGA_FICHE") or Path(__file__).resolve().parents[2] / "fiche" / "src" / "composer.mjs")
@@ -515,7 +517,7 @@ async def preparer_photos(photos: list[bytes]) -> Preparees:
                     dossier, list(cles.values()), POIDS_REDUITE, cote, causes=causes, echeance=ECHEANCE_PREPARATION, srgb=True),
                     DELAI_PREPARATION)
             except (ValueError, TimeoutError) as e:  # pas isolé, arrêté, ou pas de tour à temps : ces photos ne sont pas traitées
-                logging.getLogger("megga").warning("fiche : %d photos non réduites (%s)", len(cles), str(e)[:200] or "délai")
+                logging.getLogger("megga").warning("fiche : %d photos non réduites (%s)", len(cles), _message(e))
                 reduites, causes = {}, dict.fromkeys(cles.values(), "temps")
             for i, c in cles.items():
                 sortie[i] = reduites.get(c) or b""

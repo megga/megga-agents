@@ -18,6 +18,8 @@ import re
 import unicodedata
 from dataclasses import asdict, dataclass, field
 
+from noyau.stockage import message as _message
+
 from . import garde
 
 # Un nombre : groupes de trois chiffres séparés (1'200'000, 1 200 000, 1’200’000, 1,200,000), décimales à la virgule ou au
@@ -286,7 +288,7 @@ async def controler(redactrice, textes: dict, sources: str, photos: list[str] | 
         try:
             ecarts = await relire(textes, sources)
         except Exception as e:
-            logging.getLogger("megga").warning("relecture des faits impossible : %s", str(e)[:200])
+            logging.getLogger("megga").warning("relecture des faits impossible : %s", _message(e))
             relu = False
     c = appliquer(textes, ecarts or [], fixes)
     c.relu = relu
