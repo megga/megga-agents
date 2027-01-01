@@ -6,8 +6,10 @@
 // image.
 //
 // Une tâche menée par un agent tourne avec SES consignes et SES outils seulement (le moteur refuse un outil hors de la liste
-// de la tâche). Rien d'autre ne change : chaque action passe par la même décision d'autonomie (moteur.ts), les mêmes règles,
-// la même file « À valider ». Un agent ne fait jamais plus que le clone : ses outils sont pris parmi ceux du clone.
+// de la tâche). Chaque action passe par la même décision d'autonomie (moteur.ts), les mêmes règles, la même file « À valider »,
+// à une différence près : une écriture qui partirait seule chez le clone est proposée quand un agent la mène, quel que soit le
+// curseur (moteur.ts, executerOutil) ; la mémoire garde ses propres gardes. Un agent ne fait jamais plus que le clone : ses
+// outils sont pris parmi ceux du clone.
 //
 // Le lien entre spécialiste et application (sous-lot 26.3) : un agent du catalogue ouvre, parmi les services que le clone a
 // branchés, ceux des familles d'applications de son spécialiste (commun/specialistes.ts), et peut proposer de connecter une
@@ -41,7 +43,8 @@ import { applicationFermeePour, catalogue, composioPermis, estCle, estComposio, 
 import { annuler, oublierTexte } from "./mains";
 import * as reprise from "./reprise";
 import { cartesDeFin } from "./question";
-import { outilRegles } from "./regles-pays";
+import { outilLoyers } from "./loyers";
+import { outilRegles, SOCLE_REGLES } from "./regles-pays";
 import { arretee, arreteeApres, pendant, relire } from "./arret";
 import { expirer } from "./validation";
 import { oublierAgent as oublierPropositions } from "./routines-proposees";
@@ -57,11 +60,21 @@ const COULEUR = /^#[0-9a-f]{6}$/;
 
 /** Les outils qu'un agent peut recevoir : ceux du clone, par leur nom. */
 export const OUTILS_AGENT: readonly string[] = OUTILS_CLONE.map((o) => o.nom);
-/** Sans liste donnée, un agent ne fait que lire. */
-const OUTILS_DE_DEPART = OUTILS_CLONE.filter((o) => o.genre === "lire").map((o) => o.nom);
+/** Sans liste donnée, un agent ne fait que lire, sauf ceux des métiers qui proposent. */
+const LECTURES_DE_DEPART: readonly string[] = OUTILS_CLONE.filter((o) => o.genre === "lire").map((o) => o.nom);
+/**
+ * Les métiers (catalogue/_metiers.yaml) dont le spécialiste reçoit au départ les outils du clone (lot A3.1), sauf `retenir`, qui
+ * écrit dans la mémoire sans passer par « À valider » : ses écritures attendent toutes le « oui » du titulaire.
+ */
+const METIERS_QUI_PROPOSENT: readonly string[] = ["immobilier"];
+const PROPOSITIONS_DE_DEPART: readonly string[] = OUTILS_CLONE.filter((o) => o.domaine !== "memoire").map((o) => o.nom);
 
 type SpecialiteGardee = { catalogue: string } | { libre: string };
 type ImageGardee = { mascotte: Mascotte } | { type: string; image: string };
+
+/** Les outils d'un agent créé sans liste, selon sa spécialité ; ceux d'un agent déjà créé ne changent pas. */
+const outilsDeDepart = (s: SpecialiteGardee): readonly string[] =>
+  "catalogue" in s && specialiste(definition(), s.catalogue)?.metiers.some((x) => METIERS_QUI_PROPOSENT.includes(x)) ? PROPOSITIONS_DE_DEPART : LECTURES_DE_DEPART;
 
 /** Un agent, tel que l'app le lit. Une image importée se lit à part (imageDe). */
 export interface Agent {
@@ -346,7 +359,7 @@ export async function preparer(m: Magasin, corps: Record<string, unknown>): Prom
       const maintenant = Date.now();
       m.sql(
         "INSERT INTO agents (prenom_c, specialite_c, consigne_c, outils, couleur, image, image_c, cree_le, maj_le, voix, voix_vitesse, voix_langue) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        prenom, specialite, consigne, JSON.stringify(e.outils ?? OUTILS_DE_DEPART), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant, e.voix?.cle ?? null, e.voix?.vitesse ?? null, e.voix?.langue ?? null,
+        prenom, specialite, consigne, JSON.stringify(e.outils ?? outilsDeDepart(e.specialite as SpecialiteGardee)), e.couleur ?? null, genreImage(e.image), image, maintenant, maintenant, e.voix?.cle ?? null, e.voix?.vitesse ?? null, e.voix?.langue ?? null,
       );
       const id = m.dernier();
       m.compter("agents_crees");
@@ -355,7 +368,7 @@ export async function preparer(m: Magasin, corps: Record<string, unknown>): Prom
   };
 }
 
-/** Un agent neuf. Sans outils donnés, il ne fait que lire. */
+/** Un agent neuf. Sans outils donnés, il a ceux de départ de sa spécialité (outilsDeDepart). */
 export async function creer(m: Magasin, corps: Record<string, unknown>): Promise<Ecriture> {
   const p = await preparer(m, corps);
   if (!("ecrire" in p)) return p;
@@ -701,18 +714,19 @@ export function outilsDe(noms: string[]): DefOutil[] {
 /**
  * Les consignes d'un agent (en anglais, comme toutes les consignes) : qui il est, ce qu'il sait du titulaire (le même dossier
  * que le clone, avec ses missions à lui et non celles du clone), son rôle, puis les mêmes règles d'écriture et le même socle que le clone, en dernier.
+ * `regles` : il a l'outil des règles par pays, et le socle finit par ce qui vaut pour elles.
  */
-export function consignesAgent(d: Dossier, role: string): string {
+export function consignesAgent(d: Dossier, role: string, regles = false): string {
   const liste = (titre: string, l: string[]) => (l.length ? `\n${titre}:\n${l.map((x) => `- ${x}`).join("\n")}` : "");
   return `You are ${d.nomAgent}, an AI agent working for ${d.prenom}, alongside their personal AI clone. You work for ${d.prenom} only, within the role given below, using what you know about them.
 You only have your tools. For everything else you advise, explain and draft, and you never pretend an action has taken place. When you write to someone on their behalf, sign as ${d.prenom}.
 Some actions only take effect after ${d.prenom}'s approval: the tool tells you when an action is waiting in their approval queue.
 Today is ${d.aujourdhui}.${liste(FAITS_DATES, d.faits)}${liste("Chores they entrusted to you (every action still follows their rules and approvals)", d.missions ?? [])}${liste("Their firm rules (never break them)", d.regles)}${liste("How they write", d.style)}
-What you may do on your own: ${d.autonomie}
+Their approval settings: ${d.autonomie}. Even where a setting says agir, any action of yours other than reading waits for ${d.prenom}'s approval first.
 ${role}
 ${SAVOIR}
 ${ECRITURE}
-${SOCLE}`;
+${SOCLE}${regles ? `\n${SOCLE_REGLES}` : ""}`;
 }
 
 /**
@@ -731,8 +745,9 @@ const roleLibre = (specialite: string, consigne: string, d: Dossier) =>
 
 /**
  * Ce qu'une tâche reçoit d'un agent : ses consignes, le dossier du tour, ses outils, son identifiant, la recherche dans ses
- * documents s'il en a (lot D), les règles vérifiées de son métier s'il y en a, et, pour un agent du catalogue dont les
- * familles ont des applications, les services branchés de ses familles (et la carte « Connecter » des autres, avec `cartes`).
+ * documents s'il en a (lot D), les règles vérifiées de son métier s'il y en a (et les loyers de référence, dans l'immobilier),
+ * et, pour un agent du catalogue dont les familles ont des applications, les services branchés de ses familles (et la carte
+ * « Connecter » des autres, avec `cartes`).
  */
 export async function tacheDe(
   m: Magasin,
@@ -764,17 +779,20 @@ export async function tacheDe(
     if (!connu || !texte) throw new Error("spécialiste introuvable");
     role = (d) => roleCatalogue(connu.nom, texte, d, !!(lien?.ouvreur || lien?.proposeur));
   } else role = (d) => roleLibre(s.libre, consigne, d);
+  // Les règles vérifiées de son métier (regles-pays.ts), s'il y en a, et les loyers de référence dans l'immobilier (loyers.ts) :
+  // fixés ici, une délégation les garde.
+  const metiers = "catalogue" in s ? (specialiste(definition(), s.catalogue)?.metiers ?? []) : [];
+  const regles = outilRegles(m, metiers);
+  const loyers = outilLoyers(m, metiers);
   // Le dossier du clone, sous le nom de l'agent, sans ce qui n'est confié qu'au clone (ses missions, les applications dites).
   // Ses missions à lui sont celles que le titulaire lui a confiées (docs/clones-et-agents.md, levier 4), jamais celles d'un autre.
   const d = await dossier(m, demande, true, new Set(), (x) => {
     const sien = { ...x, nomAgent: prenom, missions: (x.missionsAgents ?? []).filter((y) => y.agent === id).map((y) => y.texte), missionsAgents: [], outils: [] };
-    return consignesAgent(sien, role(sien));
+    return consignesAgent(sien, role(sien), !!regles);
   });
   // Ses documents, cherchés par lui seul : l'outil est construit pour son identifiant.
   const documents = await outilDocuments(m, id);
-  // Les règles vérifiées de son métier (regles-pays.ts), s'il y en a : fixées ici aussi, une délégation les garde.
-  const regles = "catalogue" in s ? outilRegles(m, specialiste(definition(), s.catalogue)?.metiers ?? []) : undefined;
-  const propres = [documents, regles].filter((p) => p !== undefined);
+  const propres = [documents, regles, loyers].filter((p) => p !== undefined);
   // Les workflows de son spécialiste (sous-lot W1, workflows.ts), dans sa demande directe, ses routines et leurs reprises ;
   // jamais dans une délégation (sousTache ne le reprend pas). Dans ses droits, comme ses outils et ses applications : les
   // outils de sa liste, ses applications, et seulement des lectures s'il ne fait que lire (lienDe). Dans une routine

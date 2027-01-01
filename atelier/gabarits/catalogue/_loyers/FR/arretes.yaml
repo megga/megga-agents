@@ -1,0 +1,328 @@
+# Les arrêtés qui fixent les loyers de référence, un par territoire encadré, et le secteur de chaque commune. Les montants sont
+# dans montants.csv, les quartiers de Paris dans quartiers-paris.csv. noyau/loyers.py contrôle l'accord des trois.
+#
+#   departement le numéro du département de toutes ses communes ; nom_departement et region : leurs noms, qu'une adresse peut porter
+#   au          la dernière date de bail pour laquelle un montant est donné : la fin écrite par l'arrêté, ou une date plus tardive
+#               avec une reserve ; absente si l'arrêté n'écrit pas de fin
+#   relire      le jour où un nouvel arrêté est attendu, le lendemain de `au` au plus tard
+#   carte       l'adresse qui donne le secteur d'un logement ; absente, c'est celle de la source
+#   communes    le secteur de chaque commune, ou la liste de ceux qu'une carte départage
+#   codes_postaux  ceux de chaque commune (geo.api.gouv.fr, 31.12.2026) ; ceux de Pierrefitte-sur-Seine, d'Hellemmes et de Lomme,
+#               communes déléguées ou associées, viennent de la Base adresse nationale, le même jour
+#   autres_noms les noms courants d'une commune, lus comme son nom officiel
+#   homonymes   les noms portés aussi par une commune d'un autre département, avec ces départements (geo.api.gouv.fr, communes et
+#               communes déléguées, 31.12.2026) ; un nom sans son « -sur-Seine » en est un
+#   en_partie   les communes encadrées sur une partie seulement
+#   notes       ce qu'il faut savoir pour trouver le secteur dans une commune
+#   reserve     `apres` : la fin écrite par l'arrêté lu, avant `au` ; `texte` : ce qui reste à vérifier pour un bail signé plus tard
+
+- nom: Paris
+  departement: "75"
+  nom_departement: Paris
+  region: Île-de-France
+  arrete: IDF-2026-06-12-00003
+  source:
+    titre: "Arrêté IDF-2026-06-12-00003 (Paris)"
+    adresse: https://www.drihl.ile-de-france.developpement-durable.gouv.fr/encadrement-des-loyers-a-paris-a291.html
+    version: "arrêté du 12.06.2026, prolongé par celui du 23.11.2026"
+  du: 2026-07-01
+  lue: 2026-12-31
+  relire: 2027-07-01
+  communes:
+    Paris: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+  codes_postaux:
+    Paris: ["75001", "75002", "75003", "75004", "75005", "75006", "75007", "75008", "75009", "75010", "75011", "75012", "75013", "75014", "75015", "75016", "75017", "75018", "75019", "75020", "75116"]
+
+- nom: Plaine Commune
+  departement: "93"
+  nom_departement: Seine-Saint-Denis
+  region: Île-de-France
+  arrete: IDF-2026-04-28-00033
+  source:
+    titre: "Arrêté IDF-2026-04-28-00033 (Plaine Commune)"
+    adresse: https://www.drihl.ile-de-france.developpement-durable.gouv.fr/IMG/pdf/arrete_pco-2.pdf
+    version: "arrêté du 28.04.2026, prolongé par celui du 23.11.2026"
+  du: 2026-06-01
+  lue: 2026-12-31
+  relire: 2027-06-01
+  communes:
+    Aubervilliers: "314"
+    Épinay-sur-Seine: "315"
+    L'Île-Saint-Denis: "312"
+    La Courneuve: "316"
+    Pierrefitte-sur-Seine: "317"
+    Saint-Denis: ["311", "312", "317"]
+    Saint-Ouen-sur-Seine: "310"
+    Stains: "318"
+    Villetaneuse: "316"
+  codes_postaux:
+    Aubervilliers: ["93300"]
+    Épinay-sur-Seine: ["93800"]
+    L'Île-Saint-Denis: ["93450"]
+    La Courneuve: ["93120"]
+    Pierrefitte-sur-Seine: ["93380"]
+    Saint-Denis: ["93200", "93210", "93380"]
+    Saint-Ouen-sur-Seine: ["93400"]
+    Stains: ["93240"]
+    Villetaneuse: ["93430"]
+  homonymes:
+    Saint-Denis: ["11", "30", "974"]
+    Épinay: ["27"]
+    Pierrefitte: ["19", "23", "79", "88"]
+    Saint-Ouen: ["41", "80"]
+  notes:
+    Saint-Denis: "Le secteur 317 est l'ancienne commune de Pierrefitte-sur-Seine, aujourd'hui commune déléguée de Saint-Denis. Le reste de Saint-Denis est en 311 ou en 312, selon la carte de l'arrêté."
+
+- nom: Est Ensemble
+  departement: "93"
+  nom_departement: Seine-Saint-Denis
+  region: Île-de-France
+  arrete: IDF-2026-04-28-00032
+  source:
+    titre: "Arrêté IDF-2026-04-28-00032 (Est Ensemble)"
+    adresse: https://www.drihl.ile-de-france.developpement-durable.gouv.fr/IMG/pdf/arrete_ee-2.pdf
+    version: "arrêté du 28.04.2026, prolongé par celui du 23.11.2026"
+  du: 2026-06-01
+  lue: 2026-12-31
+  relire: 2027-06-01
+  communes:
+    Bagnolet: "308"
+    Bobigny: "315"
+    Bondy: "318"
+    Le Pré-Saint-Gervais: "308"
+    Les Lilas: "307"
+    Montreuil: ["307", "308"]
+    Noisy-le-Sec: "311"
+    Pantin: "308"
+    Romainville: "313"
+  codes_postaux:
+    Bagnolet: ["93170"]
+    Bobigny: ["93000"]
+    Bondy: ["93140"]
+    Le Pré-Saint-Gervais: ["93310"]
+    Les Lilas: ["93260"]
+    Montreuil: ["93100"]
+    Noisy-le-Sec: ["93130"]
+    Pantin: ["93500"]
+    Romainville: ["93230"]
+  autres_noms:
+    Montreuil: [Montreuil-sous-Bois]
+  homonymes:
+    Montreuil: ["28", "85"]
+
+- nom: Lille, Hellemmes et Lomme
+  departement: "59"
+  nom_departement: Nord
+  region: Hauts-de-France
+  arrete: arrêté du 10.02.2026
+  source:
+    titre: "Arrêté du 10 février 2026 (Lille, Hellemmes et Lomme)"
+    adresse: https://www.lille.fr/Vivre-a-Lille/Mon-logement/L-encadrement-des-loyers
+    version: "arrêté du 10.02.2026, prolongé par celui du 23.11.2026"
+  du: 2026-04-01
+  au: 2027-03-31
+  lue: 2026-12-31
+  relire: 2027-04-01
+  carte: https://encadrement-loyers.lille.fr/
+  communes:
+    Lille: ["1", "2", "3", "4", "5"]
+    Hellemmes: ["1", "2", "3", "4", "5"]
+    Lomme: ["1", "2", "3", "4", "5"]
+  codes_postaux:
+    Lille: ["59000", "59160", "59260", "59777", "59800"]
+    Hellemmes: ["59260"]
+    Lomme: ["59160"]
+
+- nom: Lyon et Villeurbanne
+  departement: "69"
+  nom_departement: Rhône
+  region: Auvergne-Rhône-Alpes
+  arrete: DDT-69-2026-10-23-00004
+  source:
+    titre: "Arrêté DDT-69-2026-10-23-00004 (Lyon et Villeurbanne)"
+    adresse: https://www.rhone.gouv.fr/Actions-de-l-Etat/Amenagement-du-territoire-urbanisme-construction-logement/Logement/Encadrement-des-loyers
+    version: "arrêté du 23.10.2026, prolongé par celui du 23.11.2026"
+  du: 2026-11-01
+  au: 2027-10-31
+  lue: 2026-12-31
+  relire: 2027-11-01
+  communes:
+    Lyon: ["1", "2", "3", "4", "5"]
+    Villeurbanne: ["1", "2", "3", "4", "5"]
+  codes_postaux:
+    Lyon: ["69001", "69002", "69003", "69004", "69005", "69006", "69007", "69008", "69009"]
+    Villeurbanne: ["69100"]
+
+- nom: Montpellier
+  departement: "34"
+  nom_departement: Hérault
+  region: Occitanie
+  arrete: DDTM34-2026-06-17135
+  source:
+    titre: "Arrêté DDTM34-2026-06-17135 (Montpellier)"
+    adresse: https://www.montpellier.fr/vie-quotidienne/vivre-ici/se-loger/lencadrement-des-loyers
+    version: "arrêté du 09.06.2026"
+  du: 2026-07-01
+  au: 2027-06-30
+  lue: 2026-12-31
+  relire: 2027-04-01
+  carte: https://eservices.montpellier3m.fr/habitat/encadrement-des-loyers/
+  reserve:
+    apres: 2026-11-23
+    texte: "Bail signé après le 23.11.2026 : l'arrêté lu s'arrête à cette date. Sa prolongation jusqu'au 30.06.2027 n'est connue que par service-public.fr (F36437), l'équipe la vérifie."
+  communes:
+    Montpellier: ["1", "2", "3", "4", "5"]
+  codes_postaux:
+    Montpellier: ["34000", "34070", "34080", "34090"]
+
+- nom: Bordeaux
+  departement: "33"
+  nom_departement: Gironde
+  region: Nouvelle-Aquitaine
+  arrete: 33-2026-07-06-00004
+  source:
+    titre: "Arrêté 33-2026-07-06-00004 (Bordeaux)"
+    adresse: https://www.bordeaux-metropole.fr/a-votre-service/services-aux-particuliers/logement-urbanisme/je-suis-locataire/mes-droits-en-tant
+    version: "arrêté du 06.07.2026, prolongé par celui du 24.11.2026"
+  du: 2026-07-15
+  au: 2027-07-14
+  lue: 2026-12-31
+  relire: 2027-07-15
+  carte: https://simulateur-loyer.bordeaux-metropole.fr/
+  communes:
+    Bordeaux: ["1", "2", "3", "4"]
+  codes_postaux:
+    Bordeaux: ["33000", "33100", "33200", "33300", "33800"]
+
+- nom: Pays basque
+  departement: "64"
+  nom_departement: Pyrénées-Atlantiques
+  region: Nouvelle-Aquitaine
+  arrete: 64-2026-11-24-00008
+  source:
+    titre: "Arrêté 64-2026-11-24-00008 (Pays basque)"
+    adresse: https://www.communaute-paysbasque.fr/logement-et-urbanisme/lencadrement-des-loyers
+    version: "arrêté du 24.11.2026"
+  du: 2026-11-25
+  lue: 2026-12-31
+  relire: 2027-11-25
+  communes:
+    Ahetze: "2"
+    Anglet: ["1", "2"]
+    Arbonne: "2"
+    Arcangues: "1"
+    Ascain: "2"
+    Bassussarry: "2"
+    Bayonne: ["1", "2", "3"]
+    Biarritz: "1"
+    Bidart: "1"
+    Biriatou: "3"
+    Boucau: "3"
+    Ciboure: ["1", "2"]
+    Guéthary: "1"
+    Hendaye: "3"
+    Jatxou: "3"
+    Lahonce: "3"
+    Larressore: "3"
+    Mouguerre: "3"
+    Saint-Jean-de-Luz: "1"
+    Saint-Pierre-d'Irube: "3"
+    Urcuit: "3"
+    Urrugne: "2"
+    Ustaritz: "3"
+    Villefranque: "3"
+  codes_postaux:
+    Ahetze: ["64210"]
+    Anglet: ["64600"]
+    Arbonne: ["64210"]
+    Arcangues: ["64200"]
+    Ascain: ["64310"]
+    Bassussarry: ["64200"]
+    Bayonne: ["64100"]
+    Biarritz: ["64200"]
+    Bidart: ["64210"]
+    Biriatou: ["64700"]
+    Boucau: ["64340"]
+    Ciboure: ["64500"]
+    Guéthary: ["64210"]
+    Hendaye: ["64700"]
+    Jatxou: ["64480"]
+    Lahonce: ["64990"]
+    Larressore: ["64480"]
+    Mouguerre: ["64990"]
+    Saint-Jean-de-Luz: ["64500"]
+    Saint-Pierre-d'Irube: ["64990"]
+    Urcuit: ["64990"]
+    Urrugne: ["64122", "64700"]
+    Ustaritz: ["64480"]
+    Villefranque: ["64990"]
+  homonymes:
+    Villefranque: ["65"]
+
+- nom: Grenoble-Alpes Métropole
+  departement: "38"
+  nom_departement: Isère
+  region: Auvergne-Rhône-Alpes
+  arrete: 38-2026-11-24-00026
+  source:
+    titre: "Arrêté 38-2026-11-24-00026 (Grenoble-Alpes Métropole)"
+    adresse: https://www.isere.gouv.fr/Actions-de-l-Etat/Amenagement-du-territoire-construction-logement-et-associations-de-proprietaires/Construction-logement/Logement/Encadrement-des-loyers/Application-de-l-encadrement-des-loyers-2027
+    version: "arrêté du 24.11.2026"
+  du: 2027-01-01
+  lue: 2026-12-31
+  relire: 2028-01-01
+  carte: https://www.grenoblealpesmetropole.fr/loyers
+  communes:
+    Grenoble: ["1", "2"]
+    Bresson: "A"
+    Claix: "A"
+    Domène: "A"
+    Échirolles: "A"
+    Eybens: "A"
+    Fontaine: "A"
+    Gières: "A"
+    La Tronche: "A"
+    Le Fontanil-Cornillon: "A"
+    Le Pont-de-Claix: "A"
+    Meylan: "A"
+    Murianette: "A"
+    Poisat: "A"
+    Saint-Égrève: "A"
+    Saint-Martin-d'Hères: "A"
+    Sassenage: "A"
+    Seyssinet-Pariset: "A"
+    Seyssins: "A"
+    Varces-Allières-et-Risset: "A"
+    Venon: "A"
+  codes_postaux:
+    Grenoble: ["38000", "38100"]
+    Bresson: ["38320"]
+    Claix: ["38640"]
+    Domène: ["38420"]
+    Échirolles: ["38130"]
+    Eybens: ["38320"]
+    Fontaine: ["38600"]
+    Gières: ["38610"]
+    La Tronche: ["38700"]
+    Le Fontanil-Cornillon: ["38120"]
+    Le Pont-de-Claix: ["38800"]
+    Meylan: ["38240"]
+    Murianette: ["38420"]
+    Poisat: ["38320"]
+    Saint-Égrève: ["38120"]
+    Saint-Martin-d'Hères: ["38400"]
+    Sassenage: ["38360"]
+    Seyssinet-Pariset: ["38170"]
+    Seyssins: ["38180"]
+    Varces-Allières-et-Risset: ["38760"]
+    Venon: ["38610"]
+  autres_noms:
+    Le Fontanil-Cornillon: [Le Fontanil]
+    Varces-Allières-et-Risset: [Varces]
+  homonymes:
+    Claix: ["16"]
+    Fontaine: ["10", "90"]
+    La Tronche: ["19"]
+    Meylan: ["47"]
+    Venon: ["27"]
+  en_partie: [Grenoble, Échirolles, Fontaine, Le Pont-de-Claix, Saint-Égrève, Saint-Martin-d'Hères, Sassenage, Seyssinet-Pariset]

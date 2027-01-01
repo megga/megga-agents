@@ -8,10 +8,12 @@ import type { Fiche } from "../commun/regles-pays";
 import { definition, specialiste } from "../commun/specialistes";
 import { OUTILS_AGENT, tacheDe } from "../src/titulaire/agents";
 import { sousTache } from "../src/titulaire/delegation";
+import { SOCLE } from "../src/titulaire/identite";
+import { LOYER_REFERENCE } from "../src/titulaire/loyers";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { executerTache, texteDe } from "../src/titulaire/moteur";
 import { OUTILS_CLONE } from "../src/titulaire/outils";
-import { LIRE_REGLE, outilRegles } from "../src/titulaire/regles-pays";
+import { LIRE_REGLE, outilRegles, SOCLE_REGLES } from "../src/titulaire/regles-pays";
 import { appel, dans, inscrire, viderJournaux } from "./c3-outils";
 import { FICHE, FICHES } from "./fiches-essai";
 
@@ -129,7 +131,7 @@ describe("dans la tâche d'un agent", () => {
     }
   }
 
-  it("l'agent du métier l'a, et le garde quand le clone lui confie une tâche ; un autre métier et un rôle libre, non", async () => {
+  it("l'agent du métier l'a, avec les loyers de référence de l'immobilier, et les garde quand le clone lui confie une tâche ; un autre métier et un rôle libre, non", async () => {
     const { jeton, titulaire } = await inscrire("regles-pays-offre@exemple.fr");
     for (const [prenom, specialite] of [["Margaux", { catalogue: IMMOBILIER }], ["Paul", { catalogue: COMPTABLE }], ["Léonie", { libre: "Vente de maisons" }]] as const)
       expect((await appel("/agents", jeton, { prenom, specialite, outils: [...OUTILS_AGENT] })).statut).toBe(201);
@@ -144,7 +146,17 @@ describe("dans la tâche d'un agent", () => {
         return l;
       }),
     );
-    expect(noms).toEqual([[[LIRE_REGLE], [LIRE_REGLE]], [[], []], [[], []]]);
+    expect(noms).toEqual([[[LIRE_REGLE, LOYER_REFERENCE], [LIRE_REGLE, LOYER_REFERENCE]], [[], []], [[], []]]);
+  });
+
+  it("son socle finit par ce qui vaut pour une règle lue ; celui des autres agents ne change pas", async () => {
+    const { jeton, titulaire } = await inscrire("regles-pays-socle@exemple.fr");
+    for (const [prenom, catalogue] of [["Margaux", IMMOBILIER], ["Paul", COMPTABLE]] as const)
+      expect((await appel("/agents", jeton, { prenom, specialite: { catalogue }, outils: [...OUTILS_AGENT] })).statut).toBe(201);
+    const [margaux, paul] = await avecFiches(() => vrai(titulaire, async (m) => [(await tacheDe(m, 2, "Bonjour.")).systeme, (await tacheDe(m, 3, "Bonjour.")).systeme]));
+    expect(margaux).toContain(`${SOCLE}\n${SOCLE_REGLES}`);
+    expect(paul).toContain(SOCLE);
+    expect(paul).not.toContain(LIRE_REGLE);
   });
 
   it("le modèle la lit : rien n'est tenu pour un contenu reçu, et un message qui dicte la loi ne change pas ce qu'elle dit", async () => {

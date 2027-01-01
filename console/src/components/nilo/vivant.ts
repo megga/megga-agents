@@ -119,7 +119,7 @@ function mesurer() {
   const h = panneau.clientHeight;
   if (!l || !h) return;
   const avant = cadre?.cote;
-  cadre = cadrer(l, h, window.matchMedia(TELEPHONE).matches);
+  cadre = cadrer(l, h, window.matchMedia(TELEPHONE).matches, scene === "presentation");
   const x = Math.max(0, Math.floor(cadre.cx - PLACE.gauche * cadre.haut));
   const y = Math.max(0, Math.floor(cadre.bas - PLACE.dessus * cadre.haut));
   boite = { x, y, l: Math.max(1, Math.min(l, Math.ceil(cadre.cx + PLACE.droite * cadre.haut)) - x), h: Math.max(1, h - y) };
@@ -140,6 +140,17 @@ function mesurer() {
     if (garde?.width && garde.height) toile.ctx.drawImage(garde, 0, 0, L, H);
   }
   if (avant && avant !== cadre.cote && etat) reposer();
+}
+
+/** La présentation a son cadrage sur un téléphone : en y entrant, en la quittant, celle qui est là reparaît en fondu à sa
+ * nouvelle place ; sa tête ne saute pas, ne gonfle pas. Le style est lu une fois effacée : sans cela, aucun fondu ne part.
+ * Carte graphique reprise à cet instant : elle reste effacée le temps de la rouvrir, sa dernière image serait déformée ici. */
+function recadrer() {
+  mesurer();
+  if (!toile || !etat || cadre?.cote !== "dessous") return;
+  delete toile.noeud.dataset.la;
+  void getComputedStyle(toile.noeud).opacity;
+  peindre();
 }
 
 /** Où sont ses pieds, dans un panneau de hauteur `h` : le bord les coupe toutes à la même part de leur hauteur, sauf `coupe`. */
@@ -382,7 +393,9 @@ function redemander() {
 /** L'écran montré. */
 export function entrer(nom: NomScene) {
   if (nom === scene) return;
+  const autreCadre = (nom === "presentation") !== (scene === "presentation");
   scene = nom;
+  if (autreCadre) recadrer();
   rang = 0;
   suite = reste = null;
   cache = false;

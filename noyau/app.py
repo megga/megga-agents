@@ -128,7 +128,7 @@ Routes :
                        …/piece) et l'envoi ne comptent pas comme des tours
   POST /vocal          {numero, texte} un vocal que l'agent dit de lui-même à un gestionnaire (clé VOCAL_CLE)
   GET  /interne/cles             les clés des logiciels, sans empreinte (jeton INTERNE_TOKEN)
-  POST /interne/cles             {id, logiciel, empreinte, par_minute} une clé créée par l'atelier
+  POST /interne/cles             {id, logiciel, empreinte, par_minute, par_jour} une clé créée par l'atelier
   DELETE /interne/cles/{id}      retire une clé
   POST /interne/rappels  envoie les rappels échus, rend l'heure du prochain (jeton INTERNE_TOKEN)
   POST /interne/enveloppe  {vide} l'agent cesse de répondre aux visiteurs, ou reprend (jeton INTERNE_TOKEN)
@@ -677,7 +677,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                   juger=juger, decrire=decrire, role_de=personnes.role, memoire=memoire,
                                   seconde_passe=getattr(relations, "seconde_passe", None),
                                   differe_parti=getattr(relations, "differe_parti", None),
-                                  en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)))
+                                  en_essai=lambda personne: conf.gestion is not None and conf.gestion.en_essai(personnes.compte(personne)),
+                                  jetons_depuis=None if lecture is None else
+                                  lambda depuis: suivi_agent.jetons_par_api(lecture.tours(depuis, "api:", outils=False)))
     conversations.plafond.suspendu = env.get("ENVELOPPE_VIDE") == "1"
     tenues["conversations"] = conversations
     # Les paramètres que le courtier règle lui-même dans sa gestion (packs/immobilier/reglages.py) : relus pendant l'attente
@@ -766,6 +768,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # Les réglages que le client change lui-même (packs/immobilier/reglages.py), lus dès le démarrage : un rappel ou le mot
         # du matin qui partent avant tout message les suivent déjà.
         relus = asyncio.create_task(conversations._sans_echec(conversations.avant_le_tour())) if conversations.avant_le_tour else None
+        # Les comptes du jour d'avant le sommeil, avant le premier tour.
+        if not await conversations.essayer("comptes du jour non lus", conversations.plafond.charger):
+            conversations.insister("comptes du jour non lus", relire_les_comptes)
         # Les messages restés dans la boîte durable (le noyau s'est arrêté avant leur réponse) : repris comme s'ils arrivaient,
         # avant d'accepter les requêtes (un webhook rejoué au démarrage ne croise pas la lecture de la boîte).
         if conf.whatsapp is not None:
@@ -789,7 +794,14 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         restantes = await finir_les_tours(max(0.0, fin_arret - time.monotonic()) if sous_litestream else delai_arret)
         if restantes:
             log.warning("arrêt avec %d tour(s) inachevé(s)", restantes)
+        for r in conversations.reprises:
+            r.cancel()
         await asyncio.to_thread(traces.vider)  # les derniers spans écrits avant de rendre la main
+
+    async def relire_les_comptes() -> None:
+        """La lecture des comptes du jour, rejouée, puis la purge des jours passés qu'elle a trouvés, qui se rejoue de son côté."""
+        await asyncio.to_thread(conversations.plafond.charger)
+        await conversations.tenir("comptes des jours passés non effacés", conversations.plafond.purger)
 
     async def purger_les_traces(periode: float = 86400):
         """Les traces de plus de TRACES_JOURS jours (30 par défaut), effacées au démarrage puis chaque jour."""
@@ -1008,6 +1020,12 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             conversations.noter_journal("api_debit", detail=cle["id"] if de == "clé" else "personne")
             return erreur(429, f"trop de messages pour cette {de}", attente=attente, entetes={"retry-after": str(attente)})
 
+        def au_plafond(atteint: str) -> JSONResponse:
+            if atteint == "enveloppe":
+                return erreur(503, "cet agent ne répond pas pour le moment")
+            attente = conversations.plafond.attente()
+            return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
+
         role = await asyncio.to_thread(personnes.role, qui)
         if role is None:  # des rôles sans visiteurs : personne n'est servi par API
             return erreur(403, "cet agent ne répond pas par API")
@@ -1016,17 +1034,17 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return trop("clé", debit_cles.attente(cle))
         if not conversations.debit_libre(qui, role):
             return trop("personne", conversations.debit_attente(qui, role))
-        if (atteint := conversations.plafond.libre(qui, role)) is not None:  # le plafond du jour (relecture, I7)
+        if (atteint := conversations.plafond.libre(qui, role, cle=cle)) is not None:  # le plafond du jour (relecture, I7)
             conversations.noter_plafond(atteint)
-            if atteint == "enveloppe":
-                return erreur(503, "cet agent ne répond pas pour le moment")
-            attente = conversations.plafond.attente()
-            return erreur(429, "plafond du jour atteint", attente=attente, entetes={"retry-after": str(attente)})
+            return au_plafond(atteint)
         debit_cles.permis(cle)
-        tour = await conversations.repondre_api(qui, texte.strip(), role)
+        tour = await conversations.repondre_api(qui, texte.strip(), role, cle=cle)
         if tour is None:  # une autre requête de la même personne est passée entre-temps : la place de la clé est rendue
             debit_cles.rendre(cle)
             return trop("personne", conversations.debit_attente(qui, role))
+        if isinstance(tour, str):  # des tours passés entre-temps ont atteint un plafond : la place de la clé est rendue
+            debit_cles.rendre(cle)
+            return au_plafond(tour)
         reponse, echec = tour
         if echec:  # le tour a échoué : le logiciel peut réessayer, ou montrer l'excuse
             return erreur(503, "l'agent n'a pas pu répondre", reponse=reponse)
@@ -1327,10 +1345,10 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         finally:
             e["fini"] = time.monotonic()
             e["t"] = {"etapes": list((e["t"] or {}).get("etapes") or [])}
-        if tour is None:  # un autre tour de la même personne est passé entre-temps
-            attente = conversations.debit_attente(personne, role)
-            e["reponse"] = (429, {"erreur": "trop de messages pour cette personne", "attente": attente},
-                            {"retry-after": str(attente)}, [])
+        if tour is None or isinstance(tour, str):  # un autre tour de la même personne est passé entre-temps
+            attente = conversations.debit_attente(personne, role) if tour is None else conversations.plafond.attente()
+            message = "trop de messages pour cette personne" if tour is None else "plafond du jour atteint"
+            e["reponse"] = (429, {"erreur": message, "attente": attente}, {"retry-after": str(attente)}, [])
             return
         reponse, echec = tour
         if echec:
@@ -1417,6 +1435,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
                                                     vu=vu)
             if tour is None:  # un autre tour de la même personne est passé entre-temps
                 return trop(conversations.debit_attente(personne, role))
+            if isinstance(tour, str):
+                return trop(conversations.plafond.attente(), "plafond du jour atteint")
             reponse, echec = tour
             if echec:
                 return erreur(503, "l'agent n'a pas pu répondre", {"cache-control": "no-store"}, reponse=reponse)
@@ -1987,6 +2007,8 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return {}
         return d if isinstance(d, dict) else {}
 
+    un_effacement = asyncio.Lock()  # un à la fois : un fil au plus attend la base, quel que soit leur nombre
+
     @app.post("/interne/effacer")
     async def interne_effacer(requete: Request):
         """L'effacement d'une personne (plan, 5.9), demandé par la porte, qui l'a déjà inscrite au registre
@@ -1998,23 +2020,52 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "personne : un numéro au format +41… ou un identifiant d'API")
         from . import effacement
 
-        def effacer_apres_vider(personne: str) -> dict:
-            traces.vider()  # les spans encore en attente d'écriture sont dans la base avant l'effacement
-            return effacement.effacer(url, personne)
+        demande = time.time()  # ce qu'un gestionnaire pose sur elle depuis reste, pendant l'attente d'un tour aussi
 
-        # Un tour de cette personne en cours va au bout d'abord : il n'écrit rien après l'effacement.
-        async with conversations._a_son_tour(personne):
-            tables = await asyncio.to_thread(effacer_apres_vider, personne)
-        conversations.oublier_en_memoire(personne)
+        def de_la_base(avant: float | None = None) -> dict:
+            try:
+                traces.vider()  # les spans encore en attente d'écriture sont dans la base avant l'effacement
+                return effacement.effacer(url, personne, avant, demande)
+            finally:
+                stockage.oublier_en_memoire(url, personne, base_traces)
+
+        @contextlib.asynccontextmanager
+        async def a_son_tour():
+            """Un tour de cette personne en cours va au bout d'abord ; un tour qui arrive attend."""
+            async with conversations._a_son_tour(personne), un_effacement:
+                yield
+
+        async def passer(dernier: bool = False) -> dict:
+            """Un passage : la base, puis la mémoire, vidée même si la base refuse ; son compte du jour, au dernier passage seulement
+            (la reprise n'y touche pas : ce que la mémoire garde ensuite, la personne l'a laissé en revenant)."""
+            async with a_son_tour():
+                try:
+                    return await asyncio.to_thread(conversations.plafond.effacer, personne, de_la_base, dernier)
+                finally:
+                    conversations.oublier_en_memoire(personne)
+                    personnes.oublier(personne)
+                    for tour in [t for t, e in tours_du_panneau.items() if e["personne"] == personne and e["fini"] is not None]:
+                        del tours_du_panneau[tour]
+
+        tables = await passer()
+        limite = time.time() + effacement.MARGE_S
+
+        async def reprendre() -> None:
+            """Le dernier passage, refusé par la base et rejoué : les lignes d'avant la fin du premier, avec la marge du registre. Ce
+            qu'une personne revenue a écrit depuis reste."""
+            async with a_son_tour():
+                await asyncio.to_thread(de_la_base, limite)
+
         # Ce qui s'écrit encore pour elle hors du tour (le fil noté plus tard, un message en regroupement, un envoi en
-        # route) : d'autres passages ensuite (relecture de la phase 3).
-        async def plus_tard(delai: float):
+        # route) : d'autres passages ensuite (relecture de la phase 3). Le dernier se rejoue si la base le refuse ; avant lui,
+        # le suivant prend la suite.
+        async def plus_tard(delai: float, dernier: bool):
             await asyncio.sleep(delai)
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(effacer_apres_vider, personne)
+            if not await conversations.essayer("passage d'effacement refusé", passer, dernier) and dernier:
+                conversations.insister("passage d'effacement refusé", reprendre)
         # Hors des tâches des tours : un arrêt n'attend pas ces passages (au pire, le rejeu du registre s'en charge).
-        for delai in EFFACEMENT_REPASSE_S:
-            t = asyncio.create_task(plus_tard(delai))
+        for i, delai in enumerate(EFFACEMENT_REPASSE_S, 1):
+            t = asyncio.create_task(plus_tard(delai, i == len(EFFACEMENT_REPASSE_S)))
             EN_FOND.add(t)
             t.add_done_callback(EN_FOND.discard)
         try:
@@ -2201,15 +2252,15 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         try:
             d = garde.lire_json(await requete.body())
             ident, logiciel, empreinte = d["id"], d["logiciel"], d["empreinte"]
-            debit = entree_api.par_minute(d.get("par_minute"))
+            debit, jour = entree_api.par_minute(d.get("par_minute")), entree_api.par_jour(d.get("par_jour"))
         except (ValueError, KeyError, TypeError):
-            return erreur(400, "{id, logiciel, empreinte, par_minute}")
+            return erreur(400, "{id, logiciel, empreinte, par_minute, par_jour}")
         if not (isinstance(ident, str) and entree_api.IDENT_CLE.fullmatch(ident) and isinstance(logiciel, str)
                 and entree_api.LOGICIEL.fullmatch(logiciel) and isinstance(empreinte, str) and entree_api.EMPREINTE.fullmatch(empreinte)):
-            return erreur(400, "{id, logiciel, empreinte, par_minute}")
-        if not await asyncio.to_thread(cles_api.ajouter, ident, logiciel, empreinte, debit):
+            return erreur(400, "{id, logiciel, empreinte, par_minute, par_jour}")
+        if not await asyncio.to_thread(cles_api.ajouter, ident, logiciel, empreinte, debit, par_jour=jour):
             return erreur(409, "clé déjà enregistrée")
-        return {"id": ident, "logiciel": logiciel, "par_minute": debit}
+        return {"id": ident, "logiciel": logiciel, "par_minute": debit, "par_jour": jour}
 
     @app.delete("/interne/cles/{ident}")
     async def interne_retirer_cle(ident: str, requete: Request):

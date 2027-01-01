@@ -9,6 +9,7 @@ import hmac
 import json
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -226,6 +227,30 @@ def test_vu_arrive_aux_outils(tmp_path, tour):
             assert recues[-1]["vu"] == vu
         t.portal.call(attendre(app))
     assert len(recues) == 5
+
+
+@pytest.mark.parametrize("tour", [False, True], ids=["sans tour", "avec tour"])
+def test_deux_messages_ensemble_s_arretent_au_plafond(tmp_path, tour):
+    """Un rôle de gestionnaire qui a un plafond du jour (Role.par_jour) : deux messages attendent leur tour, un seul l'a."""
+    app, agents, _, url = serveur(tmp_path)
+    c = app.state.conversations
+    c.plafond.par_role = {"gestionnaire": 1}
+
+    async def tenir():
+        fin = time.monotonic() + 10
+        async with c._a_son_tour(GREG):
+            while c._verrous[GREG][1] < 3 and time.monotonic() < fin:
+                await asyncio.sleep(0.01)
+
+    with TestClient(app) as t, ThreadPoolExecutor(2) as fils:
+        tenue = t.portal.start_task_soon(tenir)
+        envois = [fils.submit(ecrire, t, {"texte": "Bonjour", **({"tour": f"{i:032x}"} if tour else {})}) for i in range(2)]
+        rendues = sorted((e.result(30) for e in envois), key=lambda r: r.status_code)
+        tenue.result(30)
+        t.portal.call(attendre(app))
+    assert [r.status_code for r in rendues] == [200, 429] and len(agents["gestionnaire"].appels) == 1
+    assert rendues[1].json()["erreur"] == "plafond du jour atteint" and rendues[1].headers["retry-after"] == str(rendues[1].json()["attente"])
+    assert [a["detail"] for a in stockage.Journal(url).alertes(0) if a["genre"] == "plafond"] == ["personne"]
 
 
 def test_cartes_rendues(tmp_path):

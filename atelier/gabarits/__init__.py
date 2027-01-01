@@ -186,6 +186,10 @@ ANCIENNES_CONSIGNES: frozenset[str] = frozenset({
     "60ebfe7c09d3390360b3132687cf846afdcf9cf09414622591fe913f60f0f0a0",  # project-manager-senior, avant le 29.12.2026
     "cb86958883dcc4a782b19cb1bc780dd214e99564ea786329496f51cac0db2ba5",  # project-manager-senior, première réécriture (PR 788)
     "2ffc9edd217d098e4b1544d94970ce1e952a5cf9c23b0a15b2f0ba005315324c",  # real-estate-buyer-seller, avant sa réécriture pour tous les pays
+    "877e34aef77e758338ffb77dc882a45d2054995ffabc0b1bbbd4c7202a531ee9",  # marketing-livestream-commerce-coach, avant le 31.12.2026
+    "33befb88edb5eb8f049b4f3e74618100e49b212015337e8ca26b65718373e075",  # sales-pipeline-analyst, avant le 31.12.2026
+    "faff9c3c075b899eaca8d9cf78d5086ec4d91c0dbd24c15a3da363a594a5863a",  # recruitment-specialist, avant le 31.12.2026
+    "35a6496eff6c6ff3b900f75ce708449890c7b55be9246492c743a219afd2f5dd",  # real-estate-buyer-seller, avant les règles vérifiées par pays
 })
 
 

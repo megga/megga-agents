@@ -6,10 +6,11 @@ import { Bouton, Ecran, Pied } from "../onboarding/coquille";
 const P = TC.premiersPas.presentation;
 
 /**
- * La présentation du clone, premier écran après l'inscription : ce qu'il est, avant la première question. Il apprend de la
- * personne, attend son accord, et confie aux agents, qui ont appris un métier (docs/clones-et-agents.md). Aucune réponse.
+ * La présentation du clone, premier écran après l'inscription : ce qu'il est, avant la première question, en trois phrases
+ * (docs/clones-et-agents.md). Aucune réponse. `bulle` : Nilo les dit, la carte a sa pointe vers lui ; la mascotte déjà choisie ne
+ * dirait pas « il » d'elle-même.
  */
-export function Presentation({ commencer }: { commencer: () => void }) {
+export function Presentation({ bulle, commencer }: { bulle: boolean; commencer?: () => void }) {
   return (
     <Ecran
       titre={P.titre}
@@ -19,14 +20,11 @@ export function Presentation({ commencer }: { commencer: () => void }) {
         </Pied>
       }
     >
-      <dl className="ob-lignes ob-presentation">
-        {P.points.map(({ nom, texte }) => (
-          <div key={nom}>
-            <dt>{nom}</dt>
-            <dd>{texte}</dd>
-          </div>
+      <div className={`ob-presentation${bulle ? " ob-bulle" : ""}`}>
+        {P.phrases.map((phrase) => (
+          <p key={phrase}>{phrase}</p>
         ))}
-      </dl>
+      </div>
     </Ecran>
   );
 }

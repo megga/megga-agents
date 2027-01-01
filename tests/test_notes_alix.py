@@ -17,7 +17,7 @@ from test_app import FauxAgent
 from test_lot7_4 import CONF, CONF_WA, MARC, FauxExp, Monde, Tour, _partenaire_cherche
 
 from noyau import config as configuration
-from noyau import stockage
+from noyau import effacement, stockage
 from noyau.app import outils_du_client
 from noyau.roles import Personnes, lire_gestionnaires
 from noyau.tour import Conversations, tour_du_message
@@ -635,6 +635,29 @@ def test_une_reponse_au_visiteur_attend_le_oui_apres_une_note_lue(monde):
     assert fait.startswith("Transmis à Anna Keller, +41790000002.") and monde.exp.pour(VISITEUR, "texte")[0][2] == "Oui, samedi à 10 h."
     assert monde.s.questions.lire(ident)["prevenir"] is None  # la question est répondue au oui
     assert directe.startswith("Transmis à Anna Keller") and monde.exp.pour(VISITEUR, "texte")[-1][2] == "Je vous rappelle."
+
+
+def test_un_envoi_retenu_part_avec_la_personne_effacee(monde):
+    """Une réponse à un visiteur, une règle pour un partenaire : retenues chez le courtier, avec le numéro et le nom."""
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    monde.s.questions.poser(VISITEUR, GREG, "La villa est-elle libre ?", "la villa", "fr", None, "Anna Keller")
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, VISITEUR)
+        marquer_notes_lues(monde.s, GREG, Tour(GREG, "g1"))
+        assert "Rien n'est parti" in await monde.o["repondre_visiteur"](Tour(GREG, "g1"), visiteur="anna", message="Oui, samedi à 10 h.")
+        effacement.effacer(monde.url, MARC)
+        assert monde.s.etats.lire(GREG, "a_confirmer")["envoi"]["vers"] == VISITEUR
+        effacement.effacer(monde.url, VISITEUR)
+        assert monde.s.etats.lire(GREG, "a_confirmer") is None
+        monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+        marquer_notes_lues(monde.s, GREG, Tour(GREG, "g2"))
+        assert "Rien n'est parti" in await monde.o["regle_partenaire"]("Marc", "normale", Tour(GREG, "g2"))
+        effacement.effacer(monde.url, MARC)
+        assert monde.s.etats.lire(GREG, "a_confirmer") is None
+
+    run(essai())
 
 
 def test_un_envoi_a_un_partenaire_et_une_regle_attendent_le_oui_apres_une_note_lue(monde):

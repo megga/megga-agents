@@ -1,4 +1,1451 @@
 {
   "version": 1,
-  "fiches": []
+  "fiches": [
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-conge",
+      "titre": "Le bail d'habitation : le congé, sa contestation, la prolongation",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Ordonnance sur le bail à loyer et le bail à ferme d'habitations et de locaux commerciaux (OBLF), RS 221.213.11",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1990/835_835_835/fr",
+          "version": "état au 01.10.2025"
+        },
+        {
+          "titre": "Vaud, arrêté donnant force obligatoire aux Règles et usages locatifs, BLV 221.317.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.317.1?id=d2dab3af-e2af-453f-bbee-6ccd19f2f902",
+          "version": "état au 01.07.2026, échéance le 30.06.2032"
+        },
+        {
+          "titre": "Règles et usages locatifs du canton de Vaud (RULV)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/vie_privee/logement/fichiers_pdf/rulv.pdf",
+          "version": "texte du 14.11.2025"
+        }
+      ],
+      "texte": "## La règle\n\n### Le délai\n\nBail à durée indéterminée : trois mois, pour le terme fixé par l'usage local ou, sans usage, pour la fin d'un trimestre de bail. (CO, art. 266c.) Un délai plus long ou un autre terme peut être convenu. Un congé donné trop tard vaut pour le prochain terme. (CO, art. 266a.)\n\nBail à durée déterminée : il finit sans congé à la date convenue. S'il est reconduit tacitement, il devient un bail à durée indéterminée. (CO, art. 266.)\n\n### La forme\n\n- Tout congé se donne par écrit. (CO, art. 266l, al. 1.)\n- Le bailleur utilise la formule agréée par le canton. (CO, art. 266l, al. 2.) Elle dit comment contester le congé et demander une prolongation. (OBLF, art. 9.)\n- Logement de la famille : le locataire a besoin du consentement exprès de son conjoint ou partenaire enregistré. Le bailleur envoie le congé séparément à chacun des deux. (CO, art. 266m et 266n.)\n- Un congé qui ne respecte pas ces règles est nul. (CO, art. 266o.)\n\n### Le retard de paiement\n\nLe bailleur fixe par écrit un délai de 30 jours au moins, avec menace de résiliation. Passé ce délai, il peut résilier avec 30 jours de préavis au moins, pour la fin d'un mois. (CO, art. 257d.) L'avis part aussi séparément aux deux conjoints. (CO, art. 266n.)\n\n### La contestation et la prolongation\n\n- Un congé contraire à la bonne foi est annulable. Il doit être motivé si l'autre partie le demande. (CO, art. 271.)\n- Est annulable, par exemple, le congé donné parce que le locataire fait valoir de bonne foi des droits tirés du bail, ou seulement pour l'amener à acheter le logement. (CO, art. 271a, al. 1, let. a et c.)\n- Contester un congé : saisir l'autorité de conciliation dans les 30 jours dès sa réception. Une lettre au bailleur ne suffit pas. (CO, art. 273, al. 1.)\n- Demander une prolongation, devant la même autorité : dans les 30 jours dès la réception du congé pour un bail à durée indéterminée, 60 jours au plus tard avant la fin pour un bail à durée déterminée. (CO, art. 273, al. 2.) Pour un logement de famille, le conjoint peut aussi agir. (CO, art. 273a.)\n- Une prolongation suppose que la fin du bail ait des conséquences pénibles pour le locataire ou sa famille, sans que les intérêts du bailleur la justifient. (CO, art. 272, al. 1.) Elle va jusqu'à quatre ans en tout, en une ou deux fois. (CO, art. 272b, al. 1.)\n- Aucune prolongation si le congé est donné pour retard de paiement, violation grave du devoir de diligence, manque grave d'égards envers les voisins ou faillite du locataire, ou si le bail avait été conclu expressément jusqu'à des travaux. (CO, art. 272a, al. 1.) En règle générale, aucune non plus si le bailleur offre un logement équivalent. (CO, art. 272a, al. 2.)\n\n### La vente d'un logement loué\n\nLe bail passe à l'acheteur. (CO, art. 261, al. 1.) Il peut ensuite donner congé comme tout bailleur, avec le délai et le terme du bail. Pour y mettre fin plus tôt que le bail ne le permet, au prochain terme légal, il doit faire valoir un besoin urgent pour lui-même, ses proches parents ou alliés. (CO, art. 261, al. 2, let. a.) Le vendeur répond alors du dommage causé au locataire. (CO, art. 261, al. 3.) Si le bail est annoté au registre foncier, l'acheteur doit le respecter. (CO, art. 261b, al. 2.)\n\n## Ce que l'agent doit faire\n\n- Relever dans le bail le délai, le terme et l'état civil du locataire.\n- Calculer la date limite de réception, pas celle d'envoi, et la faire valider.\n- Pour un logement vendu loué, vérifier si le bail est annoté au registre foncier, dire à l'acheteur que le bail continue, et au vendeur qu'un congé anticipé peut lui coûter des dommages.\n- Transmettre tout congé reçu ou contesté le jour même.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire un congé du bailleur sans la formule officielle.\n- Refuser d'écrire un congé qui réagit à une réclamation du locataire ou qui le pousse à acheter.\n- Signaler un congé envoyé à un seul des deux conjoints.\n- Signaler une procédure de conciliation ou judiciaire en cours ou finie depuis moins de trois ans, ou un accord écrit avec le locataire sur le bail dans ce délai. (CO, art. 271a, al. 1 et 2.)\n\n## Les cas où la règle change\n\n- Chambre meublée ou place de stationnement louée séparément : deux semaines, pour la fin d'un mois de bail. (CO, art. 266e.)\n- Justes motifs qui rendent le bail intolérable : congé à tout moment, avec le délai légal. (CO, art. 266g, al. 1.)\n- Décès du locataire : ses héritiers peuvent résilier avec le délai légal, pour le prochain terme légal. (CO, art. 266i.)\n- Deuxième prolongation : à demander 60 jours au plus tard avant la fin de la première. (CO, art. 273, al. 3.)\n- Restitution anticipée : le locataire est libéré s'il présente un nouveau locataire solvable, que le bailleur ne peut raisonnablement refuser et qui reprend le bail aux mêmes conditions. (CO, art. 264, al. 1.)\n- Vaud, termes usuels : 1er avril, 1er juillet et 1er octobre à midi. (RULV, art. 35.) Restitution anticipée : préavis d'un mois au moins, pour le 15 ou la fin du mois. (RULV, art. 34, sauf logements subventionnés à loyer contrôlé.) Ces règles sont obligatoires jusqu'au 30.06.2032. (Arrêté, art. 1 et 4.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-formule-cantons",
+      "titre": "Le bail d'habitation : la formule officielle du loyer initial dans six cantons romands",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Genève, loi d'application du code civil (LaCC), rsGE E 1 05",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_e1_05.htm",
+          "version": "état au 04.07.2026"
+        },
+        {
+          "titre": "Genève, arrêté sur les catégories de logements en pénurie (ArCAP), rsGE I 4 45.07",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_i4_45p07.htm",
+          "version": "arrêté du 03.12.2025, valable pour 2026"
+        },
+        {
+          "titre": "Genève, communiqué du Conseil d'État du 11 novembre 2026",
+          "adresse": "https://www.ge.ch/document/communique-hebdomadaire-du-conseil-etat-du-11-novembre-2026",
+          "version": "11.11.2026"
+        },
+        {
+          "titre": "Vaud, loi sur l'utilisation d'une formule officielle au changement de locataire (LFOCL), BLV 221.315",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.315?id=5d4f9937-dd1b-497e-a4c4-780a0191859c",
+          "version": "état au 01.01.2021"
+        },
+        {
+          "titre": "Vaud, arrêté sur la formule officielle au changement de locataire pour 2027 (ALFOCL)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/accueil/fichiers_pdf/2026_d%C3%A9cembre_actus/Arr%C3%AAt%C3%A9_LFOCL_2027.pdf",
+          "version": "arrêté du 16.12.2026, en vigueur le 01.01.2027"
+        },
+        {
+          "titre": "Fribourg, loi d'application relative au bail à loyer (LABLF), RSF 222.3.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/222.3.1",
+          "version": "version du 01.07.2015"
+        },
+        {
+          "titre": "Fribourg, ordonnance sur l'usage de la formule officielle pour un nouveau bail, RSF 222.3.12",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/222.3.12",
+          "version": "version du 11.12.2026"
+        },
+        {
+          "titre": "Neuchâtel, arrêté d'exécution de la loi d'introduction du CO (bail à loyer), RSN 224.2",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/224.2.htm",
+          "version": "état au 27.05.2025"
+        },
+        {
+          "titre": "Neuchâtel, arrêté sur le champ d'application de la LVAL en 2026, RSN 846.02",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/846.02.htm",
+          "version": "arrêté du 10.12.2025, état au 01.01.2026"
+        },
+        {
+          "titre": "Office fédéral du logement, utilisation de la formule officielle pour communiquer le loyer initial",
+          "adresse": "https://www.bwo.admin.ch/dam/fr/sd-web/lp4WEVqxdXWN/2026-02-03_F_Verzeichnis%20Formularpflicht%20Anfangsmietzins_Kantonale%20Gesetze%20und%20Leerwohnungsziffer_F.pdf",
+          "version": "aperçu pour 2026, septembre 2026"
+        }
+      ],
+      "texte": "## La règle\n\nLe canton du logement compte. État pour 2027, sauf indication. Hors de ces six cantons, la formule était aussi obligatoire en 2026 à Bâle-Ville, Berne, Lucerne, Zoug et Zurich. (Office fédéral du logement, septembre 2026.)\n\n| Canton | Formule au nouveau bail |\n|---|---|\n| Genève | obligatoire |\n| Vaud | obligatoire dans tous les districts |\n| Fribourg | obligatoire dans tout le canton |\n| Neuchâtel | obligatoire dans certaines communes (liste de 2026) |\n| Valais | non obligatoire en 2026 |\n| Jura | aucune obligation trouvée |\n\n### Genève\n\nObligatoire tant que dure la pénurie, notifiée au plus tard le jour de la remise du logement. (LaCC, art. 207.) L'arrêté lu vaut pour 2026 et toutes les tailles d'appartement. Pour 2027, le Conseil d'État a annoncé la pénurie pour les appartements de 1 à 7 pièces. (Communiqué du 11 novembre 2026.)\n\n### Vaud\n\nObligatoire dans tous les districts pour l'année 2027, Aigle compris. (ALFOCL, art. 1.) La formule est notifiée lors de la conclusion du contrat. (LFOCL, art. 3.) Son texte suit le spécimen annexé à l'arrêté et doit être agréé par le canton avant usage.\n\n### Fribourg\n\nObligatoire dans tout le canton. (Ordonnance, art. 1.) Elle est notifiée au plus tard le jour de la remise. (LABLF, art. 27, al. 3.) Le Service du logement la fournit. (Ordonnance, art. 2.)\n\n### Neuchâtel\n\nObligatoire dans les communes soumises à la loi limitant la vente d'appartements loués. (Arrêté RSN 224.2, art. 2.) En 2026, pour les logements de 2 à 5 pièces : Neuchâtel, Laténa (4 et 5 pièces), Cornaux, Cressier, Le Landeron, Boudry, Cortaillod, Milvignes, Rochefort, La Grande Béroche (3, 4 et 5 pièces), Val-de-Ruz. (Arrêté RSN 846.02, art. 1 et 2.) Les demi-pièces ne comptent pas : un 5 pièces et demie compte pour 5. (Arrêté RSN 846.02, art. 2.) L'aperçu fédéral limite aussi l'obligation aux 2 à 5 pièces : pour un logement plus petit ou plus grand dans ces communes, passer à l'équipe. (Office fédéral du logement, septembre 2026.) Aucun délai de notification n'a été trouvé dans les textes du canton : remettre la formule avec le bail. L'arrêté pour 2027 n'a pas été trouvé le 31.12.2026.\n\n### Valais et Jura\n\nEn Valais, le Conseil d'État peut imposer la formule en cas de pénurie, mais elle n'est pas obligatoire. Le Jura ne figure pas parmi les cantons de l'aperçu fédéral. (Office fédéral du logement, septembre 2026.)\n\n## Ce que l'agent doit faire\n\n- Demander la commune, le nombre de pièces et la date de remise des clés.\n- Préparer la formule avec le bail et la faire notifier dans le délai du canton. Pour un bien vaudois, avec la signature.\n- Garder la preuve de la date de notification.\n- Lire `bail-loyer-initial` pour le contenu.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de remettre les clés à Genève ou à Fribourg avant que la formule soit notifiée.\n- Refuser de dire qu'un canton absent du tableau n'impose rien : renvoyer à l'équipe.\n- Refuser d'utiliser la formule d'un canton pour un logement situé dans un autre.\n- Signaler tout nouveau bail neuchâtelois de 2027 : faire vérifier la liste de l'année.\n- Signaler un nouveau bail jurassien ou valaisan : faire confirmer que rien n'a changé."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-garantie",
+      "titre": "Le bail d'habitation : la garantie de loyer",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Genève, loi protégeant les garanties fournies par les locataires (LGFL), rsGE I 4 10",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_i4_10.htm",
+          "version": "état au 27.01.2007"
+        },
+        {
+          "titre": "Vaud, loi sur les garanties en matière de baux à loyer (LGBL), BLV 221.307",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.307?id=4d51b9f4-1691-4523-acd7-ac245d20a381",
+          "version": "état au 01.01.2009"
+        },
+        {
+          "titre": "Vaud, arrêté donnant force obligatoire aux Règles et usages locatifs, BLV 221.317.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.317.1?id=d2dab3af-e2af-453f-bbee-6ccd19f2f902",
+          "version": "état au 01.07.2026, échéance le 30.06.2032"
+        },
+        {
+          "titre": "Règles et usages locatifs du canton de Vaud (RULV)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/vie_privee/logement/fichiers_pdf/rulv.pdf",
+          "version": "texte du 14.11.2025"
+        },
+        {
+          "titre": "Fribourg, loi d'application relative au bail à loyer (LABLF), RSF 222.3.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/222.3.1",
+          "version": "version du 01.07.2015"
+        },
+        {
+          "titre": "Valais, loi d'application du code civil suisse (LACC), RS/VS 211.1",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.1",
+          "version": "état au 01.01.2023"
+        }
+      ],
+      "texte": "## La règle\n\n### Dans toute la Suisse\n\n- Trois mois de loyer au plus. (CO, art. 257e, al. 2.)\n- Le bailleur dépose l'argent ou les titres dans une banque, sur un compte au nom du locataire. (CO, art. 257e, al. 1.)\n- La banque rend la garantie avec l'accord des deux parties, ou sur un commandement de payer sans opposition ou un jugement exécutoire. (CO, art. 257e, al. 3.)\n- Un an après la fin du bail, le locataire peut exiger la restitution si le bailleur n'a engagé ni procédure ni poursuite. (CO, art. 257e, al. 3.)\n\n### Genève\n\n- Dépôt dans les dix jours, sinon la garantie est rendue avec intérêts. (LGFL, art. 3.)\n- Caisse de consignation de l'État ou banque reconnue, au choix du locataire pour la banque. (LGFL, art. 1.)\n- Cautionnement simple admis seulement à la demande du locataire, qui peut en tout temps revenir au dépôt. (LGFL, art. 1, al. 2.)\n- Garantie débloquée de plein droit si le bailleur n'a pas agi en justice dans l'année qui suit la libération des locaux. (LGFL, art. 5.)\n- Amende en cas d'infraction. (LGFL, art. 9.)\n\n### Vaud\n\n- Dépôt dans les dix jours sur un livret au nom du locataire, dans une banque qui a son siège ou une agence dans le canton, ou un autre établissement autorisé. (LGBL, art. 1, al. 1.)\n- Pour un logement, seul le cautionnement simple est admis, à la demande expresse du locataire, qui peut en tout temps le remplacer par un dépôt. (LGBL, art. 1, al. 4.)\n- Garantie débloquée de plein droit si le bailleur n'a pas agi en justice dans l'année qui suit la libération des locaux. (LGBL, art. 3, al. 3.)\n- Trois mois de loyer net au plus. La preuve de la garantie est donnée dans les trente jours après la signature, et au plus tard à l'entrée. (RULV, art. 2.)\n- Amende jusqu'à 2000 francs. En cas de cupidité, le juge n'est pas lié par ce maximum. (LGBL, art. 5.)\n\n### Fribourg\n\nDépôt dans les dix jours, au nom du locataire, dans une banque qui a son siège ou une agence dans le canton. (LABLF, art. 26.)\n\n### Valais\n\nLe cautionnement solidaire est nul pour un bail d'habitation. (LACC, art. 191, al. 1.)\n\n### Neuchâtel et Jura\n\nAucune règle cantonale propre trouvée. La règle suisse s'applique.\n\n## Ce que l'agent doit faire\n\n- Vérifier le montant : loyer mensuel multiplié par trois au plus, sur le loyer net dans le canton de Vaud.\n- Noter la date de réception de l'argent et l'échéance des dix jours à Genève, dans le canton de Vaud et à Fribourg.\n- À la fin du bail, préparer l'accord de restitution pour les deux signatures.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de demander plus de trois mois de loyer.\n- Refuser d'indiquer le compte de l'agence ou du bailleur comme compte de garantie définitif.\n- Refuser d'imposer une société de cautionnement au locataire à Genève ou dans le canton de Vaud.\n- Signaler une garantie qui n'est pas déposée après dix jours."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-loyer-hausse",
+      "titre": "Le bail d'habitation : augmenter ou baisser le loyer en cours de bail",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-15",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Ordonnance sur le bail à loyer et le bail à ferme d'habitations et de locaux commerciaux (OBLF), RS 221.213.11",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1990/835_835_835/fr",
+          "version": "état au 01.10.2025"
+        },
+        {
+          "titre": "Office fédéral du logement, taux d'intérêt de référence",
+          "adresse": "https://www.bwo.admin.ch/fr/taux-de-reference",
+          "version": "page publiée le 01.12.2026"
+        }
+      ],
+      "texte": "## La règle\n\n### La hausse\n\n- Le bailleur peut augmenter le loyer pour le prochain terme de résiliation. (CO, art. 269d, al. 1.)\n- L'avis utilise la formule agréée par le canton, donne les motifs, et parvient au locataire dix jours au moins avant le début du délai de résiliation. (CO, art. 269d, al. 1.)\n- La hausse est nulle sans formule officielle, sans motifs, ou si elle est assortie d'une résiliation ou d'une menace de résiliation. (CO, art. 269d, al. 2.)\n- La formule donne l'ancien et le nouveau loyer, l'ancien et le nouvel état des charges, la date d'entrée en vigueur et les motifs précis, avec le montant de chacun s'il y en a plusieurs. Pour des travaux, elle dit si le bailleur reçoit des aides. (OBLF, art. 19, al. 1.) Elle dit aussi comment contester et liste les autorités de conciliation. Si le motif est dans une lettre jointe, la formule y renvoie expressément. (OBLF, art. 19, al. 1 et 1 bis.)\n- Les mêmes règles valent pour une baisse de prestations ou de nouveaux frais accessoires. (CO, art. 269d, al. 3.)\n- Le locataire peut contester dans les 30 jours qui suivent l'avis. (CO, art. 270b, al. 1.)\n\n### Le taux de référence\n\n- Une hausse d'un quart de point donne droit, en règle générale, à 3 % de loyer au plus tant que les taux sont inférieurs à 5 %. En cas de baisse, le loyer est réduit en proportion, sauf hausse de coûts qui la compense. (OBLF, art. 13, al. 1.)\n- Le taux est publié chaque trimestre. (OBLF, art. 12a, al. 2.) Il était de 1,25 % le 1er décembre 2026. Une baisse d'un quart de point ouvre en principe une réduction de 2,91 %. (Office fédéral du logement.)\n\n### Les autres motifs\n\n- Les loyers usuels de la localité ou du quartier. (CO, art. 269a, let. a.)\n- La hausse des coûts : taxes, impôts sur les immeubles, rentes de superficie, primes d'assurance, frais d'entretien. (OBLF, art. 12, al. 1.)\n- Le renchérissement : 40 % au plus de la hausse de l'indice suisse des prix à la consommation. (OBLF, art. 16.)\n- Les travaux à plus-value et les améliorations énergétiques, seulement une fois les travaux achevés et avec les pièces justificatives. Pour des travaux d'envergure, des hausses par étapes sont admises, en proportion des paiements déjà faits. (OBLF, art. 14, al. 5.) Seule compte la part qui dépasse le maintien ou la remise en état, et les aides reçues sont déduites. (OBLF, art. 14, al. 3 et 3 bis.) D'importantes réparations comptent en règle générale, pour 50 à 70 % de leur coût, comme investissement à plus-value. (OBLF, art. 14, al. 1.) La hausse couvre seulement les intérêts, l'amortissement et l'entretien de l'investissement. (OBLF, art. 14, al. 4.)\n\n### La baisse demandée par le locataire\n\nIl demande la baisse pour le prochain terme de résiliation, si la base de calcul a nettement changé. Il écrit au bailleur, qui a 30 jours pour répondre. Sans accord complet, il a 30 jours pour saisir l'autorité de conciliation. (CO, art. 270a.)\n\n## Ce que l'agent doit faire\n\n- Lire le taux du jour sur la page de l'Office fédéral du logement avant tout calcul.\n- Relever dans le bail le taux et l'indice de la dernière fixation du loyer.\n- Compter à rebours : terme du bail, délai de résiliation, puis dix jours de plus pour la réception.\n- Donner le calcul motif par motif et le faire valider par l'équipe.\n- À réception d'une demande de baisse, noter tout de suite l'échéance de 30 jours.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'annoncer une hausse par simple lettre ou message, sauf la hausse déjà prévue par un loyer échelonné. Celle-là s'annonce par une lettre signée, jamais par message. (CO, art. 14 et 269d, al. 5.)\n- Refuser de joindre une menace de résiliation à une hausse.\n- Refuser de citer un taux de référence de mémoire.\n- Signaler une réserve oubliée : une hausse partielle doit indiquer le montant auquel le bailleur renonce. (OBLF, art. 18.)\n\n## Les cas où la règle change\n\n- Loyer échelonné : la forme écrite suffit pour notifier la hausse prévue. (CO, art. 269d, al. 5.) Chaque hausse s'annonce quatre mois au plus tôt avant son entrée en vigueur. (OBLF, art. 19a.) Le locataire ne peut pas contester le loyer pendant le bail, sauf le loyer initial. (CO, art. 270d.)\n- Loyer indexé : la hausse ne dépasse pas celle de l'indice, et se notifie pour la fin d'un mois avec 30 jours de préavis au moins. (OBLF, art. 17, al. 1 et 3.) La formule officielle est nécessaire, et le nouvel indice doit être publié. (OBLF, art. 19, al. 2.) Seule la variation de l'indice se discute, sauf pour le loyer initial. (CO, art. 270c.) La baisse liée au taux de référence ne s'applique donc pas. Si l'indice baisse, le loyer baisse en proportion. (OBLF, art. 17, al. 2.)\n- Logement de luxe de six pièces ou plus, cuisine non comprise, ou logement subventionné à loyer contrôlé : ces règles ne s'appliquent pas, ou presque pas. (OBLF, art. 2.) Transmettre à l'équipe."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "bail-loyer-initial",
+      "titre": "Le bail d'habitation : le loyer initial et sa contestation",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Ordonnance sur le bail à loyer et le bail à ferme d'habitations et de locaux commerciaux (OBLF), RS 221.213.11",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1990/835_835_835/fr",
+          "version": "état au 01.10.2025"
+        },
+        {
+          "titre": "Vaud, arrêté donnant force obligatoire aux Règles et usages locatifs, BLV 221.317.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/221.317.1?id=d2dab3af-e2af-453f-bbee-6ccd19f2f902",
+          "version": "état au 01.07.2026, échéance le 30.06.2032"
+        },
+        {
+          "titre": "Règles et usages locatifs du canton de Vaud (RULV)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/vie_privee/logement/fichiers_pdf/rulv.pdf",
+          "version": "texte du 14.11.2025"
+        }
+      ],
+      "texte": "## La règle\n\n### Le loyer abusif\n\n- Un loyer est abusif s'il donne au bailleur un rendement excessif ou s'il résulte d'un prix d'achat manifestement exagéré. (CO, art. 269.)\n- En règle générale, il ne l'est pas, par exemple, s'il reste dans les loyers usuels de la localité ou du quartier, ou s'il est justifié par des hausses de coûts ou des prestations supplémentaires. (CO, art. 269a.)\n- Les loyers usuels se comparent à emplacement, dimension, équipement, état et année de construction semblables. (OBLF, art. 11, al. 1.)\n\n### La contestation\n\nLe locataire a 30 jours dès la réception du logement pour contester devant l'autorité de conciliation. Il le peut s'il a dû conclure par nécessité personnelle ou familiale ou à cause du marché local, ou si le loyer a sensiblement augmenté par rapport au précédent. (CO, art. 270, al. 1.)\n\n### La formule officielle\n\nEn cas de pénurie, un canton peut rendre une formule officielle obligatoire à la conclusion de tout nouveau bail. (CO, art. 270, al. 2.) La fiche `bail-formule-cantons` donne la situation de six cantons romands et le nom des autres cantons où elle est obligatoire. Quand elle est obligatoire, la formule donne :\n\n- l'ancien et le nouveau loyer, l'ancien et le nouvel état des charges ;\n- les motifs précis de la hausse, avec un montant par motif s'il y en a plusieurs ;\n- le taux d'intérêt de référence et l'indice des prix qui valaient pour l'ancien loyer ;\n- les conditions de contestation et la liste des autorités de conciliation.\n\n(OBLF, art. 19, al. 1 et 3.)\n\n### Les loyers indexés et échelonnés\n\n- Indexé : bail de cinq ans au moins, sur l'indice suisse des prix à la consommation. (CO, art. 269b.)\n- Échelonné : bail de trois ans au moins, une hausse par an au plus, montant fixé en francs. (CO, art. 269c.)\n\n### Les frais accessoires\n\nLe locataire ne les paie que si c'est convenu spécialement. (CO, art. 257a, al. 2.)\n\n## Ce que l'agent doit faire\n\n- Demander au bailleur l'ancien loyer, ses charges, sa date, le taux de référence et l'indice appliqués.\n- Donner le loyer du bail précédent au locataire qui le demande, même sans formule obligatoire. (CO, art. 256a, al. 2.)\n- Vérifier si le canton impose la formule, et la préparer avec le bail.\n- Séparer dans le bail et dans l'annonce le loyer net et les frais accessoires, un par un.\n- Noter la date de remise des clés : le délai de 30 jours part de là.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de cacher ou d'arrondir l'ancien loyer.\n- Refuser de lier le bail à l'achat du logement, de meubles, d'actions ou à un contrat d'assurance. (CO, art. 254 ; OBLF, art. 3.)\n- Refuser d'affirmer qu'un loyer est abusif ou qu'il ne l'est pas : donner les critères et transmettre.\n- Signaler une hausse entre deux locataires sans motif écrit.\n\n## Les cas où la règle change\n\n- Vaud : le locataire et le bailleur doivent avoir une assurance responsabilité civile en lien avec le bail. (RULV, art. 5.) Ne jamais imposer un assureur ni une police. Pour demander une attestation, passer à l'équipe. La règle est obligatoire jusqu'au 30.06.2032. (Arrêté, art. 1 et 4.)\n- Logement de luxe de six pièces ou plus, cuisine non comprise : les règles sur les loyers abusifs ne s'appliquent pas. (CO, art. 253b, al. 2.)\n- Appartement de vacances loué trois mois ou moins : les règles sur les baux d'habitation ne s'appliquent pas. (CO, art. 253a, al. 2.)\n- Logement subventionné au loyer contrôlé par une autorité : la contestation des loyers abusifs ne s'applique pas. (CO, art. 253b, al. 3.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "certificat-energetique-vaud",
+      "titre": "Vaud : le certificat énergétique (CECB) à la vente, dès le 1er janvier 2027",
+      "region": "Canton de Vaud",
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Vaud, loi sur l'énergie (LVLEne) du 3 février 2026",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/environnement/energie/fichiers_pdf/LVLEne.pdf",
+          "version": "en vigueur le 01.01.2027"
+        },
+        {
+          "titre": "Vaud, règlement d'application de la loi sur l'énergie (RLVLEne)",
+          "adresse": "https://www.vd.ch/fileadmin/user_upload/themes/environnement/energie/fichiers_pdf/26_LEG_158_R%C3%A8glement_RLVLEne.pdf",
+          "version": "document du 09.10.2026, en vigueur le 01.01.2027"
+        },
+        {
+          "titre": "Loi fédérale sur l'énergie (LEne), RS 730.0",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/2017/762/fr",
+          "version": "état au 01.04.2026"
+        }
+      ],
+      "texte": "## La règle\n\nLe droit fédéral laisse chaque canton décider si le certificat est obligatoire. (LEne, art. 45, al. 5.) La loi vaudoise ci-dessous entre en vigueur le 1er janvier 2027. La règle d'avant cette date n'est pas dans cette fiche.\n\n### À la vente d'un bâtiment existant\n\n- Le propriétaire fournit à ses frais un CECB ou un label reconnu, et le communique dans tout document qui décrit le bâtiment. (LVLEne, art. 29, al. 2.)\n- Les étiquettes énergétique et CO2, ou le label, figurent dans tout document relatif à la vente. (RLVLEne, art. 23, al. 3.)\n- Le certificat est remis à l'acheteur au plus tard à la conclusion de l'acte. (RLVLEne, art. 23, al. 3.)\n- La règle vaut aussi pour un ou plusieurs lots de propriété par étages. (RLVLEne, art. 22, al. 1.) Le vendeur du lot veille à l'établissement du certificat. Les frais se partagent selon le code civil et le règlement de la propriété par étages. (RLVLEne, art. 23, al. 2.)\n\n### Même sans vente\n\nUn bâtiment construit avant le 1er janvier 1986 doit avoir un CECB dans les cinq ans dès l'entrée en vigueur de la loi, sauf s'il a un label reconnu. (LVLEne, art. 29, al. 1.)\n\n## Ce que l'agent doit faire\n\n- Demander dès la prise du mandat si le bâtiment existe déjà, son année de construction, et le CECB ou le label.\n- Pour un bâtiment existant, attendre les étiquettes ou le label avant de rédiger l'annonce. L'annonce compte ici comme un document relatif à la vente ; le règlement ne la nomme pas.\n- Prévoir le délai du certificat dans le calendrier de vente.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'inventer ou d'estimer une classe énergétique.\n- Refuser de publier l'annonce de vente d'un bâtiment existant sans les étiquettes ou le label, sauf dans un cas sans obligation ci-dessous.\n- Signaler un acte prévu sans que l'acheteur ait reçu le certificat.\n\n## Les cas où la règle change\n\n- Terrain nu ou logement vendu sur plan : la règle vise un bâtiment existant. (RLVLEne, art. 22, al. 1.) Faire confirmer pour un bâtiment en construction.\n- Permis de démolition : l'obligation ne s'applique pas. (LVLEne, art. 29, al. 3.)\n- Bâtiment affecté exclusivement à l'agriculture, en zone agricole : pas d'obligation, sauf pour la partie qui sert à l'habitation. (LVLEne, art. 3, al. 1, let. a ; RLVLEne, art. 3.)\n- Sans obligation : donation, donation mixte, avancement d'hoirie, transfert entre époux ou partenaires enregistrés, succession, part cédée à un copropriétaire ou propriétaire commun. (RLVLEne, art. 22, al. 2.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "certificat-energetique-vente",
+      "titre": "Le certificat énergétique (CECB) à la vente : Fribourg, Genève, Jura, Neuchâtel, Valais",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur l'énergie (LEne), RS 730.0",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/2017/762/fr",
+          "version": "état au 01.04.2026"
+        },
+        {
+          "titre": "Fribourg, loi sur l'énergie (LEn), RSF 770.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/770.1",
+          "version": "version du 01.04.2026"
+        },
+        {
+          "titre": "Fribourg, règlement sur l'énergie (REn), RSF 770.11",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/770.11",
+          "version": "version du 01.09.2025"
+        },
+        {
+          "titre": "Genève, loi sur l'énergie (LEn), rsGE L 2 30",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_l2_30.htm",
+          "version": "état au 04.07.2026"
+        },
+        {
+          "titre": "Genève, règlement d'application de la loi sur l'énergie (REn), rsGE L 2 30.01",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_l2_30p01.htm",
+          "version": "état au 01.11.2025"
+        },
+        {
+          "titre": "Jura, ordonnance sur l'énergie (OEn), RSJU 730.11",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20131&id=38231",
+          "version": "état au 01.04.2026"
+        },
+        {
+          "titre": "Neuchâtel, loi cantonale sur l'énergie (LCEn), RSN 740.1",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/740.1.htm",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Neuchâtel, règlement d'exécution de la loi cantonale sur l'énergie (RELCEn), RSN 740.10",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/740.10.htm",
+          "version": "état au 06.07.2026"
+        },
+        {
+          "titre": "Valais, loi sur l'énergie (LcEne), RS/VS 730.1",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/730.1",
+          "version": "état au 01.01.2026"
+        }
+      ],
+      "texte": "## La règle\n\nChaque canton décide si le certificat est obligatoire. (LEne, art. 45, al. 5.) Le canton de l'immeuble compte. Pour le canton de Vaud, lire `certificat-energetique-vaud`.\n\n| Canton | À la vente |\n|---|---|\n| Fribourg | obligatoire |\n| Jura | obligatoire pour l'habitation |\n| Neuchâtel | évaluation obligatoire pour certains bâtiments, à communiquer une fois faite |\n| Valais | facultatif, aucune obligation à la vente trouvée |\n| Genève | aucune obligation trouvée dans la loi et le règlement |\n\n### Fribourg\n\nLe certificat est obligatoire pour tout bâtiment aliéné, aux frais du propriétaire, et communiqué aux acheteurs éventuels. (LEn de Fribourg, art. 11a.) Il s'applique aux habitations, à l'administration et aux écoles. En copropriété, la copropriété l'établit à la première requête d'un copropriétaire. (REn de Fribourg, art. 5.)\n\n### Jura\n\nLe certificat est aux frais du propriétaire et communiqué aux acquéreurs avant la signature de l'acte. (OEn, art. 48.)\n\n### Neuchâtel\n\n- L'évaluation est obligatoire si le permis de construire date d'avant le 1er janvier 1990 et que le bâtiment dépasse 1000 m² de surface de référence énergétique, ou s'il s'agit d'un bâtiment d'habitation où au moins cinq utilisateurs partagent un chauffage central. (LCEn, art. 45, al. 2.)\n- Elle ne vise que les catégories d'ouvrages I à IV de la norme SIA 380/1, et se fait par un CECB ou un Display. (RELCEn, art. 58, al. 2.)\n- Les documents d'un bâtiment évalué sont communiqués aux intéressés, à la vente comme à la location, et mentionnés dans l'acte et dans le bail. (LCEn, art. 49.)\n\n### Valais et Genève\n\n- Valais : le CECB est facultatif hors des cas prévus par la loi. (LcEne, art. 30, al. 2.)\n- Genève : l'indice de dépense de chaleur est obligatoire pour les bâtiments chauffés, avec des dispenses. (LEn de Genève, art. 15C.) Il est public. (REn de Genève, art. 14A, al. 8.)\n- Genève, indice moyen des trois dernières années au-dessus de 125 kWh/m² par an : audit et mesures d'amélioration de l'exploitation aux frais du propriétaire, dans les douze mois après la décision. (LEn de Genève, art. 15C, al. 4 ; REn de Genève, art. 14, al. 1, 3, 4 et 7.)\n- Genève, indice au-dessus de 222 kWh/m² par an, puis 180 dès le 01.01.2027 et 153 dès le 01.01.2031 : le département ordonne des travaux énergétiques, à faire dans les 36 mois. (REn de Genève, art. 14, al. 2 et 9.) Des dérogations existent, par exemple pour un bâtiment classé ou un propriétaire qui ne peut pas financer. (REn de Genève, art. 14, al. 10.)\n\n## Ce que l'agent doit faire\n\n- Demander le canton, l'usage et l'année du bâtiment, puis le certificat, dès la prise du mandat.\n- À Neuchâtel, demander à l'équipe ou au propriétaire si le bâtiment entre dans les catégories visées.\n- À Genève, demander l'indice de dépense de chaleur des trois dernières années, le comparer aux deux seuils, et demander si une décision du département est en cours.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'inventer ou d'estimer une classe énergétique.\n- Signaler à Fribourg et dans le Jura un acheteur qui n'a pas reçu le certificat.\n- Signaler à Neuchâtel un bâtiment soumis à l'évaluation et non évalué.\n- Signaler à Genève un indice au-dessus d'un des deux seuils : l'acheteur doit le savoir avant de signer.\n- Signaler à Neuchâtel un bâtiment évalué dont les documents ne sont ni communiqués, ni mentionnés dans l'acte ou le bail.\n\n## Les cas où la règle change\n\n- Fribourg et Jura, sans obligation : transfert entre héritiers légaux, liquidation du régime matrimonial, copropriétaires. (LEn de Fribourg, art. 11a ; OEn, art. 48.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "courtage-contrat",
+      "titre": "Le mandat du courtier immobilier : forme, commission, fin",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        }
+      ],
+      "texte": "## La règle\n\nLe courtage est un contrat du code des obligations. Les règles du mandat s'y appliquent d'une manière générale. (CO, art. 412.) Les articles du code sur le courtage ne demandent pas de forme écrite.\n\n### La commission\n\n- Elle est due dès que l'indication ou la négociation du courtier aboutit à la conclusion du contrat. (CO, art. 413, al. 1.)\n- Si la vente est soumise à une condition suspensive, elle n'est due qu'une fois la condition accomplie. (CO, art. 413, al. 2.)\n- Les dépenses du courtier sont remboursées seulement si c'est convenu, et alors même si l'affaire échoue. (CO, art. 413, al. 3.)\n- Sans montant convenu : le tarif s'il en existe un, sinon le salaire usuel. (CO, art. 414.)\n- Une commission excessive pour une vente d'immeuble peut être réduite par le juge, à la demande de celui qui la doit. (CO, art. 417.)\n\n### Le courtier qui agit pour les deux côtés\n\nIl perd sa commission et le remboursement de ses dépenses s'il agit dans l'intérêt de l'autre partie au mépris de ses obligations, ou s'il se fait promettre par elle une rémunération contre les règles de la bonne foi. (CO, art. 415.)\n\n### La fin\n\nLe mandat peut être révoqué ou répudié en tout temps. Celui qui le fait en temps inopportun indemnise l'autre du dommage causé. (CO, art. 404.)\n\n### Le mandat signé après un démarchage\n\nPour un service à usage personnel ou familial de plus de 100 francs, le client peut révoquer son engagement s'il a été invité à le prendre chez lui, à son travail, dans la rue, dans les transports publics, lors d'une excursion publicitaire ou par téléphone. (CO, art. 40a et 40b.) L'agence doit l'informer de ce droit par écrit ou par un texte qui en fait preuve. (CO, art. 40d, al. 1.) Le délai est de quatorze jours, dès que le client a accepté et connaît cette information. (CO, art. 40e, al. 2.) Sans information, il ne court pas. L'agence doit prouver quand le client l'a eue. (CO, art. 40e, al. 3.) Le client n'a pas ce droit s'il a demandé expressément les négociations, ou s'il a signé à un stand de foire ou de marché. (CO, art. 40c.) La loi ne nomme pas le courtage : l'équipe tranche.\n\n### Les cantons\n\nIls peuvent soumettre les courtiers à des règles propres. (CO, art. 418.) Le Jura a une ordonnance : voir `courtage-jura`. Aucune règle propre n'a été trouvée à Genève, Vaud, Fribourg, Neuchâtel ni en Valais. Les autres cantons n'ont pas été vérifiés.\n\n## Ce que l'agent doit faire\n\n- Proposer un mandat écrit, pour la preuve : personnes, bien, taux ou montant de la commission, qui la paie, dépenses remboursées, durée.\n- Demander si la vente dépend d'une condition, comme une autorisation, avant de parler de la date de la commission.\n- Pour un mandat obtenu par démarchage, demander à l'équipe si l'information écrite sur le droit de révocation a été remise, et à quelle date.\n- Demander à l'équipe si l'agence reçoit aussi une rémunération de l'autre partie.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de citer un taux de commission légal : le code n'en fixe pas.\n- Refuser d'affirmer qu'un mandat exclusif empêche toute révocation : l'article 404 vaut en tout temps.\n- Signaler un mandat obtenu par démarchage chez le client ou au téléphone, et toute révocation, même reçue après quatorze jours.\n- Signaler toute rémunération des deux côtés, et toute commission réclamée avant la conclusion du contrat.\n\n## Les cas où la règle change\n\n- La vente dépendait d'une condition suspensive, comme une autorisation, et la condition ne s'accomplit pas : la commission n'est pas due. (CO, art. 413, al. 2.)\n- Vente annulée après coup : transmettre à l'équipe.\n- Les règles françaises du mandat (registre, écrit obligatoire, carte professionnelle) ne valent pas pour un bien en Suisse."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "courtage-jura",
+      "titre": "Jura : l'autorisation du courtier et le tarif",
+      "region": "Canton du Jura",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Jura, ordonnance sur le courtage et le commerce d'immeubles, RSJU 943.21",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20215&id=26356",
+          "version": "ordonnance du 06.12.1978, état au 01.01.2007"
+        },
+        {
+          "titre": "Jura, loi sur les activités économiques (LAEco), RSJU 930.1",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20204&id=35286",
+          "version": "loi du 26.09.2007, dernière modification au 01.01.2021"
+        },
+        {
+          "titre": "Jura, loi introductive à la loi fédérale sur le droit foncier rural, RSJU 215.124.1",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20037&id=33942",
+          "version": "loi du 21.02.2001"
+        }
+      ],
+      "texte": "## La règle\n\n### Une ordonnance à faire confirmer\n\nL'ordonnance ci-dessous est au recueil officiel du canton. Les deux lois sur lesquelles elle s'appuyait ont été abrogées : celle du 26 octobre 1978 sur le commerce, l'artisanat et l'industrie (LAEco, art. 46), et celle du 9 novembre 1978 sur la propriété foncière rurale. (Loi introductive au droit foncier rural, art. 22.) La loi actuelle ne nomme pas le courtage d'immeubles parmi les activités soumises à autorisation. (LAEco, art. 6.) Le Département doit dire si l'ordonnance s'applique encore.\n\n### L'autorisation\n\n- Exercer professionnellement le courtage ou le commerce d'immeubles dans le canton demande une autorisation du Département de l'économie publique. (Ordonnance, art. 1.)\n- Elle est donnée à une personne physique et ne se cède pas. Une société désigne un représentant. (Ordonnance, art. 2.)\n- Il faut être établi ou avoir un domicile d'affaires dans le canton, jouir des droits civils et civiques, avoir bonne réputation, un diplôme fédéral ou un brevet jurassien de régisseur et courtier, une caution et une inscription au registre du commerce. Celui qui fait seulement du commerce d'immeubles est dispensé du diplôme. (Ordonnance, art. 3.)\n- La caution va de 2000 à 10 000 francs. (Ordonnance, art. 7.)\n- L'autorisation est donnée pour quatre ans, et reconduite sur demande. Donnée en cours de période, elle s'arrête à la fin de la période. (Ordonnance, art. 11.)\n- Le Gouvernement peut reconnaître l'autorisation d'un autre canton, en cas de réciprocité. (Ordonnance, art. 1, al. 2.)\n\n### Le tarif\n\n- Le tarif approuvé par l'autorité ne doit pas être dépassé. (Ordonnance, art. 14, al. 1.)\n- Le courtier le présente à son mandant au moment d'accepter le mandat. (Ordonnance, art. 14, al. 3.)\n- Les débours peuvent être facturés à part. Les voyages d'affaires seulement si un mandat écrit de se déplacer existe. (Ordonnance, art. 14, al. 2.)\n\n### Les locations\n\nL'entremise pour des appartements et des chambres demande aussi une autorisation, sauf pour celui qui a déjà celle du courtage d'immeubles. (Ordonnance, art. 17.) Le courtier n'offre que des objets pour lesquels il a un mandat et qui ne sont pas loués. Hors émolument d'inscription, il ne reçoit une commission que si l'objet est loué. (Ordonnance, art. 22.)\n\n## Ce que l'agent doit faire\n\n- Pour un bien dans le Jura, demander à l'équipe de faire confirmer par le Département que l'ordonnance s'applique.\n- Demander à l'équipe si l'agence a l'autorisation cantonale et le tarif approuvé.\n- Faire remettre le tarif au mandant avant l'acceptation du mandat, et en garder la trace.\n- Lire `courtage-contrat` pour les règles fédérales.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de citer un montant ou un taux du tarif : il n'est pas dans l'ordonnance.\n- Signaler tout mandat jurassien pris par une agence d'un autre canton sans autorisation reconnue.\n- Refuser d'affirmer que l'autorisation est obligatoire, ou qu'elle ne l'est plus, sans la réponse du Département."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-autorisation",
+      "titre": "L'achat par une personne à l'étranger : qui doit avoir une autorisation",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        },
+        {
+          "titre": "Ordonnance sur l'acquisition d'immeubles par des personnes à l'étranger (OAIE), RS 211.412.411",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1164_1164_1164/fr",
+          "version": "état au 01.03.2024"
+        },
+        {
+          "titre": "Office fédéral de la justice, révision de la lex Koller",
+          "adresse": "https://www.bj.admin.ch/fr/revision-de-la-lex-koller",
+          "version": "page du 15.04.2026"
+        }
+      ],
+      "texte": "## La règle\n\nL'achat d'un immeuble par une personne à l'étranger demande une autorisation du canton où se trouve l'immeuble. (LFAIE, art. 2 et 15.)\n\n### Qui est une personne à l'étranger\n\n- Le ressortissant d'un État de l'UE ou de l'AELE qui n'a pas son domicile légal et effectif en Suisse. La même règle vaut pour le Britannique couvert par l'accord du 25 février 2019. (LFAIE, art. 5, al. 1, let. a.)\n- Le ressortissant d'un autre État sans autorisation d'établissement valable. (LFAIE, art. 5, al. 1, let. a bis ; OAIE, art. 2, al. 3.)\n- Le citoyen suisse n'en est pas une, même s'il vit à l'étranger : la loi ne vise que les ressortissants d'autres États. (LFAIE, art. 5, al. 1, let. a et a bis.)\n- La société qui a son siège à l'étranger, ou son siège en Suisse avec une position dominante de personnes à l'étranger. Cette position est présumée au-delà d'un tiers du capital ou des voix, ou quand ces personnes ont prêté à la société plus de la moitié de ses actifs, une fois déduites ses dettes envers des personnes non soumises à autorisation. Dans une société en nom collectif ou en commandite, un seul associé à l'étranger indéfiniment responsable suffit. (LFAIE, art. 5, al. 1, let. b et c, et art. 6.)\n- Celui qui achète pour le compte d'une personne à l'étranger, même s'il est suisse. (LFAIE, art. 5, al. 1, let. d.)\n\n### Ce qui compte comme un achat\n\nLa propriété, la superficie, l'habitation, l'usufruit, les parts non cotées d'une société dont le but réel est d'acquérir des immeubles, le droit d'emption, de préemption ou de réméré, et tout droit qui donne une position proche de celle du propriétaire. (LFAIE, art. 4.) Certains baux de longue durée et certains financements en font partie. (OAIE, art. 1, al. 2.)\n\n### Les achats sans autorisation\n\n- La résidence principale, au lieu du domicile légal et effectif de l'acheteur. Il faut une autorisation de séjour valable qui permet de créer un domicile, ou un autre droit. (LFAIE, art. 2, al. 2, let. b ; OAIE, art. 5.)\n- L'immeuble qui sert à exercer une activité économique (établissement stable). (LFAIE, art. 2, al. 2, let. a.) Construire ou louer des logements à titre professionnel n'en fait pas partie, sauf dans un hôtel ou un apparthôtel. (OAIE, art. 3.)\n- L'achat par un héritier légal dans la succession, par un parent en ligne ascendante ou descendante du vendeur, par le conjoint ou partenaire enregistré du vendeur, par celui qui est déjà copropriétaire ou propriétaire commun de l'immeuble. (LFAIE, art. 7, let. a à c.)\n- La résidence secondaire du frontalier de l'UE, de l'AELE, ou britannique couvert par l'accord, dans la région de son lieu de travail. (LFAIE, art. 7, let. j.)\n\n### Les motifs d'autorisation\n\nLe canton peut prévoir une autorisation pour une résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites, et pour un logement de vacances dans les limites d'un contingent. (LFAIE, art. 9.) Un placement de capitaux que la loi n'autorise pas est toujours refusé. (LFAIE, art. 12, let. a.)\n\n## Ce que l'agent doit faire\n\n- Demander tôt à l'acheteur sa nationalité, son domicile, son titre de séjour, l'usage prévu du logement, et s'il achète pour lui-même.\n- Pour une société, demander son siège, la part détenue par des personnes à l'étranger et les prêts qu'elles lui ont faits.\n- Lire la fiche du canton de l'immeuble, puis `etrangers-procedure` et, pour des vacances, `etrangers-logement-vacances`.\n- Transmettre à l'équipe et au notaire tout dossier où une autorisation n'est pas clairement exclue.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de garantir à un acheteur qu'il n'a pas besoin d'autorisation : l'autorité ou le registre foncier en décide.\n- Refuser d'aider à acheter par un prête-nom ou à cacher un domicile réel.\n- Signaler un investisseur à l'étranger qui veut un immeuble à louer en logements : l'exception de l'activité économique ne le couvre pas.\n- Signaler un permis de séjour d'un ressortissant hors UE et AELE, sauf le Britannique couvert par l'accord : il peut acheter sa résidence principale, pas une résidence secondaire sans autorisation.\n\n## Les cas où la règle change\n\n- Héritier soumis à autorisation et sans motif : il est autorisé à acquérir s'il le demande, à charge de revendre dans les deux ans. S'il prouve des liens étroits et dignes d'être protégés avec l'immeuble, il peut être autorisé sans cette charge. (LFAIE, art. 8, al. 2.) Ne pas demander l'autorisation à temps est puni. (LFAIE, art. 28, al. 1.)\n- Une révision de la loi a été mise en consultation du 15 avril au 15 juillet 2026. (Office fédéral de la justice.) Le texte ci-dessus reste celui en vigueur au jour de la lecture."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-fribourg",
+      "titre": "Fribourg : l'achat par une personne à l'étranger, les lieux touristiques",
+      "region": "Canton de Fribourg",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Fribourg, loi d'application de la LFAIE, RSF 214.12.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/214.12.1",
+          "version": "version du 01.01.2011"
+        },
+        {
+          "titre": "Fribourg, arrêté fixant les lieux à vocation touristique, RSF 214.12.13",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/214.12.13",
+          "version": "version du 05.10.1999"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (Loi d'application, art. 7, let. c, et art. 10.)\n- Le logement de vacances ou l'appartement dans un apparthôtel, dans les limites du contingent et seulement dans les lieux touristiques. (Loi d'application, art. 7, let. d, et art. 11.)\n\n### Les lieux touristiques\n\nAlbeuve, Botterens, Broc, Bulle, Cerniat, Charmey, Châtel-Saint-Denis, Châtel-sur-Montsalvens, Crésuz, Enney, Grandvillard, Gruyères, Jaun, Montbovon, Le Pâquier, Plaffeien, Plasselb, Pont-la-Ville, La Roche, La Tour-de-Trême. (Arrêté du 26 avril 1988, art. 1.) L'arrêté n'a pas changé depuis 1999.\n\n### La demande\n\n- Elle est écrite, motivée et adressée à la Commission pour l'acquisition d'immeubles par des personnes à l'étranger, par l'acheteur ou son mandataire. (Loi d'application, art. 2 et 16.)\n- Elle n'est recevable qu'avec le projet d'acte, la promesse ou l'acte définitif, et le motif invoqué. (Loi d'application, art. 16, al. 2.)\n- Personne n'a droit à une unité du contingent. (Loi d'application, art. 16, al. 4.)\n- La Commission demande une avance de frais. L'émolument va de 200 à 3000 francs, et jusqu'à 10 000 francs pour une affaire importante ou difficile. (Loi d'application, art. 23.)\n- Le recours va au Tribunal cantonal. (Loi d'application, art. 3.)\n\n## Ce que l'agent doit faire\n\n- Vérifier le lieu dans la liste, au nom de l'ancienne commune si la commune a fusionné, et faire confirmer par la Commission.\n- Préparer avec le notaire le projet d'acte avant de déposer la demande.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre une autorisation ou une unité de contingent.\n- Signaler tout bien dans une commune fusionnée : la liste porte des noms anciens.\n\n## Les cas où la règle change\n\n- Une commune peut avoir un règlement plus sévère, publié dans la Feuille officielle. (Loi d'application, art. 12.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-geneve",
+      "titre": "Genève : l'achat par une personne à l'étranger",
+      "region": "Canton de Genève",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Genève, loi d'application de la LFAIE (LaLFAIE), rsGE E 1 43",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_e1_43.htm",
+          "version": "état au 15.02.2015"
+        },
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        },
+        {
+          "titre": "Ordonnance sur l'acquisition d'immeubles par des personnes à l'étranger (OAIE), RS 211.412.411",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1164_1164_1164/fr",
+          "version": "état au 01.03.2024"
+        }
+      ],
+      "texte": "## La règle\n\n- Le seul motif cantonal est l'achat de logements d'utilité publique. (LaLFAIE, art. 2 et 3.) La résidence secondaire et le logement de vacances ne sont pas des motifs d'autorisation à Genève.\n- Le canton n'a pas de contingent pour les logements de vacances. (OAIE, annexe 1.)\n- La résidence principale au domicile légal et effectif reste possible sans autorisation, comme partout. (LFAIE, art. 2, al. 2, let. b.)\n- Celui dont l'assujettissement n'est pas d'emblée exclu demande l'autorisation ou fait constater qu'il n'y est pas soumis. En cas de doute, le registre foncier refuse l'inscription et renvoie l'acheteur devant l'autorité. (LaLFAIE, art. 11.) La loi fédérale fixe la marche à suivre : inscription suspendue, trente jours pour agir. (LFAIE, art. 18, al. 1.)\n- La requête se dépose en deux exemplaires, sur la formule de l'autorité, avec les pièces. (LaLFAIE, art. 14, al. 1.) L'émolument est de 1,2 ‰ du prix, 500 francs au moins, et la demande n'est examinée qu'une fois l'émolument versé. (LaLFAIE, art. 15, al. 1.)\n- L'autorité est le département désigné par le Conseil d'État. (LaLFAIE, art. 8.) Le recours va à la chambre administrative de la Cour de justice. (LaLFAIE, art. 10.)\n\n## Ce que l'agent doit faire\n\n- Demander d'abord si le logement sera la résidence principale de l'acheteur et s'il a déjà son domicile légal et effectif à Genève.\n- Si un acheteur soumis à autorisation cherche un pied-à-terre ou des vacances, dire que la loi genevoise n'a pas de motif pour cela et passer à l'équipe.\n- Lire `etrangers-autorisation` et `etrangers-procedure` pour les règles fédérales.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de proposer un logement genevois comme résidence secondaire à une personne soumise à autorisation.\n- Signaler une société acheteuse : la part détenue par des personnes à l'étranger se vérifie avant tout acte.\n\n## Les cas où la règle change\n\n- Frontalier de l'UE ou de l'AELE : une résidence secondaire dans la région de son lieu de travail ne demande pas d'autorisation. (LFAIE, art. 7, let. j.)\n- Cas de rigueur du vendeur, faute de motif cantonal : voir `etrangers-logement-vacances`. Il ne vaut pour un logement de vacances que dans un lieu touristique, et la loi genevoise n'en désigne pas. À transmettre à l'équipe."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-jura",
+      "titre": "Jura : l'achat par une personne à l'étranger, les lieux ouverts aux logements de vacances",
+      "region": "Canton du Jura",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Jura, loi portant exécution de la LFAIE, RSJU 215.126.1",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20037&id=31471",
+          "version": "loi du 22.10.1987, en vigueur depuis le 01.07.1988"
+        },
+        {
+          "titre": "Jura, arrêté dressant la liste des lieux ouverts aux logements de vacances, RSJU 215.126.10",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20037&id=31438",
+          "version": "état au 01.01.2007"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (Loi d'exécution, art. 4, al. 1, let. c.)\n- Le logement de vacances ou l'appartement dans un apparthôtel, dans les limites du contingent et dans les lieux à vocation touristique. (Loi d'exécution, art. 4, al. 2.)\n\nLe citoyen suisse qui vit à l'étranger n'est pas soumis à autorisation. (Loi d'exécution, art. 2, al. 2.)\n\n### Les lieux\n\nLes Breuleux, La Chaux-des-Breuleux, Cornol, Courtemaîche, Les Enfers, Epauvillers, Epiquerez, Glovelier, Goumois, Montfaucon, Montfavergier, Muriaux, Le Noirmont, Le Peuchapatte, Les Pommerats, Saignelégier, Soubey, Vellerat. (Arrêté du 16 août 1988, art. 1.) La liste n'a pas changé depuis 2007.\n\n### La demande\n\n- Elle est écrite et adressée au Service juridique, qui statue. (Loi d'exécution, art. 8 et 13.)\n- Le conseil communal peut réserver une unité de contingent pour deux mois au plus, à la demande de l'acheteur. (Loi d'exécution, art. 6, al. 2.)\n- L'acheteur paie les frais. (Loi d'exécution, art. 22.)\n- Le recours se fait dans les trente jours, devant la Cour administrative. (Loi d'exécution, art. 10 et 17.)\n\n## Ce que l'agent doit faire\n\n- Vérifier le lieu dans la liste, au nom de l'ancienne commune si elle a fusionné, et faire confirmer par le Service juridique.\n- Proposer à l'acheteur de demander à la commune une réservation d'unité avant de déposer son dossier.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre une autorisation ou une unité de contingent.\n- Signaler tout bien dans une commune fusionnée : la liste porte des noms anciens.\n\n## Les cas où la règle change\n\n- Une commune peut avoir un règlement plus sévère. (Loi d'exécution, art. 7.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-logement-vacances",
+      "titre": "L'achat d'un logement de vacances ou d'une résidence secondaire par une personne à l'étranger",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        },
+        {
+          "titre": "Ordonnance sur l'acquisition d'immeubles par des personnes à l'étranger (OAIE), RS 211.412.411",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1164_1164_1164/fr",
+          "version": "état au 01.03.2024"
+        },
+        {
+          "titre": "Genève, loi d'application de la LFAIE (LaLFAIE), rsGE E 1 43",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_e1_43.htm",
+          "version": "état au 15.02.2015"
+        }
+      ],
+      "texte": "## La règle\n\n### Deux motifs différents\n\n- Résidence secondaire : l'acheteur a des relations extrêmement étroites et dignes d'être protégées avec le lieu, tant qu'elles subsistent. (LFAIE, art. 9, al. 1, let. c.) Il faut des relations régulières pour y sauvegarder des intérêts économiques, scientifiques, culturels ou d'autres intérêts importants. La parenté ou des séjours de vacances ne suffisent pas à eux seuls. (OAIE, art. 6.)\n- Logement de vacances ou appartement dans un apparthôtel : seulement dans les lieux touristiques fixés par le canton et dans les limites de son contingent. (LFAIE, art. 9, al. 2 et 3.)\n\nLe canton doit avoir prévu le motif dans sa loi. L'acheteur est une personne physique, qui achète directement et en son nom. (LFAIE, art. 9 ; OAIE, art. 8.)\n\n### Les limites\n\n- Surface nette de plancher habitable : 200 m² au plus, en règle générale. (OAIE, art. 10, al. 2.)\n- Surface totale de l'immeuble hors propriété par étages : 1000 m² au plus, en règle générale. (OAIE, art. 10, al. 3.)\n- Un seul logement de ce genre pour l'acheteur, son conjoint ou partenaire enregistré et ses enfants de moins de 18 ans. S'ils en ont déjà un, il faut d'abord le vendre. (LFAIE, art. 12, let. d ; OAIE, art. 11, al. 1.)\n\n### Les charges inscrites au registre foncier\n\n- Garder l'usage pour lequel l'achat a été autorisé. (OAIE, art. 11, al. 2, let. a.)\n- Résidence secondaire : revendre dans les deux ans si elle ne sert plus comme telle. (OAIE, art. 11, al. 2, let. e.)\n- Logement de vacances : interdiction de le louer à l'année. (OAIE, art. 11, al. 2, let. f.)\n- Apparthôtel : obligation de mettre l'appartement à la disposition de l'hôtelier pour l'exploitation hôtelière. (OAIE, art. 11, al. 2, let. g.)\n\n### Les contingents annuels de logements de vacances\n\n| Canton | Unités |\n|---|---|\n| Valais | 330 |\n| Vaud | 175 |\n| Fribourg | 50 |\n| Neuchâtel | 35 |\n| Jura | 20 |\n\n(OAIE, annexe 1.) Genève n'est pas dans ce tableau, et sa loi ne prévoit ni la résidence secondaire ni le logement de vacances comme motif. (LaLFAIE, art. 2.)\n\n## Ce que l'agent doit faire\n\n- Demander si l'acheteur ou sa famille proche a déjà un logement de ce genre en Suisse.\n- Vérifier la commune, et parfois le quartier, dans la fiche du canton.\n- Relever la surface nette habitable et la surface de la parcelle.\n- Annoncer les charges avant la visite, surtout l'interdiction de louer à l'année.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre une unité de contingent ou un délai de décision.\n- Signaler un projet de placement ou de location à l'année : ce n'est pas un motif d'autorisation.\n- Signaler un achat par une société pour un logement de vacances.\n\n## Les cas où la règle change\n\n- La revente entre personnes à l'étranger ne compte pas dans le contingent si le vendeur avait déjà été autorisé à acheter ce logement de vacances. (LFAIE, art. 9, al. 4, let. a.)\n- Cas de rigueur : quand le vendeur, personne physique, est dans une détresse imprévisible que seule cette vente peut écarter, une personne physique à l'étranger peut être autorisée à acheter, hors contingent. L'autorisation reste nécessaire. Le cas vaut pour un acheteur qui n'a pas de motif, faute de règle cantonale ou à cause d'un blocage local. (LFAIE, art. 8, al. 3, et art. 9, al. 4, let. b.) Le vendeur prouve qu'il a offert le logement sans succès, au prix de revient, à des personnes non soumises à autorisation. Il peut ajouter un intérêt équitable si le logement lui appartient depuis plus de trois ans. Un logement de vacances reste limité aux lieux touristiques. (OAIE, art. 4.)\n- Pour les logements de vacances et les apparthôtels, les cantons et les communes peuvent être plus sévères. (LFAIE, art. 13.)\n- Construire ou transformer : voir aussi `residences-secondaires`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-neuchatel",
+      "titre": "Neuchâtel : l'achat par une personne à l'étranger, les communes touristiques",
+      "region": "Canton de Neuchâtel",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Neuchâtel, loi d'application de la LFAIE (LCAIE), RSN 215.131",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/215.131.htm",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Neuchâtel, arrêté d'exécution de la LCAIE, RSN 215.131.1",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/215.131.1.htm",
+          "version": "état au 27.05.2025"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (LCAIE, art. 1, let. c.)\n- Le logement de vacances ou l'appartement dans un apparthôtel. (LCAIE, art. 1, let. d.)\n\nLe canton n'ajoute pas de restriction au droit fédéral. Une commune peut le faire par arrêté. (LCAIE, art. 2.)\n\n### Les communes touristiques\n\n- Centre-Jura : Le Locle, Les Brenets, Le Cerneux-Péquignot, La Brévine, La Chaux-du-Milieu, Les Ponts-de-Martel, Brot-Plamboz, La Chaux-de-Fonds, Les Planchettes, La Sagne.\n- Val-de-Travers : Val-de-Travers, La Côte-aux-Fées, Les Verrières.\n- Val-de-Ruz : Val-de-Ruz, Valangin, Rochefort, Brot-Dessous, Enges, Lignières.\n- Autres : Neuchâtel, Hauterive, La Tène, Le Landeron, Peseux, Corcelles-Cormondrèche, Bevaix, Gorgier, Saint-Aubin-Sauges.\n\n(Arrêté d'exécution, art. 1.)\n\n### La demande\n\n- Elle est écrite et adressée à la commission cantonale pour la sanction d'acquisitions immobilières par des personnes à l'étranger (COMACQ). (LCAIE, art. 3 et 7.)\n- Le contingent est utilisé, en règle générale, dans l'ordre des demandes. (Arrêté d'exécution, art. 2, al. 1.)\n- Si l'achat n'est d'emblée pas soumis à autorisation, le président statue seul. (LCAIE, art. 9, al. 1.)\n- Le recours va au Tribunal cantonal. (LCAIE, art. 4 et 13.)\n\n## Ce que l'agent doit faire\n\n- Vérifier la commune dans la liste, au nom de l'ancienne commune si elle a fusionné, et faire confirmer par la COMACQ.\n- Déposer tôt : l'ordre d'arrivée compte pour le contingent.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre une autorisation ou une unité de contingent.\n- Signaler tout bien dans une commune fusionnée : la liste porte des noms anciens."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-procedure",
+      "titre": "L'achat par une personne à l'étranger : la demande, le registre foncier, les sanctions",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        },
+        {
+          "titre": "Ordonnance sur l'acquisition d'immeubles par des personnes à l'étranger (OAIE), RS 211.412.411",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1164_1164_1164/fr",
+          "version": "état au 01.03.2024"
+        }
+      ],
+      "texte": "## La règle\n\n### La demande\n\n- Toute personne dont l'assujettissement n'est pas d'emblée exclu demande l'autorisation, ou fait constater qu'elle n'y est pas soumise, sitôt après la conclusion de l'acte. (LFAIE, art. 17, al. 1.)\n- L'autorité compétente est celle du lieu de l'immeuble. (LFAIE, art. 15, al. 2.)\n- Le recours se fait dans les trente jours dès la notification. (LFAIE, art. 20, al. 3.)\n- L'autorisation se périme si elle n'est pas utilisée dans les trois ans. (OAIE, art. 12, al. 1.)\n\n### Le registre foncier\n\n- S'il ne peut pas d'emblée exclure l'autorisation, il suspend l'inscription et donne trente jours à l'acheteur pour agir. Sans démarche dans ce délai, il écarte la réquisition. (LFAIE, art. 18, al. 1.)\n- Pour une résidence principale, il ne renvoie pas l'acheteur devant l'autorité si trois conditions sont réunies : un permis B valable ou un autre droit, une déclaration écrite d'achat comme résidence principale, une surface d'immeuble de 3000 m² au plus. (OAIE, art. 18a, al. 2.)\n- Pour la résidence secondaire d'un frontalier : une autorisation frontalière UE ou AELE valable, une déclaration écrite, 1000 m² au plus. (OAIE, art. 18a, al. 3.)\n\n### Sans autorisation\n\n- L'acte reste sans effet tant que l'autorisation n'est pas entrée en force. Les prestations promises ne sont pas exigibles. (LFAIE, art. 26, al. 1 et 4.)\n- L'acte est nul si l'acheteur l'exécute sans demander l'autorisation ou avant qu'elle entre en force, ou si elle est refusée. (LFAIE, art. 26, al. 2.)\n\n### Les peines\n\n- Exécuter intentionnellement un acte nul : peine privative de liberté de trois ans au plus ou peine pécuniaire. Par métier : six mois à trois ans de privation de liberté. Par négligence : amende jusqu'à 50 000 francs. (LFAIE, art. 28.)\n- Donner intentionnellement des indications inexactes ou incomplètes : trois ans au plus ou peine pécuniaire ; par négligence, amende jusqu'à 50 000 francs. (LFAIE, art. 29.)\n- Ne pas respecter une charge, comme l'interdiction de louer à l'année : trois ans au plus ou peine pécuniaire ; par négligence, amende jusqu'à 50 000 francs. Si la charge est ensuite respectée ou révoquée : amende jusqu'à 20 000 francs. (LFAIE, art. 30.)\n- L'agence qui participe à la vente doit renseigner l'autorité qui le demande, et lui laisser consulter ses livres, sa correspondance et ses documents. (LFAIE, art. 22, al. 3.) Le refus, après une injonction sous menace de peine, est puni d'une amende jusqu'à 50 000 francs. (LFAIE, art. 31.)\n\n## Ce que l'agent doit faire\n\n- Prévenir l'équipe que l'autorisation se demande au plus tard sitôt après la signature de l'acte, et toujours avant de l'exécuter.\n- Dans le calendrier de vente, compter la décision de l'autorité et le délai de recours de trente jours.\n- Rassembler pour le notaire : pièce d'identité, titre de séjour, preuve du domicile, usage prévu, surface de l'immeuble.\n- Rappeler que l'acheteur doit donner des indications exactes et complètes.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'organiser un paiement ou une remise des clés avant que l'autorisation soit entrée en force, quand elle est nécessaire.\n- Refuser de rédiger une déclaration de résidence principale que l'acheteur sait fausse.\n- Signaler le jour même toute demande de renseignements d'une autorité.\n- Signaler une surface de plus de 3000 m² : le registre foncier peut renvoyer l'acheteur devant l'autorité.\n\n## Les cas où la règle change\n\n- En Valais, pour un logement de vacances, la garantie d'une unité de contingent se demande avant l'acte. Voir `etrangers-valais`.\n- Dans le canton de Vaud, pour un logement de vacances, le vendeur demande aussi une autorisation de vendre. Voir `etrangers-vaud`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-valais",
+      "titre": "Valais : l'achat d'un logement de vacances par une personne à l'étranger",
+      "region": "Canton du Valais",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Valais, loi réglant l'application de la LFAIE (LALFAIE), RS/VS 211.41",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.41",
+          "version": "état au 01.01.2011"
+        },
+        {
+          "titre": "Valais, règlement sur l'acquisition d'immeubles par des personnes à l'étranger (RAIE), RS/VS 211.410",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.410",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Loi fédérale sur l'acquisition d'immeubles par des personnes à l'étranger (LFAIE), RS 211.412.41",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/1984/1148_1148_1148/fr",
+          "version": "état au 01.07.2023"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (LALFAIE, art. 1, al. 1, let. c.)\n- Le logement de vacances ou l'appartement dans un apparthôtel, dans les limites du contingent. (LALFAIE, art. 1, al. 2.) Les lieux sont dans la fiche `etrangers-valais-lieux`.\n\n### L'ordre des démarches\n\n1. Une déclaration d'intention d'acquisition est déposée. (RAIE, art. 14, al. 1.)\n2. L'autorité délivre une garantie d'unité de contingent, valable un mois. (RAIE, art. 16.)\n3. Dans ce mois, le notaire stipule l'acte et le dépose. L'autorité doit avoir les documents dans les 30 jours qui suivent la garantie, sinon celle-ci devient caduque. (RAIE, art. 17.)\n\nAucun acte authentique à imputer sur le contingent, vente ou promesse de vente, ne peut être conclu avant la garantie. (RAIE, art. 14, al. 3.) La déclaration et la garantie ne se transmettent pas. (RAIE, art. 19.)\n\n### Les logements anciens\n\nPour un logement ancien, le contingent est ouvert au vendeur qui a une convention authentique avec un acheteur remplissant les conditions, et qui détient le logement depuis cinq ans. (LALFAIE, art. 5, al. 1, let. b ; RAIE, art. 20.) Cette convention se signe après la garantie, dans le mois. (RAIE, art. 14, al. 3, et art. 17.)\n\n### Les logements neufs et les places à bâtir\n\nLe contingent n'est ouvert que si le règlement communal l'a prévu. Il va alors au constructeur non soumis à autorisation, pour un logement en projet, en construction ou construit depuis moins de cinq ans, avec un permis exécutoire, ou à l'acheteur d'une place à bâtir qui s'engage à y construire un logement de vacances individuel. (LALFAIE, art. 6.)\n\n### L'autorité\n\nL'Office juridique et administratif du Service des registres fonciers et de la géomatique statue. (RAIE, art. 2, al. 1.) Le Service du développement territorial atteste qu'un immeuble est dans un lieu touristique. (RAIE, art. 4.) Le recours va au Tribunal administratif cantonal. (LALFAIE, art. 11, al. 2.)\n\n## Ce que l'agent doit faire\n\n- Vérifier le lieu, puis demander l'attestation si le secteur est incertain.\n- Demander au vendeur depuis quand il possède le logement. Pour du neuf, demander si le règlement communal ouvre le contingent.\n- Prévenir l'acheteur et le notaire que la garantie vient avant tout acte à imputer sur le contingent, puis suivre le délai d'un mois.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de faire signer une promesse de vente authentique avant la garantie de contingent, si l'achat est à imputer sur le contingent.\n- Refuser de promettre une unité de contingent.\n- Signaler un délai de 30 jours qui approche de sa fin sans dépôt par le notaire.\n\n## Les cas où la règle change\n\n- Les communes peuvent être plus sévères ou interdire ces achats dans leur règlement. (LALFAIE, art. 10.)\n- Cas de rigueur du vendeur : possible aussi dans un lieu touristique sans blocage local. (LALFAIE, art. 5, al. 1, let. a.)\n- Le logement que le vendeur avait lui-même été autorisé à acheter n'est pas imputé sur le contingent. (LFAIE, art. 9, al. 4, let. a.) À confirmer avec l'autorité."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-valais-lieux",
+      "titre": "Valais : les lieux où une personne à l'étranger peut acheter un logement de vacances",
+      "region": "Canton du Valais",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Valais, règlement sur l'acquisition d'immeubles par des personnes à l'étranger (RAIE), RS/VS 211.410",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.410",
+          "version": "état au 01.01.2026"
+        }
+      ],
+      "texte": "## La règle\n\nSource de la liste : RAIE, annexe 1. Une commune sans précision : toutes ses zones à bâtir sont ouvertes, dans leur état au 31.12.2014. Entre parenthèses : les seuls secteurs ouverts.\n\n### Haut-Valais\n\nBellwald ; Binn ; Ernen ; Fiesch ; Fieschertal ; Goms (Münster-Geschinen, Reckingen-Gluringen, Grafschaft, Blitzingen, Niederwald) ; Lax ; Obergoms ; Bister ; Bitsch (Baletscha, Ebnet, Lengacher, Oberried) ; Bettmeralp (Bettmeralp, Martisberg) ; Grengiols ; Mörel-Filet (Breiten, Ägschhüs, Steimatta) ; Riederalp ; Eggerberg ; Naters (Birgisch, Mund, Blatten, Tschuggen, Rischinu, Täätsche, Egga, Bäll, Belalp, Geimen, Mehlbaum, Wieri, Hegdorn) ; Ried-Brig (Breistrasse, Bleike (Feriendorf Simplon), Wieggischmatta) ; Simplon-Dorf ; Termen (Rosswald) ; Zwischbergen ; Embd ; Eisten ; Grächen ; Randa ; Saas-Almagell ; Saas-Balen ; Saas-Grund ; Saas-Fee ; Sankt-Niklaus ; Stalden ; Staldenried ; Törbel ; Visperterminen (Visperterminen) ; Zeneggen ; Ausserberg ; Blatten ; Bürchen ; Eischoll ; Ferden ; Kippel ; Niedergesteln (Tatz) ; Raron (Sankt-German) ; Steg-Hohtenn (Hohtenn) ; Unterbäch ; Wiler ; Albinen ; Ergisch (Zwischmatten) ; Gampel-Bratsch (Jeizinen, Trogachra, Obere Matten, Engersch, Bord, Z'Opmisch Hubil) ; Guttet-Feschel ; Inden ; Leuk (Dorf Erschmatt, Pletschen, Oberfeithieren, Sankt-Barbara, Thel) ; Leukerbad ; Oberems ; Varen (Taschuniere) ; Turtmann-Unterems (Unterems).\n\n### Valais central\n\nAnniviers ; Crans-Montana (Les Briesses et Crans au-dessus de la cote d'altitude 1'250, Montana-Station, Le Zotzet, Vermala, Bluche, Meiche, Les Barzettes, Laques, Conzor, l'Aminona, Zironde, Clojoués) ; Chalais (Vercorin) ; Grône (Daillet, Erdesson, Loye, Itravers, La Coutoulaz, soit les secteurs correspondant à la zone à bâtir du plateau supérieur) ; Icogne (Assa, Crans, Plans-Mayens) ; Lens (Crans, Prarion, Plans-Mayens, Trionnaz, Montana-Station, Le Zotzet) ; Ayent (Anzère) ; Evolène ; Hérémence (Les Masses, Les Granges, La Comba, Ayer, Prolin, Riod, Cerise, Mâche, La Crettaz) ; Mont-Noble ; Saint-Martin ; Vex (Thyon 2000, Thyon Alpage, Les Collons, Les Rindouets) ; Arbaz (Mayens d'Arbaz) ; Savièse (Mayens de la Zour, Prafirmin) ; Sion (Les Agettes, Mayens de l'Hôpital, Les Fontannets, l'Orée des Bois, Trois Rois) ; Veysonnaz ; Chamoson (Mayens de Chamoson, Le Patier, Vérines, Neimia) ; Nendaz (Nendaz-Station (sans les villages de Cerisier et La Crettaz), Saclentse (sans le village), Magrappé, Siviez).\n\n### Bas-Valais\n\nIsérables ; Leytron (Ovronnaz, Dugny) ; Martigny-Combe (Ravoire) ; Riddes (La Tzoumaz) ; Saillon (Les Bains) ; Saxon (La zone à bâtir au-dessus de la cote d'altitude 850) ; Trient ; Bagnes (Verbier (sans le village), Mayens de Bruson) ; Bourg-Saint-Pierre ; Liddes ; Orsières (Maligue, Chez-les-Addy, Champex, Les Arlaches (sans le village), Branche-d'en-Bas, Praz-de-Fort (sans le village), Saleina, Branche-d'en-Haut, Prayon, La Fouly, L'A-Neuve) ; Sembrancher (La Garde, Chamoille) ; Vollèges (Chemin, Vens, Levron, Cries, Col des Planches) ; Dorénaz (Alesse, Champex) ; Finhaut ; Salvan ; St-Maurice (Mex) ; Vérossaz ; Champéry ; Monthey (Giettes, Les Cerniers, Planche, Bronnes, Vésenaux, Prafenne, Cheseaux, Sauley, Moibesset, Loëx, Le Sepey) ; Port-Valais (Le Bouveret) ; St-Gingolph ; Troistorrents (Morgins) ; Val d'Illiez (Toute la zone à bâtir, sauf dans le secteur du Village les zones du Centre, du Village et d'extension du Village et Mixte résidentielle et d'activités commerciales et artisanales) ; Vionnaz (Mayen, Revereulaz, Torgon, Les Fignards, La Cheurgne, Plan-de-la-Jeux) ; Vouvry (Vésenand, Le Flon, Tanay).\n\n## Ce que l'agent doit faire\n\n- Vérifier la commune, puis le secteur.\n- Si le secteur est incertain, demander l'attestation du Service du développement territorial. (RAIE, art. 4.) Le périmètre exact est sur les cartes déposées auprès de lui.\n- Lire `etrangers-valais` pour la démarche.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de présenter comme logement de vacances, à une personne soumise à autorisation, un bien hors de ces lieux.\n- Signaler une commune qui a fusionné ou un nom absent de la liste, comme Conthey ou Martigny. Verbier est dans la liste sous Bagnes, sans le village."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "etrangers-vaud",
+      "titre": "Vaud : l'achat par une personne à l'étranger, les lieux ouverts aux logements de vacances",
+      "region": "Canton de Vaud",
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Vaud, loi d'application de la LFAIE (LVLFAIE), BLV 211.51",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51?id=bca2e81e-4d59-44c9-bbff-452be83ced15",
+          "version": "état au 01.01.2011"
+        },
+        {
+          "titre": "Vaud, règlement d'exécution de la LVLFAIE (RLVLFAIE) et liste annexe, BLV 211.51.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51.1?id=96567ddc-4274-4c4b-b845-d49ab915a8f6",
+          "version": "état au 01.12.2021"
+        },
+        {
+          "titre": "Vaud, arrêté sur les restrictions à Chardonne, BLV 211.51.1.1",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51.1.1?id=90e68279-6ab0-4772-8be1-30ff9563dea1",
+          "version": "état au 01.04.2011"
+        },
+        {
+          "titre": "Vaud, arrêté sur les restrictions à Vevey, BLV 211.51.1.2",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/211.51.1.2?id=09f101d9-8946-4bc8-8c54-2755de15420e",
+          "version": "état au 01.06.2011"
+        }
+      ],
+      "texte": "## La règle\n\n### Les motifs\n\n- La résidence secondaire dans un lieu avec lequel l'acheteur a des relations extrêmement étroites. (LVLFAIE, art. 1, al. 1, let. c.)\n- Le logement de vacances ou l'appartement dans un apparthôtel, dans les limites du contingent et dans les lieux de la liste. (LVLFAIE, art. 1, al. 3 et 4.)\n\n### Les deux demandes\n\nPour un logement de vacances, un appartement dans un apparthôtel ou un terrain à bâtir destiné à un logement de vacances, l'acheteur n'est autorisé que si le vendeur a demandé une autorisation de vendre. Le vendeur l'obtient, dans les limites du contingent, s'il a conclu en la forme authentique une convention avec un acheteur qui remplit les conditions. Les cas de rigueur sont réservés. (LVLFAIE, art. 4.)\n\nSoixante pour cent au plus du contingent annuel peut être utilisé dans la première moitié de l'année. (LVLFAIE, art. 5, al. 4.)\n\n### L'autorité\n\n- La requête va à la Commission foncière, section II, en six exemplaires. (LVLFAIE, art. 9 ; règlement, art. 5.)\n- Émolument de 100 à 10 000 francs. (LVLFAIE, art. 22.)\n- Recours dans les trente jours, écrit et motivé, en trois exemplaires, adressé à la Commission foncière, section II, qui le transmet. (LVLFAIE, art. 14.)\n\n### Les lieux ouverts aux logements de vacances\n\nAigle, Avenches, Bex (au-dessus de 700 m), Bullet, Chardonne (avec restrictions), Château-d'Oex, Chavannes-près-Renens (quartier Les Cèdres), Chexbres, Corbeyrier, Gryon, L'Abbaye, La Tour-de-Peilz, Lausanne (seulement les appartements dans un apparthôtel), Le Chenit, Le Lieu, Leysin, Montreux, Ollon (Ecovets, Chesières, Villars, Arveyes), Ormont-Dessous, Ormont-Dessus, Puidoux (seulement le secteur du Signal, parcelles 116, 150, 196, 198, 199, 201, 3158, 3229, 3230 et 3251), Rossinière, Rougemont, Saint-Cergue, Sainte-Croix, Vevey (avec restrictions), Veytaux, Villeneuve, Yverdon-les-Bains. (Règlement, art. 1 et liste annexe.)\n\n## Ce que l'agent doit faire\n\n- Vérifier la commune et le secteur dans la liste avant de proposer un bien à une personne à l'étranger pour des vacances.\n- Prévenir le vendeur qu'il a sa propre demande à faire.\n- Lire `etrangers-logement-vacances` pour les surfaces et les charges.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de présenter comme logement de vacances, à une personne soumise à autorisation, un bien hors de ces lieux.\n- Signaler Chardonne et Vevey : le nombre d'autorisations y est limité chaque année.\n\n## Les cas où la règle change\n\n- Chardonne : dix autorisations par an au plus, en propriété par étages ou dans un ensemble de logements de vacances, avec une limite par bâtiment. (Arrêté Chardonne, art. 2 à 4.)\n- Vevey : quinze autorisations par an au plus, seulement en propriété par étages. La commune peut réduire ou bloquer ce nombre, et elle a un droit de préemption à la valeur vénale. (Arrêté Vevey, art. 2 à 4.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "residences-secondaires",
+      "titre": "Les résidences secondaires : ce qu'on peut construire, transformer et vendre",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-04-15",
+      "sources": [
+        {
+          "titre": "Loi fédérale sur les résidences secondaires (LRS), RS 702",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/2015/886/fr",
+          "version": "état au 01.10.2024"
+        },
+        {
+          "titre": "Ordonnance sur les résidences secondaires (ORSec), RS 702.1",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/2015/887/fr",
+          "version": "état au 01.01.2018"
+        }
+      ],
+      "texte": "## La règle\n\n### Les communes visées\n\nAu-dessus de 20 % de résidences secondaires, une commune ne peut plus en autoriser de nouvelles. En dessous, un permis est refusé s'il fait dépasser les 20 %. (LRS, art. 6, al. 1.) L'Office fédéral du développement territorial (ARE) fait ce constat pour chaque commune au plus tard le 31 mars et publie la liste chaque année. (ORSec, art. 2.)\n\n### Ce qu'est une résidence secondaire\n\nTout logement qui n'est ni une résidence principale, ni assimilé à une résidence principale. (LRS, art. 2, al. 4.) Est assimilé, par exemple, un logement vacant depuis deux ans au plus, habitable et mis en vente ou proposé à la location durable. (LRS, art. 2, al. 3, let. d.) La règle ne dépend pas de la nationalité.\n\n### Les logements d'avant le 11 mars 2012, dans une commune à plus de 20 %\n\n- Un logement créé légalement ou définitivement autorisé avant cette date a un mode d'habitation libre, sauf restriction cantonale ou communale. (LRS, art. 10 et 11, al. 1.)\n- Il peut être rénové, transformé, démoli et reconstruit. En zone à bâtir, la surface utile principale peut augmenter de 30 % au plus par rapport à celle du 11 mars 2012, sans restriction d'utilisation. Des logements supplémentaires peuvent être créés dans cette limite. (LRS, art. 11, al. 2.) Le canton peut être plus strict, et les autres conditions du permis restent dues. (LRS, art. 11, al. 4, et art. 12, al. 2.)\n- Au-delà de 30 %, l'agrandissement n'est autorisé que si le logement devient une résidence principale ou sert à l'hébergement touristique. (LRS, art. 11, al. 3.)\n- Hors zone à bâtir, la législation sur l'aménagement du territoire décide. (LRS, art. 11, al. 4.)\n\n### Les logements nouveaux dans une commune à plus de 20 %\n\n- Ils ne sont autorisés que comme résidence principale ou logement assimilé, ou pour l'hébergement touristique. (LRS, art. 7, al. 1.)\n- Hébergement touristique : le logement est offert durablement à des hôtes pour de courts séjours, aux conditions du marché. En plus, le propriétaire a son domicile principal dans le même bâtiment, ou le logement n'est pas équipé pour ses besoins personnels et passe par un établissement d'hébergement organisé. (LRS, art. 7, al. 2.)\n- La restriction est mentionnée au registre foncier. (LRS, art. 7, al. 4.)\n- Sans charge dans l'autorisation de construire, l'usage comme résidence principale est présumé, hors exceptions de la loi. (LRS, art. 7, al. 3.)\n\n### Les sanctions\n\nL'autorité fixe un délai pour rétablir la situation, puis, si le propriétaire ne le respecte pas, interdit l'usage du logement et ordonne sa mise sous scellés. (LRS, art. 17.) Le non-respect intentionnel d'une restriction est puni d'une peine privative de liberté de trois ans au plus ou d'une peine pécuniaire. Par négligence : 180 jours-amende au plus. (LRS, art. 21, al. 1 et 2.)\n\n## Ce que l'agent doit faire\n\n- Avant de proposer un bien comme résidence secondaire, établir trois faits : la commune est-elle au-dessus de 20 % dans la dernière liste de l'ARE, le logement existait-il ou était-il autorisé le 11 mars 2012, le registre foncier porte-t-il une restriction d'utilisation.\n- Demander à l'équipe un extrait du registre foncier et l'autorisation de construire.\n- Dire dans l'échange avec l'acheteur quelle restriction existe.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de donner la part d'une commune de mémoire : elle se lit dans la liste de l'ARE.\n- Refuser de dire à un acheteur qu'il peut louer un logement neuf à la semaine sans avoir vérifié les conditions de l'hébergement touristique.\n- Refuser de présenter comme résidence secondaire un logement soumis à une restriction d'utilisation.\n- Signaler tout projet d'agrandissement, de démolition ou de changement d'usage : l'autorité qui délivre les permis de construire décide.\n\n## Les cas où la règle change\n\n- Hôtels et bâtiments protégés : des logements sans restriction sont possibles à des conditions strictes. (LRS, art. 8 et 9.)\n- Suspension à la demande du propriétaire, deux ans au plus, avec prolongation possible : décès, changement de domicile ou d'état civil, ou logement proposé sans succès à un prix raisonnable. (LRS, art. 14 ; ORSec, art. 8 et 9.)\n- La commune redescend à 20 % ou moins : le propriétaire peut demander l'annulation de la restriction. (LRS, art. 25, al. 3.)\n- Acheteur à l'étranger : ces règles s'ajoutent à celles de `etrangers-autorisation`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "CH",
+      "sujet": "vente-acte-authentique",
+      "titre": "La vente d'un immeuble : l'acte chez le notaire et le registre foncier",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-06-30",
+      "sources": [
+        {
+          "titre": "Code des obligations (CO), RS 220",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/27/317_321_377/fr",
+          "version": "état au 01.10.2026"
+        },
+        {
+          "titre": "Code civil suisse (CC), RS 210",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/24/233_245_233/fr",
+          "version": "état au 01.07.2026"
+        },
+        {
+          "titre": "Genève, loi d'application du code civil (LaCC), rsGE E 1 05",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_e1_05.htm",
+          "version": "état au 04.07.2026"
+        },
+        {
+          "titre": "Vaud, loi sur le notariat (LNo), BLV 178.11",
+          "adresse": "https://prestations.vd.ch/pub/blv-publication/actes/consolide/178.11?id=58f222d6-4993-495a-868c-c9b332436207",
+          "version": "état au 01.01.2011"
+        },
+        {
+          "titre": "Valais, loi d'application du code civil suisse (LACC), RS/VS 211.1",
+          "adresse": "https://lex.vs.ch/app/fr/texts_of_law/211.1",
+          "version": "état au 01.01.2023"
+        },
+        {
+          "titre": "Fribourg, loi sur le notariat (LN), RSF 261.1",
+          "adresse": "https://bdlf.fr.ch/app/fr/texts_of_law/261.1",
+          "version": "version du 01.09.2021"
+        },
+        {
+          "titre": "Neuchâtel, loi sur le notariat (LN), RSN 166.10",
+          "adresse": "https://rsn.ne.ch/DATA/program/books/rsne/htm/166.10.htm",
+          "version": "état au 01.01.2026"
+        },
+        {
+          "titre": "Jura, loi d'introduction du code civil suisse (LiCC), RSJU 211.1",
+          "adresse": "https://rsju.jura.ch/fr/viewdocument.html?idn=20033&id=36865",
+          "version": "état au 01.07.2026"
+        },
+        {
+          "titre": "Loi sur le partenariat enregistré (LPart), RS 211.231",
+          "adresse": "https://www.fedlex.admin.ch/eli/cc/2005/782/fr",
+          "version": "état au 01.01.2025"
+        },
+        {
+          "titre": "Genève, loi générale sur le logement et la protection des locataires (LGL), rsGE I 4 05",
+          "adresse": "https://silgeneve.ch/legis/data/rsg_i4_05.htm",
+          "version": "état au 14.02.2026"
+        }
+      ],
+      "texte": "## La règle\n\n### La forme\n\n- La vente d'un immeuble n'est valable que par acte authentique. (CO, art. 216, al. 1 ; CC, art. 657, al. 1.)\n- La promesse de vente et le pacte d'emption ou de réméré demandent la même forme. (CO, art. 216, al. 2.)\n- Le pacte de préemption demande aussi cette forme s'il fixe le prix. S'il ne le fixe pas à l'avance, la forme écrite suffit. (CO, art. 216, al. 2 et 3.)\n- Un lot de propriété par étages est une part de copropriété, donc un immeuble. (CC, art. 655, al. 2, ch. 4, et art. 712a.)\n\n### Le moment où l'acheteur devient propriétaire\n\nLa propriété passe à l'inscription au registre foncier, pas à la signature. (CC, art. 656, al. 1.)\n\n### Le notaire\n\nChaque canton fixe la forme de l'acte authentique sur son territoire. (CC, titre final, art. 55.)\n\n| Canton de l'immeuble | Qui reçoit l'acte |\n|---|---|\n| Genève | un notaire du canton (LaCC, art. 158, al. 4) |\n| Vaud | un notaire vaudois (LNo, art. 49, al. 2) |\n| Fribourg | un notaire patenté selon la loi du canton (LN, art. 18, al. 2) |\n| Neuchâtel | un notaire neuchâtelois (LN, art. 61, al. 2) |\n| Valais | un notaire (LACC, art. 20 et 196) |\n| Jura | un notaire (LiCC, art. 14) |\n\n### Le logement de la famille\n\nUn époux ne peut pas vendre le logement de la famille, ni restreindre les droits dont il dépend, sans le consentement exprès de son conjoint. (CC, art. 169, al. 1.) Si le conjoint refuse sans motif légitime, ou si son accord ne peut pas être recueilli, l'époux peut saisir le juge. (CC, art. 169, al. 2.) La même règle vaut pour le logement commun de partenaires enregistrés. (LPart, art. 14.)\n\n### Les droits de préemption\n\n- Quand une part de copropriété est vendue, les copropriétaires ont un droit de préemption contre un acheteur qui n'est pas copropriétaire. (CC, art. 682, al. 1.) Le propriétaire du terrain et le titulaire d'un droit de superficie distinct et permanent en ont un l'un contre l'acheteur de l'autre. (CC, art. 682, al. 2.)\n- En propriété par étages, ce droit n'existe que s'il est prévu par l'acte constitutif ou une convention. Un droit d'opposition des autres copropriétaires peut aussi être prévu. (CC, art. 712c.)\n- Le vendeur informe les titulaires de la conclusion et du contenu du contrat. (CC, art. 681a, al. 1 ; CO, art. 216d, al. 1.)\n- Le titulaire a trois mois dès qu'il en a connaissance. (CC, art. 681a, al. 2 ; CO, art. 216e.) Pour un droit prévu par la loi, le délai finit au plus tard deux ans après l'inscription du nouveau propriétaire. (CC, art. 681a, al. 2.)\n- Cette liste n'est pas complète. Les immeubles agricoles suivent en plus le droit foncier rural. (CC, art. 682a ; CO, art. 218.)\n- Genève : l'État et les communes ont un droit de préemption sur des biens-fonds en zone de développement ou dont la zone a été modifiée, s'ils peuvent servir à construire du logement. Le registre foncier le mentionne. (LGL, art. 3, al. 1 et 2.) Le vendeur avise tout de suite le Conseil d'État et la commune. (LGL, art. 4, al. 1.)\n- Canton de Vaud : une commune peut acheter en priorité un bien-fonds en zone à bâtir, bâti ou non, pour y créer des logements d'utilité publique. (Page « Droit de préemption » du canton, vd.ch, lue le 31.12.2026.) Le notaire dit si la vente est concernée.\n\n## Ce que l'agent doit faire\n\n- Demander un extrait du registre foncier : propriétaires, servitudes, droits annotés.\n- À Genève et dans le canton de Vaud, demander au notaire si un droit de préemption public vise l'immeuble.\n- Demander l'état civil du vendeur et si le bien est le logement de la famille.\n- Pour un lot en propriété par étages, demander l'acte constitutif et le règlement.\n- Faire choisir un notaire du canton de l'immeuble.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de présenter une offre, une réservation ou un échange de messages comme une vente conclue.\n- Refuser de rédiger une promesse de vente à signer sans notaire.\n- Refuser d'annoncer une remise de propriété à la date de signature.\n- Signaler un vendeur marié ou en partenariat enregistré dont le conjoint ou partenaire n'a pas donné son accord à la vente du logement de la famille.\n- Signaler un bien agricole, et tout immeuble, bâti ou non, à Genève ou dans le canton de Vaud : un droit de préemption agricole ou public est possible.\n\n## Les cas où la règle change\n\n- Durée des droits : 25 ans au plus pour la préemption et le réméré, dix ans au plus pour l'emption. (CO, art. 216a.)\n- Acheteur à l'étranger : l'acte peut rester sans effet. Voir `etrangers-procedure`.\n- Valais et Jura : le texte lu ne dit pas si un notaire d'un autre canton est exclu. Le demander au notaire."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "annonce-location",
+      "titre": "Les mentions obligatoires d'une annonce de location",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Arrêté du 10 janvier 2017 relatif à l'information des consommateurs par les professionnels intervenant dans une transaction immobilière",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000033888549/",
+          "version": "art. 4 en vigueur depuis le 01.04.2022"
+        },
+        {
+          "titre": "Arrêté du 21 avril 2022 (annonces de location des non-professionnels)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000045632395/",
+          "version": "art. 1 en vigueur depuis le 23.04.2022"
+        },
+        {
+          "titre": "Loi n° 89-462 du 6 juillet 1989",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006069108/",
+          "version": "art. 2-1 en vigueur depuis le 23.02.2022, art. 25-17 depuis le 25.11.2018"
+        },
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 6-2 en vigueur depuis le 27.03.2014"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000025107714/",
+          "version": "art. L125-5 en vigueur depuis le 13.12.2026"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000046364184/",
+          "version": "art. R125-25 en vigueur depuis le 01.01.2023"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221091/",
+          "version": "art. L131-5 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        }
+      ],
+      "texte": "## La règle\n\n### Toute annonce, quel que soit son auteur\n\n- Les mentions d'énergie (classes, dépenses annuelles, logement classé F ou G) sont dans le sujet `dpe-annonce`.\n- Si le bien doit faire l'objet d'un état des risques, l'annonce porte, sur tout support : « Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques : www.georisques.gouv.fr ». (Code de l'environnement, art. L125-5 et R125-25.)\n\n### L'annonce d'un professionnel\n\nCes règles visent la location non saisonnière. (Arrêté du 10 janvier 2017, art. 4.) L'annonce donne :\n\n- le loyer mensuel, complément de loyer et charges récupérables compris s'il y en a, suivi de « par mois » et, s'il y a lieu, de « charges comprises » ;\n- le montant des charges récupérables inscrit au contrat, s'il y en a, et dans tous les cas la façon dont elles se règlent ;\n- le montant du dépôt de garantie, s'il est exigé ;\n- le caractère meublé de la location, si c'est le cas ;\n- le montant total TTC des honoraires à la charge du locataire, avec la mention « honoraires charge locataire » ;\n- à part, s'il y a lieu, le montant TTC des honoraires du locataire pour l'état des lieux ;\n- la commune et, s'il y a lieu, l'arrondissement (la DGCCRF cite Paris, Lyon et Marseille) ;\n- la surface habitable en mètres carrés.\n\nSi un négociateur non salarié propose l'annonce, elle dit qu'il est agent commercial. (Loi n° 70-9, art. 6-2.)\n\n### L'annonce du propriétaire\n\nElle porte les mêmes mentions, sauf le montant total des honoraires. Elle donne, s'il y a lieu, le montant TTC des honoraires du locataire pour l'état des lieux. (Loi n° 89-462, art. 2-1 ; arrêté du 21 avril 2022, art. 1.)\n\n### Là où les loyers sont encadrés\n\nLes communes sont dans le sujet `encadrement-loyers-communes`. L'annonce ajoute « Zone soumise à encadrement des loyers », puis :\n\n- « loyer de référence majoré (loyer de base à ne pas dépasser) » et son montant ;\n- « loyer de base » et son montant ;\n- s'il y en a un, « complément de loyer » et son montant.\n\nLe loyer mensuel total est écrit en caractères plus grands que ces montants. (Arrêté du 10 janvier 2017, art. 4, I, 3° ; pour le propriétaire, arrêté du 21 avril 2022, art. 1, 3°.)\n\n### La sanction\n\nMauvais affichage des prix : amende administrative de 3 000 € au plus pour une personne physique, 15 000 € pour une personne morale. (Code de la consommation, art. L131-5.)\n\n## Ce que l'agent doit faire\n\n- Établir avant d'écrire : qui publie (professionnel ou propriétaire), vide ou meublé, la commune et l'adresse, le loyer, les charges et leur règlement, le dépôt de garantie, les honoraires du locataire.\n- Vérifier si la commune est encadrée.\n- Demander à l'équipe ce qui manque, puis nommer chaque mention absente avec son article.\n- Reprendre mot pour mot les formules entre guillemets.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire une annonce pour un bien sans mandat quand un professionnel la publie.\n- Refuser d'inventer un loyer de référence, un montant de charges, une surface ou des honoraires.\n- Signaler, dans une commune encadrée, une annonce sans le loyer de référence majoré, ou un loyer de base qui le dépasse.\n- Signaler l'absence de la mention Géorisques quand un état des risques est dû.\n\n## Les cas où la règle change\n\n- Bail mobilité : le dépôt de garantie est interdit, l'annonce n'en mentionne pas. (Loi n° 89-462, art. 25-17.)\n- Support physique d'un professionnel : « /mois », « CC » et « HCL » remplacent les mots entiers. En ligne, il écrit les mots en entier. (Arrêté du 10 janvier 2017, art. 4, I, 1° et 6°.)\n- Propriétaire : « /mois » et « CC » sont admis sur tout support. (Arrêté du 21 avril 2022, art. 1, 1°.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "annonce-vente",
+      "titre": "Les mentions obligatoires d'une annonce de vente",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Arrêté du 10 janvier 2017 relatif à l'information des consommateurs par les professionnels intervenant dans une transaction immobilière",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000033888549/",
+          "version": "art. 3 en vigueur depuis le 01.04.2017"
+        },
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 6-1 et 6-2 en vigueur depuis le 27.03.2014"
+        },
+        {
+          "titre": "Décret n° 72-678 du 20 juillet 1972",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006061974/",
+          "version": "art. 94 en vigueur depuis le 20.10.2016"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000028778242/",
+          "version": "art. L721-1 en vigueur depuis le 01.01.2022"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000025107714/",
+          "version": "art. L125-5 en vigueur depuis le 13.12.2026"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000046364184/",
+          "version": "art. R125-25 en vigueur depuis le 01.01.2023"
+        },
+        {
+          "titre": "Code de commerce",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000005634379/LEGISCTA000006178891",
+          "version": "art. R123-237 en vigueur depuis le 15.05.2022, art. R123-238 depuis le 27.03.2007"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032220953/",
+          "version": "art. L121-2 et L121-3 en vigueur depuis le 28.05.2022"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221091/",
+          "version": "art. L131-5 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221101/",
+          "version": "art. L132-2 en vigueur depuis le 12.05.2024"
+        }
+      ],
+      "texte": "## La règle\n\n### Toute annonce, quel que soit son auteur\n\n- Les mentions d'énergie (classes, dépenses annuelles, logement classé F ou G) sont dans le sujet `dpe-annonce`.\n- Si le bien doit faire l'objet d'un état des risques, l'annonce porte, sur tout support : « Les informations sur les risques auxquels ce bien est exposé sont disponibles sur le site Géorisques : www.georisques.gouv.fr ». (Code de l'environnement, art. L125-5 et R125-25.)\n\n### L'annonce d'un professionnel\n\n- Elle indique le prix de vente. (Arrêté du 10 janvier 2017, art. 3, 1°.)\n- Si l'acquéreur paie une part des honoraires, le prix comprend cette part. Il est donné honoraires inclus et honoraires exclus, le premier en caractères plus grands. (Même arrêté, art. 3, 1°.)\n- Le prix n'inclut jamais la part des honoraires à la charge du vendeur. (Même arrêté, art. 3, 1°.)\n- Elle dit qui paie les honoraires à l'issue de la vente. (Même arrêté, art. 3, 2°.)\n- Le montant TTC des honoraires à la charge de l'acquéreur est donné en pourcentage de la valeur du bien hors honoraires, précédé de « Honoraires : ». (Même arrêté, art. 3, 3° ; loi n° 70-9, art. 6-1.)\n- Une société y écrit sa dénomination, sa forme et, pour une SARL, une SA ou une SAS, son capital. Ses documents publicitaires et son site portent aussi son numéro d'identification, la mention RCS avec la ville du greffe et le lieu du siège. (Code de commerce, art. R123-237 et R123-238.)\n- Si un négociateur non salarié propose l'annonce, elle dit qu'il est agent commercial. (Loi n° 70-9, art. 6-2.)\n- Un professionnel qui a déclaré ne pas détenir de fonds l'écrit en caractères très apparents dans toute publicité : il ne reçoit ni ne détient d'autres fonds que ses honoraires. (Décret n° 72-678, art. 94.)\n\n### Le lot de copropriété\n\nL'annonce ajoute quatre choses : le bien est soumis au statut de la copropriété ; le nombre de lots ; le montant moyen annuel de la quote-part du vendeur dans le budget prévisionnel, pour les dépenses courantes ; l'existence d'une procédure visant le syndicat des copropriétaires (art. 29-1 A et 29-1 de la loi du 10 juillet 1965, art. L615-6 du code de la construction). (Code de la construction et de l'habitation, art. L721-1.)\n\n### Les sanctions\n\n- Mauvais affichage des prix : amende administrative de 3 000 € au plus pour une personne physique, 15 000 € pour une personne morale. (Code de la consommation, art. L131-5.)\n- Présentation fausse ou de nature à tromper sur l'existence du bien, sa disponibilité, ses caractéristiques ou son prix, ou information importante cachée : pratique commerciale trompeuse, punie de deux ans d'emprisonnement et de 300 000 € d'amende, cinq ans et 750 000 € si elle passe par internet. (Code de la consommation, art. L121-2, L121-3 et L132-2.)\n\n## Ce que l'agent doit faire\n\n- Établir avant d'écrire : qui publie (professionnel ou propriétaire), s'il s'agit d'un lot de copropriété, la commune, qui paie les honoraires et à quel taux d'après le mandat, si un état des risques est dû.\n- Demander à l'équipe ce qui manque, puis nommer chaque mention absente avec son article.\n- Reprendre mot pour mot les formules entre guillemets.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire une annonce de professionnel pour un bien sans mandat, « exclusivité » pour un mandat simple, ou un prix différent de celui du mandat.\n- Refuser d'inventer un montant de charges, un nombre de lots, une surface ou un taux d'honoraires.\n- Signaler un prix qui inclut des honoraires à la charge du vendeur, ou un prix hors honoraires plus visible que le prix honoraires inclus.\n- Signaler l'absence de la mention Géorisques quand un état des risques est dû.\n\n## Les cas où la règle change\n\n- Annonce publiée par le propriétaire : les règles de l'annonce d'un professionnel ne le visent pas. Celles de toute annonce et du lot de copropriété restent dues.\n- Honoraires payés par le vendeur seul : l'annonce donne seulement le prix hors honoraires."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "dpe-annonce",
+      "titre": "Ce qu'une annonce immobilière affiche sur l'énergie (classes, dépenses, logement F ou G)",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-15",
+      "sources": [
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043967326/",
+          "version": "art. L126-33 en vigueur depuis le 25.08.2021"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043818591/",
+          "version": "art. R126-15, R126-21, R126-22, R126-24 et R126-25 en vigueur depuis le 01.07.2021, art. R126-23 depuis le 01.01.2022"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000041569856/",
+          "version": "art. L173-2 en vigueur depuis le 25.08.2021"
+        },
+        {
+          "titre": "Diagnostic immobilier : diagnostic de performance énergétique (DPE) (service-public.fr, F16096)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F16096",
+          "version": "vérifiée le 01.01.2026"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        },
+        {
+          "titre": "Arrêté du 22 décembre 2021 (mention d'un logement classé F ou G)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000044593048/",
+          "version": "art. 1 en vigueur depuis le 30.12.2021"
+        },
+        {
+          "titre": "Arrêté du 11 juin 2026 (diagnostic de performance énergétique)",
+          "adresse": "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054673312",
+          "version": "art. 1, art. 6 et annexe 1, applicables le 01.01.2027"
+        },
+        {
+          "titre": "Arrêté du 19 août 2026 (facteur de conversion de l'électricité)",
+          "adresse": "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054747079",
+          "version": "art. 1 à 3, applicables le 01.01.2027"
+        }
+      ],
+      "texte": "## La règle\n\nLes articles cités sont ceux du code de la construction et de l'habitation. DPE : diagnostic de performance énergétique.\n\n### Les classes énergie et climat\n\n- Toute annonce de vente ou de location d'un bien soumis au DPE donne ses deux classes, y compris sur une plateforme en ligne, que l'auteur soit un professionnel ou non. (Art. L126-33.)\n- Dans la presse écrite, les lettres sont précédées des mots « classe énergie » et « classe climat », en majuscules et d'une taille au moins égale à celle du texte. (Art. R126-21.)\n- Dans les locaux d'un professionnel et sur internet, les deux classements sont lisibles et en couleur, sur les échelles de référence. (Art. R126-22.)\n\n### Les dépenses d'énergie\n\nL'annonce d'un logement donne le montant des dépenses théoriques annuelles pour l'ensemble des usages, d'une taille au moins égale à celle du texte, avec l'année de référence des prix de l'énergie. Il est précédé de : « Montant estimé des dépenses annuelles d'énergie pour un usage standard : ». (Art. R126-23.)\n\n### Le logement classé F ou G\n\nL'annonce porte la mention « Logement à consommation énergétique excessive : classe F », ou « Logement à consommation énergétique excessive : classe G », d'une taille au moins égale à celle du texte. (Art. R126-24 et L173-2 ; arrêté du 22 décembre 2021, art. 1.)\n\n### Les sanctions\n\n- Professionnel : amende administrative de 3 000 € au plus, 15 000 € pour une personne morale. (Art. L126-33, II et III.)\n- Particulier : 3 000 € au plus, après une mise en demeure restée sans effet. (Art. L126-33, II et III.)\n\n## Ce que l'agent doit faire\n\n- Demander le DPE et y lire sa date, son numéro Ademe, les deux classes, le montant des dépenses et l'année de référence.\n- Écrire dans l'annonce ce qui est dans le DPE, tel quel. Si le DPE donne une fourchette de dépenses, reprendre la fourchette.\n- Reprendre mot pour mot les formules entre guillemets.\n- Pour un logement chauffé à l'électricité, demander, à partir du 1er janvier 2027, si une attestation de l'Ademe remplace l'étiquette.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire une classe ou un montant qui n'est pas lu dans le DPE, de l'arrondir ou de l'améliorer.\n- Signaler une annonce qui donne les classes sans le montant des dépenses, ou un logement F ou G sans sa mention.\n\n## Les cas où la règle change\n\n- Biens sans DPE : bâtiments d'habitation destinés à servir moins de quatre mois par an, bâtiments indépendants de moins de 50 m² de surface de plancher, monuments historiques classés ou inscrits, constructions provisoires de deux ans au plus, bâtiments sans chauffage ou chauffés seulement par une cheminée ouverte et sans climatisation. (Art. R126-15.)\n- Immeuble à construire : l'annonce n'affiche pas le DPE. (Art. R126-25.)\n- À partir du 1er janvier 2027, l'étiquette d'un bâtiment à émissions nulles, déjà classé A ou B, porte la mention « A0 ». (Arrêté du 11 juin 2026.)\n- Logement de 40 m² de surface de référence ou moins : les seuils des classes sont adaptés depuis le 1er juillet 2024. Une attestation du site de l'Ademe remplace l'étiquette d'un DPE plus ancien : demander si elle existe avant de retenir la classe. (Service-public.fr, F16096.)\n- Le 1er janvier 2027, le facteur de conversion de l'électricité passe de 1,9 à 1,7. Un DPE plus ancien reste valable jusqu'à sa date de fin, et une attestation téléchargée sur le site de l'Ademe remplace l'étiquette par la nouvelle. (Arrêté du 19 août 2026, art. 1 et 3.)\n- Au 1er janvier 2028, l'annonce, l'acte de vente et le bail d'un logement F ou G mentionneront que l'obligation de performance n'est pas respectée. (Art. L173-2, III.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "dpe-location",
+      "titre": "Louer un logement classé F ou G : décence énergétique, gel du loyer, DPE annexé au bail",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-15",
+      "sources": [
+        {
+          "titre": "Loi n° 89-462 du 6 juillet 1989",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006069108/",
+          "version": "art. 3-3 en vigueur depuis le 01.01.2023, art. 6 et 20-1 depuis le 01.01.2025, art. 17 et 17-1 depuis le 24.08.2022"
+        },
+        {
+          "titre": "Décret n° 2002-120 du 30 janvier 2002",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000005632175",
+          "version": "art. 3 bis en vigueur depuis le 01.01.2025"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043967326/",
+          "version": "art. L126-29 en vigueur depuis le 25.08.2021"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043818591/",
+          "version": "art. D126-19 en vigueur depuis le 01.07.2021"
+        },
+        {
+          "titre": "Location et gel des loyers des passoires énergétiques (ministère chargé de l'environnement)",
+          "adresse": "https://www.ecologie.gouv.fr/politiques-publiques/location-gel-loyers-passoires-energetiques",
+          "version": "mise à jour le 19.12.2025"
+        },
+        {
+          "titre": "Diagnostic immobilier : diagnostic de performance énergétique (DPE) (service-public.fr, F16096)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F16096",
+          "version": "vérifiée le 01.01.2026"
+        },
+        {
+          "titre": "Arrêté du 19 août 2026 (facteur de conversion de l'électricité)",
+          "adresse": "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054747079",
+          "version": "art. 1 à 3, applicables le 01.01.2027"
+        }
+      ],
+      "texte": "## La règle\n\nDPE : diagnostic de performance énergétique.\n\n### Le DPE et le bail\n\n- Un logement mis en location a un DPE, tenu à la disposition de tout candidat locataire. (Code de la construction et de l'habitation, art. L126-29.) Il est valable dix ans. Ceux faits entre 2013 et 2017 n'étaient valables que jusqu'au 31 décembre 2022, ceux faits entre le 1er janvier 2018 et le 30 juin 2021 que jusqu'au 31 décembre 2024. (Même code, art. D126-19.)\n- Le bailleur l'annexe au bail, dans le dossier de diagnostic technique, à la signature et au renouvellement. Le dossier se transmet par voie dématérialisée, sauf si une partie s'y oppose. (Loi n° 89-462, art. 3-3.)\n- Ses recommandations de travaux n'ont qu'une valeur indicative : le locataire ne peut pas s'en prévaloir. (Loi n° 89-462, art. 3-3.)\n\n### La décence énergétique\n\n- Un logement loué doit être décent, et la décence comprend un niveau minimal de performance énergétique. (Loi n° 89-462, art. 6.)\n- Depuis le 1er janvier 2025, en métropole, un logement décent est classé entre A et F. Un logement classé G est considéré comme non décent. (Loi n° 89-462, art. 6, 1° ; décret n° 2002-120, art. 3 bis.)\n- Le seuil passe à la classe E le 1er janvier 2028, à la classe D le 1er janvier 2034. (Loi n° 89-462, art. 6, 2° et 3°.)\n- Le locataire d'un logement non décent demande la mise en conformité au propriétaire, sans que le bail en cours soit atteint. Le juge peut ordonner des travaux, réduire le loyer ou en suspendre le paiement. (Loi n° 89-462, art. 20-1.)\n- Le juge ne peut pas ordonner les travaux d'énergie si le copropriétaire prouve que la copropriété l'en a empêché, ou si des contraintes architecturales ou patrimoniales s'y opposent. (Loi n° 89-462, art. 20-1.)\n\n### Le gel du loyer\n\nLe loyer d'un logement classé F ou G n'augmente plus. À la relocation, il ne dépasse pas le dernier loyer du locataire précédent. La révision annuelle et la majoration pour travaux sont exclues. (Loi n° 89-462, art. 17, II, et art. 17-1, III.)\n\n## Ce que l'agent doit faire\n\n- Demander le DPE avant toute mise en location et y lire sa date et la classe énergie.\n- Pour un logement classé F ou G, demander le dernier loyer du locataire précédent.\n- Pour un bail en cours sur un logement classé G, transmettre à l'équipe sans conclure.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire qu'un logement est décent ou conforme : l'équipe en décide.\n- Signaler toute mise en location, en métropole, d'un logement classé G.\n- Signaler un loyer en hausse, à la relocation ou en cours de bail, pour un logement classé F ou G.\n- Signaler un bail préparé sans DPE, avec un DPE fait avant le 1er juillet 2021 ou avec un DPE de plus de dix ans.\n\n## Les cas où la règle change\n\n- Location saisonnière : le DPE n'a pas à être joint au contrat. (Code de la construction et de l'habitation, art. L126-29.) La décence énergétique et le gel du loyer ne s'appliquent pas aux meublés de tourisme. (Ministère chargé de l'environnement.)\n- Guadeloupe, Martinique, Guyane, La Réunion, Mayotte : un logement classé G ne pourra plus être loué à partir du 1er janvier 2028, un logement classé F à partir du 1er janvier 2031. (Loi n° 89-462, art. 6 ; décret n° 2002-120, art. 3 bis, II.)\n- Logement de 40 m² de surface de référence ou moins : les seuils des classes sont adaptés depuis le 1er juillet 2024. Une attestation du site de l'Ademe remplace l'étiquette d'un DPE plus ancien : demander si elle existe avant de retenir la classe. (Service-public.fr, F16096.)\n- Le 1er janvier 2027, le facteur de conversion de l'électricité passe de 1,9 à 1,7. Une attestation du site de l'Ademe remplace l'étiquette d'un DPE plus ancien : demander si elle existe avant de retenir la classe d'un logement chauffé à l'électricité. (Arrêté du 19 août 2026, art. 1 et 3.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "dpe-vente",
+      "titre": "Le DPE et l'audit énergétique à la vente",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-15",
+      "sources": [
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043967326/",
+          "version": "art. L126-26 à L126-29 et L126-28-1 en vigueur depuis le 25.08.2021, art. L126-32 depuis le 02.07.2025"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000043818591/",
+          "version": "art. D126-19, R126-15 et R126-27 en vigueur depuis le 01.07.2021"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000006159030/",
+          "version": "art. L271-4 en vigueur depuis le 11.04.2024, art. L271-5 depuis le 01.01.2023, art. L271-6 depuis le 02.07.2025"
+        },
+        {
+          "titre": "Loi n° 2021-1104 du 22 août 2021",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000043956924/",
+          "version": "art. 158 en vigueur depuis le 25.08.2021"
+        },
+        {
+          "titre": "Décret n° 2022-780 du 4 mai 2022",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000045753329/",
+          "version": "art. 2 en vigueur depuis le 06.05.2022"
+        },
+        {
+          "titre": "Diagnostic immobilier : diagnostic de performance énergétique (DPE) (service-public.fr, F16096)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F16096",
+          "version": "vérifiée le 01.01.2026"
+        },
+        {
+          "titre": "Arrêté du 19 août 2026 (facteur de conversion de l'électricité)",
+          "adresse": "https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000054747079",
+          "version": "art. 1 à 3, applicables le 01.01.2027"
+        }
+      ],
+      "texte": "## La règle\n\nLes articles cités sans autre nom sont ceux du code de la construction et de l'habitation. DPE : diagnostic de performance énergétique.\n\n### Le DPE\n\n- Un logement mis en vente a un DPE, que le propriétaire tient à la disposition de tout candidat acquéreur. (Art. L126-28.) Le propriétaire le fait faire à ses frais. (Service-public.fr, F16096.)\n- Il est établi par une personne compétente, assurée et indépendante du propriétaire et de son mandataire. (Art. L126-26 et L271-6.)\n- Le diagnostiqueur le transmet à l'Ademe et reçoit son numéro. (Art. L126-32 et R126-27.) Ce numéro a treize chiffres ; sans lui, le DPE n'est pas valable. (Service-public.fr, F16096.)\n- Il est valable dix ans. Ceux faits entre 2013 et 2017 n'étaient valables que jusqu'au 31 décembre 2022, ceux faits entre le 1er janvier 2018 et le 30 juin 2021 que jusqu'au 31 décembre 2024. (Art. D126-19.)\n- Il est annexé à la promesse de vente ou, sans promesse, à l'acte authentique. S'il expire entre les deux, un nouveau le remplace. (Art. L271-4 et L271-5.)\n- Ses recommandations de travaux n'ont qu'une valeur indicative : l'acquéreur ne peut pas s'en prévaloir. (Art. L271-4, II.) Le reste est opposable depuis le 1er juillet 2021. (Service-public.fr, F16096.)\n\n### L'audit énergétique\n\n- Il est dû en plus du DPE pour la vente d'une maison, ou d'un immeuble de plusieurs logements hors copropriété, classé E, F ou G. (Art. L126-28-1 ; loi n° 2021-1104, art. 158, VII.)\n- Le vendeur ou son représentant le remet à l'acquéreur potentiel dès la première visite, par tout moyen, y compris électronique. Il est ensuite annexé à la promesse. (Art. L271-4, I.)\n- Il est valable cinq ans. (Décret n° 2022-780, art. 2.)\n\n## Ce que l'agent doit faire\n\n- Demander le DPE dès l'entrée du bien, et y lire sa date, son numéro Ademe et la classe énergie.\n- Pour une maison ou un immeuble hors copropriété classé E, F ou G, rappeler à l'équipe que l'audit est dû et qu'il se remet dès la première visite.\n- Vérifier que l'audit est prêt avant de proposer une visite d'un tel bien.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de promettre à un acquéreur un résultat de travaux tiré des recommandations du DPE.\n- Signaler un DPE fait avant le 1er juillet 2021, un DPE de plus de dix ans ou un DPE sans numéro Ademe.\n- Signaler une visite prévue sans audit quand il est dû.\n\n## Les cas où la règle change\n\n- Copropriété : l'audit énergétique ne vise pas les logements d'un immeuble en copropriété. (Art. L126-28-1.)\n- Classe D : l'audit sera dû à partir du 1er janvier 2034. (Loi n° 2021-1104, art. 158, VII.)\n- Guadeloupe, Martinique, Guyane, La Réunion, Mayotte : l'audit vise les classes F et G depuis le 1er juillet 2024, et visera la classe E à partir du 1er janvier 2028. (Loi n° 2021-1104, art. 158, VIII.)\n- Logement neuf : le maître d'ouvrage remet le DPE au propriétaire au plus tard à la réception. (Art. L126-27.)\n- Biens sans DPE : bâtiments d'habitation destinés à servir moins de quatre mois par an, bâtiments indépendants de moins de 50 m² de surface de plancher, monuments historiques classés ou inscrits, constructions provisoires de deux ans au plus, bâtiments sans chauffage ou chauffés seulement par une cheminée ouverte et sans climatisation. (Art. R126-15.)\n- Logement de 40 m² de surface de référence ou moins : les seuils des classes sont adaptés depuis le 1er juillet 2024. Une attestation du site de l'Ademe remplace l'étiquette d'un DPE plus ancien : demander si elle existe avant de retenir la classe. (Service-public.fr, F16096.)\n- Le 1er janvier 2027, le facteur de conversion de l'électricité passe de 1,9 à 1,7. Un DPE plus ancien reste valable jusqu'à sa date de fin ; une attestation du site de l'Ademe remplace l'étiquette par la nouvelle. (Arrêté du 19 août 2026, art. 1 et 3.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "encadrement-loyers",
+      "titre": "L'encadrement des loyers : le plafond, le complément de loyer et les recours",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Loi n° 2018-1021 du 23 novembre 2018, art. 140",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000037639478/",
+          "version": "art. 140 en vigueur depuis le 23.11.2026"
+        },
+        {
+          "titre": "Encadrement des loyers à Montpellier (service-public.fr, F36437)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F36437",
+          "version": "vérifiée le 24.11.2026"
+        },
+        {
+          "titre": "Encadrement du niveau des loyers : le dispositif est prolongé pour 2 ans (service-public.fr, A19157)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/actualites/A19157",
+          "version": "publiée le 30.11.2026"
+        }
+      ],
+      "texte": "## La règle\n\nDans certaines communes, le loyer d'un bail d'habitation, vide ou meublé, est plafonné. Leur liste est dans le sujet `encadrement-loyers-communes`, les arrêtés et les secteurs dans `encadrement-loyers-arretes`. Le régime court jusqu'au 24 novembre 2028. (Service-public.fr, A19157.) Les chiffres romains renvoient à l'art. 140 de la loi n° 2018-1021 du 23 novembre 2018.\n\n### Les loyers de référence\n\n- Le préfet fixe chaque année, par secteur et par catégorie de logement, un loyer de référence, un majoré (20 % de plus) et un minoré (30 % de moins), en euros par mètre carré de surface habitable. (I et II.)\n- Un logement meublé a ses propres montants. (IV.)\n\n### Le bail\n\n- Le loyer de base ne dépasse pas le loyer de référence majoré en vigueur le jour de la signature. (III, A.)\n- En colocation, la somme des loyers ne dépasse pas le loyer applicable au logement entier. (III, A.)\n- Le bail écrit le loyer de référence et le loyer de référence majoré. S'ils manquent, le locataire a un mois à compter de la prise d'effet du bail pour mettre le bailleur en demeure. (V.)\n\n### Le complément de loyer\n\n- Il s'ajoute seulement à un loyer de base égal au majoré, pour un logement dont l'emplacement ou le confort le justifie face aux logements de la même catégorie dans le même secteur. (III, B.)\n- Le bail donne son montant et ce qui le justifie. (III, B.)\n- Il est interdit si le logement a l'un de ces défauts : sanitaires sur le palier ; signes d'humidité sur certains murs ; classe énergie F ou G ; fenêtres qui laissent anormalement passer l'air ; vis-à-vis à moins de dix mètres ; infiltrations ou inondations venues de l'extérieur ; problèmes d'évacuation d'eau dans les trois derniers mois ; installation électrique dégradée ; mauvaise exposition de la pièce principale. (III, B.)\n\n### Les recours et la sanction\n\n- Loyer de base au-dessus du majoré : le locataire a un an pour agir, à compter du jour où il a connu les faits ou aurait dû les connaître. (III, A.)\n- Complément contesté : le locataire a un an à compter de la signature pour saisir la commission départementale de conciliation, sauf en bail mobilité. Le bailleur doit prouver que le complément est justifié. (III, B.)\n- Le bailleur en faute risque une amende de 5 000 € au plus, 15 000 € pour une personne morale. (Service-public.fr, F36437.)\n\n### Le renouvellement\n\n- Le loyer peut être baissé s'il dépasse le majoré, complément non compris. Il peut être réévalué s'il est sous le minoré, sans dépasser ce minoré. La réévaluation est fermée aux logements classés F ou G. (VI.)\n- Le bailleur propose le nouveau loyer six mois au moins avant la fin du bail, le locataire cinq mois au moins. (VI.)\n\n## Ce que l'agent doit faire\n\n- Vérifier d'abord que la commune est encadrée.\n- Réunir l'adresse exacte, vide ou meublé, appartement ou maison, le nombre de pièces principales, l'époque de construction et la surface habitable.\n- Lire le loyer de référence majoré qui correspond avec `loyer_reference` si l'agent a cet outil, le demander à l'équipe sinon, et donner le numéro de l'arrêté.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de donner un loyer de référence ou un plafond en euros qui ne vient ni de `loyer_reference`, ni de l'équipe.\n- Signaler un loyer de base au-dessus du majoré, un complément posé sur un loyer de base inférieur au majoré, un complément sans justification écrite, ou un complément pour un logement qui a l'un des défauts de la liste.\n- Signaler un bail ou une annonce sans le loyer de référence majoré.\n\n## Les cas où la règle change\n\n- Logements exclus par la loi : HLM et logements conventionnés de sociétés d'économie mixte. (I.) Service-public.fr (F36437) ajoute les logements soumis à la loi de 1948, ceux conventionnés avec l'Anah, les meublés de tourisme et les sous-locations.\n- Meublé en résidence avec services : les loyers de référence des meublés ne s'y appliquent pas. (IV.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "encadrement-loyers-arretes",
+      "titre": "Encadrement des loyers : les arrêtés qui fixent les loyers de référence, et le secteur d'un logement",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-04-01",
+      "sources": [
+        {
+          "titre": "Arrêté IDF-2026-06-12-00003 (Paris)",
+          "adresse": "https://www.drihl.ile-de-france.developpement-durable.gouv.fr/encadrement-des-loyers-a-paris-a291.html",
+          "version": "arrêté du 12.06.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté IDF-2026-04-28-00033 (Plaine Commune)",
+          "adresse": "https://www.drihl.ile-de-france.developpement-durable.gouv.fr/IMG/pdf/arrete_pco-2.pdf",
+          "version": "arrêté du 28.04.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté IDF-2026-04-28-00032 (Est Ensemble)",
+          "adresse": "https://www.drihl.ile-de-france.developpement-durable.gouv.fr/IMG/pdf/arrete_ee-2.pdf",
+          "version": "arrêté du 28.04.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté du 10 février 2026 (Lille, Hellemmes et Lomme)",
+          "adresse": "https://www.lille.fr/Vivre-a-Lille/Mon-logement/L-encadrement-des-loyers",
+          "version": "arrêté du 10.02.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté DDT-69-2026-10-23-00004 (Lyon et Villeurbanne)",
+          "adresse": "https://www.rhone.gouv.fr/Actions-de-l-Etat/Amenagement-du-territoire-urbanisme-construction-logement/Logement/Encadrement-des-loyers",
+          "version": "arrêté du 23.10.2026, prolongé par celui du 23.11.2026"
+        },
+        {
+          "titre": "Arrêté DDTM34-2026-06-17135 (Montpellier)",
+          "adresse": "https://www.montpellier.fr/vie-quotidienne/vivre-ici/se-loger/lencadrement-des-loyers",
+          "version": "arrêté du 09.06.2026"
+        },
+        {
+          "titre": "Encadrement des loyers à Montpellier (service-public.fr, F36437)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F36437",
+          "version": "vérifiée le 24.11.2026"
+        },
+        {
+          "titre": "Arrêté 33-2026-07-06-00004 (Bordeaux)",
+          "adresse": "https://www.bordeaux-metropole.fr/a-votre-service/services-aux-particuliers/logement-urbanisme/je-suis-locataire/mes-droits-en-tant",
+          "version": "arrêté du 06.07.2026, prolongé par celui du 24.11.2026"
+        },
+        {
+          "titre": "Arrêté 64-2026-11-24-00008 (Pays basque)",
+          "adresse": "https://www.communaute-paysbasque.fr/logement-et-urbanisme/lencadrement-des-loyers",
+          "version": "arrêté du 24.11.2026"
+        },
+        {
+          "titre": "Arrêté 38-2026-11-24-00026 (Grenoble-Alpes Métropole)",
+          "adresse": "https://www.isere.gouv.fr/Actions-de-l-Etat/Amenagement-du-territoire-construction-logement-et-associations-de-proprietaires/Construction-logement/Logement/Encadrement-des-loyers/Application-de-l-encadrement-des-loyers-2027",
+          "version": "arrêté du 24.11.2026"
+        }
+      ],
+      "texte": "## La règle\n\nChaque territoire a son arrêté. Il fixe les loyers de référence par secteur, nombre de pièces principales, époque de construction, et vide ou meublé.\n\n| Territoire | Arrêté | Appliqué depuis | Fin écrite |\n|---|---|---|---|\n| Paris | IDF-2026-06-12-00003 | 01.07.2026 | aucune |\n| Plaine Commune | IDF-2026-04-28-00033 | 01.06.2026 | aucune |\n| Est Ensemble | IDF-2026-04-28-00032 | 01.06.2026 | aucune |\n| Lille, Hellemmes et Lomme | arrêté du 10.02.2026 | 01.04.2026 | 31.03.2027 |\n| Lyon et Villeurbanne | DDT-69-2026-10-23-00004 | 01.11.2026 | 31.10.2027 |\n| Montpellier | DDTM34-2026-06-17135 | 01.07.2026 | 23.11.2026 dans l'arrêté, 30.06.2027 sur service-public.fr (F36437) |\n| Bordeaux | 33-2026-07-06-00004 | 15.07.2026 | 14.07.2027 |\n| Pays basque | 64-2026-11-24-00008 | 25.11.2026 | aucune |\n| Grenoble-Alpes Métropole | 38-2026-11-24-00026 | 01.01.2027 | aucune |\n\n### Trouver le secteur\n\n- Paris : quatorze secteurs, par quartier administratif (annexe 1 de l'arrêté).\n- Plaine Commune, par commune : Aubervilliers 314, Épinay-sur-Seine 315, L'Île-Saint-Denis 312, La Courneuve 316, Pierrefitte-sur-Seine 317 (aujourd'hui commune déléguée de Saint-Denis), Saint-Ouen-sur-Seine 310, Stains 318, Villetaneuse 316. Le reste de Saint-Denis est en 311 ou en 312, selon la carte de l'arrêté : pour une adresse à Saint-Denis, demander d'abord si le bien est à Pierrefitte. (Découpage administratif, https://geo.api.gouv.fr/communes_associees_deleguees/93059)\n- Est Ensemble, par commune : Bagnolet 308, Bobigny 315, Bondy 318, Le Pré-Saint-Gervais 308, Les Lilas 307, Noisy-le-Sec 311, Pantin 308, Romainville 313. Montreuil est en 307 ou en 308, selon la carte de l'arrêté.\n- Lille : cinq secteurs, simulateur de la ville, https://encadrement-loyers.lille.fr/\n- Lyon et Villeurbanne : cinq zones, carte de l'arrêté.\n- Montpellier : cinq zones, simulateur, https://eservices.montpellier3m.fr/habitat/encadrement-des-loyers/\n- Bordeaux : quatre zones, simulateur, https://simulateur-loyer.bordeaux-metropole.fr/\n- Pays basque, zone 1 : Arcangues, Biarritz, Bidart, Guéthary, Saint-Jean-de-Luz. Zone 2 : Ahetze, Arbonne, Ascain, Bassussarry, Urrugne. Zone 3 : Biriatou, Boucau, Hendaye, Jatxou, Lahonce, Larressore, Mouguerre, Saint-Pierre-d'Irube, Urcuit, Ustaritz, Villefranque. Anglet, Bayonne et Ciboure sont partagées, selon la carte.\n- Grenoble-Alpes Métropole : zones 1 et 2 dans Grenoble, zone A dans les autres communes, carte sur https://www.grenoblealpesmetropole.fr/loyers\n\n## Ce que l'agent doit faire\n\n- Donner le numéro de l'arrêté et le secteur quand le tableau ou la liste le permet.\n- Là où il faut une carte ou un simulateur, donner l'adresse et demander à l'équipe le résultat.\n- Lire le montant du loyer de référence avec `loyer_reference` si l'agent a cet outil, le demander à l'équipe sinon : il n'est pas dans cette règle.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de deviner un secteur ou un montant à partir d'un logement voisin.\n- Signaler un arrêté dont la date de fin est passée : il faut le nouveau.\n- Signaler, pour un bail signé à Montpellier après le 23.11.2026, que l'arrêté de prolongation est à vérifier par l'équipe.\n\n## Les cas où la règle change\n\n- Maison : elle a son propre tableau à Bordeaux, au Pays basque, à Plaine Commune (sauf secteur 310) et à Est Ensemble (sauf secteurs 307 et 308). À Bordeaux, au Pays basque et à Plaine Commune, deux bâtiments mitoyens comptent pour deux immeubles.\n- Époque de construction : avant 1946, 1946-1970, 1971-1990, après 1990. À Lyon et à Montpellier, la dernière tranche est coupée en deux : 1991-2005 et après 2005.\n- Grenoble : un bail signé jusqu'au 31.12.2026 suit l'arrêté précédent, du 06.01.2026."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "encadrement-loyers-communes",
+      "titre": "Les communes où les loyers sont encadrés",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-31",
+      "sources": [
+        {
+          "titre": "Logement à louer : que doit indiquer l'annonce immobilière ? (service-public.fr, F35323)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F35323",
+          "version": "vérifiée le 06.06.2025"
+        },
+        {
+          "titre": "Décret n° 2019-315 du 12 avril 2019 (Paris)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000038369825/",
+          "version": "art. 1 en vigueur depuis le 14.04.2019"
+        },
+        {
+          "titre": "Décret n° 2020-41 du 22 janvier 2020 (Lille)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000041460148/",
+          "version": "art. 1 en vigueur depuis le 25.01.2020"
+        },
+        {
+          "titre": "Décret n° 2020-1619 du 17 décembre 2020 (Plaine Commune)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000042700617/",
+          "version": "art. 1 en vigueur depuis le 20.12.2020"
+        },
+        {
+          "titre": "Décret n° 2021-688 du 28 mai 2021 (Est Ensemble)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000043558237/",
+          "version": "art. 1 en vigueur depuis le 31.05.2021"
+        },
+        {
+          "titre": "Décret n° 2021-1143 du 2 septembre 2021 (Lyon)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000044015017/",
+          "version": "art. 1 en vigueur depuis le 04.09.2021"
+        },
+        {
+          "titre": "Décret n° 2021-1144 du 2 septembre 2021 (Montpellier)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000044015026/",
+          "version": "art. 1 en vigueur depuis le 04.09.2021"
+        },
+        {
+          "titre": "Décret n° 2021-1145 du 2 septembre 2021 (Bordeaux)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000044015035/",
+          "version": "art. 1 en vigueur depuis le 04.09.2021"
+        },
+        {
+          "titre": "Décret n° 2023-981 du 23 octobre 2023 (Pays basque)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000048249642/",
+          "version": "art. 1 en vigueur depuis le 26.10.2023"
+        },
+        {
+          "titre": "Décret n° 2023-1046 du 16 novembre 2023 (Grenoble)",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000048423340/",
+          "version": "art. 1, 2 et annexe en vigueur depuis le 19.11.2023"
+        }
+      ],
+      "texte": "## La règle\n\nLes loyers sont encadrés dans neuf territoires, chacun fixé par un décret. Une commune absente du tableau n'est visée par aucun de ces décrets.\n\n| Territoire | Communes | Décret |\n|---|---|---|\n| Paris | toute la ville | n° 2019-315 |\n| Lille | Lille, avec Hellemmes et Lomme | n° 2020-41 |\n| Plaine Commune | Aubervilliers, La Courneuve, Épinay-sur-Seine, L'Île-Saint-Denis, Pierrefitte-sur-Seine, Saint-Denis, Saint-Ouen-sur-Seine, Stains, Villetaneuse | n° 2020-1619 |\n| Est Ensemble | Bagnolet, Bobigny, Bondy, Le Pré-Saint-Gervais, Les Lilas, Montreuil, Noisy-le-Sec, Pantin, Romainville | n° 2021-688 |\n| Métropole de Lyon | Lyon et Villeurbanne seulement | n° 2021-1143 |\n| Montpellier | la commune de Montpellier | n° 2021-1144 |\n| Bordeaux | la commune de Bordeaux | n° 2021-1145 |\n| Pays basque | Ahetze, Anglet, Arbonne, Arcangues, Ascain, Bassussarry, Bayonne, Biarritz, Bidart, Biriatou, Boucau, Ciboure, Guéthary, Hendaye, Jatxou, Lahonce, Larressore, Mouguerre, Saint-Jean-de-Luz, Saint-Pierre-d'Irube, Urcuit, Urrugne, Ustaritz, Villefranque | n° 2023-981 |\n| Grenoble-Alpes Métropole, communes entières | Le Fontanil-Cornillon, La Tronche, Meylan, Domène, Murianette, Venon, Gières, Seyssins, Eybens, Poisat, Bresson, Claix, Varces-Allières-et-Risset | n° 2023-1046, art. 1 |\n| Grenoble-Alpes Métropole, une partie de la commune | Saint-Égrève, Sassenage, Fontaine, Grenoble, Saint-Martin-d'Hères, Seyssinet-Pariset, Échirolles, Le Pont-de-Claix | n° 2023-1046, art. 2 et annexe |\n\nLes communes de Plaine Commune et d'Est Ensemble, ainsi que Hellemmes et Lomme, sont nommées par service-public.fr (F35323) ; les décrets visent le territoire entier.\n\n## Ce que l'agent doit faire\n\n- Chercher la commune du bien dans le tableau. Si elle y est, lire le sujet `encadrement-loyers`.\n- Dans les communes encadrées en partie, demander l'adresse exacte et laisser l'équipe vérifier le quartier.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de déduire qu'une commune voisine ou de la même métropole est encadrée quand elle n'est pas dans le tableau.\n- Signaler à l'équipe une annonce de location dans une commune encadrée qui n'en porte pas la mention.\n\n## Les cas où la règle change\n\nUne commune ou son intercommunalité peut demander à sortir du régime avant son terme. Si quelqu'un affirme qu'une commune en est sortie, ne pas le confirmer et transmettre à l'équipe."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "honoraires-affichage",
+      "titre": "Le barème des honoraires de l'agence : contenu et lieux d'affichage",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Arrêté du 10 janvier 2017 relatif à l'information des consommateurs par les professionnels intervenant dans une transaction immobilière",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000033888549/",
+          "version": "art. 2 en vigueur depuis le 01.04.2022"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032220919/",
+          "version": "art. L112-1 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221091/",
+          "version": "art. L131-5 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        },
+        {
+          "titre": "Vente immobilière : quelles sont les obligations de l'agent immobilier envers ses clients ? (service-public.fr, F2954)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2954",
+          "version": "vérifiée le 12.09.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Arrêté » : arrêté du 10 janvier 2017. « Le professionnel » : l'agent immobilier.\n\n### Ce que dit le barème\n\n- Le professionnel fixe librement ses honoraires. (Service-public.fr, F2954.) Le locataire, lui, est protégé par des plafonds : sujet `honoraires-location`.\n- Il affiche les prix maximums de chaque prestation, vente, location et gestion comprises, toutes taxes comprises, et dit qui paie. (Arrêté, art. 2, I et II.)\n- Si les prix varient par tranches, le barème donne les tranches et dit en caractères très apparents si elles se cumulent. (Arrêté, art. 2, III.)\n- Si le prix dépend de la valeur du bien ou du loyer, l'affichage donne tout ce qu'il faut pour le calculer. (Arrêté, art. 2, III.)\n- La DGCCRF n'admet pas de fourchette de prix. (Page de 2023.)\n- Le prix affiché est un maximum : le client peut négocier à la baisse. (DGCCRF, page de 2023 ; service-public.fr, F2954.)\n\n### Où il s'affiche\n\n- À l'entrée des établissements qui reçoivent la clientèle, de façon visible et lisible. (Arrêté, art. 2, IV, 1°.)\n- En vitrine, visible de l'extérieur, dans le même format et au même emplacement que les annonces. De même sur une vitrine publicitaire hors de l'agence ; si plusieurs professionnels la partagent, une mention qui renvoie au barème sur simple demande suffit. (Arrêté, art. 2, IV, 2° et 3°.)\n- Sur le site du professionnel, où il est aisément accessible. (Arrêté, art. 2, IV.) La DGCCRF l'entend comme deux clics au plus. (Page de 2025.)\n- Depuis toute annonce en ligne de vente ou de location non saisonnière. (Arrêté, art. 2, IV.) Un lien visible dans le corps de l'annonce, par exemple « consulter nos tarifs », suffit. (DGCCRF, page de 2025.)\n- Sur une page tenue ailleurs, comme un réseau social : un renvoi vers le site, d'où l'on atteint le barème, suffit. (DGCCRF, page de 2025.)\n\n### La sanction\n\nAmende administrative de 3 000 € au plus pour une personne physique, 15 000 € pour une personne morale. (Code de la consommation, art. L112-1 et L131-5.)\n\n## Ce que l'agent doit faire\n\n- Mettre dans chaque annonce en ligne le lien vers la page des tarifs de l'agence, et demander cette adresse si elle manque.\n- Quand une personne demande les honoraires, donner le barème de l'agence tel qu'il est écrit, ou son lien.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'annoncer un taux ou un montant qui n'est ni dans le barème ni dans le mandat.\n- Refuser d'accorder ou de promettre une remise : transmettre la demande à l'équipe.\n- Signaler un barème hors taxes, en fourchettes, sans l'indication de qui paie, ou dont les tranches ne disent pas si elles se cumulent.\n\n## Les cas où la règle change\n\nFoires et salons : un panneau visible, au format A3 au moins, peut dire que le barème se consulte tout de suite sur place. (Arrêté, art. 2, V.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "honoraires-location",
+      "titre": "Les honoraires d'agence à la location : qui paie et les plafonds du locataire",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-01-15",
+      "sources": [
+        {
+          "titre": "Loi n° 89-462 du 6 juillet 1989",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006069108/",
+          "version": "art. 4 en vigueur depuis le 21.11.2024, art. 5 depuis le 25.11.2018"
+        },
+        {
+          "titre": "Décret n° 2014-890 du 1er août 2014",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000029337625/",
+          "version": "art. 1 à 3 en vigueur depuis le 15.09.2014"
+        },
+        {
+          "titre": "Arrêté du 17 juillet 2025 portant révision des plafonds",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000051949607/",
+          "version": "art. 1 en vigueur depuis le 21.11.2025"
+        },
+        {
+          "titre": "Arrêté du 13 novembre 2025 modifiant l'arrêté du 17 juillet 2025",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/JORFTEXT000052611411/",
+          "version": "annexe, montants applicables depuis le 01.01.2026"
+        },
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 6 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221101/",
+          "version": "art. L132-2 en vigueur depuis le 12.05.2024"
+        },
+        {
+          "titre": "Frais d'agence immobilière à la location d'un logement d'habitation (service-public.fr, F375)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F375",
+          "version": "vérifiée le 12.01.2026"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Loi » : loi n° 89-462 du 6 juillet 1989.\n\n### Le partage\n\n- Les honoraires de mise en location sont à la charge du bailleur. Quatre prestations seulement se partagent avec le locataire : la visite, la constitution de son dossier, la rédaction du bail et l'état des lieux. (Loi, art. 5, I.)\n- La part du locataire ne dépasse jamais celle du bailleur. (Loi, art. 5, I.)\n- Les honoraires de gestion locative sont à la charge du propriétaire. (Service-public.fr, F375.)\n\n### Les plafonds du locataire\n\nIls sont en euros TTC par mètre carré de surface habitable, applicables depuis le 1er janvier 2026. (Décret n° 2014-890, art. 2 ; arrêté du 17 juillet 2025, art. 1 et annexe, modifié par l'arrêté du 13 novembre 2025.)\n\n| Prestations | Zone très tendue | Zone tendue | Ailleurs |\n|---|---|---|---|\n| Visite, dossier et bail, ensemble | 12,10 € | 10,09 € | 8,07 € |\n| État des lieux | 3,03 € | 3,03 € | 3,03 € |\n\nLa zone très tendue est la zone A bis du code de la construction et de l'habitation. La zone tendue couvre les autres communes de la liste annexée au décret du 10 mai 2013. (Décret n° 2014-890, art. 1.)\n\nLe ministre chargé du logement peut réviser ces montants chaque 1er janvier. (Décret n° 2014-890, art. 3.) Au 31 décembre 2026, aucun arrêté ne le faisait pour 2027 : ils restent applicables tant qu'un nouvel arrêté ne paraît pas.\n\n### Le moment du paiement\n\n- Visite, dossier et bail : à la signature du bail. État des lieux : une fois qu'il est fait. (Loi, art. 5, I.)\n- Aucune somme n'est exigée ni acceptée d'un candidat avant que la location soit conclue par écrit. (Loi n° 70-9, art. 6, I.) Le chèque de réservation est donc interdit. (DGCCRF.)\n- L'état des lieux de sortie amiable ne coûte rien au locataire ; une clause contraire est réputée non écrite. (Loi, art. 4, k.)\n- Le bail conclu avec l'aide d'un professionnel reproduit ces règles et les plafonds, à peine de nullité. (Loi, art. 5, I.)\n\n### La sanction\n\nDépasser les plafonds peut être une pratique commerciale trompeuse. (DGCCRF.) La peine est de deux ans d'emprisonnement et de 300 000 € d'amende, cinq ans et 750 000 € si la pratique passe par internet. (Code de la consommation, art. L132-2.)\n\n## Ce que l'agent doit faire\n\n- Demander à l'équipe la surface habitable, la zone du logement et la part payée par le bailleur.\n- Donner les plafonds avec la date de lecture de cette règle.\n- Dans l'annonce, écrire le total à la charge du locataire et, à part, l'état des lieux.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de décider seul de la zone d'une commune : l'équipe la confirme.\n- Refuser de demander à un candidat une somme, un chèque ou un acompte pour réserver le logement.\n- Signaler des honoraires de locataire au-dessus du plafond, ou plus élevés que la part du bailleur.\n\n## Les cas où la règle change\n\n- Renouvellement : si l'agence rédige un nouveau bail, son prix se partage entre le propriétaire et le locataire, avec les mêmes plafonds. (Service-public.fr, F375.)\n- État des lieux fait par un commissaire de justice, faute d'accord amiable : ses frais se partagent par moitié. (Service-public.fr, F375.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "honoraires-vente",
+      "titre": "Les honoraires de l'agence à la vente : qui les doit et quand",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 6 en vigueur depuis le 01.10.2016, art. 16 depuis le 02.07.2004"
+        },
+        {
+          "titre": "Décret n° 72-678 du 20 juillet 1972",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006061974/",
+          "version": "art. 72 en vigueur depuis le 01.10.2016, art. 73 et 74 depuis le 20.10.2016, art. 78 depuis le 01.07.2015"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        },
+        {
+          "titre": "Vente immobilière : quelles sont les obligations de l'agent immobilier envers ses clients ? (service-public.fr, F2954)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2954",
+          "version": "vérifiée le 12.09.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Loi » : loi n° 70-9 du 2 janvier 1970. « Décret » : décret n° 72-678 du 20 juillet 1972. « Le professionnel » : l'agent immobilier.\n\n### Ce qui ouvre le droit aux honoraires\n\n- Le professionnel est titulaire de la carte, il détenait un mandat écrit avant de mettre les parties en relation, et il a rempli sa mission. (Décret, art. 72 ; DGCCRF, page de 2023 ; service-public.fr, F2954.)\n- Le mandat fixe les conditions des honoraires et dit qui les paie. La promesse ou le compromis en rappelle le montant et la charge. (Loi, art. 6, I ; décret, art. 73.)\n- Le professionnel ne reçoit que la rémunération prévue au mandat, et seulement de la partie désignée. (Décret, art. 73.)\n- Si plusieurs professionnels ont un mandat simple, seul celui par qui la vente s'est conclue est payé. (DGCCRF, page de 2023 ; service-public.fr, F2954.)\n- Un bon de visite n'est pas un mandat et ne donne droit à aucun honoraire. (DGCCRF, page de 2023 ; service-public.fr, F2954.)\n\n### Le moment du paiement\n\n- Aucune somme n'est due, exigée ni acceptée avant que la vente soit conclue et constatée dans un seul acte écrit qui engage les parties. Tant qu'une condition suspensive n'est pas réalisée, la vente n'est pas conclue. (Loi, art. 6, I ; décret, art. 74.)\n- Le professionnel est payé une fois l'opération constatée par acte authentique. (Décret, art. 73 et 74.)\n- Exiger ou accepter une somme plus tôt est puni de deux ans d'emprisonnement et de 30 000 € d'amende. (Loi, art. 16, 2°.)\n\n### La note\n\nPour toute prestation de plus de 25 € TTC, le professionnel remet une note. Pour une vente, elle donne le prix de vente et le pourcentage d'honoraires appliqué. (DGCCRF, page de 2025.)\n\n## Ce que l'agent doit faire\n\n- Lire dans le mandat le montant ou le taux des honoraires et qui les paie, et les reprendre tels quels.\n- Vérifier que le mandat, l'annonce et la promesse disent la même chose sur les honoraires.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de demander ou d'annoncer une somme due à l'agence avant la signature de l'acte authentique.\n- Refuser d'écrire qu'un bon de visite oblige à payer des honoraires.\n- Refuser de dire à une personne si elle doit ou non des honoraires : transmettre à l'équipe.\n- Signaler un écart d'honoraires entre le mandat, l'annonce et la promesse.\n\n## Les cas où la règle change\n\n- Mandant qui agit à titre professionnel : une clause peut prévoir un paiement avant. (Loi, art. 6, I.)\n- Clause pénale : le mandat peut prévoir une somme due même si la vente se fait sans le professionnel. (Décret, art. 78.) Voir le sujet `mandat-duree-fin`.\n- Affichage des honoraires dans l'annonce : voir le sujet `annonce-vente`.\n- Location : voir le sujet `honoraires-location`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "mandat-contenu",
+      "titre": "Le mandat de l'agent immobilier : quand il est obligatoire et ce qu'il contient",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 1, 6-2 et 7 en vigueur depuis le 27.03.2014, art. 3 depuis le 17.07.2025, art. 4 depuis le 25.11.2018, art. 6 depuis le 01.10.2016"
+        },
+        {
+          "titre": "Décret n° 72-678 du 20 juillet 1972",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006061974/",
+          "version": "art. 9 en vigueur depuis le 01.07.2015, art. 64, 65 et 73 depuis le 20.10.2016, art. 66 depuis le 22.07.1972, art. 72 depuis le 01.10.2016, art. 76 depuis le 01.01.2006, art. 78 depuis le 01.07.2015"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000032037833/",
+          "version": "art. 1375 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Quel mandat de vente peut-on confier à un agent immobilier ? (service-public.fr, F1550)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F1550",
+          "version": "vérifiée le 19.09.2025"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        },
+        {
+          "titre": "Professionnels de l'immobilier : les règles à connaître (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques/professionnels-de-limmobilier-les-regles-connaitre",
+          "version": "écrite le 29.10.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Loi » : loi n° 70-9 du 2 janvier 1970. « Décret » : décret n° 72-678 du 20 juillet 1972. « Le professionnel » : l'agent immobilier.\n\n### Pas d'entremise sans mandat\n\n- Le professionnel ne négocie et ne s'engage que s'il détient un mandat écrit, délivré avant par l'une des parties. (Décret, art. 72.)\n- Le mandat est donné au titulaire de la carte professionnelle « Transactions sur immeubles et fonds de commerce ». (Loi, art. 3 ; décret, art. 72.) Ses négociateurs agissent avec une attestation qu'il leur délivre. (Loi, art. 4 ; décret, art. 9.)\n- Il inscrit ses mandats par ordre chronologique sur un registre, papier ou électronique, et garde les mandats et le registre dix ans. (Décret, art. 72.)\n\n### Ce que le mandat contient\n\n- Son objet (décret, art. 72), les noms du vendeur et du professionnel, la description du bien, le prix, la durée et la façon de le résilier. (Service-public.fr, F1550.)\n- Les conditions de la rémunération et qui la paie ; en cas de partage, ses modalités. (Loi, art. 6, I ; décret, art. 73.)\n- Les conditions dans lesquelles le professionnel reçoit, verse ou remet des fonds. Sans clause expresse, il n'en reçoit pas. (Loi, art. 6, I ; décret, art. 76.)\n- Les moyens employés pour diffuser les annonces, par lui et par son réseau. (Loi, art. 6, I.)\n- La mention expresse du pouvoir d'engager le vendeur, sans laquelle le professionnel ne le peut pas. (Décret, art. 72.)\n- Le statut d'agent commercial de celui qui y participe, le cas échéant. (Loi, art. 6-2.)\n- Les coordonnées du médiateur de la consommation. (DGCCRF, page de 2025.)\n- Sur l'exemplaire du mandant, le numéro d'inscription au registre. (Décret, art. 72.)\n\nIl est fait en autant d'originaux que de parties, leur nombre écrit sur chacun. Sous forme électronique, chaque partie doit avoir un exemplaire sur support durable ou y avoir accès. (Code civil, art. 1375 ; loi, art. 6, I.)\n\n### Les trois mandats de vente\n\n- Simple : le vendeur peut confier la vente à plusieurs professionnels et vendre lui-même. (Service-public.fr, F1550 ; DGCCRF, page de 2023.)\n- Exclusif : un seul professionnel, et le vendeur ne vend pas lui-même. (Mêmes pages.) La clause est expresse, en caractères très apparents. (Décret, art. 78.) Le mandat dit ce que le professionnel s'engage à faire et à quel rythme il en rend compte. (Loi, art. 6, I.)\n- Semi-exclusif : un seul professionnel, mais le vendeur peut trouver lui-même un acheteur. (Service-public.fr, F1550.)\n\n## Ce que l'agent doit faire\n\n- Avant d'écrire une annonce, de la diffuser ou de présenter un bien, demander à l'équipe le numéro du mandat au registre, son type, sa date, sa durée, le prix, les honoraires et qui les paie.\n- Reprendre le prix et le type du mandat tels quels.\n- Dans un projet de mandat, laisser en blanc ce qui n'a pas été donné. L'équipe relit et signe.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser d'écrire ou de diffuser une annonce pour un bien sans mandat en cours de validité.\n- Refuser d'écrire « exclusif » pour un mandat simple.\n- Signaler un mandat sans numéro au registre, sans durée, ou qui ne dit pas qui paie les honoraires.\n\n## Les cas où la règle change\n\n- Location : le mandat écrit préalable est dû aussi, avec le bailleur à la place du vendeur. (Loi, art. 1, 1°, art. 6 et 7 ; décret, art. 72 à 78.)\n- Gestion : il faut la carte « Gestion immobilière » et un mandat écrit qui précise l'étendue des pouvoirs et autorise expressément à recevoir des fonds. Le professionnel rend compte au moins une fois par an. (Décret, art. 64 à 66.)"
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "mandat-duree-fin",
+      "titre": "Le mandat de l'agent immobilier : durée, reconduction, dénonciation et clause pénale",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Loi n° 70-9 du 2 janvier 1970",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006068387",
+          "version": "art. 7 en vigueur depuis le 27.03.2014"
+        },
+        {
+          "titre": "Décret n° 72-678 du 20 juillet 1972",
+          "adresse": "https://www.legifrance.gouv.fr/loda/id/LEGITEXT000006061974/",
+          "version": "art. 77 en vigueur depuis le 01.01.2006, art. 78 depuis le 01.07.2015"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000006136407/",
+          "version": "art. 2003 en vigueur depuis le 14.05.2009"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221235/",
+          "version": "art. L215-1 en vigueur depuis le 18.08.2022"
+        },
+        {
+          "titre": "Quel mandat de vente peut-on confier à un agent immobilier ? (service-public.fr, F1550)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F1550",
+          "version": "vérifiée le 19.09.2025"
+        }
+      ],
+      "texte": "## La règle\n\n« Loi » : loi n° 70-9 du 2 janvier 1970. « Décret » : décret n° 72-678 du 20 juillet 1972. « Le professionnel » : l'agent immobilier.\n\n### La durée\n\nLe mandat a une durée limitée ; sans limite dans le temps, il est nul. (Loi, art. 7.) La loi ne donne pas de maximum chiffré.\n\n### La dénonciation après trois mois\n\n- Un mandat qui contient une clause d'exclusivité ou une clause pénale, ou qui prévoit des honoraires même si la vente se fait sans le professionnel, peut être dénoncé par chaque partie à tout moment une fois passés trois mois à compter de sa signature. Le préavis est de quinze jours, par lettre recommandée avec avis de réception. (Décret, art. 78.)\n- Si le mandant n'est pas un professionnel, le mandat exclusif reproduit cette règle en caractères très apparents. (Loi, art. 7, 2°.)\n\n### La reconduction tacite\n\n- Un mandat à durée déterminée peut la prévoir. Le professionnel écrit alors au client, par lettre nominative ou courriel dédié, qu'il peut la refuser : au plus tôt trois mois et au plus tard un mois avant la date limite, qui figure dans un encadré apparent. (Code de la consommation, art. L215-1.)\n- Sans cette information, le client met fin au mandat gratuitement, à tout moment après la reconduction. (Même article.)\n- Le mandat signé avec un non-professionnel mentionne ces modalités. (Loi, art. 7, 1°.)\n\n### Les autres fins\n\n- Mandat simple : le vendeur le résilie à la fin de sa durée initiale, ou à tout moment s'il a été reconduit, avec un préavis de quinze jours par lettre recommandée avec avis de réception. (Service-public.fr, F1550.)\n- Le mandat finit aussi par la révocation, par la renonciation du professionnel ou par la mort de l'une des parties. (Code civil, art. 2003.) Il continue si le professionnel exerce en société. (Service-public.fr, F1550.)\n- Une fois l'opération faite, le professionnel en informe son mandant dans les huit jours au plus tard, par lettre recommandée avec avis de réception ou par écrit remis contre récépissé. (Décret, art. 77.)\n\n### La clause pénale\n\nLe mandat peut prévoir que le mandant doit une somme au professionnel même si la vente se fait sans lui. La clause est expresse, en caractères très apparents. La somme ne dépasse pas les honoraires prévus, et la clause ne vaut que si le mandant a reçu un exemplaire du mandat. (Décret, art. 78.)\n\n## Ce que l'agent doit faire\n\n- Suivre les dates écrites au mandat et prévenir l'équipe quand la fin approche.\n- Pour un mandat à reconduction tacite, rappeler à l'équipe le courrier d'information et sa fenêtre, de trois mois à un mois avant la date limite.\n- Demander à l'équipe la date de signature et la date de fin quand elles manquent.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de dire à un vendeur si son mandat est fini, reconduit ou dénoncé : transmettre à l'équipe.\n- Refuser de donner une durée maximale légale en mois ou en années.\n- Signaler un mandat sans date de fin.\n- Signaler un mandat exclusif dont le terme est passé, sans le tenir pour reconduit.\n- Signaler toute lettre qui dénonce un mandat, le jour où elle arrive.\n\n## Les cas où la règle change\n\n- Location : la durée limitée et la dénonciation après trois mois valent aussi, avec le bailleur à la place du vendeur. (Loi, art. 7 ; décret, art. 78.)\n- Vente par lots, parts de société immobilière, location par fractions d'un ensemble commercial : la dénonciation après trois mois ne s'applique pas ; le mandat dit dans quels cas il peut être dénoncé. (Décret, art. 78.)\n- Mandat signé hors de l'agence ou à distance : le client peut aussi se rétracter. Voir le sujet `mandat-retractation`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "mandat-retractation",
+      "titre": "Le droit de rétractation d'un mandat signé hors de l'agence ou à distance",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221331/",
+          "version": "art. L221-5 en vigueur depuis le 19.06.2026"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221339/",
+          "version": "art. L221-8 et L221-10 en vigueur depuis le 01.07.2016, art. L221-9 depuis le 28.05.2022"
+        },
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006069565/LEGISCTA000032221365/",
+          "version": "art. L221-18 en vigueur depuis le 01.07.2016, art. L221-20, L221-25 et L221-28 depuis le 28.05.2022, art. L221-21 depuis le 19.06.2026"
+        },
+        {
+          "titre": "Quel mandat de vente peut-on confier à un agent immobilier ? (service-public.fr, F1550)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F1550",
+          "version": "vérifiée le 19.09.2025"
+        },
+        {
+          "titre": "L'agent immobilier : les règles qui encadrent la profession (DGCCRF)",
+          "adresse": "https://www.economie.gouv.fr/dgccrf/les-fiches-pratiques-et-les-faq/lagent-immobilier-les-regles-qui-encadrent-la-profession",
+          "version": "écrite le 04.08.2023"
+        }
+      ],
+      "texte": "## La règle\n\nLes articles cités sont ceux du code de la consommation. « Le professionnel » : l'agent immobilier.\n\n### Le délai\n\n- Un mandat signé à distance, à la suite d'un démarchage téléphonique ou hors de l'agence donne au client quatorze jours pour se rétracter, sans motif. (Art. L221-18.) Hors de l'agence : au domicile du client, sur son lieu de travail, sur une foire ou un salon. (Service-public.fr, F1550.)\n- Le délai court à compter du jour de la conclusion du mandat. (Art. L221-18.) S'il finit un samedi, un dimanche ou un jour férié, il va jusqu'au premier jour ouvrable suivant. (Service-public.fr, F1550.)\n- Si le client n'a pas été informé de ce droit, le délai est prolongé de douze mois. (Art. L221-20.)\n- Le client ne peut pas y renoncer d'avance. (DGCCRF, page de 2023.)\n\n### Ce que le professionnel remet\n\n- Avant la signature, les informations de l'article L221-5, dont le délai, le formulaire type de rétractation et la possibilité de saisir un médiateur de la consommation.\n- Hors de l'agence, un exemplaire daté et signé du mandat, avec le formulaire. (Art. L221-8 et L221-9.)\n\n### Comment le client se rétracte\n\nPar le formulaire ou par toute déclaration sans ambiguïté. Un mandat conclu par une interface en ligne offre une fonction de rétractation en ligne. (Art. L221-21.)\n\n### Commencer avant la fin du délai\n\n- Le client peut demander que la mission commence tout de suite. Le professionnel recueille cette demande expresse, sur papier ou support durable si le mandat est signé hors de l'agence. (Art. L221-25.)\n- Le client garde son droit tant que le service n'est pas pleinement exécuté. (Art. L221-28, 1°.)\n- Quand le mandat est signé hors de l'agence, le professionnel ne reçoit aucun paiement du client avant sept jours. (Art. L221-10.)\n\n## Ce que l'agent doit faire\n\n- Demander à l'équipe où et comment le mandat a été signé : en agence, à domicile, à distance.\n- Pour un mandat hors de l'agence ou à distance, demander si le formulaire a été remis et si le client a demandé par écrit que la mission commence tout de suite.\n- Transmettre à l'équipe, le jour même, tout message par lequel un client veut se rétracter, quelle que soit sa forme.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de dire à un client que son délai est passé, ou qu'il doit envoyer une lettre recommandée pour se rétracter.\n- Signaler un mandat signé hors de l'agence ou en ligne sans formulaire de rétractation.\n- Signaler une annonce ou une visite prévue pendant les quatorze jours sans demande expresse du client.\n\n## Les cas où la règle change\n\nMandat signé en agence, sans démarchage téléphonique : ce droit de rétractation ne joue pas. La fin du mandat suit le sujet `mandat-duree-fin`."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "promesse-compromis-contenu",
+      "titre": "La promesse et le compromis de vente d'un logement existant : forme et contenu",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000032007247/",
+          "version": "art. 1124 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000006136377/",
+          "version": "art. 1589 en vigueur depuis le 30.07.1930"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006441326",
+          "version": "art. 1589-2 en vigueur depuis le 01.01.2006"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000032007101/",
+          "version": "art. 1112-1 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000020460662/",
+          "version": "art. L290-1 en vigueur depuis le 01.07.2009, art. L290-2 depuis le 24.03.2012"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000006159030/",
+          "version": "art. L271-1 en vigueur depuis le 25.11.2018, art. L271-4 depuis le 11.04.2024, art. L271-5 depuis le 01.01.2023"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000019965764/",
+          "version": "art. D271-5 en vigueur depuis le 01.09.2019"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000046364184/",
+          "version": "art. R125-25 en vigueur depuis le 01.01.2023"
+        },
+        {
+          "titre": "Code de l'urbanisme",
+          "adresse": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000050616970/",
+          "version": "art. L151-14-1 en vigueur depuis le 01.07.2026"
+        },
+        {
+          "titre": "Promesse de vente d'un logement existant : promesse unilatérale ou compromis (service-public.fr, F2965)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2965",
+          "version": "vérifiée le 10.04.2026"
+        }
+      ],
+      "texte": "## La règle\n\n« CCH » : code de la construction et de l'habitation.\n\n### Deux contrats\n\n- Promesse unilatérale : le vendeur donne à une personne le droit de choisir d'acheter ou non, à des conditions déjà fixées. S'il se rétracte pendant le temps laissé pour choisir, la vente peut quand même se former. (Code civil, art. 1124.)\n- Compromis : le vendeur s'engage à vendre et l'acquéreur à acheter. La promesse de vente vaut vente quand les deux sont d'accord sur la chose et sur le prix. (Code civil, art. 1589.)\n\n### La forme\n\n- Les deux se font par acte authentique ou sous signature privée. (Service-public.fr, F2965.)\n- Une promesse unilatérale sous signature privée est enregistrée dans les dix jours à compter de son acceptation, sinon elle est nulle. (Code civil, art. 1589-2.) Elle se signe donc sur papier : signée par voie électronique, elle ne peut pas être enregistrée. (Service-public.fr, F2965.)\n- Un compromis se signe sur papier ou par voie électronique. Une signature scannée n'est pas valable. (Service-public.fr, F2965.)\n- Si le vendeur est une personne physique, toute promesse de vente de plus de dix-huit mois, prolongation comprise, est nulle sans acte authentique. (CCH, art. L290-1.) Une promesse unilatérale de cette durée prévoit aussi une indemnité d'immobilisation d'au moins 5 % du prix, versée ou cautionnée entre les mains du notaire. (CCH, art. L290-2.)\n\n### Le contenu\n\n- Le vendeur, l'acquéreur, l'adresse du bien, ses références cadastrales, sa description, son origine, les hypothèques et les servitudes. (Service-public.fr, F2965.)\n- Le prix et la façon de le payer, la durée de l'acte, la date limite de signature de l'acte de vente, la date de disponibilité du bien. (Service-public.fr, F2965.)\n- Les conditions du droit de rétractation de l'acquéreur non professionnel, lisibles et compréhensibles. L'oubli expose à une amende administrative de 3 000 € au plus, 15 000 € pour une personne morale. (CCH, art. L271-1.)\n- Les honoraires : voir le sujet `honoraires-vente`.\n- La mention expresse, à peine de nullité, d'un secteur réservé à la résidence principale par le plan local d'urbanisme. (Code de l'urbanisme, art. L151-14-1.)\n- Le dossier de diagnostic technique en annexe. (CCH, art. L271-4, I.) À cette date, le constat plomb a moins d'un an, sauf s'il est négatif, les états des termites et des risques moins de six mois, ceux du gaz et de l'électricité moins de trois ans. Un document qui expire avant l'acte authentique est remplacé. (CCH, art. D271-5 et L271-5 ; code de l'environnement, art. R125-25.)\n\nUne partie qui connaît une information déterminante pour l'autre la lui donne, sauf sur la valeur du bien. (Code civil, art. 1112-1.)\n\n## Ce que l'agent doit faire\n\n- Préparer la liste des pièces et des éléments ci-dessus, avec ce qui est reçu et ce qui manque.\n- Relever la date de chaque diagnostic et la montrer à l'équipe.\n- Demander si le contrat prévu est une promesse unilatérale ou un compromis.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de rédiger l'acte ou de le faire signer.\n- Signaler une promesse unilatérale sous signature privée prévue en signature électronique.\n- Signaler une durée de plus de dix-huit mois sans acte authentique.\n- Signaler un diagnostic trop ancien à la date de la promesse, ou absent.\n\n## Les cas où la règle change\n\n- Lot de copropriété : le vendeur remet des documents en plus, qui retardent la rétractation. Voir le sujet `promesse-compromis-retractation`.\n- Achat avec un prêt : voir le sujet `promesse-compromis-pret`.\n- Haut-Rhin, Bas-Rhin et Moselle : un régime propre existe. Ne donner aucun délai et transmettre à l'équipe.\n- Achat sur plan et terrain à bâtir : ces règles ne les couvrent pas."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "promesse-compromis-pret",
+      "titre": "La condition de prêt dans une promesse ou un compromis de vente",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Code de la consommation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/id/LEGISCTA000032225898",
+          "version": "art. L313-40 à L313-42 en vigueur depuis le 01.07.2016"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000032028608/",
+          "version": "art. 1304-3 en vigueur depuis le 01.10.2016"
+        },
+        {
+          "titre": "Qu'est-ce qu'une condition suspensive d'obtention d'un prêt immobilier dans une promesse de vente ? (service-public.fr, F188)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F188",
+          "version": "vérifiée le 24.08.2026"
+        }
+      ],
+      "texte": "## La règle\n\n### Avec ou sans prêt\n\n- L'acte dit si le prix sera payé avec ou sans prêt. (Code de la consommation, art. L313-40.)\n- Avec un prêt, il est conclu sous la condition suspensive de l'obtenir. (Même code, art. L313-41.)\n- Sans prêt, l'acquéreur écrit de sa main qu'il sait ne pas pouvoir invoquer cette protection s'il emprunte quand même. Si cette mention manque et qu'il demande un prêt, la condition s'applique. (Même code, art. L313-42.)\n\n### La durée de la condition\n\nElle dure au moins un mois à compter de la signature de l'acte. Pour un acte sous signature privée soumis à l'enregistrement, le mois court à compter de l'enregistrement. (Même code, art. L313-41.)\n\n### Quand la condition est remplie\n\n- Il faut une offre de prêt ferme et sans réserve, conforme à ce que l'acte prévoit. Un accord de principe ne suffit pas. (Service-public.fr, F188.)\n- Si l'acquéreur empêche lui-même la condition de se réaliser, elle est tenue pour accomplie. (Code civil, art. 1304-3.)\n\n### Quand le prêt est refusé\n\n- Toute somme versée d'avance est rendue tout de suite et en entier, sans retenue ni indemnité. (Code de la consommation, art. L313-41.)\n- L'acquéreur doit avoir fait ses démarches dans les délais. (Service-public.fr, F188.)\n\n## Ce que l'agent doit faire\n\n- Demander si l'achat est financé par un prêt, et relever ce que l'acte écrit : montant, durée, taux, date limite.\n- Rappeler à l'équipe la date limite écrite dans l'acte quand elle approche.\n- Préparer pour l'équipe la question à poser à l'acquéreur : où en est son dossier, et a-t-il reçu une offre écrite de la banque.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de dire à un acquéreur s'il récupère sa somme ou s'il est libéré : transmettre à l'équipe.\n- Refuser de présenter un accord de principe comme un prêt obtenu.\n- Signaler un achat avec un prêt sans condition suspensive, ou avec un délai de moins d'un mois.\n- Signaler un achat sans prêt dont l'acte n'a pas la mention écrite de la main de l'acquéreur.\n- Signaler le jour même un refus de prêt."
+    },
+    {
+      "metier": "immobilier",
+      "pays": "FR",
+      "sujet": "promesse-compromis-retractation",
+      "titre": "La rétractation de l'acquéreur d'un logement et les sommes versées à la signature",
+      "region": null,
+      "lue": "2026-12-31",
+      "relire": "2027-03-31",
+      "sources": [
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000006159030/",
+          "version": "art. L271-1 en vigueur depuis le 25.11.2018, art. L271-2 depuis le 08.08.2015"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000019965815/",
+          "version": "art. D271-6 en vigueur depuis le 14.05.2016"
+        },
+        {
+          "titre": "Code de la construction et de l'habitation",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074096/LEGISCTA000028778242/",
+          "version": "art. L721-2 en vigueur depuis le 01.01.2024, art. L721-3 depuis le 29.08.2015"
+        },
+        {
+          "titre": "Code de l'environnement",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006074220/LEGISCTA000025107714/",
+          "version": "art. L125-5 en vigueur depuis le 13.12.2026"
+        },
+        {
+          "titre": "Code civil",
+          "adresse": "https://www.legifrance.gouv.fr/codes/section_lc/LEGITEXT000006070721/LEGISCTA000006136377/",
+          "version": "art. 1589-1 en vigueur depuis le 01.06.2001"
+        },
+        {
+          "titre": "Promesse de vente d'un logement existant : promesse unilatérale ou compromis (service-public.fr, F2965)",
+          "adresse": "https://www.service-public.gouv.fr/particuliers/vosdroits/F2965",
+          "version": "vérifiée le 10.04.2026"
+        }
+      ],
+      "texte": "## La règle\n\n« CCH » : code de la construction et de l'habitation.\n\n### Le délai de dix jours\n\n- L'acquéreur non professionnel d'un logement peut se rétracter pendant dix jours. (CCH, art. L271-1.) Ce sont des jours calendaires. (Service-public.fr, F2965.)\n- Le délai commence le lendemain de la première présentation de la lettre recommandée qui notifie l'acte, ou d'un moyen aux garanties équivalentes. (CCH, art. L271-1.)\n- Un professionnel mandaté pour la vente peut remettre l'acte en main propre : le délai commence le lendemain. (CCH, art. L271-1.) L'acquéreur écrit alors de sa main par qui, où et quand l'acte lui a été remis, et qu'il connaît son délai. (CCH, art. D271-6.)\n- L'acquéreur se rétracte par lettre recommandée avec avis de réception, ou par un moyen aux garanties équivalentes. (CCH, art. L271-1.)\n- Le vendeur n'a pas ce droit, sauf clause de l'acte. (Service-public.fr, F2965.)\n\n### Ce qui retarde le départ du délai\n\n- Copropriété : au plus tard à la signature, le vendeur remet la fiche synthétique, le règlement de copropriété et l'état descriptif de division, les procès-verbaux des assemblées des trois dernières années, les informations financières, le carnet d'entretien et la notice d'information. (CCH, art. L721-2, II.) Tant que les documents sur l'organisation de l'immeuble et les informations financières manquent, le délai ne commence pas ; il part du lendemain de leur communication. (CCH, art. L721-3.)\n- État des risques : quand il est dû, le vendeur le remet dès la première visite. S'il ne l'a pas remis au plus tard à la signature de la promesse, le délai part du lendemain de sa communication. (Code de l'environnement, art. L125-5, I bis.)\n\n### Les sommes versées\n\n- Personne ne reçoit de versement de l'acquéreur non professionnel avant la fin du délai. Une exception existe pour le logement existant : l'acte est conclu par un professionnel mandaté pour la vente, et la somme va à un professionnel qui a une garantie financière affectée au remboursement. (CCH, art. L271-2.)\n- Exiger ou recevoir une somme hors de ce cadre est puni de 30 000 € d'amende. (CCH, art. L271-2.)\n- Si l'acquéreur se rétracte, la somme déposée lui est rendue dans les vingt et un jours. (CCH, art. L271-2.)\n- Un engagement d'acheter signé par le seul acquéreur est nul si on lui demande un versement. (Code civil, art. 1589-1.)\n- La loi n'impose pas de versement à la signature d'une promesse de dix-huit mois au plus. (Service-public.fr, F2965.)\n\n## Ce que l'agent doit faire\n\n- Demander à l'équipe la date et le mode de notification de l'acte, et la date de remise des documents de copropriété et de l'état des risques.\n- Montrer à l'équipe les dates enregistrées, sans en tirer la fin du délai.\n- Transmettre à l'équipe, le jour même, tout message par lequel un acquéreur veut renoncer.\n\n## Ce que l'agent doit refuser ou signaler\n\n- Refuser de dire à une personne si son délai court encore, si elle peut se rétracter ou si elle récupère sa somme.\n- Refuser de laisser croire à un acquéreur qu'un message, un e-mail ou un appel à l'agence suffit pour se rétracter : la forme est celle de la règle.\n- Refuser de demander un versement à un acquéreur, y compris avec une offre d'achat.\n- Signaler un document de copropriété ou un état des risques qui manque avant la signature.\n- Signaler à l'équipe, sans calculer la date, qu'un délai qui finit un samedi, un dimanche ou un jour férié est à vérifier.\n\n## Les cas où la règle change\n\n- Vente signée sans promesse : l'acquéreur non professionnel reçoit le projet d'acte et a dix jours de réflexion, pendant lesquels l'acte ne peut pas être signé. (CCH, art. L271-1.) Aucune somme n'est versée pendant ce délai. (CCH, art. L271-2.)\n- Acquéreur professionnel : ce droit de rétractation ne le vise pas.\n- Cave ou parking, ou acquéreur déjà propriétaire dans la copropriété : la liste des documents est allégée. (CCH, art. L721-2, II.)"
+    }
+  ]
 }

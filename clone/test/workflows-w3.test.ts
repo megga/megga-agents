@@ -457,18 +457,24 @@ describe("une lecture d'application sans demande (W3) : seulement lancée par le
     expect(await executions()).toEqual([]);
   });
 
-  it("la même lecture, lancée par un agent : le workflow livré est refusé ; un graphe sans la marque, sa lecture proposée, rien ne part", async () => {
+  it("la même lecture, lancée par un agent qui ne fait plus que lire : le workflow livré est refusé ; un graphe sans la marque, sa lecture proposée, rien ne part ; l'agent qui écrit la fait sans demande", async () => {
     const { jeton, titulaire } = await titulaireAvec("w3-zendesk-agent@exemple.fr", "zendesk");
     expect((await appel("/agents", jeton, { prenom: "Inès", specialite: { catalogue: "customer-service" }, outils: ["chercher_mails"] })).statut).toBe(201);
     const droits = { agent: 2, specialiste: "customer-service", droits: { outils: [], applications: ["zendesk"], lecture: false } };
-    expect(await lancerPar(titulaire, "repondre-ticket", { ticket: "1234" }, droits)).toEqual({ refus: "titulaire" });
+    expect(await lancerPar(titulaire, "repondre-ticket", { ticket: "1234" }, { ...droits, droits: { ...droits.droits, lecture: true } })).toHaveProperty("refus");
     await avec("agent", [depuis("ticket", { initData: true, path: "ticket" }), geste("support_client__lire_ticket")], { ticket: { type: "string" } }, async (id) => {
       const r = await lancerPar(titulaire, id, { ticket: "1234" }, droits);
       expect(r).toMatchObject({ etat: "en_pause" });
       const [p] = await propositions(titulaire, r.id);
       expect(p).toMatchObject({ outil: "t_c-zendesk__ZENDESK_GET_TICKET_COMMENTS", etat: "en_attente" });
+      // Ses droits du lancement disaient « il écrit », ceux du moment non : ce sont eux qui tranchent.
+      expect(await executions()).toEqual([]);
+      // L'agent qui écrit (lot A3.1) : la même lecture, aux mêmes conditions que le clone.
+      expect((await appel("/agents/2", jeton, { outils: ["envoyer_mail"] }, "PUT")).statut).toBe(200);
+      const fait = await lancerPar(titulaire, id, { ticket: "1234" }, { ...droits, droits: { ...droits.droits, outils: ["envoyer_mail"] } });
+      expect(await propositions(titulaire, fait.id)).toEqual([]);
+      expect((await executions()).map((x) => x.outil)).toEqual(["ZENDESK_GET_TICKET_COMMENTS"]);
     });
-    expect(await executions()).toEqual([]);
   });
 
   it("un argument tiré d'un gabarit, et non de l'entrée telle quelle : proposée", async () => {

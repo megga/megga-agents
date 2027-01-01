@@ -283,6 +283,9 @@ describe("ce que le clone sait, et ce qu'il fait d'un manque (R1, essai A7)", ()
     const agent = consignesAgent(d, "Your role: bookkeeping.");
     expect(agent).toContain("You are Kumo, an AI agent working for Camille, alongside their personal AI clone.");
     expect(agent).toContain(`\nYour role: bookkeeping.\n${SAVOIR}\n`);
+    // Rien ne part seul d'un agent (lot A3.1) : sa consigne ne lui dit pas le contraire, même réglé sur « agir ».
+    expect(agent).not.toContain("What you may do on your own");
+    expect(agent).toContain("mails: lire=agir. Even where a setting says agir, any action of yours other than reading waits for Camille's approval first.");
     for (const t of [clone, agent, SAVOIR, FAITS_DATES]) expect(contientA(t)).toBe(false);
     // Les consignes d'un vrai titulaire, faits datés compris.
     const { titulaire } = await inscrire("moteur-savoir@exemple.fr");

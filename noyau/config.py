@@ -413,6 +413,17 @@ def motif_valide(v: str) -> str:
     return v
 
 
+class ReglageApi(Strict):
+    """L'entrée par API (noyau/api.py)."""
+
+    # Tours par jour pour tous les logiciels ensemble ; vide : API_JOUR quand l'agent a aussi WhatsApp, sinon le plafond du
+    # client seulement (noyau/garde.py, Plafond).
+    par_jour: int | None = Field(default=None, ge=1, le=10000)
+    # Jetons neufs par jour pour tous les logiciels ensemble ; vide : JETONS_API_JOUR (noyau/garde.py), avec ou sans WhatsApp.
+    # Vide, il n'est pas écrit, comme `presentation`.
+    jetons_jour: int | None = Field(default=None, ge=10_000, le=1_000_000_000, exclude_if=lambda v: v is None)
+
+
 class Config(Strict):
     version: int = VERSION
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")
@@ -435,6 +446,8 @@ class Config(Strict):
     # Facultatif : un agent branché seulement par API (un logiciel, noyau/api.py) n'a pas de numéro.
     # Une configuration sans WhatsApp demande une image qui la connaît (SANS_WHATSAPP_SCHEMA).
     whatsapp: WhatsApp | None = None
+    # Vide, elle n'est pas écrite, comme `presentation`.
+    api: ReglageApi | None = Field(default=None, exclude_if=lambda v: v is None)
     voix: Voix = Voix()
     # Les modèles Meta du client, par usage (« rappel », « relance »).
     modeles_meta: dict[str, ModeleMeta] = {}

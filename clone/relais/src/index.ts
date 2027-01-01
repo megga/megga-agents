@@ -5,20 +5,24 @@
 // (MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET, lot C4.5, microsoft.ts), ne garde rien, et ne parle qu'aux adresses de
 // ces deux fournisseurs, aux serveurs d'outils du catalogue et aux Workers d'applications à clé (sous-lot 26.4). Son
 // journal ne contient que des genres et des nombres, jamais un jeton, une clé, un code ni une adresse de courriel.
+//
+// Une seconde entrée, à part, sert les entreprises (plan 26.E, E3 ; entreprises.ts) : seul leur Worker la relie, et ses adresses
+// viennent d'une autre liste fermée. Aucune des deux n'expose les méthodes de l'autre.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, type PieceJointe, piecesConformes, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
+import { type AppelSigne, type CanalMeta, type EvenementCree, type EvenementLu, type JetonsGoogle, type MailLu, type MailParti, MARQUE_ENTREPRISES, type PieceJointe, piecesConformes, PORTEES, PORTEES_ECRITURE, type RechercheMail, type RelaisEntreprisesRpc, type RelaisRpc, SERVICES_GOOGLE, type ServiceGoogle, type ServiceMicrosoft } from "../../commun/relais";
 import * as mcp from "./mcp";
 import * as oauth from "./oauth-outils";
 import * as composio from "./composio";
 import * as ms from "./microsoft";
 import * as applications from "./applications";
+import * as entreprises from "./entreprises";
 import type { Cle } from "../../commun/applications";
 import { couperExpediteur } from "../../commun/expediteur";
 import type { ConfigOAuth } from "../../commun/tiers";
 import { journalAppel } from "./journal";
 
-export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils, composio.EnvComposio, applications.EnvApplications {
+export interface EnvRelais extends ms.EnvMicrosoft, oauth.EnvOutils, composio.EnvComposio, applications.EnvApplications, entreprises.EnvEntreprises {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   /** L'adresse où Google ramène le titulaire : la console (app.megga.ai), qui remet le code à la porte. */
@@ -606,6 +610,34 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
     }).catch(() => null);
     console.log(JSON.stringify({ relais: "google-revocation", statut: r?.status ?? 0 }));
     return !!r?.ok;
+  }
+}
+
+/**
+ * L'entrée des entreprises (plan 26.E, E3). La marque vient de la configuration de l'appelant, jamais de sa requête : elle écarte une
+ * liaison écrite par erreur. Sans elle, aucune entreprise n'est dans la liste.
+ */
+export class RelaisEntreprises extends WorkerEntrypoint<EnvRelais> implements RelaisEntreprisesRpc {
+  // Privée au sens du langage : une méthode seulement notée « private » en TypeScript resterait appelable par la liaison.
+  #env(): entreprises.EnvEntreprises {
+    if ((this.ctx.props as { appelant?: unknown } | undefined)?.appelant === MARQUE_ENTREPRISES) return this.env;
+    console.log(JSON.stringify({ relais: "entreprises", issue: "marque-absente" }));
+    return {};
+  }
+  destination(d: { entreprise: string }) {
+    return entreprises.destination(this.#env(), d);
+  }
+  listerGestes(d: AppelSigne) {
+    return entreprises.listerGestes(this.#env(), d);
+  }
+  appelerGeste(d: AppelSigne) {
+    return entreprises.appelerGeste(this.#env(), d);
+  }
+  remettreSignal(d: AppelSigne) {
+    return entreprises.remettreSignal(this.#env(), d);
+  }
+  envoyerMeta(d: { entreprise: string; canal: CanalMeta; compte: string; jeton: string; corps: Uint8Array }) {
+    return entreprises.envoyerMeta(this.#env(), d);
   }
 }
 

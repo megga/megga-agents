@@ -493,13 +493,14 @@ describe("le rapport d'une table", () => {
     expect(await executions()).toEqual([{ outil: "AIRTABLE_LIST_RECORDS", args: LECTURE }]);
   });
 
-  it("jamais lancé par un agent spécialisé, même avec l'application dans ses droits ; jamais offert à un agent ni à une routine", async () => {
+  it("jamais lancé par un agent en lecture seule ou sans les outils du workflow, même avec l'application dans ses droits ; jamais offert à lui ni à une routine", async () => {
     const { jeton, titulaire } = await titulaireAvec("w13-rapport-agent@exemple.fr", "airtable");
     expect((await appel("/agents", jeton, { prenom: "Noé", specialite: { catalogue: "sales-data-extraction-agent" }, outils: ["envoyer_mail"] })).statut).toBe(201);
     const id = NOM;
     const cles = Object.keys(ENTREE);
     const droits = { outils: ["envoyer_mail"], applications: ["airtable"], lecture: false };
-    for (const d of [droits, { ...droits, lecture: true }]) {
+    // Ouvert depuis le lot A3.1 à l'agent qui écrit (test/agent-immobilier.test.ts) : jamais à celui qui ne fait que lire.
+    for (const d of [{ ...droits, outils: [] }, { ...droits, lecture: true }]) {
       const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, specialiste: "sales-data-extraction-agent", droits: d, tapes: cles, exacts: cles }))) as Json;
       expect(r.refus, JSON.stringify(d)).toBeDefined();
     }
@@ -512,12 +513,14 @@ describe("le rapport d'une table", () => {
       const enumDe = (d: { outil: { schema: unknown } } | undefined) => (d ? ((d.outil.schema as Json).properties.workflow.enum as string[]) : []);
       return {
         routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
-        agents: LECTEURS.flatMap((s) => enumDe(workflows.lanceur(v, s, droits))),
+        agents: LECTEURS.map((s) => enumDe(workflows.lanceur(v, s, droits))),
+        enLecture: LECTEURS.flatMap((s) => enumDe(workflows.lanceur(v, s, { ...droits, lecture: true }))),
         titulaire: enumDe(workflows.lanceur(v)),
       };
     });
     expect(offerts.routine.filter((x) => x === NOM)).toEqual([]);
-    expect(offerts.agents.filter((x) => x === NOM)).toEqual([]);
+    expect(offerts.enLecture.filter((x) => x === NOM)).toEqual([]);
+    for (const l of offerts.agents) expect(l.filter((x) => x === NOM)).toEqual([ID]);
     expect(offerts.titulaire.filter((x) => x === NOM)).toEqual([ID]);
   });
 });

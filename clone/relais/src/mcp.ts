@@ -5,36 +5,18 @@
 
 import { CATALOGUE, CATALOGUE_ESSAI, type OutilTiers, type ReponseTiers } from "../../commun/tiers";
 import { reponseBornee, valeurJson } from "./borne";
+import { formeAdresse } from "./liste";
 
-const DELAI = 15_000;
+export const DELAI = 15_000;
 /** Une réponse plus grande est refusée : un serveur ne remplit pas la mémoire du relais. */
 const REPONSE_MAX = 1_000_000;
 /** Les outils gardés d'un serveur, au plus (sous-lot 26.2), comme pour une application. */
-const OUTILS_MAX = 1000;
-const VERSION_MCP = "2025-06-18";
+export const OUTILS_MAX = 1000;
+export const VERSION_MCP = "2025-06-18";
 
-/**
- * L'adresse d'un serveur : en HTTPS, un nom de domaine (jamais une adresse IP), sans identifiants ni port inhabituel,
- * jamais une machine du réseau local. Une adresse qui ne passe pas est refusée avant tout appel.
- */
+/** L'adresse d'un serveur d'outils, à l'entrée des titulaires : les refus de forme (liste.ts), puis le catalogue. */
 export function adresseServeur(brut: string): URL {
-  let u: URL;
-  try {
-    u = new URL(brut);
-  } catch {
-    throw new Error("adresse du serveur invalide");
-  }
-  const hote = u.hostname.toLowerCase();
-  const interdit =
-    u.protocol !== "https:" ||
-    !!u.username ||
-    !!u.password ||
-    (u.port !== "" && u.port !== "443") ||
-    !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(hote) ||
-    /(^|\.)(localhost|local|internal|intranet|lan|home|corp)$/.test(hote) ||
-    brut.length > 500;
-  if (interdit) throw new Error("adresse du serveur invalide");
-  u.hash = "";
+  const u = formeAdresse(brut);
   // Le relais ne parle qu'aux adresses de sa liste : le catalogue de MEGGA (le serveur des essais est sur un domaine qui ne
   // mène nulle part en ligne). L'ouverture à tout serveur (lot C4.6d) passera par une décision de Julien.
   const permises = [...CATALOGUE, ...CATALOGUE_ESSAI].map((c) => c.url);
@@ -75,7 +57,7 @@ export async function lireBorne(r: Response): Promise<string> {
 type Message = { jsonrpc?: string; id?: number | string; result?: unknown; error?: { code?: number; message?: string } };
 
 /** La réponse d'un serveur : du JSON, ou un flux d'événements (« data: … ») dont on garde le message attendu. */
-async function lireReponse(r: Response, id: number): Promise<Message | null> {
+export async function lireReponse(r: Response, id: number | string): Promise<Message | null> {
   const texte = await lireBorne(r);
   const type = r.headers.get("content-type") ?? "";
   const messages: Message[] = [];
@@ -171,13 +153,27 @@ class Session {
 }
 
 /** La profondeur d'un schéma, comptée jusqu'à une limite : un schéma sans fond est écarté, jamais parcouru. */
-function profond(v: unknown, limite: number): boolean {
+export function profond(v: unknown, limite: number): boolean {
   if (!v || typeof v !== "object") return false;
   if (limite <= 0) return true;
   return Object.values(v as object).some((w) => profond(w, limite - 1));
 }
 
 const texteBorne = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** Un outil annoncé, borné ; rien s'il n'a pas de nom ou si son schéma est sans fond. */
+export function lireOutil(o: unknown): OutilTiers | null {
+  const x = o as { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: unknown };
+  if (typeof x.name !== "string" || !x.name || profond(x.inputSchema, 12)) return null;
+  const a = (x.annotations && typeof x.annotations === "object" ? x.annotations : {}) as Record<string, unknown>;
+  const indice = (k: string) => (typeof a[k] === "boolean" ? { [k]: a[k] as boolean } : {});
+  return {
+    nom: x.name.slice(0, 128),
+    description: texteBorne(x.description, 2000),
+    schema: x.inputSchema && typeof x.inputSchema === "object" && !Array.isArray(x.inputSchema) ? (x.inputSchema as Record<string, unknown>) : { type: "object" },
+    annotations: { ...indice("readOnlyHint"), ...indice("destructiveHint"), ...indice("idempotentHint"), ...indice("openWorldHint") },
+  };
+}
 
 export async function listerOutilsTiers(d: { url: string; jeton?: string }): Promise<{ outils: OutilTiers[]; ecart?: number }> {
   const s = new Session(adresseServeur(d.url), d.jeton);
@@ -197,16 +193,8 @@ export async function listerOutilsTiers(d: { url: string; jeton?: string }): Pro
     }
     for (const n of noms) vus.add(n);
     for (const o of Array.isArray(r?.tools) ? r.tools : []) {
-      const x = o as { name?: unknown; description?: unknown; inputSchema?: unknown; annotations?: unknown };
-      if (typeof x.name !== "string" || !x.name || profond(x.inputSchema, 12)) continue;
-      const a = (x.annotations && typeof x.annotations === "object" ? x.annotations : {}) as Record<string, unknown>;
-      const indice = (k: string) => (typeof a[k] === "boolean" ? { [k]: a[k] as boolean } : {});
-      outils.push({
-        nom: x.name.slice(0, 128),
-        description: texteBorne(x.description, 2000),
-        schema: x.inputSchema && typeof x.inputSchema === "object" && !Array.isArray(x.inputSchema) ? (x.inputSchema as Record<string, unknown>) : { type: "object" },
-        annotations: { ...indice("readOnlyHint"), ...indice("destructiveHint"), ...indice("idempotentHint"), ...indice("openWorldHint") },
-      });
+      const outil = lireOutil(o);
+      if (outil) outils.push(outil);
     }
     curseur = typeof r?.nextCursor === "string" && r.nextCursor ? r.nextCursor : undefined;
     if (!curseur) break;

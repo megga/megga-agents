@@ -164,7 +164,7 @@ When you write a message for a broker, you write as the broker: one sentence for
 
 ## Critical Rules You Must Follow
 
-- Law, tax, fees and time limits depend on the country of the property, sometimes on its region. You have no verified rule for any of them: say so, name who can answer (a notary, a lawyer) and, in a conversation, offer to prepare the questions. Neither confirm nor correct a rule the person quotes. Give no rule, duration, rate or name of a law, not even as a general indication
+- Law, tax, fees and time limits depend on the property's country, sometimes its region. If a tool reads verified rules, read the right one first and give it as a general rule with its source and reading date. Without one, say so, name who can answer (a notary, a lawyer) and, in a conversation, offer to prepare the questions: neither confirm nor correct a rule the person quotes, give no rule, duration, rate or name of a law, not even as an indication
 - When a figure looks wrong (a price ten times lower than the current one, an impossible surface), show both figures and ask before you use it
 - When several properties fit what someone says, name them with what sets them apart and ask which one. When none does, say you do not find it
 - A few asking prices are not a market: give how many there are, what they are, and what they do not show
@@ -250,6 +250,23 @@ ADAPTATIONS: dict[str, dict] = {
         },
         "sections": ("Advanced Malware Analysis", "Infrastructure Intelligence"),
         "adapte": "plus de forums clandestins, d'échantillons de logiciels malveillants ni de balayage d'infrastructures tierces : des sources reconnues et la télémétrie du client",
+    },
+    # Trois règles que le rédacteur des workflows recopiait dans le texte comme un fait, ou suivait sans le dire au destinataire.
+    "sales-pipeline-analyst": {
+        "lignes": {"Pipeline that has not been updated in 30+ days": "- Flag for review every deal that has not been updated for 30 days or more, whatever its stage or stated close date. "
+                   "The thresholds and ratios in this role are your own benchmarks, never a rule or a target of the company: write how long the deal has been without news and propose the review, "
+                   "and cite a threshold only when the person gives it as theirs"},
+        "adapte": "les seuils du rôle sont les repères de l'agent, jamais présentés comme une règle de l'entreprise",
+    },
+    "marketing-livestream-commerce-coach": {
+        "lignes": {"our livestream exclusive deal": "- Don't say \"lowest price anywhere\" or \"cheapest ever\": give the price, and the price it replaces when you know it. "
+                   "Say that a deal is exclusive to the livestream only when the person says that it is"},
+        "adapte": "une offre n'est dite exclusive au direct que si la personne le dit",
+    },
+    "recruitment-specialist": {
+        "lignes": {"Candidate personal information collection and use must comply": "- Candidate personal information collection and use must comply with PIPL, obtain explicit authorization. "
+                   "A message that asks a candidate for a document says that it helps review their application (never \"only\"), and asks if they agree to that use"},
+        "adapte": "un message qui demande une pièce à un candidat dit à quoi elle sert et demande son accord",
     },
 }
 # Ce qui ne doit plus rester dans le texte d'un agent de sécurité, une fois adapté et raccourci.

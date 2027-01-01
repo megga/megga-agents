@@ -583,6 +583,42 @@
       "title": "Region",
       "type": "object"
     },
+    "ReglageApi": {
+      "additionalProperties": false,
+      "description": "L'entrée par API (noyau/api.py).",
+      "properties": {
+        "jetons_jour": {
+          "anyOf": [
+            {
+              "maximum": 1000000000,
+              "minimum": 10000,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Jetons Jour"
+        },
+        "par_jour": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Par Jour"
+        }
+      },
+      "title": "ReglageApi",
+      "type": "object"
+    },
     "ReglageComposio": {
       "additionalProperties": false,
       "description": "Les outils de Composio d'un client, choisis un par un par MEGGA (noyau/config.py, Config.composio).",
@@ -929,6 +965,17 @@
   },
   "additionalProperties": false,
   "properties": {
+    "api": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReglageApi"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
     "bonjour": {
       "anyOf": [
         {

@@ -15,17 +15,30 @@
 #  - La porte (megga-clone), à part : DICTEE_CLE, la clé de la transcription en direct pour la dictée de l'onboarding
 #    (src/porte/dictee.ts). Ce script ne la pose pas : Julien la pose lui-même (npx wrangler secret put DICTEE_CLE, depuis
 #    clone/). Absente, POST /dictee/jeton répond 503 et rien n'est réservé.
+#  - Les entreprises (megga-clone-entreprises), à part : --entreprises pose les secrets de ce Worker et de lui seul, sans lire
+#    ni toucher aucun des autres. CLE_ANNUAIRE_ENTREPRISES, CLE_EMPREINTES_ENTREPRISES et CLE_ZONE_ENTREPRISES_EUROPE, tirées
+#    au hasard quand elles manquent, gardées sinon : changer la première perdrait l'adresse de chaque instance, changer la
+#    dernière rendrait leurs données illisibles. CLES_ADMIN_ENTREPRISES, la liste des opérateurs, se saisit ; vide, elle passe
+#    son tour.
+#  - Le relais (megga-clone-relais), à part : --liste-relais pose ENTREPRISES_RELAIS, la liste fermée des entreprises
+#    (relais/src/liste.ts), et rien d'autre. Elle se lit sur l'entrée standard (< <fichier>) et passe d'abord le contrôle
+#    d'outils/liste-relais.mjs : en faute, rien n'est posé. Elle remplace celle d'avant.
 # Les Workers doivent exister (un premier déploiement) et wrangler être connecté au compte de MEGGA Inc.
 set -euo pipefail
 set +x # jamais de trace : elle afficherait les valeurs
 
 nouvelles=0
+entreprises=0
+liste=0
 for a in "$@"; do
   case "$a" in
     --nouvelles-cles-console) nouvelles=1 ;;
-    *) echo "usage : secrets.sh [--nouvelles-cles-console]" >&2; exit 2 ;;
+    --entreprises) entreprises=1 ;;
+    --liste-relais) liste=1 ;;
+    *) echo "usage : secrets.sh [--nouvelles-cles-console | --entreprises | --liste-relais]" >&2; exit 2 ;;
   esac
 done
+if [ $((nouvelles + entreprises + liste)) -gt 1 ]; then echo "--nouvelles-cles-console, --entreprises et --liste-relais se lancent à part." >&2; exit 2; fi
 
 cd "$(dirname "$0")"
 PORTE=(-c wrangler.jsonc)
@@ -41,11 +54,6 @@ lister() {
   fi
   printf '%s' "$l"
 }
-RELAIS=(-c relais/wrangler.jsonc)
-porte=$(lister "${PORTE[@]}")
-passerelle=$(lister "${PASSERELLE[@]}")
-console=$(lister "${CONSOLE[@]}")
-relais=$(lister "${RELAIS[@]}")
 pose() { grep -Eq "\"name\": *\"$2\"" <<<"$1"; }
 
 # Une valeur remise à wrangler par l'entrée standard, jamais en argument (lisible un instant dans ps).
@@ -53,6 +61,56 @@ poser() { local nom=$1; shift; npx wrangler secret put "$nom" "$@" >/dev/null; }
 hasard() { openssl rand -base64 32 | tr -d '\n'; }
 hasard_url() { openssl rand -base64 32 | tr -d '\n=' | tr '+/' '-_'; }
 
+# Les secrets du Worker des entreprises, et rien d'autre.
+if [ "$entreprises" = 1 ]; then
+  ENTREPRISES=(-c entreprises/wrangler.jsonc)
+  poses=$(lister "${ENTREPRISES[@]}")
+  for nom in CLE_ANNUAIRE_ENTREPRISES CLE_EMPREINTES_ENTREPRISES; do
+    if pose "$poses" "$nom"; then echo "→ $nom déjà posé : gardé"
+    else hasard | poser "$nom" "${ENTREPRISES[@]}"; echo "→ $nom tiré au hasard et posé"; fi
+  done
+  nom=CLE_ZONE_ENTREPRISES_EUROPE
+  if pose "$poses" "$nom"; then echo "→ $nom déjà posé : gardé"
+  else hasard_url | poser "$nom" "${ENTREPRISES[@]}"; echo "→ $nom tiré au hasard et posé"; fi
+
+  # La liste remplace celle d'avant : tous les opérateurs, chacun une fois, chacun avec sa clé.
+  nom=CLES_ADMIN_ENTREPRISES
+  if pose "$poses" "$nom"; then invite="$nom (déjà posée : vide pour la garder, sinon la liste entière) : "
+  else invite="$nom (op-1:<empreinte>,op-2:<empreinte>, vide pour passer) : "; fi
+  valeur=""
+  read -rsp "$invite" valeur || true
+  [ -t 0 ] && echo >&2
+  if [ -z "$valeur" ]; then echo "→ $nom : rien posé, passé"; exit 0; fi
+  operateur='[A-Za-z0-9_-]{1,64}:[0-9a-f]{64}'
+  doubles=$(printf '%s' "$valeur" | tr ',:' '\n\n' | sort | uniq -d)
+  if ! [[ "$valeur" =~ ^$operateur(,$operateur)*$ ]] || [ -n "$doubles" ]; then
+    echo "$nom : rien posé. La forme attendue : <identifiant>:<empreinte SHA-256>, séparés par des virgules, sans espace ni doublon." >&2
+    exit 1
+  fi
+  printf '%s' "$valeur" | poser "$nom" "${ENTREPRISES[@]}"
+  echo "→ $nom posé"
+  exit 0
+fi
+
+RELAIS=(-c relais/wrangler.jsonc)
+
+# La liste fermée des entreprises, sur le relais, et rien d'autre.
+if [ "$liste" = 1 ]; then
+  nom=ENTREPRISES_RELAIS
+  # Un terminal coupe une ligne longue : la liste vient toujours d'un fichier ou d'un tube.
+  if [ -t 0 ]; then echo "$nom se lit sur l'entrée standard : secrets.sh --liste-relais < <fichier>" >&2; exit 2; fi
+  valeur=$(cat)
+  if ! printf '%s' "$valeur" | node outils/liste-relais.mjs; then echo "$nom : rien posé." >&2; exit 1; fi
+  poses=$(lister "${RELAIS[@]}")
+  printf '%s' "$valeur" | poser "$nom" "${RELAIS[@]}"
+  if pose "$poses" "$nom"; then echo "→ $nom posé, à la place de la liste d'avant"; else echo "→ $nom posé"; fi
+  exit 0
+fi
+
+porte=$(lister "${PORTE[@]}")
+passerelle=$(lister "${PASSERELLE[@]}")
+console=$(lister "${CONSOLE[@]}")
+relais=$(lister "${RELAIS[@]}")
 for nom in CLE_SESSION CLE_ANNUAIRE; do
   if pose "$porte" "$nom"; then echo "→ $nom déjà posé : gardé"
   else hasard | poser "$nom" "${PORTE[@]}"; echo "→ $nom tiré au hasard et posé"; fi
