@@ -400,8 +400,8 @@ describe("la route relaie le champ à la porte", () => {
     // Ce que la porte reçoit là, elle le retrouve : les mots du titulaire sont le message sans le texte transmis.
     const [[, texte], [, liste]] = versLaPorte()[0].champs ?? [];
     expect(motsDuTitulaire(texte, lireALaPorte(JSON.parse(liste)) ?? [])).toBe("Regarde la pièce.");
-    // Le texte, les textes transmis et les pièces : autant de parties admises.
-    expect(PARTIES_MAX).toBe(BORNES_PIECES.nombre + 2);
+    // Le texte, les textes transmis, les photos et les pièces : autant de parties admises.
+    expect(PARTIES_MAX).toBe(BORNES_PIECES.nombre + 3);
   });
 
   it("en formulaire, un saut de ligne pèse une unité comme dans la saisie : un texte à la borne part, un de plus est refusé", async () => {

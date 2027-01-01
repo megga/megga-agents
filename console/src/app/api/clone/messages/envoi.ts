@@ -1,5 +1,6 @@
 import { auClone, auCloneFormulaire, RefusPorte } from "@/lib/clone";
 import { BORNES_PIECES, CODES_PIECES, type CodePiece, estCodePiece, nomEnvoye, statutDuRefus, texteDuRefus, tientAuMessage, verifierPieces } from "@/lib/clone-pieces";
+import { lirePhotos, lirePhotosDuFormulaire, PHOTOS_PERDUES } from "@/lib/clone-photos";
 import { cartesDuFil } from "@/lib/clone-routines";
 import { corpsDuMessage, lireTransmis, lireTransmisDuFormulaire } from "@/lib/clone-transmis";
 import { type Delais, jsonBorne, type Morceaux, morceauxAuRythme } from "@/lib/corps-borne";
@@ -10,7 +11,8 @@ import { TC } from "@/lib/textes-clone";
 // formulaire multipart (lot H) avec ses pièces jointes. Il peut déclarer les textes qu'un agent y a transmis (le champ
 // « transmis », lib/clone-transmis.ts) : relus et bornés ici comme à la porte, puis relayés ; sans eux, rien ne change. Les pièces sont bornées ici avant de partir (taille, nombre, total,
 // type), puis remises au clone telles quelles, sous le type que le moteur reçoit ; la console n'en lit ni n'en garde rien, et
-// le moteur reste juge. Seule la réponse revient (ni la route ni le détail des actions), avec ses cartes relues : les
+// le moteur reste juge. Il peut aussi porter des photos d'une annonce, déjà déposées (agents/[id]/photos) : leurs identifiants
+// seuls (lib/clone-photos.ts) ; son texte peut alors être vide. Seule la réponse revient (ni la route ni le détail des actions), avec ses cartes relues : les
 // tâches confiées à un agent (lib/clone-confiee.ts), les applications à connecter (lib/clone-outils.ts) et les routines proposées (lib/clone-routines.ts). Un tour peut prendre du
 // temps : 2 minutes au plus.
 
@@ -26,8 +28,8 @@ const refusPiece = (code: CodePiece, piece?: number) =>
 /** Le corps d'un formulaire au plus : les pièces ensemble, le texte et l'enveloppe du multipart. */
 export const CORPS_MAX = ENVOI_MAX;
 
-/** Les parties d'un formulaire au plus : une par pièce, le texte, et les textes transmis. */
-export const PARTIES_MAX = BORNES_PIECES.nombre + 2;
+/** Les parties d'un formulaire au plus : une par pièce, le texte, les textes transmis, et les identifiants des photos. */
+export const PARTIES_MAX = BORNES_PIECES.nombre + 3;
 
 /** L'en-tête d'une partie au plus, en octets : un nom de pièce de 64 Ko y tient, à trois octets par signe. Bien plus qu'un vrai. */
 export const EN_TETE_MAX = 200 * 1024;
@@ -39,7 +41,7 @@ export const EN_TETE_MAX = 200 * 1024;
 export const ENVOIS_SIMULTANES = 2;
 const envoisEnCours = new Map<string, number>();
 
-export type Message = { texte: string; transmis?: string[] } | { formulaire: FormData };
+export type Message = { texte: string; transmis?: string[]; photos?: string[] } | { formulaire: FormData };
 
 const estFormulaire = (entete: string) => entete.split(";")[0].trim().toLowerCase() === "multipart/form-data";
 
@@ -89,10 +91,10 @@ function compteurDeDelimiteurs(b: string): (morceau: Uint8Array) => number {
 /**
  * Les en-têtes des parties, mesurés au fil des morceaux : vrai dès que l'un dépasse EN_TETE_MAX, ou qu'il y en a trop. Un
  * en-tête va d'un délimiteur à la première ligne vide, comme l'analyse le lit ; le délimiteur qui ferme le corps n'en a pas, et
- * rien n'est lu après lui. Un corps admis a PARTIES_MAX + 2 délimiteurs au plus : un par partie, celui qui le ferme, et le
+ * rien n'est lu après lui. Un corps admis a `parties` + 2 délimiteurs au plus : un par partie, celui qui le ferme, et le
  * premier quand il suit un préambule sans saut de ligne.
  */
-function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
+function mesureDesEnTetes(b: string, parties: number): (morceau: Uint8Array) => boolean {
   const delimiteur = Buffer.from(`--${b}`);
   const ligneVide = Buffer.from("\r\n\r\n");
   let reste = Buffer.alloc(0); // la fin du morceau d'avant, où un motif peut commencer
@@ -109,7 +111,7 @@ function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
           reste = vue.subarray(Math.max(0, vue.length - delimiteur.length + 1));
           return false;
         }
-        if (++vus > PARTIES_MAX + 2) return true;
+        if (++vus > parties + 2) return true;
         vue = vue.subarray(d + delimiteur.length);
         lus = 0;
       }
@@ -132,17 +134,17 @@ function mesureDesEnTetes(b: string): (morceau: Uint8Array) => boolean {
 }
 
 /** Comment lire un formulaire : jamais au-delà de `max` octets ; s'il tient une place, dans ces délais. */
-type Lecture = { max: number; delais?: Delais };
+export type Lecture = { max: number; delais?: Delais };
 
 /**
- * Le corps lu en blocs, jamais au-delà de `max` octets, de PARTIES_MAX parties (le dernier délimiteur ferme le corps) ni
+ * Le corps lu en blocs, jamais au-delà de `max` octets, de `parties` parties (le dernier délimiteur ferme le corps) ni
  * d'EN_TETE_MAX octets par en-tête : « trop », « parties » ou « entete » sinon, dès qu'une borne est passée ; null s'il est
  * illisible, ou hors de ses délais.
  */
-function lireFormulaire(requete: Request, b: string, { max, delais }: Lecture): Promise<Morceaux | "trop" | "parties" | "entete" | null> {
+function lireFormulaire(requete: Request, b: string, { max, delais }: Lecture, parties: number): Promise<Morceaux | "trop" | "parties" | "entete" | null> {
   const delimiteurs = compteurDeDelimiteurs(b);
-  const enTeteTropLong = mesureDesEnTetes(b);
-  return morceauxAuRythme(requete, max, delais, (m) => (delimiteurs(m) - 1 > PARTIES_MAX ? "parties" : enTeteTropLong(m) ? "entete" : null));
+  const enTeteTropLong = mesureDesEnTetes(b, parties);
+  return morceauxAuRythme(requete, max, delais, (m) => (delimiteurs(m) - 1 > parties ? "parties" : enTeteTropLong(m) ? "entete" : null));
 }
 
 /** Les blocs lus, rendus en flux : chacun est lâché dès qu'il est passé (le corps n'est pas recopié en entier). */
@@ -157,28 +159,35 @@ function fluxDe(blocs: Morceaux): ReadableStream<Uint8Array<ArrayBuffer>> {
 }
 
 /**
+ * Un formulaire reçu, borné avant d'être analysé : ses octets, ses parties et leurs en-têtes. « trop » ou « parties » quand sa
+ * borne est passée ; null s'il est illisible. Annoncé trop lourd, il n'est pas lu.
+ */
+export async function formulaireDe(requete: Request, lecture: Lecture, parties: number): Promise<FormData | "trop" | "parties" | null> {
+  const b = frontiere(requete.headers.get("content-type") ?? "");
+  const corps = b ? await lireFormulaire(requete, b, lecture, parties) : null;
+  if (corps === "trop" || corps === "parties") return corps;
+  if (!corps || corps === "entete") return null;
+  return new Response(fluxDe(corps), { headers: { "content-type": `multipart/form-data; boundary="${b}"` } }).formData().catch(() => null);
+}
+
+/**
  * Le message envoyé par l'écran, relu avant de partir : { texte } (JSON, comme avant le lot H), ou le formulaire à remettre
- * au clone (un champ « texte », 4 000 signes au plus, vide seulement s'il y a une pièce ; un champ « pieces » par pièce). Dans
+ * au clone (un champ « texte », 4 000 signes au plus, vide seulement s'il y a une pièce ou une photo ; un champ « pieces » par pièce). Dans
  * l'un comme dans l'autre, « transmis » quand le message porte la réponse d'un agent : la liste relue, jamais vide. Sinon,
  * la réponse de refus, rien n'étant parti. Les parties sont comptées, et leurs en-têtes bornés, avant l'analyse du formulaire.
  */
 export async function messageDe(requete: Request, lecture: Lecture = { max: CORPS_MAX }): Promise<Message | Response> {
-  const entete = requete.headers.get("content-type") ?? "";
-  if (!estFormulaire(entete)) {
-    const c = (await jsonBorne(requete)) as { texte?: unknown; transmis?: unknown } | null;
+  if (!estFormulaire(requete.headers.get("content-type") ?? "")) {
+    const c = (await jsonBorne(requete)) as { texte?: unknown; transmis?: unknown; photos?: unknown } | null;
     const texte = typeof c?.texte === "string" ? c.texte.trim() : "";
     const transmis = lireTransmis(c?.transmis);
-    if (!texte || texte.length > BORNES_PIECES.texte || !transmis) return refus(400, TC.erreurChamps);
-    return transmis.length ? { texte, transmis } : { texte };
+    const photos = lirePhotos(c?.photos);
+    if (!photos || (!texte && !photos.length) || texte.length > BORNES_PIECES.texte || !transmis) return refus(400, TC.erreurChamps);
+    return { texte, ...(transmis.length ? { transmis } : {}), ...(photos.length ? { photos } : {}) };
   }
-  const b = frontiere(entete);
-  if (!b) return refus(400, TC.erreurChamps);
-  // Annoncé trop lourd, il n'est pas lu ; lu, jamais au-delà des bornes.
-  const corps = await lireFormulaire(requete, b, lecture);
-  if (corps === "trop") return refusPiece(CODES_PIECES.total);
-  if (corps === "parties") return refusPiece(CODES_PIECES.nombre);
-  if (corps === "entete") return refus(400, TC.erreurChamps);
-  const lu = corps ? await new Response(fluxDe(corps), { headers: { "content-type": `multipart/form-data; boundary="${b}"` } }).formData().catch(() => null) : null;
+  const lu = await formulaireDe(requete, lecture, PARTIES_MAX);
+  if (lu === "trop") return refusPiece(CODES_PIECES.total);
+  if (lu === "parties") return refusPiece(CODES_PIECES.nombre);
   if (!lu) return refus(400, TC.erreurChamps);
   const textes = lu.getAll("texte");
   const fichiers = lu.getAll("pieces");
@@ -189,16 +198,18 @@ export async function messageDe(requete: Request, lecture: Lecture = { max: CORP
   if (brut.length > 2 * BORNES_PIECES.texte) return refus(400, TC.erreurChamps);
   const texte = brut.replace(/\r\n?/g, "\n");
   const transmis = lireTransmisDuFormulaire(lu.getAll("transmis"));
-  if (texte.length > BORNES_PIECES.texte || !transmis) return refus(400, TC.erreurChamps);
+  const photos = lirePhotosDuFormulaire(lu.getAll("photos"));
+  if (texte.length > BORNES_PIECES.texte || !transmis || !photos) return refus(400, TC.erreurChamps);
   const pieces = fichiers as File[];
   const v = verifierPieces(pieces.map((f) => ({ nom: f.name, taille: f.size, type: f.type })));
   if ("code" in v) return refusPiece(v.code, v.piece);
-  if (!v.pieces.length) return texte ? (transmis.length ? { texte, transmis } : { texte }) : refus(400, TC.erreurChamps);
-  // Rien d'autre ne part que le texte, les textes transmis et les pièces : leurs octets tels quels, leur nom relu, le type
+  if (!v.pieces.length) return texte || photos.length ? { texte, ...(transmis.length ? { transmis } : {}), ...(photos.length ? { photos } : {}) } : refus(400, TC.erreurChamps);
+  // Rien d'autre ne part que le texte, les textes transmis, les identifiants des photos et les pièces : leurs octets tels quels, leur nom relu, le type
   // que reçoit le moteur.
   const formulaire = new FormData();
   formulaire.set("texte", texte);
   if (transmis.length) formulaire.set("transmis", JSON.stringify(transmis));
+  if (photos.length) formulaire.set("photos", JSON.stringify(photos));
   v.pieces.forEach((p, i) => formulaire.append("pieces", new File([pieces[i]], nomEnvoye(pieces[i].name), { type: p.type })));
   return { formulaire };
 }
@@ -218,17 +229,11 @@ function refusDePiece(e: unknown, avecPieces: boolean): Response | null {
 }
 
 /**
- * Le message de la requête, relu puis remis au clone (`chemin` : /messages, ou /agents/:id/messages). Un envoi avec pièces
- * prend une place parmi les ENVOIS_SIMULTANES du titulaire avant que son corps ne soit lu, et la rend à la fin ; gros, une
- * place en octets aussi, tenue jusqu'à la réponse du clone. Sans place, il n'est pas lu (429).
+ * Un envoi du titulaire (un formulaire), lu puis remis au clone : il prend une place parmi ses ENVOIS_SIMULTANES avant que son
+ * corps ne soit lu, et la rend à la fin ; gros, une place en octets aussi, tenue jusqu'à la réponse du clone. Sans place, il
+ * n'est pas lu (429).
  */
-export async function envoyerMessage(requete: Request, titulaire: string, chemin: string, o: { agent?: boolean } = {}): Promise<Response> {
-  const avecPieces = estFormulaire(requete.headers.get("content-type") ?? "");
-  const envoyer = async (lecture?: Lecture) => {
-    const m = await messageDe(requete, lecture);
-    return m instanceof Response ? m : envoyerAuClone(titulaire, chemin, m, o);
-  };
-  if (!avecPieces) return envoyer();
+export async function avecUnEnvoi(titulaire: string, requete: Request, envoyer: (lecture: Lecture) => Promise<Response>): Promise<Response> {
   const n = envoisEnCours.get(titulaire) ?? 0;
   if (n >= ENVOIS_SIMULTANES) return refus(429, TC.erreurTropVite);
   envoisEnCours.set(titulaire, n + 1);
@@ -239,6 +244,15 @@ export async function envoyerMessage(requete: Request, titulaire: string, chemin
     if (reste > 0) envoisEnCours.set(titulaire, reste);
     else envoisEnCours.delete(titulaire);
   }
+}
+
+/** Le message de la requête, relu puis remis au clone (`chemin` : /messages, ou /agents/:id/messages) ; en formulaire, c'est un envoi (avecUnEnvoi). */
+export async function envoyerMessage(requete: Request, titulaire: string, chemin: string, o: { agent?: boolean } = {}): Promise<Response> {
+  const envoyer = async (lecture?: Lecture) => {
+    const m = await messageDe(requete, lecture);
+    return m instanceof Response ? m : envoyerAuClone(titulaire, chemin, m, o);
+  };
+  return estFormulaire(requete.headers.get("content-type") ?? "") ? avecUnEnvoi(titulaire, requete, envoyer) : envoyer();
 }
 
 /**
@@ -252,7 +266,7 @@ export async function envoyerAuClone(titulaire: string, chemin: string, m: Messa
     const r =
       "formulaire" in m
         ? await auCloneFormulaire<Reponse>(titulaire, chemin, m.formulaire, process.env, DELAI_MS)
-        : await auClone<Reponse>(titulaire, chemin, corpsDuMessage(m.texte, m.transmis ?? []), process.env, DELAI_MS);
+        : await auClone<Reponse>(titulaire, chemin, corpsDuMessage(m.texte, m.transmis ?? [], m.photos), process.env, DELAI_MS);
     const cartes = cartesDuFil(r.cartes);
     // Le clone qui attend (lot 3 de l'audit, 3.5) : l'écran se relit, l'avis de l'argent en tête et sans saisie.
     const attente = typeof r.attente === "string" && /^[a-z]{1,20}$/.test(r.attente) ? { attente: r.attente } : {};
@@ -263,6 +277,8 @@ export async function envoyerAuClone(titulaire: string, chemin: string, m: Messa
     const piece = refusDePiece(e, "formulaire" in m);
     if (piece) return piece;
     if (statut === 429) return refus(429, TC.erreurTropVite);
+    // Une photo déposée depuis trop longtemps n'est plus là : rien n'est parti, et l'écran la dépose de nouveau.
+    if (statut === 404 && e instanceof RefusPorte && e.message === "photo introuvable") return Response.json({ erreur: TC.erreurGenerale, code: PHOTOS_PERDUES }, { status: 409, headers: SANS_CACHE });
     // L'agent supprimé ailleurs, ou son métier retiré du catalogue : le refus le dit, un nouvel essai échouerait de même.
     if (o.agent && statut === 404) return refus(404, TC.agents.introuvable);
     // Un agent en pause depuis l'envoi, ou archivé (lot M1 de la barre) : rien n'est parti ; `repos` dit lequel à l'écran.

@@ -1299,6 +1299,84 @@
 @media (prefers-reduced-motion: reduce) {
   .logiciel-clone .pj-barre i { transition: none; }
 }
+/*
+ * Les photos d'une annonce (components/clone/photos.tsx ; a-valider/photos.tsx) : carrées, recadrées au centre, sur un
+ * emplacement gris en attendant leur image. Le plateau en range dix par rangée, cinq au téléphone, où la troisième rangée,
+ * coupée, dit que ça défile ; la bulle du message, sept ; la carte d'« À valider », six, la couverture sur quatre cases.
+ */
+.logiciel-clone .ph { position: relative; min-width: 0; aspect-ratio: 1; border-radius: 10px; list-style: none; transition: background-color 0.2s ease, padding 0.2s cubic-bezier(0.23, 1, 0.32, 1); }
+.logiciel-clone .ph-vue { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; overflow: hidden; background: var(--c-eteint); cursor: zoom-in; outline: none; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.logiciel-clone .ph-vue img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* À l'intérieur et au-dessus de l'image : le bouton coupe ce qui dépasse. */
+html:not(.souris) .logiciel-clone .ph-vue:focus-visible::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--c-accent), inset 0 0 0 2px var(--c-carte); }
+.logiciel-clone .ph-mot { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); height: 24px; padding: 0 8px; border-radius: 7px; background: var(--c-carte); color: var(--c-texte); font: 500 12.5px/24px var(--font-poppins), sans-serif; white-space: nowrap; pointer-events: none; }
+.logiciel-clone .ph-mot.err { color: var(--c-rouge-texte); }
+.logiciel-clone .ph.choisie { padding: 10px; background: var(--c-choisi); }
+.logiciel-clone .ph.choisie .ph-vue { border-radius: 6px; }
+.logiciel-clone .ph.choisie .ph-mot { left: 14px; bottom: 14px; }
+/* La photo que l'on tient : sa place reste marquée, son image suit le pointeur. */
+.logiciel-clone .ph.tenue .ph-vue { background: none; }
+.logiciel-clone .ph.tenue :is(img, .ph-mot) { visibility: hidden; }
+.ph-tenue { position: fixed; z-index: 60; top: 0; left: 0; border-radius: 10px; object-fit: cover; pointer-events: none; }
+
+.logiciel-clone .ph-plateau { display: flex; flex-direction: column; gap: 8px; max-width: 720px; margin: 0 auto 8px; }
+.logiciel-clone .ph-plateau .pj-plateau { width: 100%; margin: 0; }
+.logiciel-clone .ph-attente { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; }
+.logiciel-clone .ph-x { position: absolute; top: 0; right: 0; display: grid; place-items: start end; width: 32px; height: 32px; padding: 4px 4px 0 0; border: 0; border-radius: 0 10px 0 10px; background: none; color: var(--c-texte); cursor: pointer; outline: none; }
+.logiciel-clone .ph-x span { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--c-carte); }
+html:not(.souris) .logiciel-clone .ph-x:focus-visible span { box-shadow: 0 0 0 1px var(--c-accent); }
+.logiciel-clone .ph .pj-barre { position: absolute; right: 0; bottom: 0; left: 0; }
+@media (hover: hover) and (pointer: fine) {
+  .logiciel-clone .ph-x { opacity: 0; }
+  .logiciel-clone .ph:hover .ph-x, .logiciel-clone .ph-x:focus-visible, html:not(.souris) .logiciel-clone .ph:focus-within .ph-x { opacity: 1; }
+}
+
+.logiciel-clone .ph-groupe { display: grid; grid-template-columns: repeat(var(--n, 7), minmax(0, 70px)); gap: 6px; margin: 0; padding: 0; }
+.logiciel-clone .ph-groupe .ph { border-radius: 8px; }
+.logiciel-clone .msg-moi.de-photos { padding: 8px; }
+.logiciel-clone .msg-moi.de-photos .doc-msg { min-width: 0; max-width: 100%; margin: 0; }
+/* Le texte du même envoi se tient à 8 px de ses photos ; le fil écarte ses bulles de 22, de 18 au téléphone. */
+.logiciel-clone .msg-moi.suite { margin-top: -14px; }
+@container (width < 700px) {
+  .logiciel-clone .msg-moi.suite { margin-top: -10px; }
+}
+
+.logiciel-clone .ph-ordre { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; min-height: 0; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: none; }
+.logiciel-clone .ph-ordre::-webkit-scrollbar, .logiciel-clone .ph-defile::-webkit-scrollbar { display: none; }
+.logiciel-clone .ph-ordre > .couverture { grid-column: span 2; grid-row: span 2; }
+.logiciel-clone .ph-ordre.edition .ph-vue { cursor: pointer; }
+.logiciel-clone .ph-defile { display: contents; }
+.logiciel-clone .ph-pied { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px; }
+.logiciel-clone .ph-outils { display: flex; align-items: center; gap: 6px; }
+.logiciel-clone .ph-avance { display: flex; flex: none; align-items: center; gap: 16px; height: 36px; font-size: 14px; line-height: 20px; color: var(--c-texte-2); font-variant-numeric: tabular-nums; }
+.logiciel-clone .ph-avance > span:first-child { flex: 1; height: 3px; border-radius: 3px; background: var(--c-piste); overflow: hidden; }
+.logiciel-clone .ph-avance i { display: block; height: 100%; border-radius: 3px; background: var(--c-accent); transition: width 0.6s cubic-bezier(0.23, 1, 0.32, 1); }
+
+/* « Écarter » : la croix au coin d'une carte d'« À valider », sur la ligne de son titre ; au téléphone, en face du retour. */
+.logiciel-clone .av-ecarter { position: absolute; top: 24px; right: 19px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--c-texte-2); cursor: pointer; outline: none; touch-action: manipulation; }
+.logiciel-clone .av-ecarter[aria-disabled="true"] { color: var(--c-eteint-texte); cursor: default; }
+html:not(.souris) .logiciel-clone .av-ecarter:focus-visible { box-shadow: inset 0 0 0 1px var(--c-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .logiciel-clone .av-ecarter:not([aria-disabled="true"]):hover { background: var(--c-creux); color: var(--c-texte); }
+}
+.logiciel-clone section:has(> .av-ecarter) .av-titre { padding-right: 44px; }
+@container (width < 700px) {
+  .logiciel-clone .ph-plateau { margin-bottom: 6px; }
+  .logiciel-clone .ph-plateau .pj { max-width: none; }
+  .logiciel-clone .ph-plateau .pj:only-child { flex: 1; }
+  .logiciel-clone .ph-plateau .pj-x { width: 44px; height: 44px; }
+  .logiciel-clone .ph-attente { grid-template-columns: repeat(5, minmax(0, 1fr)); max-height: 184px; border-radius: 10px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .logiciel-clone .ph-attente::-webkit-scrollbar { display: none; }
+  .logiciel-clone .ph-x { width: 44px; height: 44px; opacity: 1; }
+  .logiciel-clone .ph-defile { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .logiciel-clone .ph-ordre { flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; }
+  .logiciel-clone .ph-pied { flex-direction: column; align-items: stretch; gap: 12px; }
+  .logiciel-clone .av-ecarter { top: 12px; right: -1px; width: 44px; height: 44px; }
+  .logiciel-clone section:has(> .av-ecarter) .av-titre { padding-right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logiciel-clone .ph, .logiciel-clone .ph-avance i { transition: none; }
+}
 /* La tâche en cours dans « Fait » du Journal (la toile, app.css .ondes et Journal .fait-ligne .heure .ondes) : trois barres qui
    respirent à côté de « En cours », immobiles quand le mouvement est réduit. */
 .jr-ondes { display: flex; align-items: center; gap: 3px; height: 14px; flex: none; }

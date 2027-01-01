@@ -37,7 +37,7 @@ import {
 } from "@/lib/clone-recherche";
 import { instantEnMots, jourEnMots, quandEnMots, type Routine, routinesVues } from "@/lib/clone-routines";
 import { specialiste } from "@/lib/clone-specialistes";
-import { type Carte, causeEnMots, estMail, type LigneJournal, phrase, serviceDe } from "@/lib/clone-validation";
+import { type Carte, causeEnMots, estMail, type LigneJournal, phrase, titreDeCarte, serviceDe } from "@/lib/clone-validation";
 import { ENTETE_COMPTE } from "@/lib/clone-premiers-pas";
 import { TC } from "@/lib/textes-clone";
 import { useAgents, VisageAgent } from "./agents";
@@ -490,7 +490,7 @@ export default function Recherche({ ouverte, fermer, appel, compte, prenom, clon
         sur(donnees?.valider ?? null, (c) => {
           if (!Number.isSafeInteger(c.id)) return null;
           const service = serviceDe(c, donnees?.comptes ?? []);
-          const titre = phrase(c.apercu);
+          const titre = titreDeCarte(c);
           return {
             cle: `valider-${c.id}`,
             note: noter(mots, titre, resteCarte(c, service)),

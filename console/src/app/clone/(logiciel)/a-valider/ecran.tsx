@@ -1,8 +1,9 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFileAValider } from "@/components/clone/coquille";
+import { enteteCompte } from "@/components/clone/compte-onglet";
 import { IconeClone } from "@/components/clone/icones";
 import { type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
 import { useAgents } from "@/components/clone/agents";
@@ -12,6 +13,7 @@ import type { Brouillon } from "@/lib/clone-accueil";
 import { eclater, useCible } from "@/lib/clone-cible";
 import { PREMIER } from "@/lib/clone-agents";
 import { lignesDeCarte } from "@/lib/clone-menu";
+import { envoiDe, type EnvoiPhotos, enRoute as envoiEnRoute, memeOrdre } from "@/lib/clone-photos";
 import { ligneDePiece } from "@/lib/clone-pieces";
 import {
   type Apercu,
@@ -26,15 +28,15 @@ import {
   estQuestion,
   estReponse,
   estTiers,
+  gesteDeCarte,
   groupe,
   heuresRestantes,
   longueurMax,
-  phrase,
   plage,
   serviceDe,
   texteCorrigeable,
+  titreDeCarte,
   valeurArgument,
-  verbe,
 } from "@/lib/clone-validation";
 import { type Facteurs, PREUVE_MS } from "@/lib/preuve";
 import { TSF } from "@/lib/clone-savoir-faire";
@@ -42,12 +44,15 @@ import { TC } from "@/lib/textes-clone";
 import { lireFuseau, rien } from "../argent-commun";
 import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRelecture } from "../gestes";
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
+import { GrillePhotos, type OrdrePhotos, ordreDe, PiedPhotos } from "./photos";
 import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
 
 // La file « À valider » (lot C4.1, docs/clone-agent/05), selon la planche de la toile : la liste à gauche (le logo de
 // l'outil, l'action, le service, « Plus que 3 h » dans ses 12 dernières heures), le détail de la carte choisie à droite
 // (l'origine, les champs, le texte de ce qui partira) ; au téléphone, le détail prend la place de la liste, avec un retour.
-// Le geste (Envoyer, Inviter...) fait partir l'action ; le texte d'un mail se lit, puis « Modifier » ouvre l'édition ; Écarter l'écarte. Un genre
+// Le geste (Envoyer, Inviter...) fait partir l'action ; le texte d'un mail se lit, puis « Modifier » ouvre l'édition ; la croix,
+// au coin de la carte, l'écarte au clic (Julien, 01.01.2027 : sans confirmation ni retour), sauf en modification. Des photos pour
+// une annonce montrent leur grille (photos.tsx) ; leur envoi continue sans la page, la carte le suit et en retrouve l'état. Un genre
 // d'action déjà sûr se valide en lot, jamais pendant qu'une de ses cartes est corrigée ou en route. Le geste et Écarter
 // s'appliquent au clic, comme dans la toile (règle de Julien du 26.11.2026 : le bouton poussé est la réponse). Un
 // engagement hors du plancher se confirme (la règle garde la confirmation pour ce qui paie ou supprime), comme l'annulation
@@ -75,6 +80,8 @@ const REMONTEE_MS = 600;
 type Demande = { id: number; geste: "valider" | "modifier" | "ecarter"; n: number; t: number };
 /** Une demande que le détail n'a pas faite dans ce délai (sa carte partie entre-temps) ne se fait plus. */
 const DEMANDE_MS = 2000;
+/** D'une lecture à l'autre de l'envoi des photos : le compte avance d'une photo à chaque réponse du service, jamais au temps. */
+const SUIVI_MS = 1200;
 /** L'heure, lue au geste (jamais au rendu). */
 const heure = () => Date.now();
 
@@ -102,7 +109,14 @@ export function EcranAValider({
     dernier.current = chemin;
     if (cloneAttend && chemin === "/clone/a-valider") router.refresh();
   }, [chemin, cloneAttend, router]);
-  const [liste, relire] = useFileAValider(initial);
+  const [lue, relire] = useFileAValider(initial);
+  // Où en est l'envoi des photos de chaque carte, lu pendant qu'il avance ; une file relue depuis le dit mieux.
+  const [suivis, setSuivis] = useState<{ de: Carte[]; envois: Map<number, EnvoiPhotos> }>({ de: lue, envois: new Map() });
+  if (suivis.de !== lue) setSuivis({ de: lue, envois: new Map() });
+  const liste = useMemo(
+    () => (suivis.envois.size ? lue.map((c) => (c.photos && suivis.envois.has(c.id) ? { ...c, photos: { ...c.photos, envoi: suivis.envois.get(c.id)! } } : c)) : lue),
+    [lue, suivis],
+  );
   const [brouillons, setBrouillons] = useState<Brouillon[] | null>(brouillonsInitiaux);
   // La carte choisie (la toile, `choisi`). Au téléphone, le détail ouvert (`ouvert`) prend la place de la liste ; il se
   // referme quand sa carte part.
@@ -141,6 +155,17 @@ export function EcranAValider({
   const corrigees = new Set(
     liste.filter((c) => texteCorrigeable(c.apercu) !== null && editions.has(c.id) && editions.get(c.id) !== texteCorrigeable(c.apercu)).map((c) => c.id),
   );
+  // L'ordre des photos en modification, gardé de même.
+  const [ordres, setOrdres] = useState<Map<number, OrdrePhotos>>(new Map());
+  const ordonner = useCallback((id: number, o: OrdrePhotos | null) => {
+    setOrdres((m) => {
+      if (o === null && !m.has(id)) return m;
+      const n = new Map(m);
+      if (o === null) n.delete(id);
+      else n.set(id, o);
+      return n;
+    });
+  }, []);
   const maintenant = useMinute();
   // Le lot en route : ses boutons attendent la réponse de la porte.
   const [lotEnRoute, setLotEnRoute] = useState<string | null>(null);
@@ -169,6 +194,38 @@ export function EcranAValider({
     setMailsEnRoute((s) => basculer(s, id, oui && mail));
   }, []);
   const mailEnRoute = mailsEnRoute.size > 0;
+  // Les photos en route chez le service : leur avancement, relu tant qu'il dure. Une autre carte s'ouvre pendant ce temps. Fini,
+  // la carte quitte la file et la note le dit ; arrêté, la file relue apporte aussi sa nouvelle échéance.
+  const aSuivre = liste.filter((c) => envoiEnRoute(c.photos)).map((c) => c.id).join(",");
+  const file = useRef(liste);
+  useEffect(() => {
+    file.current = liste;
+  });
+  useEffect(() => {
+    if (!aSuivre) return;
+    let vivant = true;
+    let minuterie: ReturnType<typeof setTimeout> | undefined;
+    const tour = async () => {
+      for (const id of document.hidden ? [] : aSuivre.split(",").map(Number)) {
+        const r = await fetch(`/api/clone/a-valider/${id}/photos`, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
+        const envoi = r?.ok ? envoiDe(((await r.json().catch(() => null)) as { envoi?: unknown } | null)?.envoi) : null;
+        if (!vivant) return;
+        if (envoi?.etat === "en_route") setSuivis((s) => ({ ...s, envois: new Map(s.envois).set(id, envoi) }));
+        else if (envoi || r?.status === 404) {
+          const photos = file.current.find((c) => c.id === id)?.photos;
+          if (envoi?.etat === "ajoutees" && photos) setNote(TC.photos.ajoutees(envoi.total, photos.reference));
+          await relire();
+          if (!vivant) return;
+        }
+      }
+      minuterie = setTimeout(() => void tour(), SUIVI_MS);
+    };
+    minuterie = setTimeout(() => void tour(), SUIVI_MS);
+    return () => {
+      vivant = false;
+      clearTimeout(minuterie);
+    };
+  }, [aSuivre, relire]);
   // Une carte partie avec le focus (un bouton, son texte) l'emporterait : il passe à la ligne de la carte qui prend sa place
   // dans la liste, jamais à un bouton du détail, qu'une touche de trop ferait partir.
   const racine = useRef<HTMLDivElement>(null);
@@ -243,7 +300,7 @@ export function EcranAValider({
   const enLot = [...lots].filter(([, l]) => l.length > 1);
   // Les cartes d'un même lancement, deux au moins ; pas quand elles sont toutes dans un lot déjà offert au-dessus.
   const lancements = new Map<string, { titre: string; l: Carte[] }>();
-  for (const c of liste) if (c.lancement) lancements.set(c.lancement.id, { titre: c.lancement.titre, l: [...(lancements.get(c.lancement.id)?.l ?? []), c] });
+  for (const c of liste) if (c.lancement && !c.photos) lancements.set(c.lancement.id, { titre: c.lancement.titre, l: [...(lancements.get(c.lancement.id)?.l ?? []), c] });
   const groupes: { cle: string; titre: string; l: Carte[]; corps: Record<string, unknown> }[] = [
     ...enLot.map(([g, l]) => ({ cle: g, titre: TC.genresAction[g], l, corps: { geste: "lot", domaine: g.split(":")[0], genre: g.split(":")[1] } })),
     ...[...lancements]
@@ -421,19 +478,20 @@ export function EcranAValider({
           const ouvrirIci = (e: Ouverture | React.MouseEvent<Element>) => {
             const corps = texteCorrigeable(c.apercu);
             const edite = editions.get(c.id);
-            const edition = corps !== null && edite !== undefined;
+            const edition = (corps !== null && edite !== undefined) || ordres.has(c.id);
             // La ligne vient peut-être d'arriver sous le pointeur (la liste a changé, ou le détail vient de changer de carte
             // sans clic) : rien d'offert pendant un instant, le menu du système reste.
             if (Date.now() - bougeLe.current < REMONTEE_MS || !stable()) return false;
             // Le geste, seulement sur la carte dont le détail est à l'écran : ce qui part est ce qui se voit.
             const montreeIci = aLEcran(c.id);
             const lignes = lignesDeCarte(
-              { plancher: !!c.plancher, mail: corps !== null, montree: montreeIci, vide: corps !== null && !(edition ? edite : corps).trim(), edition },
-              { attend: figee || enRoute.has(c.id) || dansLeLot(c), eteinte: cloneAttend },
+              { plancher: !!c.plancher, mail: corps !== null || !!c.photos, montree: montreeIci, vide: corps !== null && !(edite ?? corps).trim(), edition },
+              // Des photos en route : rien à décider. Leur envoi arrêté a son propre geste, sur la carte ; il ne reste qu'à l'écarter.
+              { attend: figee || enRoute.has(c.id) || dansLeLot(c) || envoiEnRoute(c.photos), eteinte: cloneAttend, arrete: !!c.photos?.envoi },
               { valider: () => demander(c.id, "valider"), modifier: () => demander(c.id, "modifier"), ecarter: () => demander(c.id, "ecarter") },
-              { geste: estModification(c.apercu) ? TC.valider : verbe(c.apercu), modifier: TC.modifier, ecarter: TC.ecarter },
+              { geste: gesteDeCarte(c), modifier: TC.modifier, ecarter: TC.ecarter },
             );
-            return ouvrirMenu(e, phrase(c.apercu), lignes);
+            return ouvrirMenu(e, titreDeCarte(c), lignes);
           };
           return (
             <button
@@ -460,9 +518,10 @@ export function EcranAValider({
             >
               <LogoOutil service={service} />
               <span className="min-w-0">
-                <b className="block truncate text-[15px] leading-[22px] font-medium text-c-texte">{phrase(c.apercu)}</b>
+                <b className="block truncate text-[15px] leading-[22px] font-medium text-c-texte">{titreDeCarte(c)}</b>
                 {service && <span className="block truncate">{service.nom}</span>}
-                {heures !== null && <span className="mt-0.5 block text-[12.5px] leading-[17px] font-medium text-c-ambre">{TC.plusQue(heures)}</span>}
+                {envoiEnRoute(c.photos) && <span className="mt-0.5 block text-[12.5px] leading-[17px]">{TC.envoiEnCours}</span>}
+                {heures !== null && !envoiEnRoute(c.photos) && <span className="mt-0.5 block text-[12.5px] leading-[17px] font-medium text-c-ambre">{TC.plusQue(heures)}</span>}
               </span>
             </button>
           );
@@ -493,6 +552,8 @@ export function EcranAValider({
           }}
           edite={editions.get(courant.id)}
           editer={editer}
+          ordre={ordres.get(courant.id) ?? null}
+          ordonner={ordonner}
           voir={voir}
           demande={demande?.id === courant.id ? demande : null}
           demandeFaite={demandeFaite}
@@ -518,18 +579,20 @@ function suivreMinute(rappel: () => void) {
 
 /**
  * Le logo de l'outil d'une carte (la toile, .logo-outil) : 40 px, blanc, l'image à 24 px ; sans logo, l'initiale du service.
- * `petit` : la ligne du Journal (.fait-ligne .logo-outil), 36 px au rayon de 9, l'image à 22 px.
+ * `petit` : la ligne du Journal (.fait-ligne .logo-outil), 36 px au rayon de 9, l'image à 22 px. `detail` : sur la carte,
+ * blanche elle aussi, l'initiale est sur un fond creusé.
  */
-export function LogoOutil({ service, petit = false }: { service: { nom: string; logo: string | null } | null; petit?: boolean }) {
+export function LogoOutil({ service, petit = false, detail = false }: { service: { nom: string; logo: string | null } | null; petit?: boolean; detail?: boolean }) {
   const [casse, setCasse] = useState(false);
   const logo = !!service?.logo && !casse;
+  const creux = detail && !!service && !logo;
   return (
-    <span aria-hidden="true" className={`grid flex-none place-items-center bg-white ${petit ? "size-9 rounded-[9px]" : "size-10 rounded-[10px]"}`}>
+    <span aria-hidden="true" className={`grid flex-none place-items-center ${creux ? "bg-c-creux" : "bg-white"} ${petit ? "size-9 rounded-[9px]" : "size-10 rounded-[10px]"}`}>
       {logo ? (
         // eslint-disable-next-line @next/next/no-img-element -- un logo copié sur notre domaine (public/logos/), petit, sans optimisation à faire
         <img src={service.logo!} alt="" referrerPolicy="no-referrer" className={`object-contain ${petit ? "size-[22px]" : "size-6"}`} onError={() => setCasse(true)} />
       ) : (
-        service && <span className="text-[17px] font-[600] text-[#202124]">{service.nom.slice(0, 1).toUpperCase()}</span>
+        service && <span className={`text-[17px] font-[600] ${creux ? "text-c-texte" : "text-[#202124]"}`}>{service.nom.slice(0, 1).toUpperCase()}</span>
       )}
     </span>
   );
@@ -687,6 +750,8 @@ function DetailAValider({
   signaler,
   edite,
   editer,
+  ordre: ordreGarde,
+  ordonner,
   voir,
   demande,
   demandeFaite,
@@ -711,6 +776,9 @@ function DetailAValider({
   /** Le texte en édition, gardé par la file (undefined : la lecture) ; editer(id, null) rend la lecture. */
   edite: string | undefined;
   editer: (id: number, t: string | null) => void;
+  /** L'ordre des photos en modification, gardé de même (null : la lecture). */
+  ordre: OrdrePhotos | null;
+  ordonner: (id: number, o: OrdrePhotos | null) => void;
   /** Le détail est montré : la carte compte pour vue (le lot l'attend). */
   voir: (id: number) => void;
   /** Le geste choisi dans le menu de sa ligne, à faire une fois, comme un clic sur son bouton. */
@@ -732,8 +800,21 @@ function DetailAValider({
   // Un engagement hors du plancher : sa confirmation.
   const [confirmer, setConfirmer] = useState(false);
   const modifie = edition && corps !== null && texte !== corps;
-  // Partie avec le focus en elle (avant que le DOM ne l'ôte) : la file le passe à la ligne choisie.
   const racine = useRef<HTMLElement>(null);
+  // Des photos : leur ordre se modifie tant que rien n'est parti ; en route, rien ne se décide.
+  const photos = c.photos;
+  const part = envoiEnRoute(photos);
+  const ordre = photos && !photos.envoi ? ordreGarde : null;
+  const ordonne = !!photos && !!ordre && !memeOrdre(ordre.liste, photos.liste);
+  // Les boutons changent quand l'envoi part, s'arrête ou reprend : le focus que l'un d'eux portait revient à la carte.
+  const etatEnvoi = photos?.envoi?.etat;
+  const etatAvant = useRef(etatEnvoi);
+  useEffect(() => {
+    if (etatAvant.current === etatEnvoi) return;
+    etatAvant.current = etatEnvoi;
+    if (document.activeElement === document.body && racine.current?.getClientRects().length) racine.current.focus({ preventScroll: true });
+  }, [etatEnvoi]);
+  // Partie avec le focus en elle (avant que le DOM ne l'ôte) : la file le passe à la ligne choisie.
   const suite = useRef(partie);
   useEffect(() => {
     suite.current = partie;
@@ -754,9 +835,7 @@ function DetailAValider({
   }, [ouvert, voir, c.id]);
   const modifierBtn = useRef<HTMLButtonElement>(null);
   const champ = useRef<HTMLTextAreaElement>(null);
-  // Le geste : un verbe par action, sauf « Modifier » d'un événement, qui se lirait comme le « Modifier » d'un mail (ouvrir
-  // l'édition) alors qu'il fait partir la modification ; « Valider », comme la toile.
-  const geste = estModification(c.apercu) ? TC.valider : verbe(c.apercu);
+  const geste = gesteDeCarte(c);
   const origine = causeEnMots(c.cause, c.apercu);
   // Qui a préparé l'action : le clone, par son prénom, ou l'agent de la tâche (docs/clones-et-agents.md, règle 5). Rien tant
   // que la liste des agents n'est pas lue, ni pour un agent supprimé depuis : un autre nom serait faux.
@@ -765,19 +844,20 @@ function DetailAValider({
   const par = c.agent === undefined ? null : c.agent === PREMIER ? nomClone : (agents?.find((a) => a.id === c.agent)?.prenom ?? null);
   // Une routine à relais : l'agent dont le clone a repris le travail.
   const relais = c.cause?.genre === "routine" ? c.cause.relais : undefined;
-  const titre = phrase(c.apercu);
-  const attend = occupe || bloquee;
+  const titre = titreDeCarte(c);
+  const attend = occupe || bloquee || part;
   const aConfirmer = c.genre === "engager" && !c.plancher;
   // apresPreuve : le geste repart seul après la preuve d'identité ; un second refus se dit, sans rouvrir la fenêtre.
-  const agir = async (g: "oui" | "non", apresPreuve = false) => {
+  const agir = async (g: "oui" | "non" | "retirer", apresPreuve = false) => {
     if (attend) return;
     signaler(null);
     setSouci(null);
     setOccupe(true);
     occuper(c.id, true, estMail(c.apercu));
     try {
-      const decision = g === "non" ? "non" : modifie ? "modifier" : "oui";
-      const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...(decision === "modifier" ? { corps: texte } : {}) });
+      const decision = g !== "oui" ? g : modifie || ordonne ? "modifier" : "oui";
+      const detail = decision === "retirer" ? { photo: photos?.envoi?.photo } : decision !== "modifier" ? {} : ordonne ? { photos: ordre.liste.map((p) => p.id) } : { corps: texte };
+      const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...detail });
       if (!r.ok) {
         const erreur = typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
         // Le clone attend désormais (lot 3 de l'audit, 3.5) : la page se relit, « Valider » s'éteint ; rien n'est parti, et
@@ -800,21 +880,25 @@ function DetailAValider({
         if (r.corps.erreur === TC.dejaTraitee || r.corps.erreur === TC.expiree) {
           signaler(erreur);
           editer(c.id, null);
+          ordonner(c.id, null);
           await relire();
         } else {
-          setSouci(erreur);
+          // L'envoi de ses photos avance déjà : la carte relue le montre, sans refus à lire.
+          if (erreur !== TC.envoiEnCours) setSouci(erreur);
           // Une panne (le délai dépassé) : l'action a pu partir chez le clone ; la file relue le dit.
-          if (erreur === TC.erreurGenerale) await relire();
+          if (erreur === TC.erreurGenerale || erreur === TC.envoiEnCours) await relire();
         }
         return;
       }
       editer(c.id, null);
+      // L'ordre gardé reste à l'écran jusqu'à la file relue : la grille ne revient pas un instant à celui d'avant.
       // Un mail parti chez Gmail attend dans sa fenêtre : il s'annule depuis l'écran.
       if (Number.isInteger(r.corps.envoi)) {
         const part = Date.parse(String(r.corps.part ?? ""));
         signaler(TC.envoiEnCours, { id: r.corps.envoi as number, part: Number.isNaN(part) ? Date.now() + 20_000 : part });
       }
       await relire();
+      ordonner(c.id, null);
     } finally {
       setOccupe(false);
       occuper(c.id, false, false);
@@ -850,10 +934,12 @@ function DetailAValider({
     faireDemande.current = (g) => {
       // Un mail sans texte ne part pas, comme son bouton éteint (revu ici : le texte a pu changer depuis l'ouverture).
       if (g === "valider") {
-        if (!edition && (corps === null || texte.trim())) void valider();
+        if (!edition && !ordre && !photos?.envoi && (corps === null || texte.trim())) void valider();
       }
       else if (g === "ecarter") {
-        if (stable() && !edition) void agir("non");
+        if (stable() && !edition && !ordre) void agir("non");
+      } else if (photos) {
+        if (!attend && !photos.envoi && !ordre) ordonner(c.id, ordreDe(photos.liste));
       } else if (!attend && corps !== null && !edition) {
         versChamp.current = true;
         editer(c.id, corps);
@@ -882,87 +968,115 @@ function DetailAValider({
       data-testid={`carte-${c.id}`}
       data-carte
       tabIndex={-1}
-      className={`flex max-h-full min-h-0 flex-col gap-5 self-start overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
+      className={`relative flex max-h-full min-h-0 flex-col gap-5 self-start overflow-x-hidden overflow-y-auto rounded-[18px] bg-c-carte px-8 py-7 text-c-texte outline-none [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin] [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)] @max-[700px]:flex-1 @max-[700px]:gap-4 @max-[700px]:self-stretch @max-[700px]:rounded-[16px] @max-[700px]:p-4 ${ouvert ? "" : "@max-[700px]:hidden"}`}
     >
-      {/* Au téléphone, le retour à la liste (la toile, .retour-tel). */}
+      {/* Au téléphone, le retour à la liste (la toile, .retour-tel) ; pendant l'envoi des photos aussi, qui continue sans la carte. */}
       <button
         type="button"
-        aria-disabled={attend || undefined}
-        onClick={() => !attend && fermer()}
-        className={`${OCCUPE_LIEN} -ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex`}
+        aria-disabled={occupe || bloquee || undefined}
+        onClick={() => !(occupe || bloquee) && fermer()}
+        className={`${OCCUPE_LIEN} -my-1 -ml-1.5 hidden h-11 flex-none items-center gap-1.5 self-start rounded-[20px] border-0 bg-transparent px-2 text-[15px] font-medium text-c-texte @max-[700px]:flex`}
       >
         <IconeClone nom="chevronGauche" className="size-[18px]" />
         {TC.aValider}
       </button>
       {/* L'action entière, à toutes les tailles (la toile ne la montre qu'au téléphone) : la ligne de la liste la coupe, et
           l'aperçu ne redit ni l'adresse sans nom, ni l'outil d'un appel tiers. */}
-      <h2 className="m-0 text-[22px] leading-7 font-medium tracking-[-0.6px] [overflow-wrap:anywhere] text-c-texte">{titre}</h2>
-      <div className="flex items-center gap-3.5">
-        <LogoOutil service={service} />
-        <span className="min-w-0 flex-1 text-[14px] leading-5 text-c-texte-2">
-          {origine && (
-            <b className="block text-[18px] leading-[26px] font-medium [overflow-wrap:anywhere] text-c-texte" data-testid="cause">
-              {origine}
-            </b>
-          )}
-          {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{relais === undefined ? TC.preparePar(par) : TC.prepareDApres(par, agents?.find((a) => a.id === relais)?.prenom ?? null)}</span>}
-          {relais !== undefined && <span className="mt-1 block text-c-texte">{TC.relaisPrudence}</span>}
-          {c.signaux?.map((x) => (
-            <span key={x} className="mt-1 block text-c-texte" data-testid={`signal-${x}`}>
-              {TC.signaux[x]}
-            </span>
-          ))}
-        </span>
-      </div>
-      <div className="flex flex-col gap-3 rounded-[14px] bg-c-creux px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[14px] leading-[22px] empty:hidden">
-          <ApercuFixe apercu={c.apercu} disparues={c.piecesDisparues} Rangee={Champ} />
-          {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
-          {estMail(c.apercu) && c.apercu.signature && <Champ nom={TC.signature}>{c.apercu.signature}</Champ>}
+      <div className={photos ? "ph-defile" : "contents"}>
+        <h2 className="av-titre m-0 text-[22px] leading-7 font-medium tracking-[-0.6px] [overflow-wrap:anywhere] text-c-texte">{titre}</h2>
+        <div className="flex flex-none items-center gap-3.5">
+          <LogoOutil service={service} detail />
+          <span className="min-w-0 flex-1 text-[14px] leading-5 text-c-texte-2">
+            {origine && (
+              <b className="block text-[18px] leading-[26px] font-medium [overflow-wrap:anywhere] text-c-texte" data-testid="cause">
+                {origine}
+              </b>
+            )}
+            {par && <span className="block [overflow-wrap:anywhere]" data-testid="par">{relais === undefined ? TC.preparePar(par) : TC.prepareDApres(par, agents?.find((a) => a.id === relais)?.prenom ?? null)}</span>}
+            {relais !== undefined && <span className="mt-1 block text-c-texte">{TC.relaisPrudence}</span>}
+            {c.signaux?.map((x) => (
+              <span key={x} className="mt-1 block text-c-texte" data-testid={`signal-${x}`}>
+                {TC.signaux[x]}
+              </span>
+            ))}
+          </span>
         </div>
-        {corps !== null && !edition && corps && <p className="m-0 break-words whitespace-pre-line">{corps}</p>}
-        {corps !== null && edition && (
-          <>
-            <label className="sr-only" htmlFor={`brouillon-${c.id}`}>
-              {TC.leTexte}
-            </label>
-            <textarea
-              id={`brouillon-${c.id}`}
-              value={texte}
-              readOnly={attend}
-              ref={champ}
-              maxLength={longueurMax(c.apercu)}
-              onChange={(e) => editer(c.id, e.target.value)}
-              className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-carte px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)]"
-            />
-          </>
-        )}
+        {photos && <GrillePhotos photos={photos} ordre={ordre} changer={(o) => ordonner(c.id, o)} attend={attend} />}
       </div>
+      {!photos && (
+        <div className="flex flex-col gap-3 rounded-[14px] bg-c-creux px-[22px] py-5 text-[15px] leading-6 text-c-texte @max-[700px]:p-4">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-[14px] leading-[22px] empty:hidden">
+            <ApercuFixe apercu={c.apercu} disparues={c.piecesDisparues} Rangee={Champ} />
+            {/* Chez Gmail, la signature discrète part avec le texte (lot C4.2) : l'aperçu la montre, telle quelle. */}
+            {estMail(c.apercu) && c.apercu.signature && <Champ nom={TC.signature}>{c.apercu.signature}</Champ>}
+          </div>
+          {corps !== null && !edition && corps && <p className="m-0 break-words whitespace-pre-line">{corps}</p>}
+          {corps !== null && edition && (
+            <>
+              <label className="sr-only" htmlFor={`brouillon-${c.id}`}>
+                {TC.leTexte}
+              </label>
+              <textarea
+                id={`brouillon-${c.id}`}
+                value={texte}
+                readOnly={attend}
+                ref={champ}
+                maxLength={longueurMax(c.apercu)}
+                onChange={(e) => editer(c.id, e.target.value)}
+                className="min-h-[180px] w-full resize-none rounded-[10px] border-0 bg-c-carte px-3.5 py-3 text-[15px] leading-6 text-c-texte outline-none [html:not(.souris)_&:focus-visible]:shadow-[inset_0_0_0_1px_var(--c-accent)]"
+              />
+            </>
+          )}
+        </div>
+      )}
       <span role="status" className={souci ? "text-[14px] text-c-texte-2" : "sr-only"}>
         {souci}
       </span>
-      <div className="flex justify-end gap-2.5 @max-[700px]:mt-auto">
-        {edition ? (
-          <button
-            type="button"
-            aria-disabled={attend}
-            className={`${BTN2} ${OCCUPE}`}
-            onClick={() => {
-              if (attend) return;
-              editer(c.id, null);
-              requestAnimationFrame(() => modifierBtn.current?.focus());
-            }}
-          >
-            {TC.annuler}
-          </button>
-        ) : (
-          <>
-            <button type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => stable() && void agir("non")}>
-              {/* « Écarter », jamais « Refuser », qui se lirait « décliner » sur une invitation (Julien, 23.11.2026). */}
-              {TC.ecarter}
+      {photos ? (
+        <PiedPhotos
+          photos={photos}
+          ordre={ordre}
+          changer={(o) => ordonner(c.id, o)}
+          modifier={() => {
+            if (attend) return;
+            ordonner(c.id, ordreDe(photos.liste));
+            requestAnimationFrame(() => racine.current?.querySelector<HTMLElement>(".ph.choisie .ph-vue")?.focus({ preventScroll: true }));
+          }}
+          annuler={() => {
+            if (attend) return;
+            ordonner(c.id, null);
+            requestAnimationFrame(() => modifierBtn.current?.focus());
+          }}
+          ajouter={() => void valider()}
+          ecarterRefusee={() => stable() && void agir("retirer")}
+          attend={attend}
+          eteinte={eteinte}
+          cadenas={c.plancher ? <Cadenas /> : null}
+          modifierRef={modifierBtn}
+        />
+      ) : (
+        <div className="flex justify-end gap-2.5 @max-[700px]:mt-auto">
+          {edition ? (
+            <button
+              type="button"
+              aria-disabled={attend}
+              className={`${BTN2} ${OCCUPE}`}
+              onClick={() => {
+                if (attend) return;
+                editer(c.id, null);
+                requestAnimationFrame(() => modifierBtn.current?.focus());
+              }}
+            >
+              {TC.annuler}
             </button>
-            {corps !== null && (
-              <button ref={modifierBtn} type="button" aria-disabled={attend} className={`${BTN2} ${OCCUPE}`} onClick={() => {
+          ) : (
+            corps !== null && (
+              <button
+                ref={modifierBtn}
+                type="button"
+                aria-disabled={attend}
+                className={`${BTN2} ${OCCUPE}`}
+                onClick={() => {
                   if (attend) return;
                   editer(c.id, corps);
                   requestAnimationFrame(() => champ.current?.focus());
@@ -970,21 +1084,28 @@ function DetailAValider({
               >
                 {TC.modifier}
               </button>
-            )}
-          </>
-        )}
-        <button
-          type="button"
-          aria-disabled={attend || eteinte}
-          className={`${BTN} ${eteinte ? ETEINT : OCCUPE}`}
-          // Un mail sans texte ne part pas (en lecture comme en édition).
-          disabled={corps !== null && !(edition ? texte : corps).trim()}
-          onClick={() => void valider()}
-        >
-          {c.plancher && <Cadenas />}
-          {geste}
+            )
+          )}
+          <button
+            type="button"
+            aria-disabled={attend || eteinte}
+            className={`${BTN} ${eteinte ? ETEINT : OCCUPE}`}
+            // Un mail sans texte ne part pas (en lecture comme en édition).
+            disabled={corps !== null && !(edition ? texte : corps).trim()}
+            onClick={() => void valider()}
+          >
+            {c.plancher && <Cadenas />}
+            {geste}
+          </button>
+        </div>
+      )}
+      {/* « Écarter », jamais « Refuser », qui se lirait « décliner » sur une invitation (Julien, 23.11.2026). Après les boutons
+          dans l'ordre du clavier ; absente en modification, où « Annuler » suffit, et pendant l'envoi des photos. */}
+      {!edition && !ordre && !part && (
+        <button type="button" aria-label={TC.ecarter} title={TC.ecarter} aria-disabled={attend || undefined} className="av-ecarter" onClick={() => stable() && void agir("non")}>
+          <IconeClone nom="retirer" className="size-[18px]" />
         </button>
-      </div>
+      )}
       <Confirmer question={TC.engagerConfirmer} action={geste} ouvert={confirmer} fermer={() => setConfirmer(false)} faire={() => agir("oui")} />
       <FenetrePreuve
         sous={titre}
