@@ -191,8 +191,8 @@ from .environnement import charger
 from .oral import consignes as consignes_orales
 from .memoire import Memoire
 from .rappels import outils as outils_rappels
-from .roles import Personnes, lire_comptes_du_site, lire_gestionnaires
-from .tour import ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
+from .roles import PUBLIC, Personnes, lire_comptes_du_site, lire_gestionnaires
+from .tour import API, ESSAI, EXCUSE, Conversations, en_echec  # noqa: F401 (EXCUSE et en_echec réexportés)
 from .typographie import Remplaceur, nettoyer
 from .voix import Voie
 from .whatsapp import (FENETRE_S, FRAICHEUR_S, Expediteur, Media, SansWhatsApp, depart_incertain, entrant_de_json, entrant_en_json,
@@ -316,12 +316,12 @@ def configuration_en_parties(env: dict) -> str | None:
 
 
 def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, services=None, relations=None, memoire=None,
-                     connecteurs=None) -> list:
+                     connecteurs=None, choisis: tuple[str, ...] | None = None) -> list:
     """Les outils du noyau (rappels, et la mémoire si Memoire.outils) et ceux des packs que la configuration active ;
     `groupes` : ceux d'un rôle. `services` : ce dont les outils d'annonces ont besoin (packs/immobilier/annonces.py),
     s'ils sont branchés, selon les réglages de conf.gestion (Config.pour) ; `relations` : les partenaires et les visiteurs
     (packs/immobilier/relations.py) ; `connecteurs` : les outils de Composio du client (noyau/composio.py), sans lesquels le
-    groupe « connecteurs » ne donne rien."""
+    groupe « connecteurs » ne donne rien, et `choisis` : ceux de cet agent (Config.connecteurs_de), None pour tous."""
     du_role = groupes is not None
     groupes = ("rappels", *conf.outils) if groupes is None else groupes
     liste = outils_rappels(rappels, conf.fuseau, conf.rappels.heure) if "rappels" in groupes else []
@@ -346,7 +346,7 @@ def outils_du_client(conf, rappels, groupes: tuple[str, ...] | None = None, serv
             raise RuntimeError("outils de partenaires et de visiteurs sans gestion du site (Config.gestion et GESTION_CLE)")
         liste += relations.outils(groupes, conf.gestion)
     if "connecteurs" in groupes and connecteurs is not None:
-        liste += connecteurs.outils()
+        liste += connecteurs.outils(choisis, conf.modeles.gemini())
     if "immobilier" in groupes:
         from packs.immobilier import Catalogue, outils as outils_immobilier
 
@@ -651,17 +651,29 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             et le Contexte de chaque tour (le fil ; celui du noyau ; les demandes, les questions, les règles des packs).
             Refait quand les réglages du client changent ses modèles (packs/immobilier/reglages.py).
             Avec une liste d'essai (Config.gestion.essai_comptes), chaque agent est celui d'un compte hors de la liste, et le
-            gestionnaire en a un second, celui des comptes de l'essai (Conversations.agent_du_role)."""
+            gestionnaire en a un second, celui des comptes de l'essai (Conversations.agent_du_role). Quand une personne venue
+            par API n'a pas les mêmes outils (Config.par_api), chaque agent en a un second, le sien."""
+            if connecteurs is not None:
+                connecteurs.a_lire = True
+
             def du_role(c: configuration.Config, nom: str, role: configuration.Role):
-                return construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire, connecteurs),
+                return construire(c, base, cles, outils=outils_du_client(c, rappels, role.outils, services, relations, memoire, connecteurs,
+                                                                         c.connecteurs_de(role)),
                                   role=role, nom_role=nom,
                                   contexte=ensemble(du_fil, du_noyau, relations.contexte(role.outils) if relations else None))
 
-            un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs), contexte=ensemble(du_fil, du_noyau))
-            hors = c.pour(None)
-            par_role = {nom: du_role(hors, nom, role) for nom, role in c.les_roles().items()}
-            if hors is not c and "gestionnaire" in par_role:
+            def de_tous(c: configuration.Config) -> dict:
+                un = construire(c, base, cles, outils=outils_du_client(c, rappels, memoire=memoire, connecteurs=connecteurs,
+                                                                       choisis=c.connecteurs_de(None)),
+                                contexte=ensemble(du_fil, du_noyau))
+                return {PUBLIC: un, **{nom: du_role(c.pour(None), nom, role) for nom, role in c.les_roles().items()}}
+
+            par_role = de_tous(c)
+            un = par_role.pop(PUBLIC)
+            if c.pour(None) is not c and "gestionnaire" in par_role:
                 par_role["gestionnaire" + ESSAI] = du_role(c, "gestionnaire", c.les_roles()["gestionnaire"])
+            if (ferme := c.par_api()) is not c:
+                par_role.update({nom + API: a for nom, a in de_tous(ferme).items()})
             return un, par_role
 
         agent, par_role = fabriquer(conf)
@@ -1009,7 +1021,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return erreur(400, "corps : du JSON")
         if not isinstance(donnees, dict) or set(donnees) - {"personne", "texte"}:
             return erreur(400, "corps : {personne, texte}")
-        personne, texte = donnees.get("personne"), donnees.get("texte")
+        personne, (texte, _) = donnees.get("personne"), stockage.assainir(donnees.get("texte"))
         if not isinstance(personne, str) or not entree_api.IDENTIFIANT.fullmatch(personne):
             return erreur(400, "personne : un identifiant de 1 à 40 caractères (lettres, chiffres, . _ -), avec au moins une lettre ; jamais un numéro de téléphone")
         if not isinstance(texte, str) or not texte.strip() or len(texte) > entree_api.TEXTE_MAX:

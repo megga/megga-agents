@@ -83,7 +83,7 @@ def monter(r: APIRouter, *, identite, bd, client_de, versions, reglages, zone_en
             lus = await asyncio.wait_for(composio.comptes(cle_composio, ident, transport=transport_composio), COMPOSIO_DELAI)
             return frozenset(routes_propositions.branchees(lus))
         except (composio.ComposioErreur, httpx.HTTPError, TimeoutError) as e:
-            log.warning("Composio injoignable pour l'accueil de %s : %s", ident, str(e)[:200])
+            log.warning("Composio injoignable pour l'accueil de %s : %s", ident, composio.genre(e))
             return None
 
     def preparer(qui, ident: str, etat: dict, offre: propositions.Propositions | None = None,

@@ -32,7 +32,7 @@ def monter(r: APIRouter, *, identite, megga, bd, client_de, cle: str | None, tra
     def erreur(e: Exception) -> Refus:
         if isinstance(e, composio.ComposioErreur) and e.statut in (400, 404, 409):
             return Refus(400, "refusé par Composio", {"texte": e.texte[:300]})
-        log.warning("Composio injoignable : %s", e)
+        log.warning("Composio injoignable : %s", composio.genre(e))
         return Refus(502, "Composio injoignable")
 
     @r.get("/clients/{ident}/composio/comptes")

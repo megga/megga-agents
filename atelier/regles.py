@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from noyau.config import METIERS, ZONES, Config, manques  # noqa: F401 (manques réexporté)
+from noyau.roles import PUBLIC
 
 # Les réglages simples d'un client. « voix » : l'identifiant de la voix ElevenLabs, ou rien.
 CHAMPS_CLIENT = ("metier", "nom_agent", "voix", "ton", "outils", "presentation")
@@ -46,7 +47,7 @@ def catalogue() -> dict:
 # Les sous-objets de la configuration : un changement s'y fusionne clé par clé.
 # Partout ailleurs (modeles_meta, voix.par_langue, outils...), la valeur donnée remplace
 # l'ancienne en entier : c'est ainsi qu'on retire un modèle Meta ou une voix.
-SOUS_OBJETS = ("modeles", "voix", "whatsapp", "roles", "gestion")
+SOUS_OBJETS = ("modeles", "voix", "whatsapp", "roles", "gestion", "api")
 
 
 def fusionner(base: dict, changements: dict) -> dict:
@@ -108,6 +109,23 @@ def valider(donnees: Any) -> Config:
 def verifier_zone(conf: Config, zone_en_service: str | None) -> None:
     if zone_en_service and conf.zone != zone_en_service:
         raise Refus(409, f"zone {conf.zone} au lieu de {zone_en_service} : changer de zone, c'est déménager le client, sur demande et hors de l'atelier")
+
+
+def elargissement(avant: Config, apres: Config) -> dict[str, list[str]]:
+    """Ce que `apres` ouvre de plus qu'`avant`, {qui: [connecteurs]} : à un rôle, à l'agent sans rôles (« public ») ou aux
+    personnes venues par API (« API »). Un connecteur neuf pour le client compte aussi, sauf chez le gestionnaire."""
+    def recus(conf: Config, nom: str) -> tuple[str, ...]:
+        roles = conf.les_roles()
+        role = roles.get(nom) or roles.get("visiteur")  # un rôle absent est servi comme un visiteur (noyau/roles.py)
+        return conf.connecteurs_de(role) if role is not None or not roles else ()
+
+    roles = {**avant.les_roles(), **apres.les_roles()}
+    noms = [n for n in ("gestionnaire", "partenaire", "visiteur") if n in roles or n == "visiteur"] if roles else [PUBLIC]
+    eus = avant.composio.outils if avant.composio is not None else ()
+    plus = {n: [s for s in recus(apres, n) if s not in recus(avant, n) and (n != "gestionnaire" or s in eus)] for n in noms}
+    # Par API, le rôle de visiteur, ou l'agent sans rôles (noyau/roles.py)
+    par_api = [s for s in recus(apres.par_api(), "visiteur") if s not in recus(avant.par_api(), "visiteur")]
+    return {qui: siens for qui, siens in {**plus, "API": par_api}.items() if siens}
 
 
 def oui_non(valeur: Any, defaut: bool, nom: str) -> bool:

@@ -15,7 +15,7 @@ from agno.metrics import MessageMetrics
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
-from atelier import routes_cles
+from atelier import regles, routes_cles
 from atelier.app import creer as creer_atelier
 from atelier.porte import ATTENTE_CLES, Porte, PorteErreur
 from noyau import api, cles, config as configuration, garde, pilotage, stockage, suivi
@@ -145,6 +145,18 @@ def test_un_json_trop_imbrique_est_refuse(sqlite, tmp_path):
     app, *_ = serveur(tmp_path, relations=Monde(f"sqlite:///{tmp_path}/fsp.db").relations)
     r = TestClient(app).post("/site/demande", headers={"authorization": f"Bearer {CLE_SITE}"}, content=imbrique)
     assert r.status_code == 400 and r.json() == {"erreur": "corps : du JSON"}
+
+
+def test_un_demi_caractere_se_lit_comme_un_caractere_inconnu(sqlite):
+    """La moitié d'un emoji, seule : du JSON valide, pas de l'UTF-8."""
+    t, agent, _, app = agent_api(sqlite)
+    _, entete = nouvelle_cle(sqlite)
+    for recu, lu in ((rb"Merci \ud83d !", "Merci \ufffd !"), (rb"Merci \ud83d\ude42", "Merci \U0001f642")):
+        agent.appels.clear()
+        r = t.post("/api/messages", headers=entete, content=b'{"personne": "p1", "texte": "' + recu + b'"}')
+        assert r.status_code == 200, r.text
+        assert [a[0] for a in agent.appels] == [lu]
+    assert t.post("/api/messages", headers=entete, content=rb'{"personne": "p1", "texte": "\u0000"}').status_code == 400  # rien à lire
 
 
 def test_les_reponses_de_l_api_ne_se_gardent_pas(sqlite):
@@ -343,6 +355,16 @@ def par_whatsapp(t, app):
 
     t.portal.call(recevoir)
     t.portal.call(attendre(app))
+
+
+def test_l_api_se_regle_champ_par_champ():
+    """Un changement de `api` garde les champs qu'il ne nomme pas ; null retire la section."""
+    base = {**CONF, "api": {"par_jour": 40, "jetons_jour": 40_000, "connecteurs": ["GMAIL_SEND_EMAIL"]}}
+    for ch, attendu in (({"par_jour": 50}, {"par_jour": 50, "jetons_jour": 40_000, "connecteurs": ["GMAIL_SEND_EMAIL"]}),
+                        ({"connecteurs": []}, {"par_jour": 40, "jetons_jour": 40_000}), ({}, base["api"])):
+        assert regles.appliquer("megga", base, {"api": ch}, None).model_dump(mode="json")["api"] == attendu
+    assert regles.appliquer("megga", base, {"api": None}, None).api is None
+    assert regles.appliquer("megga", CONF, {"api": {"par_jour": 50}}, None).api.par_jour == 50  # aucune section avant
 
 
 def test_le_budget_de_jetons_se_regle(sqlite):

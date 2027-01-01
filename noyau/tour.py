@@ -34,11 +34,12 @@ from .stockage import genre as _genre
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import accueil as accueils
 from . import panneau, phrases
-from .api import DELAI_TOUR
+from .api import DELAI_TOUR, par_api
 from .autour import Autour, _borner
 from .config import Config
 from .envois import ABANDON_RAPPEL, ANNONCE_VALIDE, GARDE_JOURNAL, REESSAI_RAPPEL, Envois  # noqa: F401 (réexportés)
 from .garde import API_JOUR, JETONS_API_JOUR, MASQUE, SUSPENDU, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
+from .roles import PUBLIC
 from .typographie import Remplaceur, nettoyer
 from .voix import a_copier, a_ecrire, se_prete
 from .whatsapp import PIECES, Entrant, decrire_media, depart_incertain
@@ -131,6 +132,7 @@ class _Boite:
 
 
 ESSAI = ", essai"  # après le nom d'un rôle : l'agent des comptes de l'essai (Conversations.agent_du_role)
+API = ", api"  # de même : l'agent des personnes venues par API (Config.par_api) ; « public, api » : celui de tous
 
 
 class Conversations(Envois, Autour):
@@ -144,7 +146,8 @@ class Conversations(Envois, Autour):
                  calme_photos: float = 15.0, plafond_photos: float = 90.0, jetons_depuis=None):
         self.conf = conf
         # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent} ; « <rôle>, essai » : celui des
-        # comptes de l'essai (Config.gestion.essai_comptes), que `en_essai` (f(personne) -> booléen) reconnaît.
+        # comptes de l'essai (Config.gestion.essai_comptes), que `en_essai` (f(personne) -> booléen) reconnaît ; « <rôle>, api » :
+        # celui des personnes venues par API, si leur accès diffère (Config.par_api).
         self.agent = agent
         self.agents = agents or {}
         self.en_essai = en_essai
@@ -319,6 +322,8 @@ class Conversations(Envois, Autour):
         self._lancer(ensuite())
 
     def agent_du_role(self, role: str, personne: str = ""):
+        if par_api(personne) and PUBLIC + API in self.agents:  # sinon rien n'était à fermer ; un rôle sans le sien : celui de tous
+            return self.agents.get(role + API, self.agents[PUBLIC + API])
         essai = self.agents.get(role + ESSAI)
         if essai is not None and self.en_essai is not None and self.en_essai(personne):
             return essai
