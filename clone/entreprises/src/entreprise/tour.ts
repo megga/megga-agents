@@ -23,7 +23,7 @@ import { donneesMain, echoir, fermer, marquerAttente, passerARepondre, type Rais
 import { PASSER_LA_MAIN, questionDe } from "./passer-la-main";
 import { compter, DEMANDES_MAX, depenser, FIL_SIGNES, garderReserve, GESTES_MAX, outilsOfferts, type Plafond, plafondAtteint, rendreReserve, reserveDe, reserveTour, signesFil, SORTIE_MAX } from "./plafonds";
 import { alerte, estStop } from "./regles";
-import { type Lectures, LIRE_REGLE, lireRegle, paysDesBiens } from "./regles-pays";
+import { bienRelu, type Lectures, LIRE_REGLE, lireRegle, paysDesBiens } from "./regles-pays";
 
 export const DELAI_MS = 90_000;
 /** Un tour resté ouvert plus longtemps a perdu son instance : bien au-delà du délai de l'appel. */
@@ -527,7 +527,7 @@ const gesteAvant = (m: Magasin, t: Tour): boolean =>
 async function mettreRegle(x: Contexte, t: Tour, p: Personne, metier: string, entree: Record<string, unknown>, regles: Lectures, biens: readonly string[], reste: boolean) {
   const debut = x.horloge();
   const pays = paysDesBiens(biens).map((b) => b.pays);
-  if (pays.length) regles.rappel = false;
+  if (bienRelu(biens)) regles.rappel = false;
   const { issue, ...rendu } = lireRegle(metier, entree, regles, pays, reste, new Date(debut).toISOString().slice(0, 10));
   // Passée la borne, rien ne s'écrit, comme pour un geste.
   if (!reste) return rendu;
@@ -554,6 +554,7 @@ async function mener(x: Contexte, t: Tour, p: Personne, gestes: readonly GesteGa
     tient: () => ouvertEncore(m, t) && !perte(m, t) && !arriveDepuis(m, t),
   };
   const resultats: Extract<Bloc, { type: "resultat" }>[] = [];
+  if (regles) regles.refusee = false;
   for (const { id, nom, entree } of demandes) {
     if (regles && nom === LIRE_REGLE) {
       if (!d.tient()) return "quitter";
@@ -594,7 +595,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
     const lus: string[] = [];
     const dits: string[] = [];
     // À part : un nombre d'une règle n'est pas un fait de l'entreprise, et un pays demandé n'est pas celui d'un bien.
-    const regles: Lectures | null = outils.some((o) => o.nom === LIRE_REGLE) ? { lues: [], manquees: [], rappel: gesteAvant(m, t) } : null;
+    const regles: Lectures | null = outils.some((o) => o.nom === LIRE_REGLE) ? { lues: [], manquees: [], rappel: gesteAvant(m, t), message: nouveaux.at(-1)?.blocs.flatMap((b) => (b.type === "texte" ? [b.texte] : [])).join("\n") } : null;
     let reste = GESTES_MAX;
     let suite: string | undefined;
     for (let n = 0; ; n++) {

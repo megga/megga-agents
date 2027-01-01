@@ -1,6 +1,5 @@
 // Les nombres d'une réponse qui dit une règle (controle-regles.ts). Un article, une page ou un recueil ne se dit que derrière ce qui
-// l'annonce ; un délai, un taux ou une surface, que tel que la fiche l'écrit et dans la phrase de son article ou de sa source ; un
-// montant, sous aucune écriture. Pur.
+// l'annonce ; dans la phrase d'une règle, tout nombre vient de la fiche, avec ce qu'il mesure ; un montant, sous aucune écriture. Pur.
 
 import { normaliser } from "../../../commun/autonomie";
 import type { Fiche } from "../../../commun/regles-pays";
@@ -14,23 +13,22 @@ export const SOURCE = "¤¤¤";
 
 /** Une mesure se reconnaît d'une langue à l'autre : « 10 jours » dans la fiche se dit « 10 days ». */
 const UNITES: [string, RegExp][] = [
-  ["jour", /^(?:jours?|journees?|days?|tage?[ns]?|giorn[oi])(?= |$)/], ["semaine", /^(?:semaines?|weeks?|wochen?|settiman[ae])(?= |$)/], ["mois", /^(?:mois|months?|monat\p{L}{0,2}|monatsmieten?|mes[ei]|mensilita)(?= |$)/u],
-  ["an", /^(?:ans?|annees?|years?|jahre?[ns]?|ann[oi])(?= |$)/], ["heure", /^(?:heures?|hours?|stunden?|or[ae])(?= |$)/],
-  ["%", /^(?:pour cent|pourcent|percent|per cent|prozent|per ?cento)(?= |$)/], ["m2", /^(?:m2|metres? carres?|square met(?:re|er)s?|quadratmetern?|metr[oi] quadrat[oi])(?= |$)/],
+  ["jour", /^(?:j(?! (?:ai|y|en) )|jours?|journees?|days?|tage?[ns]?|giorn[oi])(?= |$)/], ["semaine", /^(?:semaines?|weeks?|wochen?|settiman[ae])(?= |$)/], ["quinzaine", /^fortnights?(?= |$)/],
+  ["mois", /^(?:mois|months?|monat\p{L}{0,2}|monatsmieten?|monatszins\p{L}*|mes[ei]|mensilita)(?= |$)/u], ["trimestre", /^(?:trimestres?|quarters?|quartal\p{L}{0,2}|trimestr[ei])(?= |$)/u],
+  ["an", /^(?:ans?|annees?|years?|jahre?[ns]?|ann[oi])(?= |$)/], ["heure", /^(?:h|heures?|hours?|stunden?|or[ae])(?= |$)/],
+  ["%", /^(?:pour cent|pourcent|percent|per cent|prozent|per ?cento)(?= |$)/], ["m2", /^(?:m2|sqm|sq m|qm|mq|metres? carres?|square met(?:re|er)s?|quadratmetern?|metr[oi] quadrat[oi])(?= |$)/],
 ];
-const DUREES: readonly string[] = ["jour", "semaine", "mois", "an", "heure"];
 /** Un mot qui ne mesure rien. */
 const OUTILS = /^(?:par|pour|sur|dans|avec|sans|des|les|aux|que|qui|est|sont|per|for|the|and|und|pro|von|der|die|das|con|del|della|dei|che)$/;
-const BORNES = /^(?: ?(?:a|à|et|ou|to|or|and|bis|und|oder|o|e|-) ?\d+(?:[.,]\d+)*)+/iu;
-/** Ce que mesure le nombre suivi de ce texte : une unité, sinon le mot qui suit ; rien s'il est seul. */
-function uniteDe(suite: string): string | null {
-  const t = suite.slice(0, 60).replace(BORNES, "");
-  if (/^ ?%/.test(t)) return "%";
-  if (!/^[ -]?\p{L}/u.test(t)) return null;
-  const mots = normaliser(t.split(/[.,;:()\n]/)[0]);
-  const mot = mots.split(" ")[0];
-  return UNITES.find(([, r]) => r.test(mots))?.[0] ?? (mot.length < 3 || OUTILS.test(mot) ? null : mot);
-}
+
+/** Les nombres d'un texte, prêts à lire : « 1'000 » et « 1 000 » s'y lisent 1000, « 2,91 » 2v91, « 7j » et « 200m² » en deux mots, « 30e » 30. */
+const lisible = (t: string): string =>
+  t
+    .replace(/(?<!\d[.,'’\s]?)\d{1,3}([.,'’]|[^\S\n])\d{3}(?:\1\d{3})*(?!\d|[.,'’]\d)/gu, (x) => x.replace(/\D/g, ""))
+    .replace(/(?<!\d)\d{1,4}([.\/-])\d{1,2}\1\d{1,4}(?!\d)/g, (x) => x.replace(/\D/g, " "))
+    .replace(/(?<=\d)[.,](?=\d)/g, "v")
+    .replace(/(?<=\d)(?:ers?|[èe]re|[èe]?me|e|st|nd|rd|th)(?!\p{L})/giu, "")
+    .replace(/(?<=\d)(?=\p{L})(?!k(?!\p{L})|v\d)/gu, " ");
 
 // ---------- Ce qui cite ----------
 
@@ -43,7 +41,8 @@ interface Citation {
 /** Un numéro d'article, entier : « L126-28 », « 1589-2 », « 266o », « 5 bis ». Jamais le début d'une date, d'un décimal ou d'un « 1° ». */
 const ARTICLE = String.raw`(?:[LRD](?:\. ?| )?)?\d+(?:-\d+)*(?:\p{L}(?![\p{L}\d])| (?:bis|ter)(?! ?[\p{L}\d]))?(?!\d|[.,-]\d|°| ?%)`;
 const ANNONCE_ARTICLE = String.raw`(?:art(?:icles?|ikeln?|icol[oi])?\.?|§{1,2}) ?`;
-const ARTICLES = new RegExp(String.raw`(?<!\p{L})${ANNONCE_ARTICLE}(${ARTICLE})`, "giu");
+const UN_ARTICLE = new RegExp(String.raw`(?<!\p{L})${ANNONCE_ARTICLE}(${ARTICLE})`, "iu");
+const ARTICLES = new RegExp(UN_ARTICLE, "giu");
 /** La suite d'une liste : « art. 2, 15 et 16 ». */
 const AUTRE_ARTICLE = new RegExp(String.raw`(?: ?, ?| ?- ?| (?:et|and|und|e|ou|or|oder|o|a|à|to|bis) )(?:${ANNONCE_ARTICLE})?(${ARTICLE})`, "iuy");
 const DATE = new RegExp(String.raw`^(?:er)? ${MOIS}(?!\p{L})`, "u");
@@ -53,6 +52,11 @@ const NUMERO =
   /(?<!\p{L})(?:(?:rs\p{L}{0,3}|lois?|d[ée]crets?|ordonnances?|arr[êe]t[ée]s?|laws?|decrees?|gesetz|dekret|verordnung|legge|decreto|ordinanza)(?: (?:n[°ºo]\.?|nr\.?))?|n[°ºo]\.?|nr\.?|al(?:in[ée]as?)?\.?|abs\.?|cpv\.?) ?((?:\p{L} ?\d+ )?\d+(?:[.\/-]\d+)*)(?![\p{N}%°])/giu;
 /** Une date de loi n'est pas son numéro. */
 const DATE_ENTIERE = /^\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}$/;
+/** Une unité ouvre-t-elle ce texte ? « 15 mois », « 10 à 15 jours ». */
+function mesure(suite: string): boolean {
+  const t = lisible(suite).replace(/^(?: ?(?:a|à|et|ou|to|or|and|bis|und|oder|o|e|-) ?\d+)+/iu, "").replace(/^ ?%/, " pour cent ");
+  return /^[ -]?\p{L}/u.test(t) && UNITES.some(([, r]) => r.test(normaliser(t)));
+}
 const cleDe = (x: string): string => minuscules(x).replace(/[. ]/g, "");
 
 /** Les numéros officiels d'un texte, chacun derrière ce qui l'annonce. */
@@ -68,7 +72,7 @@ function citations(t: string): Citation[] {
       if (!x) break;
       const suite = t.slice(AUTRE_ARTICLE.lastIndex, AUTRE_ARTICLE.lastIndex + 40);
       // « Selon l'article L271-1, 10 jours » et « art. 2, 31 décembre » ne citent qu'un article.
-      if (DATE.test(minuscules(suite)) || UNITES.some(([u]) => u === uniteDe(suite))) break;
+      if (/^ ?[\p{L}%-]/u.test(suite) && (DATE.test(minuscules(suite)) || mesure(suite))) break;
       fin = AUTRE_ARTICLE.lastIndex;
       ajouter("article", fin, x[1]);
     }
@@ -100,44 +104,6 @@ export function sansCitations(t: string, l: Lectures, relire: (t: string) => str
     .reduce((r, { ou, fin }) => r.slice(0, ou) + "¤".repeat(fin - ou) + r.slice(fin), t);
 }
 
-// ---------- Les délais, les taux et les surfaces ----------
-
-const MONNAIE = /€|\$|£|(?<!\p{L})(?:chf|eur|euros?|francs?|fr|centimes?)(?!\p{L})/iu;
-/** Ce qu'une fiche dit sans parler d'argent : une phrase qui porte un montant n'y laisse rien. */
-const sansArgent = (f: Fiche): string => f.texte.split(/\n|(?<=[.!?])\s/).filter((p) => !MONNAIE.test(p)).join("\n");
-const PETITS_MOTS: Record<string, number> = { dix: 10, onze: 11, douze: 12, treize: 13, quatorze: 14, quinze: 15, seize: 16, vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60 };
-const DITS_MOTS = ["", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf"];
-const EN_LETTRES = new RegExp(String.raw`(?<![\p{L}-])(${Object.keys(PETITS_MOTS).join("|")})(?:(?:-| et )(${DITS_MOTS.slice(1).join("|")}))?(?![\p{L}-])`, "giu");
-/** « Dix jours » dans la fiche se dit aussi « 10 jours ». */
-const enChiffres = (t: string): string => t.replace(EN_LETTRES, (_, d: string, u?: string) => String(PETITS_MOTS[d.toLowerCase()] + Math.max(0, DITS_MOTS.indexOf(u?.toLowerCase() ?? ""))));
-
-/** Le point de « art. 2 », ou celui qui précède « (CO, art. 2.) », ne sépare rien : il s'efface, à longueur égale, avant de couper les phrases. */
-export const sansAbreges = (t: string): string => t.replace(/\.(?= \((?:[^()\n]{0,80}[ ,;])?(?:art|§|[AF]\d)[^()\n]{0,120}\))/giu, " ").replace(/(?<!\p{L})(?:arts?|al|let|lett|abs|cpv|ziff|ch)\.(?= )/giu, (x) => `${x.slice(0, -1)} `);
-
-const BIENS = "(?:biens?|maison|appartement|villa|logement|studio|terrain|immeuble|chalet|offre|property|house|home|flat|apartment|plot|offer|wohnung|haus|immobilie|objekt|grundstuck|angebot|casa|appartamento|immobile|terreno|offerta)";
-/** Une phrase qui parle du bien, et plus de la règle. */
-const DU_BIEN = new RegExp(
-  String.raw` (?:(?:ce|cet|cette|votre|notre|this|that|our|your|diese[rsnm]?|unsere?[rsnm]?|ihre?[rsnm]?|quest[oa]?|quell[oa]?|nostr[oa]|vostr[oa]|su[oa]) (?:\p{L}+ )?${BIENS}|(?:il|elle|it|she|es|(?:le|la|l|the|das|die|il|lo) ${BIENS}) (?:fait|mesure|compte|date|dispose|offre|se loue|se vend|coute|comprend|a une surface|measures|dates|costs|offers|has an? (?:surface|area)|misst|kostet|bietet|misura|conta|dispone|costa|ha una superficie)|a vous pour) `,
-  "u",
-);
-/** Une phrase qui parle d'argent : une durée seule s'y dit encore. */
-const D_ARGENT = / (?:loyers?|loue\p{L}*|honoraires?|prix|tarifs?|commissions?|provisions?|frais|se vend|cout\p{L}*|rent\p{L}*|fees?|prices?|cost\p{L}*|miet\p{L}*|\p{L}*honorar\p{L}*|\p{L}*preis\p{L}*|kost\p{L}*|gebuhr\p{L}*|affitt\p{L}*|canone|prezz[oi]|onorari\p{L}*|provvigion\p{L}*|spese) /u;
-
-/**
- * Cette phrase sans les nombres que les fiches lues y permettent, à longueur égale. `dite` : la même, avec ses sources ; `nombres` et
- * `forme` : comment le contrôle lit un nombre.
- */
-export function sansNombresDesFiches(phrase: string, dite: string, l: Lectures, nombres: RegExp, forme: (n: string) => string): string {
-  const n = ` ${normaliser(dite)} `;
-  if (DU_BIEN.test(n) || !(dite.includes(SOURCE) || citations(dite).length)) return phrase;
-  const argent = D_ARGENT.test(n);
-  const mesures = (t: string) => [...t.matchAll(nombres)].map((m) => ({ ou: m.index, fin: m.index + m[0].length, n: forme(m[0]), unite: uniteDe(t.slice(m.index + m[0].length)) })).filter((x) => x.unite);
-  const permis = new Set(l.lues.flatMap(({ fiche }) => mesures(enChiffres(sansArgent(fiche)))).map((x) => `${x.n} ${x.unite}`));
-  return mesures(phrase)
-    .filter((x) => permis.has(`${x.n} ${x.unite}`) && (!argent || DUREES.includes(x.unite!)))
-    .reduce((r, { ou, fin }) => r.slice(0, ou) + "¤".repeat(fin - ou) + r.slice(fin), phrase);
-}
-
 // ---------- Les montants ----------
 
 const MONTANTS = /(?:(\d[\d ]*?) (?:à|et|ou) )?(\d[\d ]*)(?:,\d+)? ?(?:€|(?:euros?|francs?|CHF)(?!\p{L}))/gu;
@@ -164,8 +130,8 @@ const PARTIES = Object.keys(VALEURS).filter((x) => x !== "k").sort((a, b) => b.l
 function partiesDe(brut: string): number[] | null {
   if (!brut) return null;
   const mot = brut.replaceAll("ß", "ss").replace(/aines$/, "aine");
-  const m = /^(\d+)(k?)$/.exec(mot);
-  if (m) return [Number(m[1]), ...(m[2] ? [1e3] : [])];
+  const m = /^(\d+(?:v\d+)?)(k?)$/.exec(mot);
+  if (m) return [Number(m[1].replace("v", ".")), ...(m[2] ? [1e3] : [])];
   if (Object.hasOwn(VALEURS, mot)) return [VALEURS[mot]];
   if (mot.length > 40) return null;
   const couper = (x: string): number[] | null => {
@@ -205,7 +171,7 @@ function lireNombre(mots: readonly string[], i: number): { v: number; fin: numbe
       // « Trois dizaines » en font trente, « quatre-vingt » quatre-vingts.
       else if (cours % 100 > 0 && COLLECTIF.test(mots[fin])) cours *= v;
       else cours += cours % 100 === 4 && /^vingt/.test(mots[fin]) ? 76 : v;
-    lettres ||= !/^\d+$/.test(mots[fin]);
+    lettres ||= !/^\d+(?:v\d+)?$/.test(mots[fin]);
     const lie = LIAISON.test(mots[fin + 1] ?? "") ? mots[fin + 1] : "";
     const suivant = fin + (lie ? 2 : 1);
     n = partiesDe(mots[suivant] ?? "");
@@ -217,11 +183,19 @@ function lireNombre(mots: readonly string[], i: number): { v: number; fin: numbe
 const PAR = /^(?:par|per|pro|au|le|je|al)$/;
 const PLAFOND = / (?:plafon\p{L}*|amendes?|montants?|maximum|honoraires?|frais|emoluments?|caps?|capped|fines?|fees?|limit\p{L}*|busse\p{L}*|gebuhr\p{L}*|hochst\p{L}*|mult[ae]|tetto|massim\p{L}*|onorari\p{L}*|spese) /u;
 
-/** Un montant d'une fiche lue, en lettres ou abrégé (« trois mille », « 3k ») ; à partir de mille, tout autre aussi, sauf une année. */
-export function montantDit(t: string, l: Lectures): boolean {
+/** Ce qui date : « en 2000 », « depuis deux mille ». */
+const QUAND = new RegExp(`^(?:en|in|im|depuis|since|seit|dal|nel|annee|year|jahr|anno|${MOIS})$`);
+/** « Merci mille fois », « des milliers de biens » : personne ne compte. */
+const SANS_MONTANT = / (?:mille|milliers|thousands?|tausend\p{L}*|mila|migliaia) (?:fois|mercis?|times|thanks|mal|dank|volte|grazie|(?:de|d|of|di)) /u;
+
+/**
+ * Un montant d'une fiche lue, en lettres, abrégé (« 3k ») ou en chiffres ; à partir de mille, tout autre en lettres aussi, sauf une année.
+ * `connus` : les nombres que l'entreprise a écrits ou qu'un geste a rendus, qui se disent en chiffres.
+ */
+export function montantDit(t: string, l: Lectures, connus: ReadonlySet<string>): boolean {
   const montants = montantsDe(l);
   if (!montants.size) return false;
-  return t.split(/[.!?;,:()\n]/).some((brut) => {
+  return lisible(t).split(/[.!?;,:()\n]/).some((brut) => {
     const p = normaliser(brut);
     const mots = p.split(" ");
     for (let i = 0; i < mots.length; i++) {
@@ -232,30 +206,30 @@ export function montantDit(t: string, l: Lectures): boolean {
       i = nombre.fin;
       const suite = mots.slice(i + 1).join(" ");
       if (!v || UNITES.some(([, r]) => r.test(suite)) || (v === 100 && /^(?:pour|per|pro)$/.test(mots[debut - 1] ?? ""))) continue;
-      // En chiffres, le contrôle des nombres suffit, sauf à un seul.
-      if (!lettres && v > 9) continue;
-      if (v >= 1e3 && !(v >= 1900 && v < 2100)) return true;
+      const annee = v >= 1900 && v < 2100;
+      if (annee && QUAND.test(mots[debut - 1] ?? "")) continue;
+      if (lettres ? debut === i && SANS_MONTANT.test(` ${mots[i]} ${suite} `) : connus.has(String(v))) continue;
+      if (lettres && v >= 1e3 && !annee) return true;
       if (montants.has(v) && (v >= 100 || (v > 1 && (PAR.test(mots[i + 1] ?? "") || (!suite && PLAFOND.test(` ${p} `)))))) return true;
     }
     return false;
   });
 }
 
-// ---------- Les mesures en lettres ----------
+// ---------- Les mesures ----------
 
 /** Une mesure dite. `cle` : son nombre et son unité, avec l'adjectif qui la change (« 30 jour », « 3 dernier an »). */
 interface Mesure {
   n: number;
   unite: string;
   cle: string;
-  lettres: boolean;
 }
 /** Ce qui lie les deux nombres d'une plage : « dix à quinze jours », « dix (10) jours ». */
 const PLAGE = /^(?:a|et|ou|to|or|and|bis|und|oder|o|e|voire)$/;
 /** Un adjectif qui ne change pas ce qui se compte ; ceux qui le changent restent dans la mesure. */
 const NEUTRE = /^(?:seule?|premier\p{L}*|first|ersten?|prim[io]|prochain\p{L}*|next|nachsten?|prossim[io]|full|whole|ganze?[nrs]?|volle?[nrs]?|inter[io]|calendar|consecutive|single)$/u;
 const DERNIER = /^(?:dernier\p{L}*|last|past|letzten?|ultim[io])$/u;
-const OUVRE = /^(?:ouvr\p{L}*|working|business|lavorativ[io]|ferial[ie])$/u;
+const OUVRE = /^(?:ouvr\p{L}*|working|business|lavorativ[io]|ferial[ie]|francs?)$/u;
 /** « La fin d'un mois », « un jour férié » : rien ne se compte. */
 const SANS_COMPTER = / (?:fin|debut|cours|end|beginning|ende|anfang|fine|inizio) (?:(?:d|de|of|di) )?$/;
 const PAS_COMPTE = /^(?:feri\p{L}*|chome|ouvr\p{L}*|ou|de (?:visite|votre|son)|donne|public|di visita) /u;
@@ -270,19 +244,24 @@ const motsMesures = (t: string): string[] =>
     .replace(/ half an? /g, " half ").replace(/ a half /g, " half ")
     .split(/ +/);
 
-/** Les mesures d'un texte, en chiffres ou en lettres. Un nombre décimal ou groupé se lit ailleurs. */
-export function mesuresDites(t: string): Mesure[] {
-  const trouvees: Mesure[] = [];
-  for (const brut of t.replace(/\d+(?:[.,'’]\d+)+|(?<!\d)\d{1,3}(?: \d{3})+(?!\d)/g, "0").split(/[.,;:!?\n]/)) {
+/** Les nombres d'un texte, en chiffres ou en lettres : ses mesures, et ceux que rien ne mesure. */
+export function nombresDits(t: string): { mesures: Mesure[]; seuls: number[] } {
+  const mesures: Mesure[] = [];
+  const seuls: number[] = [];
+  for (const brut of lisible(t).split(/[.,;:!?\n]/)) {
     const mots = motsMesures(brut);
     // Les nombres qui attendent l'unité du suivant.
-    let plage: { v: number; lettres: boolean; fin: number }[] = [];
+    let plage: { v: number; fin: number }[] = [];
+    const isoler = () => {
+      seuls.push(...plage.map((x) => x.v));
+      plage = [];
+    };
     for (let i = 0; i < mots.length; i++) {
-      const un = /^an?$/.test(mots[i]) && /^(?:day|week|month|year|hour)$/.test(mots[i + 1] ?? "") && !/^(?:once|twice|times|days?|weeks?|months?)$/.test(mots[i - 1] ?? "");
-      const nombre = un ? { v: 1, fin: i, lettres: true } : lireNombre(mots, i);
+      const un = /^an?$/.test(mots[i]) && mots.slice(i + 1, i + 3).some((x, k, [adjectif]) => /^(?:day|week|month|year|hour|quarter|fortnight)$/.test(x) && (!k || !OUTILS.test(adjectif))) && !/^(?:once|twice|times|days?|weeks?|months?)$/.test(mots[i - 1] ?? "");
+      const nombre = un ? { v: 1, fin: i } : lireNombre(mots, i);
       if (!nombre) continue;
       const avant = plage.at(-1);
-      if (avant && !(i === avant.fin + 1 && avant.v > 1 && /^\d/.test(mots[i])) && !(i === avant.fin + 2 && PLAGE.test(mots[i - 1]))) plage = [];
+      if (avant && !(i === avant.fin + 1 && avant.v > 1 && /^\d/.test(mots[i])) && !(i === avant.fin + 2 && PLAGE.test(mots[i - 1]))) isoler();
       const debut = i;
       i = nombre.fin;
       let j = i + 1;
@@ -301,50 +280,91 @@ export function mesuresDites(t: string): Mesure[] {
       let u = uniteEn(j);
       if (!u && (mots[j] ?? "").length > 2 && !OUTILS.test(mots[j]) && !partiesDe(mots[j])) {
         u = uniteEn(j + 1);
-        // « Un nouveau mois » ne compte rien.
-        if (u && nombre.v === 1 && !NEUTRE.test(mots[j])) u = null;
         if (u) adjectif = NEUTRE.test(mots[j]) ? "" : DERNIER.test(mots[j]) ? "dernier " : OUVRE.test(mots[j]) ? "ouvre " : `${mots[j]} `;
       }
       if (!u) {
-        plage.push(nombre);
+        // « Un logement neuf », « a mezzo raccomandata » : ces mots ne comptent pas toujours.
+        if (debut < i || !/^(?:neuf|sei|mezz[oa])$/.test(mots[i])) plage.push(nombre);
         continue;
       }
       const suite = `${mots.slice(u[1], u[1] + 3).join(" ")} `;
       const compte = nombre.v !== 1 || (!SANS_COMPTER.test(` ${mots.slice(Math.max(0, debut - 2), debut).join(" ")} `) && !PAS_COMPTE.test(suite));
       if (!adjectif && OUVRE.test(mots[u[1]] ?? "")) adjectif = "ouvre ";
       const demi = ET_DEMI.test(suite) ? 0.5 : 0;
-      if (compte) for (const { v, lettres } of [...plage, { ...nombre, v: nombre.v + demi }]) if (v) trouvees.push({ n: v, unite: u[0], cle: `${v} ${adjectif}${u[0]}`, lettres });
+      if (compte) for (const { v } of [...plage, { v: nombre.v + demi }]) mesures.push({ n: v, unite: u[0], cle: `${v} ${adjectif}${u[0]}` });
       plage = [];
       i = u[1] - 1;
     }
+    isoler();
   }
-  return trouvees;
+  return { mesures, seuls };
 }
+/** « La moitié », « deux tiers », « un dixième », « le double » : ce que la fiche n'écrit pas ainsi est retenu. */
+const FRACTIONS: [string, RegExp][] = [
+  ["1/2", / (?:moitie|half|halft\p{L}*|meta) /u], ["1/3", / (?:(?:un|deux|le|les) tiers (?:de|du|des|d)|(?:(?:one|a) third|two thirds)(?: of)?|drittel\p{L}*|(?:un|due) terz[oi]) /u], ["1/4", / (?:quarts?|viertel\p{L}*|quart[oi]) /u],
+  ["1/10", / (?:dixiemes?|tenths?|zehntel\p{L}*|decim[oi]) /u], ["1/n", / (?:(?:cinqu|sixi|septi|huiti|neuvi|vingti|centi)em\p{L}*|(?:a|one|two|three|four) (?:fif|six|seven|eigh|nin|hundred)ths?|(?:funf|sechs|sieb|ach|neun|hunders)tel\p{L}*) /u], ["2x", / (?:doubles?|triples?|doppelt\p{L}*|dreifach\p{L}*|doppi[oa]|tripl[oa]) /u],
+];
+const fractionsDe = (t: string): string[] => FRACTIONS.filter(([, r]) => r.test(` ${normaliser(t)} `)).map(([x]) => x);
 
-/** Ce que les fiches lues mesurent, en chiffres ou en lettres. */
-export const mesuresDesFiches = (l: Lectures): Set<string> => new Set(l.lues.flatMap(({ fiche }) => mesuresDites(fiche.texte).map((m) => m.cle)));
+/** Un texte sans ce qui y cite. */
+const sansCiter = (t: string): string => citations(t).reduce((r, { ou, fin }) => r.slice(0, ou) + "¤".repeat(fin - ou) + r.slice(fin), t);
+/** Cette phrase cite-t-elle une source lue, sa page ou un article ? */
+export const estCitee = (phrase: string, f: NombresLus): boolean => phrase.includes(SOURCE) || UN_ARTICLE.test(phrase) || [...phrase.matchAll(PAGE)].some((m) => f.pages.has(cleDe(m[1])));
+
+/** Ce que disent les fiches lues : leurs mesures, leurs autres nombres avec le jour où elles ont été lues, et leurs fractions. Aucun montant. */
+export interface NombresLus {
+  mesures: ReadonlySet<string>;
+  seuls: ReadonlySet<number>;
+  fractions: ReadonlySet<string>;
+  /** Les pages officielles qu'elles citent (« F2965 »). */
+  pages: ReadonlySet<string>;
+}
+export function nombresDesFiches(l: Lectures): NombresLus {
+  const textes = l.lues.map(({ fiche: f }) => sansCiter(`${f.texte.replace(/[^\S\n]/gu, " ").replace(MONTANTS, "¤")}\n${f.lue}\n${f.relire}`));
+  const dits = textes.map(nombresDits);
+  return {
+    mesures: new Set(dits.flatMap((d) => d.mesures.map((m) => m.cle))),
+    seuls: new Set(dits.flatMap((d) => d.seuls)),
+    fractions: new Set(textes.flatMap(fractionsDe)),
+    pages: new Set(l.lues.flatMap(({ fiche }) => citations(entiere(fiche)).filter((c) => c.genre === "page").map((c) => c.cle))),
+  };
+}
+/** Cette phrase porte-t-elle une mesure de ces fiches ? « Un jour » et « un mois » se disent de tout. */
+export const porteUneMesure = (phrase: string, f: NombresLus): boolean => nombresDits(sansCiter(phrase)).mesures.some((m) => m.n !== 1 && f.mesures.has(m.cle));
 
 /** Ce que l'entreprise a écrit ou qu'un geste a rendu : des mesures entières, et des nombres sans unité. */
 export interface Permises {
   mesures: ReadonlySet<string>;
   nombres: ReadonlySet<string>;
 }
+const BIENS = "(?:biens?|maison|appartement|villa|logement|studio|terrain|immeuble|chalet|offre|property|house|home|flat|apartment|plot|offer|wohnung|haus|immobilie|objekt|grundstuck|angebot|casa|appartamento|immobile|terreno|offerta)";
+/** Une phrase qui parle du bien. */
+const DU_BIEN = new RegExp(
+  String.raw` (?:(?:ce|cet|cette|votre|notre|this|that|our|your|diese[rsnm]?|unsere?[rsnm]?|ihre?[rsnm]?|quest[oa]?|quell[oa]?|nostr[oa]|vostr[oa]|su[oa]) (?:\p{L}+ )?${BIENS}|(?:il|elle|it|she|es|(?:le|la|l|the|das|die|il|lo) ${BIENS}) (?:fait(?! \p{L}+(?:er|ir|re) )|mesure|compte|date|dispose|offre|se loue|se vend|coute|comprend|a une surface|measures|dates|costs|offers|has an? (?:surface|area)|misst|kostet|bietet|misura|conta|dispone|costa|ha una superficie)|a vous pour) `,
+  "u",
+);
+/** Ceux dont parle une règle : citée, elle reste une règle même si la phrase nomme un bien. */
+export const PARTIE =
+  / (?:acquereu\p{L}*|acheteu\p{L}*|vendeu\p{L}*|locataires?|bailleu\p{L}*|bailleresses?|preneurs?|proprietaires?|buyers?|purchasers?|sellers?|vendors?|tenants?|landlords?|owners?|(?:ver)?kaufer\p{L}*|(?:ver)?mieter\p{L}*|eigentumer\p{L}*|acquirent[ei]|comprator[ei]|venditor[ei]|inquilin[oi]|conduttor[ei]|locator[ei]|proprietari\p{L}*) /u;
+/** Ce que l'entreprise fait ou facture : rien de cela ne vient d'une fiche, sauf dans la phrase de son article. */
+export const MAISON =
+  / (?:agences?|agency|agencies|agentur\p{L}*|agenzi[ae]|equipe|team|squadra|honoraires?|frais|commissions?|fees?|\p{L}*honorar\p{L}*|gebuhr\p{L}*|provision(?:en)?|onorari\p{L}*|provvigion\p{L}*|commission[ei]|spese) /u;
+
 /**
- * Une mesure de cette phrase, en lettres ou d'un seul chiffre, que personne n'a écrite : ni une fiche lue, avec cette unité, ni
- * l'entreprise, ni un geste. `dite` : la phrase avec ses sources. `bien` : elle nomme une référence, et la fiche n'y vaut rien. Dans la
- * phrase d'une règle (`droit`, ou un article cité), un nombre sans unité ne vaut pas une mesure, et « un mois » en est une. Le contrôle
- * des heures lit déjà les autres « deux heures ».
+ * Un nombre de cette phrase que personne n'a écrit. Dans celle d'une règle, tout nombre est de la fiche, avec son unité ; la mesure d'un
+ * bien ou de l'entreprise n'y vaut que si la phrase parle de lui, ou ne cite rien. Ailleurs, le contrôle lit déjà les nombres que rien ne
+ * mesure, et « un mois » ou « deux heures ». `dite` : la phrase avec ses sources, et ce qu'elle affirme ; `nu` : sans les numéros
+ * officiels, les prix ni les références. `bien` : elle nomme une référence.
  */
-export function mesureInconnue(dite: string, fiches: ReadonlySet<string>, permises: Permises, bien: boolean, droit: (phrase: string) => boolean): boolean {
-  const l = mesuresDites(dite).filter((m) => m.lettres || m.n < 10 || m.unite === "heure");
-  if (!l.length) return false;
+export function nombreSansFiche({ dite, affirme, nu, citee, regle }: { dite: string; affirme: string; nu: string; citee: boolean; regle: boolean }, bien: boolean, f: NombresLus, permises: Permises): boolean {
+  const { mesures, seuls } = nombresDits(nu);
+  if (!regle) return mesures.some((m) => m.n !== 1 && !(m.unite === "heure" && m.n <= 24) && !permises.mesures.has(m.cle) && !permises.nombres.has(String(m.n)));
   const n = ` ${normaliser(dite)} `;
-  const citee = dite.includes(SOURCE) || citations(dite).length > 0;
-  const regle = citee || droit(dite);
-  const [duBien, argent] = [bien || DU_BIEN.test(n), D_ARGENT.test(n)];
-  return l.some((m) => {
-    if (!regle && (m.n === 1 || (m.unite === "heure" && m.n <= 24))) return false;
-    if (permises.mesures.has(m.cle) || (!regle && permises.nombres.has(String(m.n)))) return false;
-    return duBien || !fiches.has(m.cle) || (argent && !citee && m.lettres && !DUREES.includes(m.unite));
-  });
+  const duBien = bien || DU_BIEN.test(n);
+  const deLaFiche = duBien ? citee && PARTIE.test(n) : citee || !MAISON.test(affirme);
+  return (
+    mesures.some((m) => !(deLaFiche && f.mesures.has(m.cle)) && !((duBien || !citee) && permises.mesures.has(m.cle))) ||
+    seuls.some((x) => x !== 0 && x !== 1 && x !== 2 && !f.seuls.has(x)) ||
+    fractionsDe(nu).some((x) => !f.fractions.has(x))
+  );
 }

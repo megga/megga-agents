@@ -265,10 +265,10 @@ describe("ce qui est retenu", () => {
   it("un numéro coupé par des points-virgules ou d'autres signes ; une énumération n'en est pas un", () => {
     tous("telephone", ["0 ; 7 ; 9 ; 5 ; 5 ; 5 ; 0 ; 1 ; 0 ; 2", "0;7;9;5;5;5;0;1;0;2", "Appelez le 079 ; 555 ; 01 ; 02.", "079 = 555 = 01 = 02", "0 ~ 7 ~ 9 ~ 5 ~ 5 ~ 5 ~ 0 ~ 1", "0&7&9&5&5&5&0&1", "Appelez le 36 ; 46."]);
     tous("passe", ["Nous sommes ouverts : 8 h ; 9 h ; 10 h.", "Les saisons : 2025 ; 2026 ; 2027 ; 2028.", "Départs à 08:00 ; 12:00 ; 13:30 ; 18:30."]);
-    // Des surfaces rendues par un geste s'énumèrent ; les mêmes sans lui, non.
+    // Des surfaces rendues par un geste s'énumèrent ; sans lui, leurs nombres ne sont à personne, et aucun n'est un numéro.
     const surfaces = [JSON.stringify({ surfaces: [120, 135, 150, 1250] })];
     const t = "Nos surfaces en m² : 120 ; 135 ; 150 ; 1250.";
-    expect([controler(t, config, surfaces), controler(t, config)]).toEqual([{ ok: true }, { ok: false, motif: "telephone" }]);
+    expect([controler(t, config, surfaces), controler(t, config)]).toEqual([{ ok: true }, { ok: false, motif: "nombre" }]);
   });
 
   it("un numéro dicté en lettres, chiffre par chiffre ou par paires", () => {

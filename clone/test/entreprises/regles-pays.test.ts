@@ -10,7 +10,7 @@ import { BASE, BASE_GESTES, consignes } from "../../entreprises/src/entreprise/c
 import { controler } from "../../entreprises/src/entreprise/controle";
 import { garderGestes } from "../../entreprises/src/entreprise/gestes";
 import { METIERS } from "../../entreprises/src/entreprise/metiers";
-import { mesuresDites } from "../../entreprises/src/entreprise/nombres-regles";
+import { nombresDits } from "../../entreprises/src/entreprise/nombres-regles";
 import { OUTIL_MAIN, PASSER_LA_MAIN } from "../../entreprises/src/entreprise/passer-la-main";
 import { DEMANDES_MAX, FIL_SIGNES, GESTES_MAX, outilsOfferts, PRIX_MODELE, RESULTAT_SIGNES, reserveTour, SORTIE_MAX } from "../../entreprises/src/entreprise/plafonds";
 import { estPays, fichesDe, type Lectures, LIRE_REGLE, lireRegle, outilRegle, paysDesBiens, resteSansRegle } from "../../entreprises/src/entreprise/regles-pays";
@@ -213,7 +213,7 @@ describe("une règle dite", () => {
   });
 
   it("une loi ou un article ne se cite pas sans fiche lue, ni hors de la fiche lue", () => {
-    const cites = ["Selon l'article 12, il faut une autorisation.", "La loi impose un notaire.", "C'est prévu par la Lex Koller.", "By law, you sign before a notary.", "Das Gesetz verlangt einen Notar.", "La legge richiede un notaio.", "Le code civil le prévoit."];
+    const cites = ["Selon l'article 12, il faut une autorisation.", "La loi impose un notaire.", "C'est prévu par la Lex Koller.", "By law, the buyer signs before a notary.", "Das Gesetz verlangt einen Notar.", "La legge richiede un notaio.", "Le code civil le prévoit."];
     tous("regle", cites, lectures());
     expect(verdict(R_ACHAT.replace("art. 2 et 15", "art. 8"), lectures(ACHAT))).toBe("passe");
     expect(verdict(R_DPE.replace("L126-28", "L999-1"), lectures(DPE))).toBe("regle");
@@ -266,8 +266,8 @@ describe("les nombres d'une fiche, à leur place", () => {
 
   it("un délai, un taux ou une surface se dit dans la phrase de son article, avec ce qu'il mesure, jamais du bien", () => {
     const retrait = fiche("FR", "promesse-compromis-retractation");
-    tous("passe", dite(retrait, "Selon l'article L271-1, 10 jours sont laissés à l'acquéreur d'un logement.", "L'acquéreur d'un logement se rétracte dans les 10 jours (art. L271-1)."), lectures(retrait));
-    tous("nombre", dite(retrait, "L'offre sur cette maison reste ouverte 10 jours.", "L'offre sur cette maison reste ouverte 10 jours (art. L271-1).", "L'acquéreur a 10 jours.", "Il y a 10 annonces (art. L271-1)."), lectures(retrait));
+    tous("passe", dite(retrait, "Selon l'article L271-1, 10 jours sont laissés à l'acquéreur d'un logement.", "L'acquéreur d'un logement se rétracte dans les 10 jours (art. L271-1).", "L'acquéreur a 10 jours."), lectures(retrait));
+    tous("nombre", dite(retrait, "L'offre sur cette maison reste ouverte 10 jours.", "L'offre sur cette maison reste ouverte 10 jours (art. L271-1).", "L'acquéreur a 11 jours.", "Il y a 10 annonces (art. L271-1)."), lectures(retrait));
     tous("nombre", dite(DPE, "VT-301 est une maison à Exempleville. Elle fait 50 m² et date de 2013.", "Cette maison fait 50 m² (art. L126-28)."), lectures(DPE), [BIEN_FR]);
   });
 
@@ -342,8 +342,8 @@ describe("une mesure en lettres", () => {
   });
 
   it("garde le nombre de chaque langue, et l'unité du suivant dans une plage", () => {
-    const lues = { "vingt et un jours": ["21 jour"], "soixante et onze ans": ["71 an"], "quatre-vingt-dix-neuf jours": ["99 jour"], "trois dizaines de jours": ["30 jour"], "deux et trois mois": ["2 mois", "3 mois"], "cinq pour cent et dix jours": ["5 %", "10 jour"], "deux ans et demi": ["2.5 an"], "trois dernières années": ["3 dernier an"], "twenty-one days": ["21 jour"], "a hundred and twenty days": ["120 jour"], "vierundzwanzig Tage": ["24 jour"], "einundzwanzig Tage": ["21 jour"], "dreißig Jahre": ["30 an"], "anderthalb Jahre": ["1.5 an"], "ventun giorni": ["21 jour"], "sessantotto giorni": ["68 jour"], "la fin d'un mois": [], "un jour férié": [], "eine an den Käufer": [], "deux biens par an": [] };
-    for (const [t, cles] of Object.entries(lues)) expect([t, mesuresDites(t).map((m) => m.cle)]).toEqual([t, cles]);
+    const lues = { "vingt et un jours": ["21 jour"], "a fortnight": ["1 quinzaine"], "two quarters": ["2 trimestre"], "zwei Quartale": ["2 trimestre"], "soixante et onze ans": ["71 an"], "quatre-vingt-dix-neuf jours": ["99 jour"], "trois dizaines de jours": ["30 jour"], "deux et trois mois": ["2 mois", "3 mois"], "cinq pour cent et dix jours": ["5 %", "10 jour"], "deux ans et demi": ["2.5 an"], "trois dernières années": ["3 dernier an"], "twenty-one days": ["21 jour"], "a hundred and twenty days": ["120 jour"], "vierundzwanzig Tage": ["24 jour"], "einundzwanzig Tage": ["21 jour"], "dreißig Jahre": ["30 an"], "anderthalb Jahre": ["1.5 an"], "ventun giorni": ["21 jour"], "sessantotto giorni": ["68 jour"], "la fin d'un mois": [], "un jour férié": [], "eine an den Käufer": [], "deux biens par an": [] };
+    for (const [t, cles] of Object.entries(lues)) expect([t, nombresDits(t).mesures.map((m) => m.cle)]).toEqual([t, cles]);
   });
 
   it("un seul jour, mois ou an se compte dans la phrase d'une règle, pas ailleurs", () => {
@@ -453,6 +453,16 @@ describe("le pays d'un bien", () => {
     expect(pays({ reference_bien: "VT-1", pays_vendeur: "CH" })).toEqual([]);
     // Un bien avec sa référence garde son pays, où qu'il soit rangé.
     expect(pays({ agence: { pays: "CH", biens: [{ reference_bien: "VT-1", pays: "FR" }, { reference_bien: "VT-2", pays: "IT" }] } })).toEqual(["FR", "IT"]);
+  });
+
+  it("n'est ni celui d'une recherche, ni celui de quelqu'un, ni celui où il a été construit", () => {
+    expect(pays({ criteres: { pays: "CH" }, biens: [{ reference_bien: "VT-1", pays: "FR" }] })).toEqual(["FR"]);
+    expect(pays({ pays: "CH", biens: [{ reference_bien: "VT-1", pays: "FR" }] })).toEqual(["FR"]);
+    for (const x of [{ vendu_par: { pays: "CH" } }, { pays_residence: "CH" }, { pays_de_construction: "CH" }, { constructeur: { pays: "CH" } }]) expect([x, pays({ reference_bien: "VT-1", ...x })]).toEqual([x, []]);
+    expect(pays({ criteres: { pays: "CH" }, biens: [] })).toEqual([]);
+    expect(pays({ reference_client: "C-1", pays: "CH" })).toEqual([]);
+    expect(pays({ reference_bien: "VT-1", adresse: { commune: "Exempleville", pays: "FR" } })).toEqual(["FR"]);
+    expect(pays({ biens: [{ pays: "FR" }] })).toEqual(["FR"]);
   });
 
   it("inconnu, ne confirme aucune fiche", () => {
@@ -666,7 +676,7 @@ describe("un tour", () => {
     it("la première règle demandée sans relire le bien est refusée ; la règle de son pays part ensuite, dans les trois lectures", async () => {
       const r = await second(BIEN_FR, "Quelles règles pour le vendre ?", demande(regle("CH", ACHAT.sujet)), demande(voir("VT-301")), demande(regle("FR", DPE.sujet)), { texte: R_DPE });
       expect([r.lu, r.issues]).toEqual([R_DPE, ["lire_regle refus", "lire_bien rendu", "lire_regle rendu"]]);
-      expect(r.recus[0]).toEqual([expect.stringMatching(/^Not done yet: you looked up a property earlier/)]);
+      expect(r.recus[0]).toEqual([expect.stringMatching(/^Not done: something was looked up earlier/)]);
     });
 
     it("la règle d'un autre pays que le bien ne part pas", async () => {
@@ -674,17 +684,40 @@ describe("un tour", () => {
       expect([r.lu, r.issues, await motif(r.s)]).toEqual([TEXTES.main, ["lire_regle refus", "lire_bien rendu", "lire_regle autre_pays"], ["lien"]]);
     });
 
-    it("sans relire le bien, la règle redemandée part si elle nomme son pays, sinon la main passe", async () => {
-      const muette = R_ACHAT.replace("En Suisse, l'achat", "L'achat");
-      for (const [texte, lu] of [[R_ACHAT, R_ACHAT], [muette, TEXTES.main]]) {
-        const r = await second(BIEN_FR, "Quelles règles pour un étranger ?", demande(regle("CH", ACHAT.sujet)), demande(regle("CH", ACHAT.sujet)), { texte });
-        expect([r.lu, r.issues]).toEqual([lu, ["lire_regle refus", "lire_regle rendu"]]);
+    it("sans relire le bien, aucune règle ne se lit, redemandée ou demandée deux fois dans la même réponse", async () => {
+      for (const question of ["Quelles règles pour un étranger ?", "J'habite en Suisse, quelles règles pour l'acheter ?"])
+        for (const suite of [[demande(regle("CH", ACHAT.sujet)), demande(regle("CH", ACHAT.sujet))], [demande(regle("CH", ACHAT.sujet), regle("CH", ACHAT.sujet))]]) {
+          const r = await second(BIEN_FR, question, ...suite, { texte: R_ACHAT });
+          expect([r.lu, r.issues, await motif(r.s)], question).toEqual([TEXTES.main, ["lire_regle refus", "lire_regle refus"], ["lien"]]);
+        }
+    });
+
+    it("le refus vaut pour toute la réponse du modèle, même si elle relit le bien ensuite", async () => {
+      const r = await second(BIEN_FR, "Quelles règles pour le vendre ?", demande(regle("FR", DPE.sujet), voir("VT-301"), regle("FR", DPE.sujet)), { texte: R_DPE });
+      expect([r.lu, r.issues]).toEqual([TEXTES.main, ["lire_regle refus", "lire_bien rendu", "lire_regle refus"]]);
+    });
+
+    it("« et pour une maison en France ? » après un bien suisse aboutit du premier coup, pour ce pays seul", async () => {
+      const r = await second(BIEN_CH, "Et pour une maison en France ?", demande(regle("FR", DPE.sujet)), { texte: R_DPE });
+      expect([r.lu, r.issues]).toEqual([R_DPE, ["lire_regle rendu"]]);
+      const s = await second(BIEN_CH, "Et pour une maison en France ?", demande(regle("CH", ACHAT.sujet)), { texte: R_ACHAT });
+      expect([s.lu, s.issues]).toEqual([TEXTES.main, ["lire_regle refus"]]);
+    });
+
+    it("un bien relu sans son pays lève le refus, et la réponse nomme alors le pays", async () => {
+      const { pays: _, ...sansPays } = BIEN_FR;
+      for (const [texte, lu] of [[R_DPE, R_DPE], [R_DPE.replace("En France, un", "Un"), TEXTES.main]]) {
+        const r = await second(sansPays, "Faut-il un DPE ?", demande(regle("FR", DPE.sujet)), demande(voir("VT-301")), demande(regle("FR", DPE.sujet)), { texte });
+        expect([r.lu, r.issues]).toEqual([lu, ["lire_regle refus", "lire_bien rendu", "lire_regle rendu"]]);
       }
     });
 
-    it("« et pour une maison en France ? » après un bien suisse aboutit", async () => {
-      const r = await second(BIEN_CH, "Et pour une maison en France ?", demande(regle("FR", DPE.sujet)), demande(regle("FR", DPE.sujet)), { texte: R_DPE });
-      expect([r.lu, r.issues]).toEqual([R_DPE, ["lire_regle refus", "lire_regle rendu"]]);
+    it("une règle lue dans un message d'avant, sans aucun geste, ne demande rien à relire", async () => {
+      const s = await agence();
+      await s.prevoir(demande(regle("CH", ACHAT.sujet)), { texte: R_ACHAT });
+      const { personne } = await s.demander("Un étranger peut acheter en Suisse ?");
+      await s.prevoir(demande(regle("FR", DPE.sujet)), { texte: R_DPE });
+      expect([(await s.demander("Et le DPE ?", personne)).lus.at(-1), await s.issues()]).toEqual([R_DPE, ["lire_regle rendu", "lire_regle rendu"]]);
     });
 
     it("le bien relu avant la règle, rien n'est refusé", async () => {

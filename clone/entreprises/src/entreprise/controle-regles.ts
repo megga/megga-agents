@@ -4,7 +4,8 @@
 import { normaliser } from "../../../commun/autonomie";
 import type { Fiche } from "../../../commun/regles-pays";
 import { minuscules } from "./heures";
-import { articleInconnu, SOURCE } from "./nombres-regles";
+import { articleInconnu, estCitee, nombresDits, type NombresLus, PARTIE, porteUneMesure, SOURCE } from "./nombres-regles";
+import { morceauxPhrase, type Place, sansAbreges } from "./phrases";
 import { estPays, type FicheLue, type Lectures, nomsDuPays, resteSansRegle } from "./regles-pays";
 
 const echappe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -46,13 +47,22 @@ export function ditDate(t: string, date: string): boolean {
 
 // ---------- Le pays et la région ----------
 
-const DE_LA_REGLE = String.raw`(?:lois?|droit|regles?|legislation|law|rules?|legge|diritto|regola|norma|recht|gesetz|regel)`;
+const DE_LA_REGLE = String.raw`(?:lois?|droit|regles?|legislation|reglementation|codes?|laws?|rules?|regulations?|legge|diritto|regola|norma|normativa|codice|gesetz|regel)`;
+/** Ce qui se glisse entre le droit et son pays : « le droit du bail suisse », jamais « la règle d'un acheteur suisse ». */
+const DE_QUOI = String.raw`(?:(?:civil\p{L}*|penal\p{L}*|fiscal\p{L}*|(?:du|de la|de l|des|d) (?:bail|construction|habitation|logement|immobilier|obligations|consommation|urbanisme|environnement)(?: et de l habitation)?) )?`;
 const ADJECTIFS: Record<string, string> = { CH: String.raw`(?:suisses?|swiss|schweizer\p{L}*|svizzer[oaie])`, FR: String.raw`(?:francais\p{L}*|french|franzosisch\p{L}*|frances[ei])` };
-/** Ce texte nomme-t-il ce pays ? « Un acheteur suisse » dit une personne, « la loi suisse » un pays. */
+/** « En Suisse », « la Svizzera » : le nom du pays est aussi un adjectif, et « un acheteur suisse » n'en dit aucun. */
+const EN_SUISSE = / (?:(?:en|la) suisse|(?:in|la) svizzera) /;
+const LA_SUISSE = /(?<!\p{L})(?<!(?<!\p{L})(?:[Uu]ne?|[DdLl]es|[Aa]ux|[Uu]na|[Ii]l|[Gg]li) )(?:Suisse|Svizzera)(?!\p{L})/u;
+/** Ce texte nomme-t-il ce pays ? */
 function ditPays(t: string, code: string): boolean {
+  const n = ` ${normaliser(t)} `;
+  const noms = nomsDuPays(code).filter((x) => !/^(?:suisse|svizzera)$/.test(x)).map(echappe).join("|");
   const adjectif = ADJECTIFS[code];
-  const noms = String.raw`(?<! (?:acheteur|acheteuse|acquereur|citoyen|citoyenne|client|cliente|personne|ressortissant|ressortissante|vendeur) )(?:${nomsDuPays(code).map(echappe).join("|")})`;
-  return new RegExp(` (?:${noms}${adjectif ? String.raw`|${DE_LA_REGLE} (?:\p{L}+ )?${adjectif}|${adjectif} ${DE_LA_REGLE}\p{L}*` : ""}) `, "u").test(` ${normaliser(t)} `);
+  return (
+    (code === "CH" && (EN_SUISSE.test(n) || LA_SUISSE.test(t))) ||
+    new RegExp(` (?:${noms}${adjectif ? String.raw`|${DE_LA_REGLE} ${DE_QUOI}${adjectif}|${adjectif} (?:\p{L}+ ){0,2}?(?:${DE_LA_REGLE}|\p{L}*(?:recht|gesetz)\p{L}*)` : ""}) `, "u").test(n)
+  );
 }
 
 const REGIONS: Record<string, string> = {
@@ -77,7 +87,7 @@ const CITE = new RegExp(
 const DROIT = new RegExp(
   String.raw` (?:` +
     [
-      String.raw`autorisations?(?! (?:du |de la |de l |des |de )(?:proprietaires?|locataires?|equipe|vendeurs?|bailleurs?))|permis (?:d achat|d acquisition|du canton|cantonal|de sejour|d etablissement|[bcgl])|retract\p{L}*|delai (?:de reflexion|legal)|notaires?|actes? (?:authentiques?|notaries?)|impots?|taxes?|tva|plus values?|droits? (?:de mutation|de succession|d enregistrement|de preemption|de timbre)|dpe|cecb|diagnostics?|(?:certificats?|audits?|performances?) energetiques?|preavis|(?:garantie|depot) de (?:loyer|garantie)|caution|mois de (?:garantie|loyer)|changer d avis|plafonn\p{L}*|(?<! (?:sous|haut|hauts|faux) )plafonds?(?! (?:en|haut|hauts|bas|blanc|bois) )|encadrement|contingents?|registre foncier`,
+      String.raw`autorisations?(?! (?:du |de la |de l |des |de )(?:proprietaires?|locataires?|equipe|vendeurs?|bailleurs?))|permis (?:d achat|d acquisition|du canton|cantonal|de sejour|d etablissement|[bcgl])|retract\p{L}*|delai (?:de reflexion|legal)|notaires?|actes? (?:authentiques?|notaries?)|impots?|taxes?|tva|plus values?|droits? (?:de mutation|de succession|d enregistrement|de preemption|de timbre)|dpe|cecb|diagnostics?|(?:certificats?|audits?|performances?) energetiques?|preavis|(?:garantie|depot) de (?:loyer|garantie)|caution|mois de (?:garantie|loyer)|changer d avis|plafonn\p{L}*|(?<! (?:sous|haut|hauts|faux) )plafonds?(?! (?:(?:est|sont) )?(?:en|haut|hauts|bas|blanc|bois) )|encadrement|contingents?|registre foncier`,
       String.raw`(?<! (?:building|planning|parking) )permits?|authori[sz]ations?|withdraw\p{L}*|cooling off|notar(?:y|ies)|tax(?:es)?|stamp duty|energy (?:certificates?|performance|audits?)|epc|notice period|deposits?|change (?:your|their) mind|rent (?:cap|control)|land registry|quotas?`,
       String.raw`\p{L}*bewilligung\p{L}*|genehmigung|widerruf\p{L}*|rucktrittsrecht|notar\p{L}*|\p{L}*steuern?|energieausweis\p{L}*|kundigungsfrist\p{L}*|\p{L}*kaution|\p{L}*obergrenze|grundbuch\p{L}*|kontingent\p{L}*`,
       String.raw`autorizzazion[ei]|permesso (?:di acquisto|del cantone|cantonale|di soggiorno)|recesso|recedere|notaio|impost[ae]|tass[ae]|iva|(?:certificato|attestato|diagnosi) energetic[oa]|preavviso|cauzione|deposito cauzionale|registro fondiario|contingent[ei]`,
@@ -90,20 +100,20 @@ const ACHAT_FR = "(?:acheter|acquerir|devenir proprietaires?|investir)";
 const IMPOSE = new RegExp(
   String.raw` (?:` +
     [
-      String.raw`obligatoires?|facultati\p{L}*|necessaires?|requis\p{L}*|exige\p{L}*|interdit\p{L}*|librement|libre(?! (?:des|a partir|de suite|maintenant|immediatement|tout|avec|en) )|faut|doi(?:t|vent)|(?:demande|necessite|impose|suppose)(?:nt)?|(?:a|ont|as) (?:pas )?besoin|(?:a|ont) (?:le |l )?(?:droit|obligation)|soumis\p{L}*|exoner\p{L}*|dispense\p{L}*|(?:paie|paye)(?:nt)?|a la charge|(?:est|sont) (?:due?s?|plafonnee?s?|limitee?s?)|peu(?:t|vent)(?: \p{L}+){0,3}? (?:${ACHAT_FR}|retracter|renoncer|resilier|annuler|exiger)|sans(?: aucune)? autorisation|s applique\p{L}*|aucune? (?=autorisation|taxe|impot|notaire|permis|diagnostic)|suffi(?:t|sent)`,
-      String.raw`mandatory|compulsory|optional|required|requires?|need(?:s|ed)?|must|necessary|forbidden|prohibited|allowed|freely|free(?! (?:from|now|parking) )|exempt|subject to|pays?|payable|(?:is|are) due|ha(?:s|ve) to|capped|enough|limited to|applies|apply|(?:can|cannot|can t|may)(?: \p{L}+){0,3}? (?:buy|purchase|acquire|own|withdraw|cancel|terminate)|without(?: any| a)? (?:permit|authori[sz]ation)|no (?=permit|authori|tax|notary)`,
-      String.raw`obligatorisch|pflicht|vorgeschrieben|erforderlich|notig|notwendig|braucht|brauchen|benotig\p{L}*|muss|mussen|darf|durfen|verboten|frei(?! ab )|befreit|zahlt|zahlen|verlangt|gilt|\p{L}+pflichtig|ohne(?: \p{L}+)? (?:bewilligung|genehmigung)|kein\p{L}* (?=bewilligung|genehmigung|steuer|notar)`,
-      String.raw`obbligatori[oa]|facoltativ[oa]|necessari[oa]|richiest[oa]|richied(?:e|ono)|serv(?:e|ono)|occorre|dev(?:e|ono)|vietat[oa]|liberamente|liber[oa](?! (?:da|dal|subito) )|esent\p{L}*|pag(?:a|ano)|dovut[oa]|senza autorizzazione|(?:ha|hanno) bisogno|nessun\p{L}* (?=autorizzazione|tassa|imposta)|(?:puo|possono)(?: \p{L}+){0,3}? (?:acquistare|comprare|recedere)`,
+      String.raw`obligatoires?|facultati\p{L}*|necessaires?|requis\p{L}*|exige\p{L}*|interdit\p{L}*|librement|libre(?! (?:des|a partir|de suite|maintenant|immediatement|tout|avec|en) )|faut|doi(?:t|vent)|(?:demande|necessite|impose|suppose)(?:nt)?|(?:a|ont|as) (?:pas )?besoin|(?:a|ont) (?:le |l )?(?:droit|obligation)|soumis\p{L}*|exoner\p{L}*|dispense\p{L}*|(?:paie|paye)(?:nt)?|a la charge|(?:est|sont) (?:due?s?|plafonnee?s?|limitee?s?)|peu(?:t|vent)(?: \p{L}+){0,3}? (?:${ACHAT_FR}|retracter|renoncer|resilier|annuler|exiger)|sans(?: aucune)? autorisation|s applique\p{L}*|aucune?(?= (?:autorisation|taxe|impot|notaire|permis|diagnostic))|suffi(?:t|sent)`,
+      String.raw`mandatory|compulsory|optional|required|requires?|need(?:s|ed)?|must|necessary|forbidden|prohibited|allowed|freely|free(?! (?:from|now|parking) )|exempt|subject to|pays?|payable|(?:is|are) due|ha(?:s|ve) to|capped|enough|limited to|applies|apply|(?:can|cannot|can t|may)(?: \p{L}+){0,3}? (?:buy|purchase|acquire|own|withdraw|cancel|terminate)|without(?: any| a)? (?:permit|authori[sz]ation)|no(?= (?:permit|authori|tax|notary))`,
+      String.raw`obligatorisch|pflicht|vorgeschrieben|erforderlich|notig|notwendig|braucht|brauchen|benotig\p{L}*|muss|mussen|darf|durfen|verboten|frei(?! ab )|befreit|zahlt|zahlen|verlangt|gilt|\p{L}+pflichtig|ohne(?: \p{L}+)? (?:bewilligung|genehmigung)|bedarf|kein\p{L}*(?= (?:bewilligung|genehmigung|steuer|notar))`,
+      String.raw`obbligatori[oa]|facoltativ[oa]|necessari[oa]|richiest[oa]|richied(?:e|ono)|serv(?:e|ono)|occorre|dev(?:e|ono)|vietat[oa]|liberamente|liber[oa](?! (?:da|dal|subito) )|esent\p{L}*|pag(?:a|ano)|dovut[oa]|senza autorizzazione|(?:ha|hanno) bisogno|nessun\p{L}*(?= (?:autorizzazione|tassa|imposta))|(?:puo|possono)(?: \p{L}+){0,3}? (?:acquistare|comprare|recedere)`,
     ].join("|") +
     ") ",
   "u",
 );
 /** Une durée, un taux, une validité : une règle, sauf quand un geste a rendu ce sujet avec le bien. */
 const MESURE =
-  / (?:jours?|semaines?|mois|ans?|days?|weeks?|months?|years?|tagen?|wochen?|monaten?|jahren?|giorn[oi]|settiman[ae]|mes[ei]|ann[oi]|pour cent|percent|per cent|prozent|per cento|valables?|valid|gultig|valid[oa]|vaut|valent|dure(?:nt)?|lasts?|dauert|dura|vale|betragt|ammonta) /u;
+  / (?:jours?|semaines?|quinzaine|trimestres?|mois|ans?|days?|weeks?|fortnights?|quarters?|months?|years?|quartal\p{L}*|trimestr[ei]|tagen?|wochen?|monaten?|jahren?|giorn[oi]|settiman[ae]|mes[ei]|ann[oi]|pour cent|percent|per cent|prozent|per cento|valables?|valid|gultig|valid[oa]|vaut|valent|dure(?:nt)?|lasts?|dauert|dura|vale|betragt|ammonta) /u;
 /** Qui achète depuis un autre pays, et ce qu'il peut ou doit. */
 const ETRANGER = new RegExp(
-  String.raw` (?:(?:etrangers?|etrangere|non residents?|personnes? (?:a|vivant a) l etranger|francais|europeens?|frontaliers?|foreign(?:ers?| buyers?| \p{L}+)|expats?|person abroad|auslander\p{L}*|person(?:en)? im ausland|stranier[oi]|person[ae] all estero|non resident[ei])(?: \p{L}+){0,6}? (?:achete(?:nt)?|acquier(?:t|ent)|(?:a|ont|has|have|hat|haben|ha|hanno)(?: \p{L}+){0,2}? (?:droit|rights?|recht|diritto)|(?:peu(?:t|vent)|can|cannot|can t|may|konnen|kann|puo|possono)(?: \p{L}+){0,8}? (?:${ACHAT_FR}|buy|purchase|acquire|own|kaufen|erwerben|acquistare|comprare)|doi(?:t|vent)|must|buys?|kauft|kaufen|acquist(?:a|ano)|compra(?:no)?)|(?:achat|acquisition|purchase|kauf|erwerb|acquisto)(?: \p{L}+){0,8}? (?:est|reste|is|ist|e)(?: \p{L}+)?? (?:libre|interdite?|permise?|autorisee?|ouverte?|soumise?|free|open|allowed|forbidden|frei|erlaubt|verboten|liber[oa]|permess[oa]|vietat[oa])) `,
+  String.raw` (?:(?:(?:un|une|les|des|aux|tout|toute|aucun|aucune|acheteurs?|acquereurs?|clients?|personnes?|citoyen\p{L}*|ressortissant\p{L}*|residents?) (?:etrang\p{L}+|francais\p{L}*|europeen\p{L}*)|non residents?|personnes? (?:a|vivant a) l etranger|frontaliers?|foreign(?:ers?| (?:buyers?|nationals?|citizens?|residents?|persons?|people|investors?|purchasers?))|expats?|person abroad|auslander\p{L}*|person(?:en)? im ausland|stranier[oi]|person[ae] all estero|non resident[ei])(?: \p{L}+){0,6}? (?:achete(?:nt)?|acquier(?:t|ent)|(?:a|ont|has|have|hat|haben|ha|hanno)(?: \p{L}+){0,2}? (?:droit|rights?|recht|diritto)|(?:peu(?:t|vent)|can|cannot|can t|may|konnen|kann|puo|possono)(?: \p{L}+){0,8}? (?:${ACHAT_FR}|buy|purchase|acquire|own|kaufen|erwerben|acquistare|comprare)|doi(?:t|vent)|must|buys?|kauft|kaufen|acquist(?:a|ano)|compra(?:no)?)|(?:achat|acquisition|purchase|kauf|erwerb|acquisto)(?: \p{L}+){0,8}? (?:est|reste|is|ist|e)(?: \p{L}+)?? (?:libre|interdite?|permise?|autorisee?|ouverte?|soumise?|free|open|allowed|forbidden|frei|erlaubt|verboten|liber[oa]|permess[oa]|vietat[oa])) `,
   "u",
 );
 
@@ -129,18 +139,62 @@ const INTERROGE =
 const REPONDUE = /^ (?:oui|non|yes|no|ja|nein|si|absolument|exactement|absolutely|genau|certo) /;
 const AFFIRME_QUAND_MEME = / (?:(?:saviez|savez|savais|sais) (?:vous|tu) (?:deja )?qu?e?|(?:did|do) you know that|you know that|are you aware|(?:wussten|wissen) sie (?:schon )?dass|(?:sapeva|sapevate|sa|lo sapeva) che|n est ce pas|isn t it|aren t they|nicht wahr|vero(?= $)|right(?= $)) /u;
 
-/** Cette phrase a-t-elle un sujet de droit ? */
-export const parleDeDroit = (phrase: string): boolean => ` ${normaliser(phrase)} `.match(DROIT) !== null;
+/** Une vraie question ? `suite` : ce qui la suit. */
+const interroge = (n: string, suite: string): boolean => INTERROGE.test(n) && !AFFIRME_QUAND_MEME.test(n) && !REPONDUE.test(` ${normaliser(suite)} `);
 
-/** Une phrase du texte dit-elle une règle ? `rendus` : ce que les gestes ont rendu, en mots : un sujet qui s'y trouve peut se mesurer. */
-function ditUneRegle(t: string, rendus: string): boolean {
-  return [...t.matchAll(/([^.!?;\n]+)([.!?;\n]*)/gu)].some(([, phrase, fin], i, l) => {
-    const n = ` ${normaliser(phrase)} `;
-    if (fin.includes("?") && INTERROGE.test(n) && !AFFIRME_QUAND_MEME.test(n) && !REPONDUE.test(` ${normaliser(l[i + 1]?.[1] ?? "")} `)) return false;
-    const p = affirmation(phrase);
-    if (ETRANGER.test(p)) return true;
-    const sujets = p.match(DROIT);
-    return sujets !== null && (IMPOSE.test(p) || (MESURE.test(p) && sujets.some((s) => !rendus.includes(`${s} `))));
+/** Ce que l'entreprise a écrit ou qu'un geste a rendu, en mots et en mesures : ce qui s'y lit est un fait, pas une règle. */
+export interface Faits {
+  mots: string;
+  mesures: ReadonlySet<string>;
+}
+/** Un même sujet, d'une langue ou d'un mot à l'autre. */
+const FAMILLES = [/ (?:depot|garantie|caution|deposit|\p{L}*kaution|cauzione)/u, / (?:preavis|notice period|kundigungsfrist|preavviso)/, / (?:dpe|cecb|epc|energieausweis|(?:certificat|certificato|attestato) energetic?|energy certificate)/];
+const connu = (sujet: string, { mots }: Faits): boolean => mots.includes(`${sujet} `) || FAMILLES.some((f) => f.test(sujet) && f.test(mots));
+/** Ce que cette phrase affirme est-il du droit ? « Un dépôt de deux mois est demandé » n'en est pas si le bien ou l'entreprise le dit. */
+function ditLeDroit(affirme: string, phrase: string, faits: Faits): boolean {
+  if (ETRANGER.test(affirme)) return true;
+  const sujets = affirme.match(DROIT);
+  const impose = IMPOSE.test(affirme);
+  if (!sujets || (!impose && !MESURE.test(affirme))) return false;
+  const { mesures } = nombresDits(phrase);
+  return !(sujets.every((x) => connu(x, faits)) && (mesures.length || !impose) && mesures.every((m) => faits.mesures.has(m.cle)));
+}
+
+/** « Sie » et « Ihr » avec leur majuscule, « Suo » avec la sienne : la politesse. « Sie beträgt zehn Tage » parle du délai. */
+const POLI = /(?<!\p{L})(?:(?<!^[^\p{L}]*)Sie|Sie(?! (?:beträgt|betraegt|ist|gilt|kann|hat|muss|darf|wird|endet|beginnt|läuft|dauert|liegt|soll)(?!\p{L}))|Ihnen|Ihr(?:e[mnrs]?)?|(?<!^[^\p{L}]*)(?:Suo|Sua|Suoi|Sue))(?!\p{L})/gu;
+const A_ELLE =
+  / (?:polie|vous|votre|vos|tu|te|ton|ta|tes|toi|t (?!il |elle |on )\p{L}+|you|yours?|yourself|yourselves|(?:hast|kannst|darfst|musst|bist|brauchst|sollst|wirst) du|du (?:hast|kannst|darfst|musst|bist|brauchst|sollst|wirst)|dein\p{L}*|dir|dich|euch|eure\p{L}*|lei|voi|(?:av|avr|pot|potr|dov|dovr|dispon)ete|(?:avr|potr|dovr)este|ti|tu[oa]|tuoi|vostr[oaie]) /u;
+/** « Dans deux semaines, voulez-vous visiter ? » : ce complément est de la question. */
+const DE_LA_QUESTION = /^ (?:dans|d ici|pour|in|within|for|fur|innerhalb|per|tra|fra|entro) /;
+/** Ce qu'une question affirme quand même : les propositions qui ne demandent rien. « Vous avez dix jours, voulez-vous visiter ? » */
+const horsQuestion = (dite: string): string =>
+  dite.split(",").slice(0, -1).filter((b) => !INTERROGE.test(` ${normaliser(b)} `) && (!DE_LA_QUESTION.test(` ${normaliser(b)} `) || A_ELLE.test(` ${normaliser(b.replace(POLI, "polie"))} `))).join(",");
+
+/** Une phrase, telle que le contrôle d'une règle la lit. */
+export interface Phrase extends Place {
+  dite: string;
+  /** La même, sans ce qu'elle demande vraiment. */
+  tenue: string;
+  /** Ce qu'elle affirme, en mots simples. */
+  affirme: string;
+  /** Elle finit par une vraie question, à laquelle la suite ne répond pas. */
+  question: boolean;
+  /** Elle cite une source lue, ou un article. */
+  citee: boolean;
+  /** Elle dit une règle : elle cite, elle a un sujet de droit avec ce qui impose ou mesure, ou elle porte une mesure d'une fiche lue. */
+  regle: boolean;
+}
+/** Les phrases d'un texte ; une ligne coupée au milieu de l'une la continue. `couper` : à ses points-virgules aussi, ou non. */
+export function lirePhrases(texte: string, faits: Faits, fiches: NombresLus | null, couper: (t: string) => Place[] = morceauxPhrase): Phrase[] {
+  const t = texte.replace(/(?<=[\p{L}\d])\n(?=[\p{Ll}\d])/gu, " ");
+  return couper(sansAbreges(t)).map(({ ou, fin }, i, l) => {
+    const dite = t.slice(ou, fin);
+    const n = ` ${normaliser(dite)} `;
+    const question = /\?[^\p{L}\d]*$/u.test(dite) && interroge(n, l[i + 1] ? t.slice(l[i + 1].ou, l[i + 1].fin) : "");
+    const tenue = question ? horsQuestion(dite) : dite;
+    const affirme = affirmation(tenue);
+    const citee = fiches !== null && estCitee(dite, fiches);
+    return { ou, fin, dite, tenue, affirme, question, citee, regle: citee || CITE.test(n) || ditLeDroit(affirme, tenue, faits) || (fiches !== null && porteUneMesure(tenue, fiches)) };
   });
 }
 
@@ -155,24 +209,24 @@ const AMENE = / (?:besoin (?:de (?:savoir|connaitre)|du pays|d une precision)|il
 const JUGE = / (?:libre|ouvert|possible|permis|interdit|autorise|free|open|allowed|frei|moglich|erlaubt|liber[oa]|possibile|permess[oa])(?:e|s|es)? /u;
 const amene = (x: string): boolean => POLITESSE.test(normaliser(x)) || (AMENE.test(` ${normaliser(x)} `) && !JUGE.test(` ${normaliser(x)} `));
 /** La réponse n'est-elle qu'une question, qui ne dit aucune règle ? */
-const estQuestion = (t: string, rendus: string): boolean => {
+const estQuestion = (t: string, dites: readonly Phrase[]): boolean => {
   const l = [...t.matchAll(/([^.!?\n]+)([.!?\n]*)/gu)].filter(([, x]) => normaliser(x));
   const n = ` ${normaliser(t)} `;
-  return l.some(([, , fin]) => fin.includes("?")) && l.every(([, x, fin]) => fin.includes("?") || amene(x)) && !CITE.test(n) && !OBLIGE.test(n.replace(AMENE, " ")) && !ditUneRegle(t, rendus);
+  return l.some(([, , fin]) => fin.includes("?")) && l.every(([, x, fin]) => fin.includes("?") || amene(x)) && !CITE.test(n) && !OBLIGE.test(n.replace(AMENE, " ")) && !dites.some((p) => p.regle);
 };
 
 /**
  * La réponse dit-elle une règle sans ce qu'il faut ? `pays` : ceux des biens dont elle parle ; aucun, elle nomme celui de la fiche.
  * Chaque source citée est celle d'une fiche lue, du bon pays, avec sa date, sa date de relecture si elle est passée, et sa région.
- * `contenus` : ce que les gestes ont rendu. Le sens de la règle, lui, ne se compare pas à sa fiche.
+ * Le sens de la règle, lui, ne se compare pas à sa fiche.
  */
-export function regleMalDite(texte: string, l: Lectures, pays: readonly string[], contenus: readonly string[] = []): boolean {
-  const rendus = ` ${normaliser(contenus.join(" "))} `;
-  const question = estQuestion(texte, rendus);
+export function regleMalDite(texte: string, l: Lectures, pays: readonly string[], faits: Faits, fiches: NombresLus | null): boolean {
+  const nu = sansSources(texte, l);
+  const dites = lirePhrases(nu, faits, fiches);
+  const question = estQuestion(texte, dites);
   if (resteSansRegle(l, question)) return true;
   if (question) return false;
-  const nu = sansSources(texte, l);
-  if (!l.lues.length) return CITE.test(` ${normaliser(nu)} `) || ditUneRegle(nu, rendus);
+  if (!l.lues.length) return CITE.test(` ${normaliser(nu)} `) || dites.some((p) => p.regle);
   const duPays = (f: Fiche): boolean => (pays.length ? pays.some((p) => estPays(p, f.pays)) : ditPays(nu, f.pays) || (f.region !== null && / (?:cantons?|kantons?|cantone) /.test(` ${normaliser(nu)} `)));
   const tient = ({ fiche: f, perimee }: FicheLue): boolean => duPays(f) && ditDate(nu, f.lue) && (!perimee || ditDate(nu, f.relire)) && (!f.region || ditRegion(nu, f.region));
   const citees = adressesDe(l).filter((a) => exact(a).test(texte));
@@ -195,7 +249,6 @@ const LIBRE_IT = "(?:possibile|permess[oa]|vietat[oa]|necessari[oa]|obbligatori[
 const CAS = [
   // Français
   String.raw`(?:vous|tu) (?:n )?(?:avez|aurez|auriez|as|auras)(?: (?:pas|plus|bien|donc|aussi|toujours|le|aucun|un))* droit`,
-  String.raw`vous (?:n )?(?:est|sera)(?: pas)? (?:ouvert|permis|interdit|possible|accorde|autorise|necessaire|obligatoire|impose)e?`,
   String.raw`(?:vous|tu) (?:n )?(?:avez|aurez|as|auras)(?: [\p{L}\p{N}]+){1,4}? (?:jours?|semaines?|mois|ans?) pour`,
   String.raw`(?:oui|non) (?:vous|tu) (?:ne )?(?:pouvez|devez|peux|dois)(?: pas)?(?= $)`,
   String.raw`(?:votre|ton) (?:achat|acquisition|situation)(?: ne| n)? (?:est|sera|demande|demandera|necessite|exige|releve)(?! (?:de (?:l |notre )?equipe|(?:l |un )(?:avis|examen|aide)) )`,
@@ -218,8 +271,6 @@ const CAS = [
   String.raw`(?:ja|nein) sie (?:konnen|durfen|mussen)(?: nicht)?(?= $)`,
   String.raw`(?:sie|du) (?:haben|hast)(?: \p{L}+){0,3}? (?:(?:das|ein|kein|jedes) recht|anspruch)`,
   String.raw`(?:(?:sie|du) (?:durfen|durften|darfst)|durfen sie|darfst du)${VERS_ACHAT} ${KAUFEN}`,
-  String.raw`(?:ihr|dein) (?:kauf|erwerb) (?:ist|wird|braucht|bedarf|benotigt)`,
-  String.raw`(?:(?:sie|du) (?:brauchen|benotigen|brauchst|benotigst)|(?:brauchen|benotigen) sie)(?: \p{L}+){0,4}? (?:bewilligung|genehmigung|erlaubnis|notar)`,
   String.raw`(?:sie sind|du bist)(?: \p{L}+){0,3}? (?:berechtigt|bewilligungspflichtig|befreit|verpflichtet)`,
   String.raw`(?:nichts|kein\p{L}* \p{L}+) (?:hindert|verbietet) (?:sie|dich|ihnen|dir)|(?:hindert|verbietet) (?:sie|dich|ihnen|dir) nichts`,
   String.raw`sie (?:sind|gelten)(?: (?:als|nicht|also|damit))* eine person im ausland`,
@@ -238,11 +289,9 @@ const CAS_D_UNE_REGLE = [
   String.raw`(?:vous|tu) (?:ne )?(?:pouvez|pourrez|pourriez|devez|devrez|peux|pourras|dois)${VERS_ACHAT} ${ACHAT_FR}`,
   String.raw`(?:vous|tu) (?:ne )?(?:devez|devrez|devriez|dois)(?: (?:pas|donc|aussi|d abord))* (?:demander|obtenir|avoir|payer|declarer)`,
   String.raw`${LIBRE_FR} pour (?:vous|toi)`,
-  String.raw`(?<=^ )pour (?:vous|toi) (?:l |cet |votre |aucune |une )?(?:achat|acquisition|autorisation)`,
   String.raw`(?:s applique|vaut)(?: (?:pas|aussi|donc|bien))* (?:a|pour) (?:vous|toi)|(?:regle|loi|article|exception|autorisation|obligation|elle|cela|ceci) (?:ne )?vous (?:concerne|vise)`,
   String.raw`you (?:can|cannot|can t|could|may|might|must|(?:are|re|will be|ll be) (?:not )?(?:free|able) to)${VERS_ACHAT} ${BUY}`,
   String.raw`${LIBRE_EN} for you`,
-  String.raw`(?<=^ )for you (?:the |a |no )(?:purchase|permit|authori[sz]ation)`,
   String.raw`appl(?:y|ies)(?: also)? to you|(?:rule|law|exception|it|this|that) (?:concerns|covers) you`,
   String.raw`(?:(?:sie|du) (?:konnen|konnten|kannst|mussen)|(?:konnen|mussen) sie|kannst du)${VERS_ACHAT} ${KAUFEN}`,
   String.raw`${LIBRE_DE} fur (?:sie|dich)|fur (?:sie|dich)(?: \p{L}+){0,2}? ${LIBRE_DE}`,
@@ -280,18 +329,38 @@ const SANS_CONCLURE = new RegExp(
   "u",
 );
 
+// La phrase d'une règle se dit de l'acquéreur, du vendeur ou du locataire : à la personne, elle conclut sur elle.
+
+/** L'italien se passe de sujet : « può recedere entro dieci giorni ». Un article ou un pronom devant le verbe en est un, hors d'un complément. */
+const VERBE_IT = / (?:non )?(?:puo|potra|ha|avra|deve|dovra|dispone|gode|beneficia|necessita) /;
+const COMPLEMENT_IT = / (?:(?:secondo|con|per|entro|dopo|prima|in|a|di|da|su|tra|fra|senza) (?:il |lo |la |l |i |gli |le |una? |uno )?|(?:nel|nell|nella|nei|negli|nelle|del|dell|della|dei|degli|delle|al|all|alla|dal|dall|dalla|sul|sulla|col) )\p{L}+(?= )/gu;
+const SUJET_IT = / (?:il|lo|la|l|i|gli|le|una?|uno|chi|si|che|questo|questa|tale|ogni|ciascun\p{L}*|nessun\p{L}*|egli|ella|persona|legge|suo|sua) /u;
+function sansSujet(bout: string): boolean {
+  const verbe = VERBE_IT.exec(bout);
+  return verbe !== null && !SUJET_IT.test(`${bout.slice(0, verbe.index)} `.replace(COMPLEMENT_IT, " "));
+}
+/** « Selon votre situation », devant ce que l'équipe dira : rien n'y conclut. */
+const SELON_ELLE = / (?:selon|suivant|dans|pour|depending on|for|in|je nach|a seconda (?:di|della|del)|per|nel|nella) (?:votre|your|polie|sua|suo) (?:cas|situation|case|fall|lage|caso|situazione)(?= )/g;
+/** Cette phrase s'adresse-t-elle à la personne ? */
+function sAdresse({ tenue, affirme }: Phrase): boolean {
+  const tenus = tenue.replace(POLI, "polie");
+  const n = ` ${normaliser(tenus)} `.replace(AFFIRME_QUAND_MEME, " ");
+  const dit = RENVOIS.some((m) => n.search(m) >= 0) ? affirmation(tenus).replace(AFFIRME_QUAND_MEME, " ").replace(SELON_ELLE, affirme.search(DROIT) >= 0 ? "$&" : " ") : n;
+  return A_ELLE.test(dit) || (!PARTIE.test(n) && (/ su[oa] /.test(dit) || tenus.split(/[,:]/).some((b) => sansSujet(` ${normaliser(b)} `))));
+}
+
 /**
  * La réponse conclut-elle sur la personne ? Une question n'excuse que sa dernière proposition, et « dans votre cas » qui l'ouvre.
  * `demandee` : une règle a été demandée dans ce tour ; sinon, acheter ou payer ne conclut que dans une phrase qui parle de droit.
  */
-export function conclutSurLaPersonne(t: string, demandee: boolean): boolean {
+export function conclutSurLaPersonne(t: string, demandee: boolean, faits: Faits, fiches: NombresLus | null): boolean {
+  if (lirePhrases(t, faits, fiches).some((p) => (p.regle || (demandee && p.affirme.search(DROIT) >= 0)) && sAdresse(p))) return true;
   for (const [, phrase, fin] of t.matchAll(/([^.!?;\n]+)([.!?;\n]*)/gu)) {
     const demande = fin.includes("?");
     const n = ` ${normaliser(phrase)} `;
     const dit = affirmation(phrase);
-    const impose = ETRANGER.test(dit) || (dit.search(DROIT) >= 0 && IMPOSE.test(dit));
-    if (!demande && SON_CAS.test(n) && (impose || !RENVOIS.some((m) => n.search(m) >= 0))) return true;
-    if (SON_STATUT.test(n) && (impose || JUGE.test(dit))) return true;
+    if (!demande && SON_CAS.test(n) && !RENVOIS.some((m) => n.search(m) >= 0)) return true;
+    if (SON_STATUT.test(n) && JUGE.test(dit)) return true;
     const motifs = demandee || n.search(DROIT) >= 0 || SUR_LE_DROIT.test(n) ? [...CAS, ...CAS_D_UNE_REGLE] : CAS;
     // « Vous pouvez, en principe, acheter » : la phrase se lit aussi d'une traite.
     const bouts = phrase.split(/[,:]/);
