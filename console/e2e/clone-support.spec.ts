@@ -3,7 +3,7 @@ import { passerPremiersPas } from "./premiers-pas";
 
 // « Contacter le support » (Réglages, Aide ; Julien, 01.01.2027) : d'un clic, le panneau du support s'ouvre par-dessus les
 // Réglages, qui restent ouverts ; on y écrit sans qu'ils reprennent le focus ; sa croix le ferme et le focus revient au
-// bouton ; il reste ouvert quand on ferme les Réglages, et part avec le compte. Le script bloqué, le même bouton ouvre
+// bouton ; il reste ouvert quand on ferme les Réglages, et part avec le compte ou la session. Le script bloqué, le même bouton ouvre
 // l'e-mail. Le script servi ici est un faux, posé comme le vrai (un cadre dans la page, hors des Réglages) : aucune demande ne
 // part vers Intercom, et une seule qui partirait ferait échouer le parcours. Le clone tourne en local (CLONE_DIR).
 
@@ -141,8 +141,8 @@ test("le support depuis l'Aide : le panneau par-dessus les Réglages, sa croix, 
   await test.step("le titulaire n'est dit que par son jeton", async () => {
     const [boot, ...suite] = await gestes(page);
     expect(boot[0]).toBe("boot");
-    expect(Object.keys(boot[1]!).sort()).toEqual(["api_base", "app_id", "hide_default_launcher", "intercom_user_jwt", "language_override", "theme_mode"]);
-    expect(boot[1]).toMatchObject({ app_id: "essai123", theme_mode: "light", language_override: "fr", hide_default_launcher: true });
+    expect(Object.keys(boot[1]!).sort()).toEqual(["api_base", "app_id", "hide_default_launcher", "intercom_user_jwt", "language_override", "page_title", "session_duration", "theme_mode"]);
+    expect(boot[1]).toMatchObject({ app_id: "essai123", theme_mode: "light", language_override: "fr", hide_default_launcher: true, page_title: "MEGGA" });
     expect(suite.map(([g]) => g)).toEqual(["onShow", "onHide", "show"]);
     const charge = JSON.parse(Buffer.from(String(boot[1]!.intercom_user_jwt).split(".")[1], "base64url").toString()) as Record<string, unknown>;
     expect(charge).toMatchObject({ name: "Camille", email: COURRIEL, user_id: await page.getByText(/^MG-/).innerText() });
@@ -198,6 +198,20 @@ test("le support depuis l'Aide : le panneau par-dessus les Réglages, sa croix, 
     expect((await page.locator('iframe[title="Support"]').boundingBox())!.width).toBe(375);
     await croix.click();
     await expect(contacter).toBeFocused();
+  });
+
+  await test.step("la session fermée d'un autre appareil : « Session expirée », et le support se ferme, sans ouvrir d'e-mail", async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${APP}/clone/reglages/aide`);
+    await contacter.click();
+    await expect(message).toBeVisible();
+    await croix.click();
+    await page.route("**/api/clone/support", (route) => route.fulfill({ status: 401, json: { erreur: "" } }), { times: 1 });
+    await contacter.click();
+    await expect(page.getByRole("dialog", { name: "Session expirée" })).toBeVisible();
+    await expect(panneau).toHaveCount(0);
+    expect((await gestes(page)).at(-1)![0]).toBe("shutdown");
+    expect(await mails(page)).toEqual([]);
   });
 
   await test.step("le script bloqué : l'e-mail s'ouvre, et le bouton est son lien", async () => {

@@ -2,8 +2,8 @@ import { compteOnglet, enteteCompte } from "./compte-onglet";
 
 // « Contacter le support » (Réglages, Aide) : le panneau d'Intercom, par-dessus le logiciel. Son script ne se charge qu'au clic,
 // une fois par page, et le titulaire n'y est dit que par le jeton que la console signe (api/clone/support), jamais en clair. Le
-// panneau vit dans la page, hors de la fenêtre des Réglages : fermer les Réglages le laisse ouvert. Il part avec le compte :
-// a-bientot.ts l'arrête et efface ce qu'il a gardé dans le navigateur.
+// panneau vit dans la page, hors de la fenêtre des Réglages : fermer les Réglages le laisse ouvert. Il part avec le compte, à
+// toute sortie (oublierSaisie, etats.tsx), quand la session expire et à l'arrivée d'un autre compte (coquille.tsx).
 
 type Messenger = ((geste: string, ...reste: unknown[]) => void) & { q?: unknown[] };
 declare global {
@@ -16,12 +16,16 @@ declare global {
 const DELAI_MS = 8_000;
 /** Un jeton vaut une heure (lib/support-en-ligne.ts) : renouvelé avant, et au clic s'il a vieilli pendant une veille. */
 const RENOUVELER_MS = 45 * 60_000;
+/** Le cookie du Messenger, sept jours sinon : pas plus que le jeton. */
+const SESSION_MS = 3_600_000;
 
 /** Le Messenger démarré dans cette page : pour quel compte, l'heure de son jeton, son thème. */
 let demarre: { compte: string | null; le: number; theme: string } | null = null;
 let script: Promise<void> | null = null;
 let renouvellement: ReturnType<typeof setInterval> | undefined;
 let ouvert = false;
+/** L'ouverture en cours, et son compte : un second clic l'attend, un départ l'arrête. */
+let enCours: { compte: string | null; arret: AbortController; issue: Promise<boolean> } | null = null;
 /** Ce que l'ouverture en cours attend ; le bouton qui l'a demandée, où le focus revient à la fermeture. */
 let quandOuvert: (() => void) | null = null;
 let bouton: HTMLElement | null = null;
@@ -69,10 +73,9 @@ function surOuverture() {
 }
 
 /** Redémarrer avec un jeton neuf un Messenger déjà démarré ne fait que le mettre à jour. */
-function demarrer({ espace, jeton }: { espace: string; jeton: string }) {
-  if (!demarre) effacerTraces();
+function demarrer({ espace, jeton }: { espace: string; jeton: string }, compte: string | null) {
   const theme = themeAffiche();
-  demarre = { compte: compteOnglet(), le: Date.now(), theme };
+  demarre = { compte, le: Date.now(), theme };
   messenger("boot", {
     api_base: "https://api-iam.intercom.io",
     app_id: espace,
@@ -80,6 +83,9 @@ function demarrer({ espace, jeton }: { espace: string; jeton: string }) {
     hide_default_launcher: true,
     theme_mode: theme,
     language_override: "fr",
+    session_duration: SESSION_MS,
+    // Sinon le titre de l'onglet, qui peut porter le nom du clone.
+    page_title: "MEGGA",
   });
   messenger("onShow", surOuverture);
   messenger("onHide", surFermeture);
@@ -87,23 +93,29 @@ function demarrer({ espace, jeton }: { espace: string; jeton: string }) {
   renouvellement = setInterval(() => void renouveler(), RENOUVELER_MS);
 }
 
+/** Un jeton neuf. La session fermée, la route répond 401 : « Session expirée » s'affiche et le support s'arrête (etats.tsx). */
 async function renouveler() {
+  const d = demarre;
+  if (!d || d.compte !== compteOnglet()) return;
   const acces = await lireAcces().catch(() => null);
-  if (!acces || !demarre || demarre.compte !== compteOnglet()) return;
-  demarre.le = Date.now();
+  if (!acces || demarre !== d) return;
+  d.le = Date.now();
   messenger("update", { intercom_user_jwt: acces.jeton });
 }
 
-async function ouvrir(signal: AbortSignal) {
-  if (demarre && demarre.compte !== compteOnglet()) oublierSupport();
+async function ouvrir(compte: string | null, signal: AbortSignal) {
   if (!demarre || Date.now() - demarre.le >= RENOUVELER_MS) {
     const acces = await lireAcces(signal);
     await charger(acces.espace);
     if (signal.aborted) return;
-    demarrer(acces);
-  } else if (demarre.theme !== themeAffiche()) {
-    demarre.theme = themeAffiche();
-    messenger("update", { theme_mode: demarre.theme });
+    demarrer(acces, compte);
+  } else {
+    if (demarre.theme !== themeAffiche()) {
+      demarre.theme = themeAffiche();
+      messenger("update", { theme_mode: demarre.theme });
+    }
+    // Rouvert sans attendre, mais la session se vérifie : elle a pu être fermée d'un autre appareil.
+    void renouveler();
   }
   await new Promise<void>((fini) => {
     quandOuvert = fini;
@@ -111,41 +123,62 @@ async function ouvrir(signal: AbortSignal) {
   });
 }
 
+async function tenter(compte: string | null, arret: AbortController): Promise<boolean> {
+  let minuteur: ReturnType<typeof setTimeout> | undefined;
+  const arrete = new Promise<never>((_, rate) => {
+    arret.signal.addEventListener("abort", () => rate(new Error("support : arrêté")));
+    minuteur = setTimeout(() => arret.abort(), DELAI_MS);
+  });
+  try {
+    await Promise.race([ouvrir(compte, arret.signal), arrete]);
+    return true;
+  } catch {
+    // Un départ l'a arrêtée et a tout effacé : l'e-mail n'a pas à s'ouvrir.
+    if (enCours?.arret !== arret) return true;
+    oublierSupport();
+    return false;
+  } finally {
+    clearTimeout(minuteur);
+    if (enCours?.arret === arret) enCours = null;
+  }
+}
+
 /** Ouvre le support ; `depuis` retrouve le focus à la fermeture. False : pas ouvert à temps, et il ne s'ouvrira pas plus tard. */
 export async function ouvrirSupport(depuis: HTMLElement): Promise<boolean> {
+  const compte = compteOnglet();
+  oublierSupportDesAutres(compte);
   bouton = depuis;
   if (ouvert) {
     messenger("show");
     return true;
   }
+  if (enCours) return enCours.issue;
   if (!navigator.onLine) return false;
   const arret = new AbortController();
-  let minuteur: ReturnType<typeof setTimeout> | undefined;
-  const delai = new Promise<never>((_, rate) => {
-    minuteur = setTimeout(() => {
-      arret.abort();
-      rate(new Error("support : délai dépassé"));
-    }, DELAI_MS);
-  });
-  try {
-    await Promise.race([ouvrir(arret.signal), delai]);
-    return true;
-  } catch {
-    oublierSupport();
-    return false;
-  } finally {
-    clearTimeout(minuteur);
-  }
+  const ouverture = { compte, arret, issue: Promise.resolve(false) };
+  enCours = ouverture;
+  ouverture.issue = tenter(compte, arret);
+  return ouverture.issue;
+}
+
+/** Le support d'un autre compte et toute trace d'avant cette page ; celui que ce compte a ouvert ici reste. */
+export function oublierSupportDesAutres(compte: string | null): void {
+  if ((demarre ?? enCours)?.compte !== compte) oublierSupport();
 }
 
 /** Arrête le Messenger s'il est chargé, et efface ce qu'il a gardé, même si cette page ne l'a pas ouvert. Ne lève jamais. */
 export function oublierSupport(): void {
   clearInterval(renouvellement);
+  const arret = enCours?.arret;
+  enCours = null;
+  arret?.abort();
   demarre = null;
   ouvert = false;
   quandOuvert = null;
   bouton = null;
   try {
+    // En s'arrêtant, il réécrit dans l'onglet le message commencé : effacé de nouveau quand la page s'en va.
+    window.addEventListener("pagehide", effacerTraces, { once: true });
     // Pas encore arrivé, il garde les gestes en file : sans eux, il ne s'ouvre pas en retard.
     if (window.Intercom?.q) window.Intercom.q.length = 0;
     messenger("shutdown");

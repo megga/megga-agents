@@ -4,9 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as ouvrir } from "@/app/api/clone/support/route";
 import { EcranAide } from "@/app/clone/(logiciel)/aide/ecran";
-import { partirVersABientot } from "@/components/clone/a-bientot";
-import { retenirCompteOnglet } from "@/components/clone/compte-onglet";
-import { oublierSupport, ouvrirSupport } from "@/components/clone/support-en-ligne";
+import { oublierSaisie } from "@/components/clone/etats";
 import { identifiantSupportDe } from "@/lib/clone-support";
 import type { Base } from "@/lib/donnees/base";
 import { accesSupport, supportBranche } from "@/lib/support-en-ligne";
@@ -22,6 +20,8 @@ vi.mock("@/lib/base", async (original) => ({ ...(await original<typeof import("@
 vi.mock("@/lib/clone-session", () => ({
   titulaireDe: async () => (etat.titulaire ? { utilisateur: etat.titulaire, lien: { titulaire: "t_ondine1234", zone: "europe" } } : null),
 }));
+
+vi.mock("@/lib/auth-client", () => ({ authClient: { signOut: async () => ({}) } }));
 
 // Tirée à chaque passage : aucune clé, même d'essai, dans le dépôt.
 const CLE = randomBytes(30).toString("base64url");
@@ -131,7 +131,8 @@ describe("le Messenger dans la page", () => {
     };
     const local = stockage(["intercom.intercom-state-essai123", "clone-theme"]);
     const session = stockage(["intercom.autre", "clone-a-bientot"]);
-    const f: Record<string, unknown> & { Intercom?: (...a: unknown[]) => void } = { location: { replace: vi.fn() } };
+    const f: Record<string, unknown> & { Intercom?: (...a: unknown[]) => void } = { location: { replace: vi.fn(), assign: vi.fn() }, addEventListener: (nom: string, g: () => void) => void (nom === "pagehide" && partir.push(g)) };
+    const partir: (() => void)[] = [];
     const messenger = (...a: unknown[]) => {
       appels.push(a);
       if (a[0] === "onShow" || a[0] === "onHide") rappels[a[0]].push(a[1] as () => void);
@@ -174,7 +175,7 @@ describe("le Messenger dans la page", () => {
         return Response.json({ espace: "essai123", jeton: `jeton-${demandes.length}` });
       }),
     );
-    return { jarre, efface, appels, scripts, rappels, local, session, racine, demandes, gestes: () => appels.map((a) => a[0]) };
+    return { jarre, efface, appels, scripts, rappels, local, session, racine, demandes, quitter: () => partir.forEach((g) => g()), gestes: () => appels.map((a) => a[0]) };
   }
   const bouton = () => ({ isConnected: true, getClientRects: () => [{}], focus: vi.fn() }) as unknown as HTMLElement;
 
@@ -191,41 +192,80 @@ describe("le Messenger dans la page", () => {
     expect([...n.jarre.keys()]).toEqual(["autre"]);
     expect(n.appels[0]).toEqual([
       "boot",
-      { api_base: "https://api-iam.intercom.io", app_id: "essai123", intercom_user_jwt: "jeton-1", hide_default_launcher: true, theme_mode: "dark", language_override: "fr" },
+      { api_base: "https://api-iam.intercom.io", app_id: "essai123", intercom_user_jwt: "jeton-1", hide_default_launcher: true, theme_mode: "dark", language_override: "fr", session_duration: 3_600_000, page_title: "MEGGA" },
     ]);
     expect(n.gestes()).toEqual(["boot", "onShow", "onHide", "show"]);
   });
 
-  it("rouvert : ni script ni jeton de plus ; le thème changé entre-temps le suit ; un jeton trop vieux est redemandé", async () => {
+  const tour = () => new Promise((f) => setImmediate(f));
+
+  it("rouvert : sans script de plus ni attente, et la session se vérifie ; le thème changé entre-temps le suit ; un jeton trop vieux est redemandé avant", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const n = navigateur();
     const m = await neuf();
     await m.ouvrirSupport(bouton());
     n.rappels.onHide.forEach((f) => f());
     await m.ouvrirSupport(bouton());
-    expect(n.gestes().slice(4)).toEqual(["show"]);
+    await tour();
+    expect(n.appels.slice(4)).toEqual([["show"], ["update", { intercom_user_jwt: "jeton-2" }]]);
     n.rappels.onHide.forEach((f) => f());
     n.racine.dataset.themeClone = "clair";
     await m.ouvrirSupport(bouton());
-    expect(n.appels.slice(5)).toEqual([["update", { theme_mode: "light" }], ["show"]]);
+    await tour();
+    expect(n.appels.slice(6)).toEqual([["update", { theme_mode: "light" }], ["show"], ["update", { intercom_user_jwt: "jeton-3" }]]);
     n.rappels.onHide.forEach((f) => f());
     vi.setSystemTime(Date.now() + 46 * 60_000);
     await m.ouvrirSupport(bouton());
-    expect(n.demandes).toHaveLength(2);
-    expect(n.appels[7]).toEqual(["boot", expect.objectContaining({ intercom_user_jwt: "jeton-2" })]);
+    expect(n.demandes).toHaveLength(4);
+    expect(n.appels[9]).toEqual(["boot", expect.objectContaining({ intercom_user_jwt: "jeton-4" })]);
     expect(n.scripts).toHaveLength(1);
   });
 
-  it("un autre compte dans le même onglet : l'ancien est arrêté avant", async () => {
+  it("un second clic pendant l'ouverture attend la même : rien ne se ferme au bout de 8 secondes", async () => {
+    vi.useFakeTimers();
+    const n = navigateur({ script: "muet" });
+    const m = await neuf();
+    const premier = m.ouvrirSupport(bouton());
+    await vi.advanceTimersByTimeAsync(2_000);
+    const second = m.ouvrirSupport(bouton());
+    await vi.advanceTimersByTimeAsync(1_000);
+    n.rappels.onShow.forEach((f) => f());
+    expect(await Promise.all([premier, second])).toEqual([true, true]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(n.demandes).toHaveLength(1);
+    expect(n.gestes()).toEqual(["boot", "onShow", "onHide", "show"]);
+  });
+
+  it("un autre compte dans le même onglet : l'ancien est arrêté, même ouvert, dès son arrivée ou au clic, et le focus revient au bouton", async () => {
     const n = navigateur();
     const m = await neuf();
     const c = await import("@/components/clone/compte-onglet");
     c.retenirCompteOnglet("u1");
     await m.ouvrirSupport(bouton());
-    n.rappels.onHide.forEach((f) => f());
+    m.oublierSupportDesAutres("u1");
+    expect(n.gestes().at(-1)).toBe("show");
     c.retenirCompteOnglet("u2");
-    await m.ouvrirSupport(bouton());
+    const b = bouton();
+    await m.ouvrirSupport(b);
     expect(n.gestes().slice(4, 6)).toEqual(["shutdown", "boot"]);
+    expect(n.appels[5]).toEqual(["boot", expect.objectContaining({ intercom_user_jwt: "jeton-2" })]);
+    n.rappels.onHide.slice(-1).forEach((f) => f());
+    expect(b.focus).toHaveBeenCalledTimes(1);
+    m.oublierSupportDesAutres("u3");
+    expect(n.gestes().at(-1)).toBe("shutdown");
+  });
+
+  it("un départ pendant le chargement : rien ne démarre quand le script arrive, et l'e-mail ne s'ouvre pas", async () => {
+    const n = navigateur();
+    let lacher = () => {};
+    vi.stubGlobal("fetch", () => new Promise((f) => (lacher = () => f(Response.json({ espace: "essai123", jeton: "j" })))));
+    const m = await neuf();
+    const p = m.ouvrirSupport(bouton());
+    m.oublierSupport();
+    expect(await p).toBe(true);
+    lacher();
+    await tour();
+    expect(n.gestes()).not.toContain("boot");
   });
 
   it("le jeton renouvelé toutes les 45 minutes, par update", async () => {
@@ -276,18 +316,25 @@ describe("le Messenger dans la page", () => {
     expect(b.focus).toHaveBeenCalledTimes(1);
   });
 
-  it("au départ (déconnexion, compte supprimé) : arrêté, ses cookies et ses clés effacés, avec et sans domaine, même sans script", async () => {
+  it("à toute sortie (oublierSaisie) : ses cookies et ses clés effacés, avec et sans domaine, même sans script", () => {
     const n = navigateur({ cookies: { "intercom-session-essai123": "b", "intercom-device-id-essai123": "c", autre: "d" } });
-    retenirCompteOnglet("u1")();
-    await partirVersABientot("Camille");
+    oublierSaisie();
     expect([...n.jarre.keys()]).toEqual(["autre"]);
     for (const d of ["", "; domain=.megga.ai"]) expect(n.efface).toContain(`intercom-session-essai123=; path=/; max-age=0${d}`);
     expect(n.local.cles()).toEqual(["clone-theme"]);
     expect(n.session.cles()).toEqual(["clone-a-bientot"]);
     expect(n.gestes()).toEqual([]);
-    const ouvert = navigateur();
-    await ouvrirSupport(bouton());
-    oublierSupport();
-    expect(ouvert.gestes().at(-1)).toBe("shutdown");
+  });
+
+  it("se déconnecter depuis l'espace de l'entreprise l'arrête aussi ; le message qu'il réécrit en s'arrêtant part avec la page", async () => {
+    const n = navigateur();
+    const m = await import("@/components/clone/support-en-ligne");
+    const { sortir: partir } = await import("@/components/console/sortir");
+    await m.ouvrirSupport(bouton());
+    await partir();
+    expect(n.gestes().at(-1)).toBe("shutdown");
+    n.session.setItem("intercom.draft", "Bonjour");
+    n.quitter();
+    expect(n.session.cles()).toEqual(["clone-a-bientot"]);
   });
 });

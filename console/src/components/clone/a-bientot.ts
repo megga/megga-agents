@@ -1,5 +1,3 @@
-import { oublierSupport } from "./support-en-ligne";
-
 // « À bientôt » (la toile, Pièces : Deconnexion ; Logiciel : « se déconnecter : le logiciel s'efface, puis À bientôt ») :
 // l'écran qui suit la déconnexion et la suppression du compte. Le logiciel s'efface 0,42 s, puis une vraie navigation vers
 // /clone/a-bientot, qui vide la page (cacheComponents garderait sinon les écrans du titulaire). Le prénom passe par
@@ -49,11 +47,10 @@ export function oublierPrenom() {
 }
 
 /**
- * Partir vers « À bientôt » : le support fermé et ses traces effacées, le prénom gardé dans l'onglet, l'effacement du logiciel
- * s'il est ouvert (sauf mouvement réduit), puis une vraie navigation. La session est déjà fermée par l'appelant.
+ * Partir vers « À bientôt » : le prénom gardé dans l'onglet, l'effacement du logiciel s'il est ouvert (sauf mouvement
+ * réduit), puis une vraie navigation. La session est déjà fermée par l'appelant.
  */
 export async function partirVersABientot(prenom: string = prenomDuLogiciel): Promise<void> {
-  oublierSupport();
   try {
     if (prenom.trim()) sessionStorage.setItem(CLE, prenom.trim());
     else sessionStorage.removeItem(CLE);

@@ -11,6 +11,7 @@ import { TC } from "@/lib/textes-clone";
 import { oublierGarde } from "./premiers-pas/garde";
 import { IconeClone } from "./icones";
 import { BOUTON } from "./styles";
+import { oublierSupport } from "./support-en-ligne";
 
 // Les états communs du logiciel (toile, Main, réglage « Réseau » ; lot 5 de l'audit, I8) : le chargement (des bulles ou des
 // cartes qui respirent), la panne avec « Réessayer », « Hors ligne » dit à part, et la session expirée, qui ramène à la
@@ -43,7 +44,7 @@ export function Squelette({ conversation = false }: { conversation?: boolean }) 
 
 /**
  * Le message en cours d'écriture dans la conversation, gardé le temps de se reconnecter ou de recharger (sessionStorage, cet
- * onglet seulement), les réponses de l'onboarding et les recherches récentes gardées dans ce navigateur (localStorage) ; oubliés à la
+ * onglet seulement), les réponses de l'onboarding et les recherches récentes gardées dans ce navigateur (localStorage), et le support en ligne ; oubliés à la
  * déconnexion et à la suppression du compte, pour ne jamais passer au compte suivant.
  */
 export const SAISIE_GARDEE = "clone-saisie";
@@ -109,6 +110,7 @@ export function oublierSaisie() {
     // le stockage refusé
   }
   oublierGarde();
+  oublierSupport();
 }
 
 /** Une panne (la porte n'a pas répondu, une erreur imprévue) : la phrase, et « Réessayer », qui relit l'écran. */
@@ -152,25 +154,30 @@ export function AvisHorsLigne() {
 
 /**
  * La session expirée (une route du clone a répondu 401) : une fenêtre « Session expirée » et « Se reconnecter », comme la
- * toile ; rien d'autre ne peut se faire. La conversation garde le message en cours (sessionStorage) jusqu'au retour.
+ * toile ; rien d'autre ne peut se faire : le support, qui passerait par-dessus, se ferme. La conversation garde le message en
+ * cours (sessionStorage) jusqu'au retour.
  */
 export function SessionExpiree() {
   const [expiree, setExpiree] = useState(false);
   useEffect(() => {
+    const dire = () => {
+      oublierSupport();
+      setExpiree(true);
+    };
     const avant = window.fetch;
     window.fetch = async (...a: Parameters<typeof fetch>) => {
       const r = await avant(...a);
       const cible = a[0] instanceof Request ? a[0].url : String(a[0]);
       // Pendant l'effacement vers « À bientôt » (components/clone/a-bientot.ts), la session est fermée exprès : rien à dire.
       const partant = document.documentElement.classList.contains("logiciel-sortie");
-      if (r.status === 401 && !partant && /^(https?:\/\/[^/]+)?\/api\/clone\//.test(cible)) setExpiree(true);
+      if (r.status === 401 && !partant && /^(https?:\/\/[^/]+)?\/api\/clone\//.test(cible)) dire();
       return r;
     };
     // La fenêtre de la preuve, qui parle aussi à Better Auth (hors de /api/clone/), dit la session fermée : elle est dite ici,
     // une fois (preventDefault : la fenêtre ne la redit pas).
     const voir = (e: Event) => {
       e.preventDefault();
-      setExpiree(true);
+      dire();
     };
     window.addEventListener(EVENEMENT_SESSION_EXPIREE, voir);
     return () => {

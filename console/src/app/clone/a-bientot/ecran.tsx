@@ -5,7 +5,6 @@ import { poppins } from "@/app/admin/police";
 import { LogoMegga } from "@/components/admin/logo-megga";
 import { prenomDeLaPage } from "@/components/clone/a-bientot";
 import { BOUTON } from "@/components/clone/styles";
-import { oublierSupport } from "@/components/clone/support-en-ligne";
 import { TC } from "@/lib/textes-clone";
 
 // La planche Deconnexion : le logo en haut, puis au milieu « À bientôt, prénom » et « Se reconnecter ». La scène de la planche
@@ -18,8 +17,6 @@ const rien = () => () => {};
 export function EcranABientot() {
   // undefined au rendu du serveur, puis le prénom de l'onglet, ou null.
   const prenom = useSyncExternalStore<string | null | undefined>(rien, prenomDeLaPage, () => undefined);
-  // En s'arrêtant, le support réécrit dans l'onglet le message commencé : effacé de nouveau ici, où il n'est plus chargé.
-  useEffect(oublierSupport, []);
   useEffect(() => {
     if (prenom === null) window.location.replace("/connexion");
   }, [prenom]);
