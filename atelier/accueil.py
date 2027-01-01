@@ -23,6 +23,7 @@ import threading
 import unicodedata
 from typing import Callable
 
+from noyau import stockage
 from noyau.typographie import sans_artefacts
 
 from . import gabarits, regles
@@ -143,15 +144,15 @@ def note_propre(sujet: str, texte: object) -> str:
 
 
 def sans_fuite(f: Callable) -> Callable:
-    """Un outil dont une panne (base, réseau) ne montre jamais son message : il part au journal, le client lit une phrase
-    simple. Le résultat d'un outil va au modèle et à l'écran (relecture du 21.11.2026)."""
+    """Un outil dont une panne (base, réseau) ne montre jamais son message : le client lit une phrase simple, le
+    journal garde la classe et l'endroit de l'erreur. Le résultat d'un outil va au modèle et à l'écran (relecture du 21.11.2026)."""
 
     @functools.wraps(f)
     def outil(*a, **k):
         try:
             return f(*a, **k)
-        except Exception:
-            log.exception("accueil : l'outil %s a échoué", f.__name__)
+        except Exception as e:
+            log.error("accueil : l'outil %s a échoué : %s", f.__name__, stockage.message(e))
             return json.dumps({"erreur": "un souci technique : réessayez dans un instant"}, ensure_ascii=False)
 
     return outil

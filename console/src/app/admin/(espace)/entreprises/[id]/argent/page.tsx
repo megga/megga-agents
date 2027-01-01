@@ -1,26 +1,34 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { Bandeau } from "@/components/admin/erreurs";
 import { Icone, IconeEntreprises } from "@/components/admin/icones";
 import { peut } from "@/lib/admin/acces";
 import { moisArgent } from "@/lib/admin/argent";
-import { deviseDeLecture } from "@/lib/admin/argent-devises";
+import { deviseDeLecture, prixDe, type Devise } from "@/lib/admin/argent-devises";
 import { atelier, ouRefus, RefusChamps } from "@/lib/admin/atelier";
 import { atelierEntreprises } from "@/lib/admin/atelier-entreprises";
 import { dateCourte, postesBruts, postesDe, prochaineFacture } from "@/lib/admin/entreprises";
+import { jourDe, prixDuForfait } from "@/lib/admin/facturation";
 import { gardePage } from "@/lib/admin/garde";
 import { bornerPayants } from "@/lib/admin/payants";
 import { TA } from "@/lib/admin/textes";
 import { TE } from "@/lib/admin/textes-entreprises";
 import { jourZurich } from "@/lib/admin/usage";
 import { vueAdmin, vueAtelier } from "@/lib/parrainage";
+import { EcarterDemande } from "../../../argent/demande";
 import { LienPaiement } from "../../../argent/paiement";
 import { BoutonRecharge } from "../../../argent/recharge";
 import { ChangerCode } from "./code";
+import { ChoisirDepassement } from "./depassement";
+import { AppliquerPrix, GesteContrat, PayerSurFacture, Reprendre, Resilier } from "./facturation";
+import { Factures } from "./factures";
 
 // L'onglet Argent d'une entreprise (toile, Entreprises.dc.html ; couts.voir, jamais pour le rôle Lecture) : le mois civil en
 // cours, comme le dossier du mois d'Argent le compte (revenu de l'atelier, coût du relevé depuis le 1er, marge visée), ses
-// conversations sur l'enveloppe, le paiement, le coût par poste ; puis l'abonnement, le parrainage et les recharges du mois.
-// L'atelier ne garde des recharges que leur somme du mois : une ligne la dit. Les gestes demandent tarifs.regler.
+// conversations sur l'enveloppe, le paiement, le coût par poste ; puis l'abonnement ou le contrat, le parrainage, les recharges
+// du mois et les factures. L'atelier ne garde des recharges que leur somme du mois : une ligne la dit. Les gestes demandent
+// tarifs.regler ; ceux de la facturation (facturation.tsx) datent du 25.12.2026.
 
 const N = (n: number) => n.toLocaleString("fr-CH");
 const deux = (n: number) => Math.round(n * 100) / 100;
@@ -81,6 +89,7 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
   if (lu instanceof RefusChamps) return <Bandeau>{lu.message}</Bandeau>;
   const v = bornerPayants(a, lu);
   const ligne = v.clients.find((l) => l.client === id) ?? null;
+  const demande = v.demandes?.find((d) => d.client === id) ?? null;
   const aujourdhui = jourZurich(new Date());
   const noms = new Map(liste instanceof RefusChamps ? [] : liste.clients.map((c) => [c.id, c.entreprise]));
   // Le mois de cette seule entreprise : le relevé ne compte qu'elle, ses postes compris.
@@ -98,9 +107,39 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
   const part = l && l.enveloppe > 0 ? Math.min(100, Math.round((l.consommees / l.enveloppe) * 100)) : 0;
   const facture = ligne ? prochaineFacture(ligne.abonnement.rythme, ligne.abonnement.debut, ligne.mois.debut, aujourdhui) : null;
   const recharge = ligne && l?.recharge && !l.stripeRelie && !l.rechargeEnCours ? l.recharge : null;
+  const s = ligne?.stripe ?? null;
+  const contrat = ligne?.contrat ?? null;
+  const dep = ligne?.depassement ?? null;
+  const devise = ligne?.devise ?? (c instanceof RefusChamps ? null : c.devise) ?? v.devise;
+  const encaissement = l?.stripeRelie ? (s?.encaissement ?? "carte") : null;
+  const retard = jourDe(ligne?.retard_depuis);
+  const fin = jourDe(s?.fin_prevue);
+  // Le prix d'un mois au forfait d'aujourd'hui : seulement quand Stripe en encaisse un autre (ecart_prix).
+  const duForfait = l?.forfait ? prixDe(l.forfait, l.forfait.prix_mensuel, v.catalogue.devise)[devise as Devise] : undefined;
+  const nouveau = ligne && s?.ecart_prix != null && duForfait !== undefined
+    ? TA.montantEn(deux(ligne.abonnement.rythme === "annuel" ? duForfait * (1 - (l?.forfait?.remise_annuelle ?? 0) / 100) : duForfait), devise) : null;
+  const prixNouveau = nouveau && ligne ? prixDuForfait(l?.forfait, ligne.abonnement.rythme, devise, v.catalogue.devise) : null;
+  // Ce que « Faire payer sur facture » enverra, calculé par l'atelier ; son refus dit ce qui manque (l'e-mail du responsable).
+  const surFacture = regler && ligne && l && !l.stripeRelie && contrat?.paiement !== "carte" && (l.statut !== "parti" || contrat) ? await ouRefus(atelier.apercuFacture(id)) : null;
+  const geste = regler && <GesteContrat id={id} devise={devise} contrat={contrat} abonnement={ligne?.abonnement ?? null} relie={!!l?.stripeRelie} miseFacturee={!!s?.mise_en_service_facturee} aujourdhui={aujourdhui} />;
   return (
     <div className="ken-gr">
       {!v.releve_lisible && <Bandeau etat="warn">{TA.releveIllisiblePayants}</Bandeau>}
+      {demande && (
+        <section className="ken-panneau ken-large" data-testid="demande-forfait">
+          <Titre icone={<Icone nom="forfait" />}>{TE.demandeForfait}</Titre>
+          <p className="ken-vide">{TE.demandeDe(v.catalogue.forfaits.find((f) => f.id === demande.forfait)?.nom ?? demande.forfait, TA.rythmes[demande.rythme].toLowerCase(), jourDe(demande.quand))}</p>
+          {regler && (
+            <>
+              <p className="ken-vide">{TE.demandeEffet}</p>
+              <div className="ken-bas">
+                <Link href="/admin/argent/forfaits" className="ko-btn">{TE.choisirForfait}</Link>
+                <EcarterDemande id={id} />
+              </div>
+            </>
+          )}
+        </section>
+      )}
       {l ? (
         <>
           <div className="ken-kpis ken-large" data-trois="">
@@ -131,14 +170,21 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
             <Titre icone={<Icone nom="forfait" />}>{TE.paiement}</Titre>
             <Valeurs
               lignes={[
-                [TE.carte, l.stripeRelie ? TE.parStripe : TA.sansStripe],
+                [TE.encaissement, encaissement ? TE.encaissements[encaissement] : TA.sansStripe],
                 [TE.periode, TA.rythmes[l.rythme]],
-                ...(facture ? [[TE.prochaineFacture, dateCourte(facture) ?? TA.inconnu] as [string, string]] : []),
+                ...(contrat?.paiement === "facture" ? [[TE.echeance, TE.joursN(contrat.echeance_jours)] as [string, string]] : []),
+                ...(retard ? [[TE.enRetardDepuis, retard] as [string, string]] : []),
+                ...(fin ? [[TE.finPrevue, fin] as [string, string]]
+                  : facture && l.statut !== "parti" ? [[TE.prochaineFacture, jourDe(s?.periode_fin) ?? dateCourte(facture) ?? TA.inconnu] as [string, string]] : []),
               ]}
             />
-            {regler && l.statut !== "parti" && (
+            {nouveau && s?.ecart_prix != null && <p className="ken-vide">{TE.ecartPrix(TA.montantEn(s.ecart_prix, devise), nouveau)}</p>}
+            {regler && (l.statut !== "parti" || contrat || l.stripeRelie) && (
               <div className="ken-bas">
-                <LienPaiement client={id} portail={l.stripeRelie} />
+                {prixNouveau !== null && ligne && <AppliquerPrix id={id} prix={prixNouveau} devise={devise} rythme={ligne.abonnement.rythme} />}
+                {l.stripeRelie && (fin ? <Reprendre id={id} /> : <Resilier id={id} />)}
+                {surFacture && <PayerSurFacture id={id} {...(surFacture instanceof RefusChamps ? { apercu: null, manque: surFacture.message } : { apercu: surFacture, manque: null })} />}
+                {(l.stripeRelie || contrat?.paiement !== "facture") && <LienPaiement client={id} portail={l.stripeRelie} />}
               </div>
             )}
           </section>
@@ -164,17 +210,37 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
             <Titre icone={<Icone nom="forfait" />}>{TE.abonnement}</Titre>
             <Valeurs
               lignes={[
+                [TE.forfait, l.forfait?.nom ?? TA.inconnu],
+                ...(contrat ? [
+                  [TE.prixParMois, TA.montantEn(contrat.prix_mensuel, contrat.devise)] as [string, string],
+                  ...(contrat.mise_en_service > 0 ? [[TE.miseEnServiceLigne, TA.montantEn(contrat.mise_en_service, contrat.devise)] as [string, string]] : []),
+                  ...(contrat.bon_de_commande ? [[TE.bonDeCommande, contrat.bon_de_commande] as [string, string]] : []),
+                ] : []),
                 [TE.statut, TA.statutsAbonnement[l.statut]],
                 [TE.debut, dateCourte(ligne?.abonnement.debut) ?? TA.inconnu],
-                [TE.rechargeSous, ligne?.abonnement.seuil_recharge ? TE.conversationsN(ligne.abonnement.seuil_recharge) : TE.jamais],
+                ...(dep ? [[TE.epuisees, dep.choix === "usage" && dep.plafond != null ? TE.plafondDe(TA.montantEn(dep.plafond, devise)) : dep.choix ? TE.depassementChoix[dep.choix] : TE.sansChoix] as [string, string]] : []),
+                ...(dep?.facture ? [[TE.dernierDepassement, TE.conversationsPour(dep.facture.conversations, TA.montantEn(dep.facture.montant, dep.facture.devise))] as [string, string]] : []),
+                [TE.rechargeSous, ligne?.abonnement.seuil_recharge == null ? TE.jamais : TE.conversationsN(ligne.abonnement.seuil_recharge)],
               ]}
             />
+            {contrat && contrat.mise_en_service > 0 && l.stripeRelie && !s?.mise_en_service_facturee && <p className="ken-vide">{TE.miseEnServiceAFacturer}</p>}
+            {dep?.suspendu && <p className="ken-vide">{dep.plafond_atteint ? TE.plafondAtteint : TE.agentSuspendu}</p>}
+            {dep?.plafond_aveugle && <p className="ken-vide">{TE.plafondAveugle}</p>}
+            {dep?.impaye && <p className="ken-vide">{TE.depassementImpaye}</p>}
+            {dep?.attente && <p className="ken-vide">{TE.depassementAttente(dep.attente)}</p>}
+            {geste && <div className="ken-bas">{geste}{dep && l.statut !== "parti" && <ChoisirDepassement id={id} choix={dep.choix} plafond={dep.plafond ?? null} devise={devise} />}</div>}
           </section>
         </>
       ) : (
         <section className="ken-panneau ken-large">
           <Titre icone={<Icone nom="forfait" />}>{TE.abonnement}</Titre>
           <p className="ken-vide">{TE.aucunAbonnement}</p>
+          {geste && (
+            <div className="ken-bas">
+              {geste}
+              <Link href="/admin/argent/forfaits" className="ko-btn">{TE.choisirForfait}</Link>
+            </div>
+          )}
         </section>
       )}
       <section className="ken-panneau">
@@ -219,6 +285,12 @@ export default async function PageArgent({ params }: PageProps<"/admin/entrepris
           )}
         </section>
       )}
+      <section className="ken-panneau ken-large">
+        <Titre icone={<Icone nom="argent" />}>{TE.factures}</Titre>
+        <Suspense fallback={<p className="ken-vide">{TE.lectureFactures}</p>}>
+          <Factures id={id} regler={regler} />
+        </Suspense>
+      </section>
     </div>
   );
 }

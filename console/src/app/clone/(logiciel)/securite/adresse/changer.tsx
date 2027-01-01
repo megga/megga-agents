@@ -103,7 +103,7 @@ export function ChangerAdresse({ actuelle, facteurs }: { actuelle: string; facte
   const champCode = (id: string, etiquette: string) => (
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id} className={ETIQUETTE}>{etiquette}</Label>
-      <Input id={id} required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} className={CHAMP} />
+      <Input id={id} required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={14} value={code} onChange={(e) => setCode(e.target.value)} className={CHAMP} />
     </div>
   );
   const renvoyer = (f: () => Promise<void>) => (

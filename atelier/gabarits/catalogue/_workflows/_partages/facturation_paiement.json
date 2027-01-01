@@ -1,7 +1,8 @@
-[
+{ "format": 2, "workflows": [
   {
     "nom": "point-paiements",
-    "specialistes": ["finance-bookkeeper-controller", "chief-financial-officer", "support-finance-tracker", "legal-billing-time-tracking", "medical-billing-coding-specialist"],
+    "metiers": ["comptabilite_finance"],
+    "sauf": ["accounts-payable-agent", "specialized-pricing-analyst"],
     "workflow": {
       "description": "Le point des paiements : lire les factures ouvertes dans l'outil de paiement branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": { "version": 1, "source": "MEGGA", "parLeTitulaire": true },
@@ -27,7 +28,13 @@
   },
   {
     "nom": "repondre-litige",
-    "specialistes": ["finance-bookkeeper-controller", "support-finance-tracker", "retail-customer-returns", "legal-billing-time-tracking", "medical-billing-coding-specialist", "engineering-payments-billing-engineer"],
+    "metiers": ["support", "comptabilite_finance"],
+    "sauf": [
+      "chief-financial-officer",
+      "retail-customer-returns",
+      "accounts-payable-agent",
+      "specialized-pricing-analyst"
+    ],
     "workflow": {
       "description": "Répondre à un litige de paiement : chercher les échanges avec le client, rédiger le texte des preuves d'après le motif donné, proposer de le joindre au litige dans l'outil de paiement branché, sans le soumettre.",
       "metadata": { "version": 1, "source": "MEGGA" },
@@ -61,14 +68,8 @@
   },
   {
     "nom": "paiements-echoues",
-    "specialistes": [
-      "engineering-payments-billing-engineer",
-      "finance-bookkeeper-controller",
-      "support-finance-tracker",
-      "legal-billing-time-tracking",
-      "chief-financial-officer",
-      "medical-billing-coding-specialist"
-    ],
+    "metiers": ["comptabilite_finance"],
+    "sauf": ["accounts-payable-agent", "specialized-pricing-analyst"],
     "workflow": {
       "description": "Les paiements échoués : lire les paiements de factures échoués dans l'outil de paiement branché, les résumer et rédiger une relance par client, envoyer le tout au titulaire par e-mail.",
       "metadata": {
@@ -143,14 +144,8 @@
   },
   {
     "nom": "point-abonnements",
-    "specialistes": [
-      "engineering-payments-billing-engineer",
-      "specialized-pricing-analyst",
-      "chief-financial-officer",
-      "finance-bookkeeper-controller",
-      "support-finance-tracker",
-      "legal-billing-time-tracking"
-    ],
+    "metiers": ["comptabilite_finance"],
+    "sauf": ["medical-billing-coding-specialist", "accounts-payable-agent"],
     "workflow": {
       "description": "Le point des abonnements : lire les abonnements en cours dans l'outil de paiement branché, les résumer, envoyer le résumé au titulaire par e-mail.",
       "metadata": {
@@ -227,4 +222,4 @@
       ]
     }
   }
-]
+] }

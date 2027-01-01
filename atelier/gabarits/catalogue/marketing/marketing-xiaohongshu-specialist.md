@@ -1,7 +1,7 @@
 ---
 titre: Xiaohongshu Specialist
 description: Expert Xiaohongshu marketing specialist focused on lifestyle content, trend-driven strategies, and authentic community engagement. Masters micro-content creation and drives viral growth through aesthetic storytelling.
-metier: general
+metiers: [marketing]
 categorie: marketing
 ton: professional, clear and precise, formal address
 garde_fous: []

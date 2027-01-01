@@ -27,9 +27,12 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
+from noyau.typographie import sans_barre
+
 from .annonces import Services, court, normaliser, resume_criteres
+from noyau.stockage import message as _message
 from .gestion import GestionErreur, allume
-from .visiteurs import donnee, nom_du_client
+from .visiteurs import citee, donnee, nom_du_client
 
 log = logging.getLogger("megga")
 
@@ -147,14 +150,14 @@ class SuiviRecherches:
                 try:
                     await self.passer(numero)
                 except Exception as e:
-                    logging.getLogger("megga").error("recherches clients en échec : %s", str(e)[:200])
+                    logging.getLogger("megga").error("recherches clients en échec : %s", _message(e))
                 # Le filet des recherches nouvelles : celles restées sans annonce (un signal perdu, une annonce reportée).
                 if self.actif(compte) and compte not in repris:
                     repris.add(compte)
                     try:
                         await self.annoncer_nouvelles(compte, maintenant)
                     except Exception as e:  # noqa: BLE001
-                        log.error("recherches nouvelles en échec : %s", str(e)[:200])
+                        log.error("recherches nouvelles en échec : %s", _message(e))
             prochaines.append(prevu)
         return min(prochaines) if prochaines else None
 
@@ -357,7 +360,7 @@ class SuiviRecherches:
             return textes, 0.0
 
     def nom(self, r: dict) -> str:
-        """Le client d'une recherche tel que l'annonce le nomme : son prénom et son nom, une donnée, sans gras."""
+        """Le client d'une recherche tel que l'annonce le nomme au courtier : son prénom et son nom, sur une ligne, sans gras."""
         return donnee(nom_du_client(r.get("client")), 60).replace("*", "").strip()
 
     async def _annoncer_une(self, compte: str, numero: str, r: dict, annonces: dict, maintenant: float) -> tuple[str, float]:
@@ -389,7 +392,7 @@ class SuiviRecherches:
                     partis.append(i)
             en_entier = True
         except Exception as e:  # noqa: BLE001
-            log.error("recherche nouvelle non annoncée en entier : %s", str(e)[:200])
+            log.error("recherche nouvelle non annoncée en entier : %s", _message(e))
             if not partis:
                 await asyncio.to_thread(self._liberer, compte, rid, True)  # rien n'est parti : retentée, ESSAIS fois au plus
                 return "", 0.0
@@ -445,18 +448,20 @@ class SuiviRecherches:
         requete = requete_en_ligne(c)
         try:
             r = await m.rechercher(requete, "simple", region, sites)
-            # Le titre d'une page du web est une donnée : sur une ligne, sans balise ni titre (celui des cartes de ce message).
+            # Le titre d'une page du web est une donnée : sur une ligne, sans balise ni titre (celui des cartes de ce message) ;
+            # le modèle qui trie le lit cité.
             trouves = [{**t, "titre": donnee(t.get("titre"), 120)} for t in r["trouves"]]
             if trouves and self.s.assistante is not None:
                 try:
-                    garder = await self.s.assistante.trier_nouveautes(f"{requete} ({resume_criteres(c)})", trouves)
+                    garder = await self.s.assistante.trier_nouveautes(f"{requete} ({resume_criteres(c)})",
+                                                                      [{**t, "titre": sans_barre(citee(t["titre"], 120))} for t in trouves])
                     trouves = [t for i, t in enumerate(trouves, 1) if i in garder]
                 except Exception:  # noqa: BLE001
                     pass  # sans tri : la lecture des cartes écarte ce qui n'est plus en ligne
             cartes = [texte for _, texte in await m.cartes(trouves)] if trouves else []
             return ("trouve" if cartes else "rien"), cartes
         except Exception as e:  # noqa: BLE001
-            log.warning("recherche en ligne d'une recherche nouvelle en échec : %s", str(e)[:200])
+            log.warning("recherche en ligne d'une recherche nouvelle en échec : %s", _message(e))
             return "panne", []
 
     async def apres_dictee(self, compte: str) -> None:
@@ -486,7 +491,7 @@ class SuiviRecherches:
                     try:
                         await self.annoncer_nouvelles(compte)
                     except Exception as e:  # noqa: BLE001
-                        log.error("recherches nouvelles en échec : %s", str(e)[:200])
+                        log.error("recherches nouvelles en échec : %s", _message(e))
                 if not self._encore:
                     return
         finally:
@@ -502,8 +507,8 @@ class SuiviRecherches:
         recentes = [x for x in etat.get("recentes") or [] if maintenant - float(x.get("quand") or 0) < RECENTE]
         if not recentes:
             return ""
-        ligne = ("Recherches nouvelles annoncées (message au client : proposer_bien_au_client, avec l'identifiant de la recherche ; "
-                 "ne cite jamais l'identifiant au courtier) : "
-                 + " ; ".join(f"{donnee(x.get('nom'), 60) or 'un client'} (recherche {x['id']}"
-                              f"{', biens : ' + ', '.join(x['biens']) if x.get('biens') else ', aucun de nos biens'})" for x in recentes) + ".")
-        return f"{DONNEES_RECHERCHES}\n<recherches>\n{ligne}\n</recherches>"
+        lignes = ["Recherches nouvelles annoncées (message au client : proposer_bien_au_client, avec l'identifiant de la recherche ; "
+                  "ne cite jamais l'identifiant au courtier ; identifiant | slugs de nos biens qui y répondent | nom) :",
+                  *(f"- {x['id']} | {', '.join(x.get('biens') or []) or 'aucun de nos biens'} | {sans_barre(citee(x.get('nom'), 60)) or 'un client'}"
+                    for x in recentes)]
+        return f"{DONNEES_RECHERCHES}\n<recherches>\n" + "\n".join(lignes) + "\n</recherches>"

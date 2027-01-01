@@ -455,6 +455,7 @@ def test_l_image_choisit_son_service(monkeypatch):
     appele = []
     monkeypatch.setattr("atelier.app.principal", lambda: appele.append("atelier"))
     monkeypatch.setattr("noyau.app.principal", lambda: appele.append("agent"))
+    monkeypatch.setattr("noyau.journal.poser", lambda: None)  # elle vaut pour tout le processus (test_journal_outils.py)
     for service, attendu in (("atelier", "atelier"), ("", "agent")):
         monkeypatch.setenv("MEGGA_SERVICE", service)
         sys.modules.pop("noyau.__main__", None)

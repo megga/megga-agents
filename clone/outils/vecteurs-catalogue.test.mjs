@@ -47,7 +47,7 @@ test("le fichier calculé : statut, catalogue, 283 vecteurs, témoins, jeton jam
   const { f, appels } = faux();
   const x = await calculer(ACCES, f);
   assert.equal(x.statut, "calcule");
-  assert.equal(x.catalogue, 2);
+  assert.equal(x.catalogue, 3);
   assert.equal(x.version_modele, "version-essai");
   assert.equal(Object.keys(x.specialistes).length, 283);
   assert.equal(x.temoins.length, TEMOINS.length);

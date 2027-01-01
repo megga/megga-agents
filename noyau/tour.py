@@ -22,23 +22,27 @@ import contextlib
 import contextvars
 import functools
 import hashlib
+import inspect
+import itertools
 import logging
 import re
 import time
 import uuid
 from dataclasses import dataclass, field
 
+from .stockage import genre as _genre
 from .stockage import message as _message  # le texte d'une erreur, sans données de la base
 from . import accueil as accueils
 from . import panneau, phrases
-from .api import DELAI_TOUR
+from .api import DELAI_TOUR, par_api
 from .autour import Autour, _borner
 from .config import Config
 from .envois import ABANDON_RAPPEL, ANNONCE_VALIDE, GARDE_JOURNAL, REESSAI_RAPPEL, Envois  # noqa: F401 (réexportés)
-from .garde import MASQUE, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
+from .garde import API_JOUR, JETONS_API_JOUR, MASQUE, SUSPENDU, TROP, TROP_JOUR, TROP_TU, Debit, Plafond, masquer_secrets
+from .roles import PUBLIC
 from .typographie import Remplaceur, nettoyer
 from .voix import a_copier, a_ecrire, se_prete
-from .whatsapp import PIECES, Entrant, decrire_media
+from .whatsapp import PIECES, Entrant, decrire_media, depart_incertain
 
 log = logging.getLogger("megga")
 
@@ -46,6 +50,8 @@ log = logging.getLogger("megga")
 # la réponse depuis ce même envoi (un vocal à dire y compris).
 LENT_LECTURE = 30
 LENT_REPONSE = 120
+# Avant chaque reprise d'une lecture ou d'une écriture que la base a refusée (Conversations.insister) ; le dernier délai se répète.
+REPRISES_S = (5.0, 15.0, 60.0, 600.0)
 EXCUSE = phrases.EXCUSE[0]
 NON_COMPRIS = phrases.NON_COMPRIS[0]
 REGARD = "\U0001F440"
@@ -64,6 +70,7 @@ TRACE_RELUE = 500
 # que les consignes du panneau la nomment (noyau/panneau_consignes.py) : espace insécable avant les deux-points.
 BIEN_CHOISI = "Bien choisi\u00a0: "
 ATTENTE_FIL = 5.0  # secondes laissées aux réponses en route vers le fil, avant de le relire (_vu)
+ATTENTE_JETONS = 5.0  # secondes laissées à la lecture des jetons du jour, avant de se fier au dernier compte (_mesurer_jetons)
 ECRIT = 20.0  # WhatsApp retire « en train d'écrire » après 25 s : relancé toutes les 20 s (D7)
 
 
@@ -125,6 +132,7 @@ class _Boite:
 
 
 ESSAI = ", essai"  # après le nom d'un rôle : l'agent des comptes de l'essai (Conversations.agent_du_role)
+API = ", api"  # de même : l'agent des personnes venues par API (Config.par_api) ; « public, api » : celui de tous
 
 
 class Conversations(Envois, Autour):
@@ -135,10 +143,11 @@ class Conversations(Envois, Autour):
                  journal=None, fil=None, delai_api: float = DELAI_TOUR, agents: dict | None = None, medias=None,
                  differes=None, choix: dict | None = None, echeances: list | None = None, fil_tenu=None, etats=None,
                  juger=None, decrire=None, role_de=None, memoire=None, seconde_passe=None, differe_parti=None, en_essai=None,
-                 calme_photos: float = 15.0, plafond_photos: float = 90.0):
+                 calme_photos: float = 15.0, plafond_photos: float = 90.0, jetons_depuis=None):
         self.conf = conf
         # L'agent de tous (sans rôles), ou un agent par rôle (noyau/roles.py) : {rôle: agent} ; « <rôle>, essai » : celui des
-        # comptes de l'essai (Config.gestion.essai_comptes), que `en_essai` (f(personne) -> booléen) reconnaît.
+        # comptes de l'essai (Config.gestion.essai_comptes), que `en_essai` (f(personne) -> booléen) reconnaît ; « <rôle>, api » :
+        # celui des personnes venues par API, si leur accès diffère (Config.par_api).
         self.agent = agent
         self.agents = agents or {}
         self.en_essai = en_essai
@@ -158,7 +167,13 @@ class Conversations(Envois, Autour):
         self.rappels = rappels
         self.debit = debit or Debit()
         # Les plafonds du jour, par rôle s'il en a un (Role.par_jour, D9).
-        self.plafond = Plafond(par_role={n: r.par_jour for n, r in conf.les_roles().items() if r.par_jour})
+        regle, budget = (conf.api.par_jour, conf.api.jetons_jour) if conf.api is not None else (None, None)
+        self.plafond = Plafond(par_role={n: r.par_jour for n, r in conf.les_roles().items() if r.par_jour},
+                               api=regle or (API_JOUR if conf.whatsapp is not None else None),
+                               jetons_api=(budget or JETONS_API_JOUR) if jetons_depuis is not None else None, etats=etats)
+        # Les jetons neufs des tours de l'API depuis une heure : f(depuis) -> nombre, lu hors de la boucle ; sans elle, pas de budget.
+        self.jetons_depuis = jetons_depuis
+        self._mesure: asyncio.Task | None = None  # la lecture en cours, que les requêtes se partagent (_mesurer_jetons)
         self._purge_le = 0.0
         # Un tour par API ne retient pas la personne plus longtemps que le logiciel n'attend.
         self.delai_api = delai_api
@@ -207,6 +222,8 @@ class Conversations(Envois, Autour):
         # Un verrou par personne, tant qu'un tour la concerne ; oublié ensuite (_a_son_tour).
         self._verrous: dict[str, list] = {}
         self.taches: set[asyncio.Task] = set()
+        # Ce qui se rejoue jusqu'à la réussite (insister) : hors de `taches`, un arrêt ne l'attend pas.
+        self.reprises: set[asyncio.Task] = set()
         # Les réponses en route vers le fil, et leur personne : _vu les attend avant de le relire.
         self._au_fil: dict[asyncio.Task, str] = {}
         # La boîte durable des messages reçus (stockage.Vus, ou app.Deja sans base) : posée par l'application.
@@ -305,6 +322,8 @@ class Conversations(Envois, Autour):
         self._lancer(ensuite())
 
     def agent_du_role(self, role: str, personne: str = ""):
+        if par_api(personne) and PUBLIC + API in self.agents:  # sinon rien n'était à fermer ; un rôle sans le sien : celui de tous
+            return self.agents.get(role + API, self.agents[PUBLIC + API])
         essai = self.agents.get(role + ESSAI)
         if essai is not None and self.en_essai is not None and self.en_essai(personne):
             return essai
@@ -390,10 +409,16 @@ class Conversations(Envois, Autour):
             for m in messages:
                 self._noter_fil(personne, "recu", "vocal" if m.vocal else (m.media.genre if m.media else "texte"), m.texte)
             self.noter_plafond(atteint)
-            if self.plafond.prevenir(personne):
-                await self._ecrire(personne, TROP_JOUR)
+            phrase, texte = ("enveloppe", SUSPENDU) if atteint == "enveloppe" else ("plafond", TROP_JOUR)
+            if (avis := self.plafond.prevenir(personne, phrase)) is not None:
+                envoyee = False
+                try:
+                    envoyee = await self._ecrire(personne, texte)
+                finally:
+                    self.plafond.clore(avis, envoyee)
+                self._plus_tard(self.plafond.ecrire)
             return
-        self.plafond.compter(personne, role)
+        self._compter_tour(personne, role)
         etat = {"pose": False, "humeur": False, "fini": False, "id": dernier.id}
         regard = self._lancer(self._regard(personne, dernier.id, etat)) if self.conf.reactions else None
         try:
@@ -675,11 +700,43 @@ class Conversations(Envois, Autour):
             log.warning("dernier appel en échec (%s) : %s", self.conf.id, _message(e))
             return ""
 
+    def _compter_tour(self, personne: str, role: str, cle: dict | None = None) -> None:
+        """Un tour de plus aux plafonds du jour : en mémoire tout de suite, dans la base en arrière-plan."""
+        self.plafond.compter(personne, role, cle=cle)
+        if self.plafond.etats is not None:
+            self._plus_tard(self.plafond.ecrire)
+
+    async def _mesurer_jetons(self) -> None:
+        """Les jetons du jour de l'API, relus s'il le faut (Plafond.a_mesurer). Une lecture à la fois : les requêtes qui arrivent
+        pendant elle l'attendent, ATTENTE_JETONS au plus. Sans elle, le dernier compte connu vaut ; refusée par la base, la
+        requête suivante la relance."""
+        if not self.plafond.a_mesurer():
+            return
+        if self._mesure is None or self._mesure.done():
+            self._mesure = self._lancer(self.essayer("jetons du jour non lus", self._lire_jetons))
+        await asyncio.wait([self._mesure], timeout=ATTENTE_JETONS)  # n'annule jamais la lecture, que d'autres attendent
+
+    def _lire_jetons(self) -> None:
+        lus = time.time()  # l'heure d'avant la lecture : son jour est celui de la mesure
+        self.plafond.mesurer(self.jetons_depuis(lus // 86400 * 86400), lus)
+
     def noter_plafond(self, atteint: str) -> None:
-        """Le plafond du jour atteint (« personne » ou « client ») : au journal, une fois par jour, sans numéro."""
-        if self.plafond.signaler(atteint):
+        """Le plafond du jour atteint (« personne », « cle », « api », « jetons » ou « client ») : au journal, une fois par jour,
+        sans numéro. L'enveloppe vide n'en est pas un : l'atelier l'a décidée, et l'alerte « Plafond du jour atteint » ne doit
+        pas partir."""
+        if atteint == "enveloppe":
+            return
+        if (avis := self.plafond.signaler(atteint)) is not None:
             log.warning("plafond du jour atteint (%s, %s)", atteint, self.conf.id)
-            self.noter_journal("plafond", detail=atteint)
+            self._lancer(self.tenir("plafond du jour non noté", self._noter_signal, avis, atteint, time.time()))
+
+    def _noter_signal(self, avis: tuple[str, str, str], atteint: str, quand: float) -> None:
+        """La ligne du journal ; l'avis n'est gardé qu'une fois la ligne écrite."""
+        if self.journal is not None:
+            self.journal.noter("plafond", 1, atteint, quand)
+        self.plafond.clore(avis, True)
+        with contextlib.suppress(Exception):  # refusé, il part avec l'écriture suivante des comptes
+            self.plafond.ecrire()
 
     def entendu(self, personne: str) -> str:
         """Le dernier message de cette personne, tel qu'elle l'a écrit ou dit."""
@@ -687,12 +744,14 @@ class Conversations(Envois, Autour):
 
     async def repondre_api(self, personne: str, texte: str, role: str = "public", *, noter_contact: bool = True,
                            trace: dict | None = None, delai: float | None = None,
-                           pieces: list | None = None, bien: str = "", vu: float | None = None) -> tuple[str, bool] | None:
+                           pieces: list | None = None, bien: str = "", vu: float | None = None,
+                           cle: dict | None = None) -> tuple[str, bool] | str | None:
         """Un tour demandé par un logiciel (noyau/api.py) : la réponse est rendue, rien ne part sur WhatsApp.
 
         Pas de regroupement d'attente (le logiciel envoie un message entier), pas de rappels. Les tours d'une
-        même personne passent l'un après l'autre. Rend (réponse, échec), ou None si le débit de la personne
-        est dépassé : rien n'est alors noté, le logiciel renverra le même message.
+        même personne passent l'un après l'autre. Rend (réponse, échec), None si le débit de la personne
+        est dépassé, ou le plafond du jour atteint (Plafond.libre), regardé quand son tour vient : rien n'est
+        alors compté ni noté au fil, le logiciel renverra le même message.
 
         Le panneau d'Alix de la gestion (POST /site/conversation) passe `noter_contact` faux : un message du panneau
         n'est pas un message WhatsApp, il n'ouvre pas la fenêtre de 24 heures de Meta (contacts.dernier), que les
@@ -713,6 +772,8 @@ class Conversations(Envois, Autour):
 
         `vu` : le `quand` du dernier message de l'agent que la personne avait à l'écran en écrivant (0 : aucun), pour les outils
         (_executer) : un oui écrit avant un aperçu ne le confirme pas.
+
+        `cle` : la clé du logiciel (stockage.ClesApi), pour les plafonds du jour ; le panneau n'en a pas.
         """
         limite = self.delai_api if delai is None else delai
         lance = asyncio.current_task()
@@ -720,10 +781,16 @@ class Conversations(Envois, Autour):
             self.taches.add(lance)
         try:
             async with self._a_son_tour(personne):
-                if not self._debit_permis(personne, role):
+                if cle is not None:
+                    await self._mesurer_jetons()
+                if not self.debit_libre(personne, role):
                     self.noter_journal("debit_depasse")
                     return None
-                self.plafond.compter(personne, role)
+                if (atteint := self.plafond.libre(personne, role, cle=cle)) is not None:
+                    self.noter_plafond(atteint)
+                    return atteint
+                self._debit_permis(personne, role)
+                self._compter_tour(personne, role, cle)
                 self._roles[personne] = role
                 premier = await self._premier(personne, role)
                 if noter_contact:
@@ -814,18 +881,48 @@ class Conversations(Envois, Autour):
             self.noter_journal("secret_masque")
         return masque
 
-    async def _ecrire(self, personne: str, texte: str) -> None:
+    async def _ecrire(self, personne: str, texte: str) -> bool:
+        """Rend vrai si le message est parti, ou a pu partir (depart_incertain)."""
         envoye = self.remplaceur.texte(nettoyer(self._masquer(texte)))
         try:
             await self.exp.texte(personne, envoye)
             self._noter_fil(personne, "envoye", "texte", envoye)
+            return True
         except Exception as e:
             log.error("envoi en échec (%s) : %s", self.conf.id, _message(e))
             self.noter_journal("envoi_echec", detail=type(e).__name__)
+            return depart_incertain(e)
 
     def _plus_tard(self, f, *args) -> asyncio.Task:
         """Une écriture de suivi, en arrière-plan : jamais sur le chemin d'une réponse, jamais en échec visible."""
         return self._lancer(self._sans_echec(asyncio.to_thread(f, *args)))
+
+    async def essayer(self, echec: str, f, *args) -> bool:
+        """`f(*args)`, hors de la boucle si elle n'est pas asynchrone ; faux si elle lève : `echec` et le genre de l'erreur au journal
+        du conteneur, jamais son texte."""
+        try:
+            await (f(*args) if inspect.iscoroutinefunction(f) else asyncio.to_thread(f, *args))
+            return True
+        except Exception as e:
+            log.warning("%s : %s", echec, _genre(e))
+            return False
+
+    def insister(self, echec: str, f, *args) -> None:
+        """Rejoue `f(*args)` en arrière-plan, aux délais de REPRISES_S, jusqu'à la réussite. Un arrêt l'annule."""
+        async def reprendre() -> None:
+            for delai in itertools.chain(REPRISES_S, itertools.repeat(REPRISES_S[-1])):
+                await asyncio.sleep(delai)
+                if await self.essayer(echec, f, *args):
+                    return
+
+        t = asyncio.create_task(reprendre())
+        self.reprises.add(t)
+        t.add_done_callback(self.reprises.discard)
+
+    async def tenir(self, echec: str, f, *args) -> None:
+        """`f(*args)` tout de suite, puis en arrière-plan tant que la base la refuse (insister)."""
+        if not await self.essayer(echec, f, *args):
+            self.insister(echec, f, *args)
 
     # L'heure est prise ici, pas à l'écriture : en arrière-plan, l'ordre du fil resterait sinon au hasard.
 

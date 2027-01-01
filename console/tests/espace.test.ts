@@ -11,7 +11,7 @@ import PageAccueil from "@/app/accueil/[client]/page";
 import { POST as activerAccueil } from "@/app/api/accueil/[client]/activer/route";
 import { POST as copilotkit } from "@/app/api/accueil/[client]/copilotkit/[[...chemin]]/route";
 import { POST as essai } from "@/app/api/accueil/[client]/essai/route";
-import { POST as brancher } from "@/app/api/accueil/[client]/outils/[outil]/route";
+import { DELETE as debrancher, POST as brancher } from "@/app/api/accueil/[client]/outils/[outil]/route";
 import { GET as lireOutils } from "@/app/api/accueil/[client]/outils/route";
 import { GET as lireEtat } from "@/app/api/accueil/[client]/route";
 import { POST as revenir } from "@/app/api/accueil/[client]/versions/[numero]/activer/route";
@@ -84,6 +84,7 @@ function atelier(url: string, init: RequestInit): Response {
   if (chemin === "/accueil") {
     return Response.json({ notes: {}, modele: null, prenom: "Léa", version: null, presentation: "", voix: "AbCdEfGhIj0123456789", voix_a_poser: true, outils: ["agenda"] });
   }
+  if (chemin === "/outils/agenda/compte") return Response.json({ client: CLIENT, outil: "agenda", comptes: 1 });
   if (chemin.startsWith("/suivi")) return Response.json(simule.suivi);
   if (chemin.startsWith("/alertes")) return Response.json({ periode_jours: 7, alertes: ALERTES });
   if (chemin === "/versions") return Response.json({ versions: VERSIONS });
@@ -150,9 +151,11 @@ describe("le menu de l'espace", () => {
       [T.menuConversations, "/accueil/agence-essai/conversations"],
       [T.menuAlertes, "/accueil/agence-essai/alertes"],
       [T.menuReglages, "/accueil/agence-essai/reglages"],
+      [T.menuApplications, "/accueil/agence-essai/applications"],
       [T.menuVersions, "/accueil/agence-essai/versions"],
       [T.menuAbonnement, "/accueil/agence-essai/abonnement"],
       [T.menuParrainage, "/accueil/agence-essai/parrainage"],
+      [T.menuCles, "/accueil/agence-essai/cles"],
     ]);
     expect(entreesEspace(CLIENT, true).map((e) => e.ecran)).toEqual(["accueil", "alertes", "reglages", "versions"]);
     expect(entreeActive("/accueil/agence-essai", "accueil", "/accueil/agence-essai")).toBe(true);
@@ -167,10 +170,11 @@ describe("le menu de l'espace", () => {
     expect(h).toContain("Agence des Essais");
     expect(h).toMatch(/<a href="\/accueil\/agence-essai\/versions"[^>]*aria-current="page"/);
     expect(h).not.toMatch(/<a href="\/accueil\/agence-essai"[^>]*aria-current/);
-    const compte = (r: ReactElement) => (r.props as { compte: ReactElement<{ lien?: unknown; monCompte?: unknown }> }).compte.props;
-    expect([compte(rail).lien, compte(rail).monCompte]).toEqual([undefined, `/accueil/${CLIENT}/compte`]); // son compte, dans l'espace
+    const compte = (r: ReactElement) => (r.props as { compte: ReactElement<{ lien?: unknown; monCompte?: unknown; aide?: unknown }> }).compte.props;
+    // Son compte et l'aide, dans l'espace.
+    expect([compte(rail).lien, compte(rail).monCompte, compte(rail).aide]).toEqual([undefined, `/accueil/${CLIENT}/compte`, `/accueil/${CLIENT}/aide`]);
     const chef = compte(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true }));
-    expect([chef.lien, chef.monCompte]).toEqual([{ href: "/admin", texte: TA.administration }, undefined]);
+    expect([chef.lien, chef.monCompte, chef.aide]).toEqual([{ href: "/admin", texte: TA.administration }, undefined, undefined]);
   });
 
   it("la mise en page : 404 hors du périmètre, sans voir le client ou sans pouvoir préparer, sans appel à l'atelier", async () => {
@@ -400,6 +404,28 @@ describe("revenir à une version d'avant (la route)", () => {
     simule.refus = { "/versions/1/activer": [403, raison] };
     const r = await revenir(requete("client"), cible("1"));
     expect([r.status, (await r.json()).erreur]).toEqual([403, raison]);
+  });
+});
+
+describe("déconnecter une application : la route", () => {
+  const geste = (qui: string, client = CLIENT, outil = "agenda", origin = "http://localhost") =>
+    debrancher(new Request(`http://localhost/api/accueil/${client}/outils/${outil}`, { method: "DELETE", headers: { origin, "x-essai-qui": qui } }), { params: Promise.resolve({ client, outil }) });
+
+  it("au client seul, dans son entreprise, en son nom", async () => {
+    expect((await geste("client")).status).toBe(200);
+    expect(simule.appels.map((a) => `${a.methode} ${a.chemin}`)).toEqual(["DELETE /outils/agenda/compte"]);
+    auNomDuClient();
+  });
+
+  it("refusée sans appel à l'atelier : l'équipe MEGGA, une autre entreprise, une autre origine, un outil mal formé", async () => {
+    for (const r of [geste("chef"), geste("sansvoir"), geste("client", "autre-client"), geste("client", CLIENT, "agenda", "https://ailleurs.test"), geste("client", CLIENT, "../x")])
+      expect((await r).status).toBeGreaterThanOrEqual(400);
+    expect(simule.appels).toEqual([]);
+  });
+
+  it("un refus de l'atelier dit sa raison", async () => {
+    simule.refus = { "/outils/agenda/compte": [404, "outil inconnu"] };
+    expect((await geste("client")).status).toBe(404);
   });
 });
 

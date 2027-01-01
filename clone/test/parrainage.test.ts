@@ -27,7 +27,7 @@ const inscrire = async (courriel: string, extra: Json = {}) =>
   (await appel("/inscription", { corps: { courriel, prenom: "Camille", pays: "FR", consentements: { traitement: true, comptes: true }, ...extra } })).corps;
 
 async function stripe(evt: Json) {
-  const corps = JSON.stringify(evt);
+  const corps = JSON.stringify({ livemode: true, ...(evt as object) });
   const t = Math.floor(Date.now() / 1000);
   return appel("/stripe", { corps, entetes: { "stripe-signature": `t=${t},v1=${await hmac("whsec_essai", `${t}.${corps}`)}` } });
 }
@@ -99,7 +99,7 @@ describe("la naissance avec un code", () => {
     const [c] = await vers("theme-p@exemple.fr");
     expect(c.html).toContain('name="supported-color-schemes" content="dark only"');
     expect(c.html).toContain("#121416");
-    expect(c.html).toContain("https://megga-ai.api-963.workers.dev/courriels/logo-bandeau.png");
+    expect(c.html).toContain("https://megga.ai/courriels/logo-bandeau.png");
     expect(c.html).not.toContain("-clair.png");
     expect(`${c.texte}${c.html}`).not.toMatch(/megga\.ch/);
   });

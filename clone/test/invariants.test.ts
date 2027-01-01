@@ -4,49 +4,24 @@
 import { describe, expect, it } from "vitest";
 import { COUPES_REPONSE, type CoupeReponseDef } from "../commun/coupes";
 import { GESTES, type Geste } from "../commun/gestes";
-import { FICHIERS, type Graphe, PARTAGES, reserveAuTitulaire, WORKFLOWS } from "../commun/workflows";
+import { type Graphe, reserveAuTitulaire, WORKFLOWS } from "../commun/workflows";
 import {
   ajouteUneLigneCommeW12,
   chercheUneLigneCommeW15,
-  copiesAttendues,
   InvariantRompu,
   litUneTableCommeW13,
   marqueDesLisants,
   modifieUneLigneCommeW15,
   routineSansApplication,
   verifierChacun,
-  verifierCopies,
   verifierCoupes,
   verifierCouverture,
   verifierOrdre,
 } from "./invariants";
 
-type Json = Record<string, any>;
-
-const entrees = PARTAGES as Json[];
-const copieDe = (nom: string): Graphe => structuredClone([...WORKFLOWS.values()].find((g) => g.id.endsWith(`.${nom}`))!);
+const copieDe = (nom: string): Graphe => structuredClone(WORKFLOWS.get(nom)!);
 const tous = (): Graphe[] => [...WORKFLOWS.values()];
 const etape = (toolId: string) => ({ type: "tool", id: `casse-${toolId}`, toolId });
-
-describe("les copies des workflows", () => {
-  it("le catalogue porte chaque copie attendue une fois, et rien d'autre", () => {
-    const attendus = copiesAttendues(FICHIERS, entrees);
-    expect(attendus.length).toBe(WORKFLOWS.size);
-    expect(() => verifierCopies(attendus, WORKFLOWS.keys())).not.toThrow();
-  });
-
-  it("une copie qui manque, une de trop, une en double, un spécialiste ajouté sans sa copie font échouer", () => {
-    const attendus = copiesAttendues(FICHIERS, entrees);
-    const reels = [...WORKFLOWS.keys()];
-    expect(() => verifierCopies(attendus, reels.slice(1))).toThrow(new InvariantRompu(`copie absente : ${reels[0]}`));
-    expect(() => verifierCopies(attendus, [...reels, "sales-coach.inconnu"])).toThrow(/copie en trop : sales-coach\.inconnu/);
-    expect(() => verifierCopies(attendus, [...reels, reels[3]])).toThrow(/copie présente deux fois/);
-    const plus = structuredClone(entrees);
-    const ajoute = ["zk-steward", "sales-coach", "language-translator"].find((s) => !plus[0].specialistes.includes(s))!;
-    plus[0].specialistes.push(ajoute);
-    expect(() => verifierCopies(copiesAttendues(FICHIERS, plus), reels)).toThrow(new InvariantRompu(`copie absente : ${ajoute}.${plus[0].nom}`));
-  });
-});
 
 describe("l'ordre d'une liste", () => {
   it("des éléments dans l'ordre, d'autres entre eux ou après ; à la suite ; jamais en tête", () => {
@@ -146,8 +121,8 @@ describe("les règles sur chaque workflow", () => {
 
 describe("la couverture des spécialistes", () => {
   it("elle tient son plancher ; un catalogue amputé passe dessous", () => {
-    expect(() => verifierCouverture(tous(), { tous: 214, agents: 94 })).not.toThrow();
+    expect(() => verifierCouverture(tous(), { tous: 217, agents: 104 })).not.toThrow();
     const sansLesAgents = tous().filter((g) => g.metadata.parLeTitulaire === true);
-    expect(() => verifierCouverture(sansLesAgents, { tous: 214, agents: 94 })).toThrow(/couverture sous son plancher : tous \d+ < 214, agents \d+ < 94/);
+    expect(() => verifierCouverture(sansLesAgents, { tous: 217, agents: 104 })).toThrow(/couverture sous son plancher : .*agents 0 < 104/);
   });
 });

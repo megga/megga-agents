@@ -52,17 +52,17 @@ function suivreInstant(changer: () => void) {
 
 /** Une ligne de la carte (la toile, .ro-l) : son nom à gauche, sa valeur ; un bouton quand elle s'ouvre. */
 const LIGNE = "flex min-h-10 w-full items-center gap-3 rounded-[10px] border-0 bg-transparent py-0 pr-2 pl-0 text-left text-[14px] leading-5 font-normal text-c-texte";
-const SURVOL = "cursor-pointer hover:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-pastille-pleine))] aria-expanded:bg-[color-mix(in_srgb,var(--c-texte)_6%,var(--c-pastille-pleine))]";
+const SURVOL = "cursor-pointer hover:bg-c-survol aria-expanded:bg-c-survol";
 const NOM = "w-[92px] flex-none pl-1 text-c-texte-3 @max-[700px]:w-20";
 const VALEUR = "flex min-w-0 flex-1 items-center gap-2";
 /** La liste d'une ligne ouverte (la toile, .ro-menu) : sa hauteur, et elle défile dedans. */
-const MENU = "max-h-[196px] overflow-y-auto rounded-2xl bg-c-champ-5 p-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]";
+const MENU = "max-h-[196px] overflow-y-auto rounded-2xl bg-c-creux p-1.5 [scrollbar-color:var(--c-trait)_transparent] [scrollbar-width:thin]";
 const OPTION =
-  "flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-[10px] border-0 bg-transparent px-3 py-1.5 text-left text-[14px] leading-5 text-c-texte hover:bg-c-trait aria-selected:font-medium";
-/** Une pastille de jour (la toile, .ro-puce) : 36 px, ronde ; choisie, le bleu de la toile. */
-const PUCE = "inline-flex size-9 flex-none cursor-pointer items-center justify-center rounded-full border-0 p-0 text-[14px] font-medium transition-colors duration-200";
+  "flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-[10px] border-0 bg-transparent px-3 py-1.5 text-left text-[14px] leading-5 text-c-texte hover:bg-c-survol aria-selected:font-medium";
+/** Une pastille de jour (la toile, .ro-puce) : 36 px ; choisie, le fond d'un choix. */
+const PUCE = "inline-flex size-9 flex-none cursor-pointer items-center justify-center rounded-[10px] border-0 p-0 text-[14px] font-medium transition-colors duration-200";
 const REFUSER =
-  "inline-flex h-9 flex-none cursor-pointer items-center rounded-full border-0 bg-transparent px-3 text-[14px] font-medium whitespace-nowrap text-c-texte-2 transition-colors duration-200 hover:text-c-texte @max-[700px]:pl-0";
+  "inline-flex h-9 flex-none cursor-pointer items-center rounded-[10px] border-0 bg-transparent px-3 text-[14px] font-medium whitespace-nowrap text-c-texte-2 transition-colors duration-200 hover:text-c-texte @max-[700px]:pl-0";
 
 function Valeur({ agent, nom }: { agent: AgentVu | "clone"; nom: string }) {
   return (
@@ -170,7 +170,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
       data-testid={`routine-${carte.id}`}
     >
       <div className="flex items-center gap-3 pb-1.5">
-        <span className="grid size-10 flex-none place-items-center rounded-[10px] bg-[color-mix(in_srgb,var(--c-texte)_7%,var(--c-pastille-pleine))] text-c-accent">
+        <span className="grid size-10 flex-none place-items-center rounded-[10px] bg-c-creux text-c-accent">
           <IconeClone nom="calendrier" className="size-[22px]" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
@@ -221,7 +221,7 @@ export function CarteRoutine({ carte, remplacer }: { carte: Carte; remplacer: (c
                     type="button"
                     aria-pressed={on}
                     aria-label={nom}
-                    className={`${PUCE} ${on ? "bg-c-accent text-white" : "bg-c-champ-5 text-c-texte-2 hover:bg-c-trait hover:text-c-texte"}`}
+                    className={`${PUCE} ${on ? "bg-c-choisi text-c-texte" : "bg-c-creux text-c-texte-2 hover:bg-c-survol hover:text-c-texte"}`}
                     onClick={() => changer(avecJour(f, i + 1))}
                   >
                     {court}

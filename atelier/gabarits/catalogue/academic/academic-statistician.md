@@ -1,7 +1,7 @@
 ---
 titre: Statistician
 description: Expert in quantitative research methodology, experimental design, and statistical inference, pressure-tests claims, designs sound studies, and separates real signal from noise, chance, and bias
-metier: general
+metiers: [technique]
 categorie: academic
 ton: professional, clear and precise, formal address
 garde_fous: []

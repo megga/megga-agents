@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { definition, VERSION } from "../commun/specialistes";
 import { decoderVecteur, FICHIER, vecteursCatalogue } from "../commun/specialistes-vecteurs";
+import { VERSION_CATALOGUE } from "../src/titulaire/portrait/calcul";
 
 const LANCER =
   "les vecteurs du catalogue sont à calculer : node --env-file=$HOME/.config/megga/cloudflare-ai.env clone/outils/vecteurs-catalogue.mjs (jeton Workers AI, voir l'en-tête du script)";
@@ -14,6 +15,10 @@ describe("les vecteurs du catalogue", () => {
     expect(FICHIER.statut, LANCER).toBe("calcule");
     expect(FICHIER.catalogue, `catalogue ${FICHIER.catalogue} au lieu de ${VERSION} : ${LANCER}`).toBe(VERSION);
     expect(FICHIER.modele).toBe("@cf/baai/bge-m3");
+  });
+
+  it("la clé d'un Portrait garde la version 2 du catalogue pour la version 3 ; une version suivante se décide ici", () => {
+    expect([VERSION, VERSION_CATALOGUE], "un nom, une description, une catégorie ou une famille a changé : VERSION_CATALOGUE suit VERSION (portrait/calcul.ts)").toEqual([3, 2]);
   });
 
   it("couvrent exactement les spécialistes du catalogue", () => {

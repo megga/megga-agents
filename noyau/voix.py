@@ -12,6 +12,7 @@ import re
 import httpx
 
 from .config import Voix
+from .journal import avec_statut
 
 FORMAT = "opus_48000_64"
 MAX_DIT = 1200  # au-delà, une réponse se lit mieux qu'elle ne s'écoute
@@ -128,7 +129,7 @@ class Voie:
             files={"file": ("vocal.ogg", audio, type_audio)},
         )
         if r.status_code >= 400:
-            raise RuntimeError(f"ElevenLabs transcription {r.status_code} {r.text[:200]}")
+            raise avec_statut(RuntimeError(f"ElevenLabs transcription {r.status_code} {r.text[:200]}"), r.status_code)
         return re.sub(r"\s+", " ", str(r.json().get("text") or "")).strip()[:4000]
 
     async def dire(self, texte: str) -> tuple[bytes, bool]:
@@ -159,7 +160,7 @@ class Voie:
         else:
             r = await appeler(corps)
         if r.status_code >= 400:
-            raise RuntimeError(f"ElevenLabs voix {r.status_code} {r.text[:200]}")
+            raise avec_statut(RuntimeError(f"ElevenLabs voix {r.status_code} {r.text[:200]}"), r.status_code)
         audio = r.content
         if len(audio) < 100:
             raise RuntimeError("audio vide")

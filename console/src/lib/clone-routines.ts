@@ -7,6 +7,7 @@
 // L'horaire suit le moteur (clone/src/titulaire/routines.ts) : la même fréquence en quatre formes, la même prochaine
 // occurrence (prochainInstant), changement d'heure compris, dans le fuseau du titulaire que la carte porte (celui de son clone).
 
+import { cartesChoix } from "./clone-choix";
 import { cartesConfiees } from "./clone-confiee";
 import { cartesConnexion } from "./clone-outils";
 import { TC } from "./textes-clone";
@@ -115,8 +116,8 @@ export function cartesRoutine(v: unknown): CarteDeRoutine[] {
   return l;
 }
 
-/** Les cartes d'un échange que l'écran peut montrer : les tâches confiées, les applications à connecter, puis les routines ; aucune autre. */
-export const cartesDuFil = (v: unknown) => [...cartesConfiees(v), ...cartesConnexion(v).map((c) => ({ genre: "connexion" as const, ...c })), ...cartesRoutine(v)];
+/** Les cartes d'un échange que l'écran peut montrer : les tâches confiées, les applications à connecter, les routines, puis les questions à choix ; aucune autre. */
+export const cartesDuFil = (v: unknown) => [...cartesConfiees(v), ...cartesConnexion(v).map((c) => ({ genre: "connexion" as const, ...c })), ...cartesRoutine(v), ...cartesChoix(v)];
 
 /** Ce que la bulle dit avec les cartes (la toile) : la demande bornée à une fois par jour, au 28, ou les 20 routines atteintes. */
 export function phrasesDesRoutines(l: readonly CarteDeRoutine[]): string[] {
@@ -291,6 +292,9 @@ export function idProposition(v: unknown): number | null {
 /** Ce qui est arrivé à la dernière occurrence d'une routine (le moteur : Etat). */
 export type EtatDerniere = "faite" | "a_valider" | "pause" | "coupee" | "attente" | "plafond" | "en_retard" | "panne" | "indisponible" | "arretee";
 export const ETATS_DERNIERE: readonly EtatDerniere[] = ["faite", "a_valider", "pause", "coupee", "attente", "plafond", "en_retard", "panne", "indisponible", "arretee"];
+/** Ce qui est arrivé au relais : en plus, le clone travaille encore, ou l'agent n'a rien remis de complet. */
+export type EtatRelais = EtatDerniere | "en_cours" | "sans_remise";
+const ETATS_RELAIS: readonly EtatRelais[] = [...ETATS_DERNIERE, "en_cours", "sans_remise"];
 /** Les routines d'un titulaire au plus (le moteur : ROUTINES_MAX). */
 export const ROUTINES_MAX = 20;
 /** La consigne d'une routine, en caractères, au plus (le moteur : CONSIGNE_MAX). */
@@ -317,6 +321,11 @@ export type Routine = {
   tache: string | null;
   /** « Lancer maintenant » : une occurrence lancée attend ou tourne, pas encore notée par le clone. */
   lancee: boolean;
+  /** La routine à relais : ce que l'agent rend passe au clone, qui propose ce qui doit partir. Jamais pour une routine du clone. */
+  relais: boolean;
+  /** Ce que le clone a fait de la dernière remise, et ce qu'il en dit ; null s'il n'a rien reçu. */
+  relaisEtat: EtatRelais | null;
+  relaisReponse: string | null;
 };
 
 /** Un texte sur plusieurs lignes, sans caractère invisible, borné ; vide s'il n'est pas un texte. */
@@ -358,6 +367,9 @@ export function routineDe(v: unknown): Routine | null {
     reponse: reponse || null,
     tache: tacheDe(r.derniere_tache),
     lancee: r.lancee === true,
+    relais: r.relais === true,
+    relaisEtat: ETATS_RELAIS.find((e) => e === r.relais_etat) ?? null,
+    relaisReponse: texteDe(r.relais_reponse, REPONSE_MAX) || null,
   };
 }
 
@@ -375,7 +387,7 @@ export function routinesDe(v: unknown): Routine[] {
 /** Une routine de la console reprise sous les noms de la porte (etat, reponse, tache), pour la relire par routineDe. */
 function sousLesNomsDeLaPorte(v: unknown): unknown {
   const r = objet(v);
-  return r ? { ...r, dernier_etat: r.etat, derniere_reponse: r.reponse, derniere_tache: r.tache } : v;
+  return r ? { ...r, dernier_etat: r.etat, derniere_reponse: r.reponse, derniere_tache: r.tache, relais_etat: r.relaisEtat, relais_reponse: r.relaisReponse } : v;
 }
 
 /**
@@ -387,11 +399,11 @@ export const routineVue = (v: unknown): Routine | null => routineDe(sousLesNomsD
 /** La liste rendue par la console, relue par l'écran comme routinesDe. */
 export const routinesVues = (v: unknown): Routine[] => (Array.isArray(v) ? routinesDe(v.map(sousLesNomsDeLaPorte)) : []);
 
-/** Ce que l'écran écrit d'une routine : l'agent, la consigne, la fréquence, l'activité ; chacun facultatif en modification. */
-export type EcritureRoutine = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean; titre?: null };
+/** Ce que l'écran écrit d'une routine : l'agent, la consigne, la fréquence, l'activité, le relais au clone ; chacun facultatif en modification. */
+export type EcritureRoutine = { agent?: number; consigne?: string; frequence?: Frequence; active?: boolean; relais?: boolean; titre?: null };
 
 /**
- * L'écriture envoyée par le navigateur, relue avant la porte : seulement l'agent, la consigne, la fréquence et l'activité, chacun à sa forme ; la création
+ * L'écriture envoyée par le navigateur, relue avant la porte : seulement l'agent, la consigne, la fréquence, l'activité et le relais, chacun à sa forme ; la création
  * attend l'agent, la consigne et la fréquence. Une modification peut aussi retirer le titre (titre: null, avec une autre
  * consigne), jamais en écrire un. null si un champ n'est pas lisible ou s'il n'y a rien à écrire.
  */
@@ -417,6 +429,10 @@ export function ecritureRoutineDe(v: unknown, creation: boolean): EcritureRoutin
   if (c.active !== undefined) {
     if (creation || typeof c.active !== "boolean") return null;
     e.active = c.active;
+  }
+  if (c.relais !== undefined) {
+    if (typeof c.relais !== "boolean") return null;
+    e.relais = c.relais;
   }
   if (c.titre !== undefined) {
     if (creation || c.titre !== null || e.consigne === undefined) return null;

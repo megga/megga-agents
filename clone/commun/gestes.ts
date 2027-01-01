@@ -1020,7 +1020,7 @@ export const LECTURES_DECLAREES: Readonly<Record<string, readonly string[]>> = p
  * une déclaration pour une application du fournisseur de connexions ne vaut jamais pour l'application à clé du même nom, ni
  * l'inverse. Le sas la lit (src/titulaire/tiers.ts, genreTiers) seulement pour le serveur « k-<application> », pour un outil
  * « lecture seule » sans marque destructive ; le plancher passe encore avant, sur le nom entier et sur la description, dont
- * seuls les remboursements énumérés parmi les totaux comptés sont retirés (tiers.ts, REMBOURSEMENTS_COMPTES).
+ * seuls les remboursements énumérés parmi les totaux comptés sont retirés (sas-outils.ts, REMBOURSEMENTS_COMPTES).
  * Écrites dans le fichier de leur application (S2a, « lectures_declarees_cle »).
  */
 export const LECTURES_DECLAREES_CLE: Readonly<Record<string, readonly string[]>> = parApplication(APPLICATIONS, "lectures_declarees_cle", (l) => l);

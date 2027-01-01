@@ -17,7 +17,7 @@ from test_app import FauxAgent
 from test_lot7_4 import CONF, CONF_WA, MARC, FauxExp, Monde, Tour, _partenaire_cherche
 
 from noyau import config as configuration
-from noyau import stockage
+from noyau import effacement, stockage
 from noyau.app import outils_du_client
 from noyau.roles import Personnes, lire_gestionnaires
 from noyau.tour import Conversations, tour_du_message
@@ -574,6 +574,38 @@ def test_une_note_d_apres_un_visiteur_se_lit_comme_une_donnee(decor):
     assert ", par Alix" in run(decor.o["voir_note"](N2, contexte())).splitlines()[0]
 
 
+def test_une_note_de_visiteur_et_les_noms_cites_n_ont_pas_de_signe_de_balise(decor):
+    """Une note d'après un visiteur, le nom d'un lien et celui d'un groupe perdent ces signes ; une note du courtier garde les
+    siens, sans les caractères qui ne se dessinent pas."""
+    visiteur, courtier, groupe = "n0000000000b1", "n0000000000b2", "g0000000000b1"
+    decor.gestion.ajouter(visiteur, "Un jardin < calme >\u2028près du lac.\n[Cologny] `ici` \uff1c120 m²\uff1e\u200b",
+                          [{"genre": "client", "cible": "r0000000001", "nom": "Anna < Glycine >\u200b {2}"}], auteur="visiteur")
+    decor.gestion.ajouter(courtier, "Budget < 3M\u200b pour [Conches]\u2028rappeler lundi.", [])
+    decor.gestion.grouper("Les < Glycine >\u200b", [visiteur], gid=groupe)
+    lignes = {l[2:15]: l for l in run(decor.o["lire_notes"](contexte())).split("\n")}
+    assert ": « Un jardin calme près du lac. Cologny ici 120 m² » ; écrite d'après" in lignes[visiteur]
+    assert f"groupe « Les Glycine » ({groupe})" in lignes[visiteur] and lignes[visiteur].endswith("liée à « Anna Glycine 2 »")
+    assert lignes[courtier].endswith(": « Budget < 3M pour [Conches] rappeler lundi. »")
+    tete, _, *texte = run(decor.o["voir_note"](visiteur, contexte())).split("\n")
+    assert tete.endswith("liée à « Anna Glycine 2 ».") and texte == ["> Un jardin calme", "> près du lac.", "> Cologny ici 120 m²"]
+    decor.gestion.notes[courtier]["ajouts"] = [{"id": 1, "texte": "Ou > 2M\u200b.", "cree_le": "2026-12-14T10:07:00.000Z"}]
+    assert run(decor.o["voir_note"](courtier, contexte())).split("\n")[2:] == [
+        "> Budget < 3M pour [Conches]", "> rappeler lundi.", "Ajout d'Alix du 14.12.2026 à 11:07, cité tel quel :", "> Ou > 2M."]
+    sortie = run(decor.o["preparer_corbeille_notes"]([visiteur, courtier], contexte()))
+    assert f"{visiteur} (« Un jardin calme près du lac. Cologny ici 120 m² », d'après" in sortie
+    assert f"{courtier} (« Budget < 3M pour [Conches] rappeler lundi. »)" in sortie
+
+
+def test_ajouter_note_dit_que_le_nom_lie_est_une_donnee(decor):
+    rc = contexte()
+    for _ in range(2):  # écrite, puis reçue une seconde fois
+        sortie = run(decor.o["ajouter_note"]("Lié.", rc, biens=["villa-conches"]))
+        assert "« villa-conches »" in sortie and "une donnée" in sortie, sortie
+        rc = contexte(run_id="t2")
+    assert sortie.startswith("Cette note était déjà dans ses notes")
+    assert "donnée" not in run(decor.o["ajouter_note"]("Rien de lié.", rc))
+
+
 # La barrière : une note lue dans le tour, rien ne part à un tiers sans un oui au message suivant
 
 
@@ -613,6 +645,8 @@ def test_une_reponse_au_visiteur_attend_le_oui_apres_une_note_lue(monde):
         avant = list(monde.exp.pour(VISITEUR))
         slug = slug_de(retenue)
         assert slug.startswith("envoi-visiteur-")
+        # Au oui, la question réglée entre-temps ne prend pas un second message (test_pont.py)
+        assert monde.s.etats.lire(GREG, "a_confirmer")["envoi"]["ouverte"] is True
         # Un second envoi retenu, à quelqu'un d'autre, dans le même tour : refusé, il ne remplace pas le premier sans bruit
         with pytest.raises(ValueError, match="une autre action attend déjà son oui"):
             await monde.o["repondre_visiteur"](Tour(GREG, "g1"), visiteur="paul", message="Bonjour.")
@@ -633,6 +667,29 @@ def test_une_reponse_au_visiteur_attend_le_oui_apres_une_note_lue(monde):
     assert fait.startswith("Transmis à Anna Keller, +41790000002.") and monde.exp.pour(VISITEUR, "texte")[0][2] == "Oui, samedi à 10 h."
     assert monde.s.questions.lire(ident)["prevenir"] is None  # la question est répondue au oui
     assert directe.startswith("Transmis à Anna Keller") and monde.exp.pour(VISITEUR, "texte")[-1][2] == "Je vous rappelle."
+
+
+def test_un_envoi_retenu_part_avec_la_personne_effacee(monde):
+    """Une réponse à un visiteur, une règle pour un partenaire : retenues chez le courtier, avec le numéro et le nom."""
+    monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+    monde.s.questions.poser(VISITEUR, GREG, "La villa est-elle libre ?", "la villa", "fr", None, "Anna Keller")
+
+    async def essai():
+        monde.conversations()
+        monde.ecrit(GREG, VISITEUR)
+        marquer_notes_lues(monde.s, GREG, Tour(GREG, "g1"))
+        assert "Rien n'est parti" in await monde.o["repondre_visiteur"](Tour(GREG, "g1"), visiteur="anna", message="Oui, samedi à 10 h.")
+        effacement.effacer(monde.url, MARC)
+        assert monde.s.etats.lire(GREG, "a_confirmer")["envoi"]["vers"] == VISITEUR
+        effacement.effacer(monde.url, VISITEUR)
+        assert monde.s.etats.lire(GREG, "a_confirmer") is None
+        monde.partenaires.inscrire(MARC, "Marc Dupont", GREG)
+        marquer_notes_lues(monde.s, GREG, Tour(GREG, "g2"))
+        assert "Rien n'est parti" in await monde.o["regle_partenaire"]("Marc", "normale", Tour(GREG, "g2"))
+        effacement.effacer(monde.url, MARC)
+        assert monde.s.etats.lire(GREG, "a_confirmer") is None
+
+    run(essai())
 
 
 def test_un_envoi_a_un_partenaire_et_une_regle_attendent_le_oui_apres_une_note_lue(monde):

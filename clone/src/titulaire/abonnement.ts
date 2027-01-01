@@ -301,12 +301,95 @@ export function crediter(m: Magasin, facture: string, credits: number, genre: Ge
   if (m.compte("SELECT COUNT(*) AS n FROM credits_vus WHERE cle = ?", cle)) return false;
   m.sql("INSERT INTO credits_vus (cle, le) VALUES (?, ?)", cle, Date.now());
   m.periode();
-  if (genre === "achat") m.poser("credits_achetes", nombre(m, "credits_achetes") + credits);
-  else {
+  figerRemboursables(m);
+  if (genre === "achat") {
+    m.poser("credits_achetes", nombre(m, "credits_achetes") + credits);
+    m.poser("credits_remboursables", nombre(m, "credits_remboursables") + credits);
+  } else {
     m.poser("usage_credits", nombre(m, "usage_credits") + credits);
     m.poser("usage_montant", nombre(m, "usage_montant") + montant);
   }
   return true;
+}
+
+/**
+ * Les crédits remboursables (conditions § 10) : la part des achetés que le titulaire n'a pas encore utilisée. Ils ne montent
+ * qu'à un achat, et sont ramenés ici à ce qui reste vraiment avant tout ce qui donne des crédits (un achat, une tranche de
+ * l'usage, une montée d'offre, un don, une recharge) : sans cela, une montée d'offre ou un don rendrait remboursables des
+ * crédits déjà utilisés. La clôture (magasin.periode) n'en a pas besoin : elle ne fait que baisser les achetés, que ce compte
+ * ne dépasse jamais. Le reste d'une tranche de l'usage n'en est jamais. À appeler après m.periode().
+ */
+export function figerRemboursables(m: Magasin): void {
+  const r = nombre(m, "credits_remboursables");
+  if (!r) return;
+  const pris = Math.max(0, nombre(m, "credits_utilises") - nombre(m, "periode_inclus") - nombre(m, "recharges") - nombre(m, "credits_offerts"));
+  const reste = Math.max(0, nombre(m, "credits_achetes") + nombre(m, "usage_credits") - pris);
+  m.poser("credits_remboursables", Math.min(r, nombre(m, "credits_achetes"), reste));
+}
+
+/**
+ * Pour cette facture, `total` crédits doivent avoir quitté les achetés : seul l'écart avec ce qui a déjà été retiré pour elle
+ * part (au plus ce qu'il reste d'achetés). Rejoué, il ne retire rien de plus. Rend les crédits retirés.
+ */
+export function retirer(m: Magasin, facture: string, total: number): number {
+  const cle = `retrait_${facture}`;
+  const ecart = total - nombre(m, cle);
+  if (ecart <= 0) return 0;
+  m.periode();
+  figerRemboursables(m);
+  const achetes = nombre(m, "credits_achetes");
+  m.poser("credits_achetes", Math.max(0, achetes - ecart));
+  m.poser("credits_remboursables", Math.max(0, nombre(m, "credits_remboursables") - ecart));
+  m.poser(cle, total);
+  return Math.min(achetes, ecart);
+}
+
+/** Un paquet de crédits payé, relu chez Stripe : les montants en centimes, `rendu` par des avoirs. */
+export type AchatPaye = { facture: string; credits: number; paye: number; rendu: number };
+/**
+ * Ce qui est dû sur une facture ; `rendu`, ce qui en était déjà rendu au moment du plan ; `cle` désigne cet avoir et lui seul ;
+ * `essai` change la clé d'idempotence après un 5xx.
+ */
+export type LigneSolde = { facture: string; credits: number; montant: number; rendu: number; cle: string; essai: number };
+
+const lirePlan = (m: Magasin) => JSON.parse(m.reglage("solde_plan") ?? "[]") as LigneSolde[];
+
+/**
+ * Le plan du remboursement à la suppression du compte : ce qui reste à rendre, facture par facture, de la plus récente à la plus
+ * ancienne (les crédits se prennent des plus anciens aux plus récents). Les crédits quittent l'instance dans le même geste,
+ * avant tout appel à Stripe : ni une tâche, ni une seconde suppression, ni une réponse perdue ne les fait servir ou rendre deux
+ * fois. Le plan reste jusqu'à ce que chaque avoir soit passé ; rejoué, il ne compte que ce qui est neuf. `achats` : de la plus
+ * récente à la plus ancienne ; un achat payé que l'instance n'avait pas encore compté l'est d'abord.
+ */
+export function planifierSolde(m: Magasin, achats: AchatPaye[]): LigneSolde[] {
+  const plan = lirePlan(m);
+  const enCours = new Set(plan.map((l) => l.facture));
+  const neufs = achats.filter((a) => !enCours.has(a.facture));
+  for (const a of neufs) {
+    crediter(m, a.facture, a.credits, "achat");
+    // Un avoir fait ailleurs (l'équipe, le tableau de bord) que l'instance n'a pas vu.
+    if (a.paye > 0) retirer(m, a.facture, Math.min(a.credits, Math.ceil((a.credits * a.rendu) / a.paye)));
+  }
+  m.periode();
+  figerRemboursables(m);
+  // Le compte s'en va, ses crédits aussi : l'usage à la tranche ne doit plus prélever la carte si un avoir reste en panne.
+  m.poser("usage_actif", 0);
+  for (const a of neufs) {
+    const deja = nombre(m, `retrait_${a.facture}`);
+    const n = Math.min(nombre(m, "credits_remboursables"), a.credits - deja);
+    if (n <= 0) continue;
+    retirer(m, a.facture, deja + n);
+    plan.push({ facture: a.facture, credits: n, montant: Math.max(0, Math.min(a.paye - a.rendu, Math.floor((a.paye * n) / a.credits))), rendu: a.rendu, cle: `solde-${deja + n}`, essai: 0 });
+  }
+  m.poser("solde_plan", JSON.stringify(plan));
+  return plan;
+}
+
+/** Un avoir du plan : fini (passé, ou à vérifier à la main), ou tombé sur une erreur de Stripe (une autre clé au prochain essai). */
+export function avancerSolde(m: Magasin, cle: string, facture: string, issue: "fini" | "panne"): void {
+  const est = (l: LigneSolde) => l.facture === facture && l.cle === cle;
+  const plan = lirePlan(m);
+  m.poser("solde_plan", JSON.stringify(issue === "fini" ? plan.filter((l) => !est(l)) : plan.map((l) => (est(l) ? { ...l, essai: l.essai + 1 } : l))));
 }
 
 /**
@@ -371,6 +454,25 @@ async function moyenDeLAbonnement(m: Magasin): Promise<string | null> {
   return a?.moyen ?? null;
 }
 
+/**
+ * Ce que l'instance sait d'un abonnement en essai, pour la porte qui l'accorde :
+ * - « paye » : elle le tient et il a déjà été payé. Des jours offerts chez Stripe le remettent en essai : ce n'en est pas un.
+ * - « tenu » : elle le tient, son essai est déjà accordé.
+ * - « premier » : le premier que ce titulaire présente dans ce mode, accordé ou refusé pour sa carte.
+ * - « autre » : un second essai (une autre page de paiement ouverte en même temps, par exemple). Un seul par titulaire.
+ * Un essai arrêté parce que le mois est plein n'est jamais noté ici. Un essai noté avant cette règle est celui que l'instance
+ * tient ou a tenu. `noter` faux : lu seulement.
+ */
+export type EssaiPresente = "paye" | "tenu" | "premier" | "autre";
+export function essaiPresente(m: Magasin, id: string, noter: boolean): EssaiPresente {
+  const md = mode(m), cle = `abo_premier_essai_${md}`;
+  const courant = m.reglage("abo_mode") === md ? m.reglage("abo_id") : null;
+  const premier = m.reglage(cle) || (m.reglage("abo_essai_pris") === md ? courant : null) || id;
+  if (noter) m.poser(cle, premier);
+  if (courant === id && m.reglage("abo_etat") !== "sans") return m.reglage("abo_paye") === "1" ? "paye" : "tenu";
+  return premier === id ? "premier" : "autre";
+}
+
 /** Ce que la porte dit avec l'abonnement : la facture refusée (montant, date), l'essai déjà pris (une carte déjà vue). */
 export interface Precisions {
   facture?: { montant: number; devise: Devise; le: number };
@@ -428,7 +530,8 @@ export async function synchroniser(m: Magasin, a: Abonnement, p: Precisions = {}
   m.poser("abo_arret", a.arret ?? 0);
   m.poser("abo_moyen", a.moyen ?? "");
   if (a.etat === "essai" || p.essaiPris) m.poser("abo_essai_pris", md);
-  if (a.etat === "actif") m.poser("abo_paye", 1);
+  // Payé une fois, il le reste (une facture suivante en attente ne l'efface pas) ; « actif » seul n'en est pas la preuve.
+  if (a.paye) m.poser("abo_paye", 1);
 
   // Un paiement refusé : daté au refus ; 14 jours plus tard, la pause. Jamais payé : la pause tout de suite.
   if (a.etat === "impaye") {
@@ -498,7 +601,9 @@ function recalculerOffre(m: Magasin): void {
  */
 function noterInclus(m: Magasin): void {
   const i = inclus(m);
-  if (i > nombre(m, "periode_inclus")) m.poser("periode_inclus", i);
+  if (i <= nombre(m, "periode_inclus")) return;
+  figerRemboursables(m);
+  m.poser("periode_inclus", i);
 }
 
 async function planifierUneFois(m: Magasin, quand: number, donnees: Record<string, unknown>): Promise<void> {

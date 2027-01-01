@@ -113,9 +113,11 @@ class Autour:
         return s["id"]
 
     def oublier_en_memoire(self, personne: str) -> None:
-        """Après l'effacement d'une personne (noyau/effacement.py) : rien d'elle ne reste en mémoire."""
-        self._sessions.pop(personne, None)
-        getattr(self, "_roles", {}).pop(personne, None)
+        """Après l'effacement d'une personne (noyau/effacement.py), dans sa file (_a_son_tour) : ce que ses tours ont laissé en mémoire.
+        Ses comptes du jour partent avec ses lignes (Plafond.effacer) ; ce qui attend encore un tour reste (_boites)."""
+        for d in (self._roles, self._profils, self._entendus, self._sessions, self._annonces, self._offres, self._depuis_reaction):
+            d.pop(personne, None)
+        self.debit.oublier(personne)
 
     async def oublier(self, personne: str) -> None:
         """La conversation de cette personne repart à neuf (une nouvelle session d'Agno) : ses anciens tours ne sont plus

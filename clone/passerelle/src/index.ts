@@ -21,6 +21,7 @@ import { A_MOITIE, autresEcritures, detecter, DETECTES_MAX, EchecDetection, MORC
 import { appelerMaison, decrireMaison, ENTREE_VISION, type EnvMaison, SORTIE_MAISON, SORTIE_VISION, vecteursMaison } from "./maison";
 import { exempterMetiers, morceaux, sansRoles } from "./catalogue";
 import { CONSIGNE_JETONS } from "./consigne-jetons";
+import { estFiche, faitsDe } from "./fiches";
 import { appliquerListes, type Jugement, jugerListes, listeA, type ValeurListe, valeursEnum } from "./listes";
 import { suitesDeMetier } from "./metiers";
 import { fuite, lisible, masquerValeursLues, neutraliserJetons, nouvelleTable, pseudonymiser, pseudonymiserLu, reidentifier, type Table, transformer, VALEURS_FIXES } from "./pseudonymes";
@@ -232,7 +233,9 @@ function borneSortie(demande: unknown, route: number): number | undefined {
   return Math.min(route, Math.max(SORTIE_PLANCHER, n));
 }
 
-const textes = (m: Message[]) => m.flatMap((x) => x.blocs.map((b) => (b.type === "texte" ? b.texte : b.type === "resultat" ? b.contenu : JSON.stringify(b.entree))));
+/** Les textes des messages, sans ce que rendent lire_regle et loyer_reference, des textes de MEGGA (fiches.ts). */
+const textes = (m: Message[]) =>
+  m.flatMap((x) => x.blocs.filter((b) => b.type !== "resultat" || !estFiche(b.contenu)).map((b) => (b.type === "texte" ? b.texte : b.type === "resultat" ? b.contenu : JSON.stringify(b.entree))));
 
 export class Passerelle extends WorkerEntrypoint<Env> {
   async generer(req: RequeteModele): Promise<ReponseModele> {
@@ -243,6 +246,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
 
     // Un gabarit du catalogue reconnu (catalogue.ts) est un texte fixe de MEGGA : il ne compte ni pour la classe, ni pour le
     // détecteur, ni pour le contrôle de sortie, et passe tel quel. Le reste des consignes est traité comme avant.
+    // Une fiche des règles par pays reconnue dans un résultat d'outil (fiches.ts) : de même.
     // Les lignes de métier et les noms des rôles du catalogue que l'instance nomme (Exemptes, vérifiés ici) : hors de la
     // classe et du contrôle de la classe A en sortie, mais lus par le détecteur et contrôlés pour les fuites comme le reste.
     const decoupe = exempterMetiers(await morceaux(req.systeme), req.exemptes?.metiers);
@@ -413,7 +417,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         role: "user" as const,
         content: m.blocs.map((b) =>
           b.type === "resultat"
-            ? { type: "tool_result" as const, tool_use_id: b.id, content: pJson(b.contenu), is_error: b.erreur ?? false }
+            ? { type: "tool_result" as const, tool_use_id: b.id, content: estFiche(b.contenu) ? b.contenu : pJson(b.contenu), is_error: b.erreur ?? false }
             : { type: "text" as const, text: p(b.type === "texte" ? b.texte : JSON.stringify(b.entree), false, true) },
         ),
       }));
@@ -451,7 +455,7 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             (a): Anthropic.Beta.Messages.BetaMessageParam => ({
               role: "user",
               content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) =>
-                b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
+                b.type === "tool_result" && typeof b.content === "string" && !estFiche(b.content) ? { ...b, content: mJson(b.content) } : b.type === "text" ? { ...b, text: m(b.text) } : b,
               ),
             }),
           );
@@ -468,8 +472,13 @@ export class Passerelle extends WorkerEntrypoint<Env> {
         // tierces (un nombre écrit en texte), chacune jugée seule ; les noms des outils et les listes de MEGGA non : un nom de
         // service (« notion ») pris pour une organisation y ferait une fausse fuite à chaque tour. Une valeur de liste encore de
         // classe A (listeA : seulement une garde, le jugement l'a déjà masquée ou retirée) garde la tâche chez MEGGA.
-        const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: ajouts });
-        const sortantA = JSON.stringify({ s: systemeControleA, v: await sansRoles(variableSortant, req.exemptes?.roles), m: ajouts });
+        // Une fiche reconnue n'en est pas : c'est un texte de MEGGA, parti tel quel. D'un loyer reconnu, seuls ses faits (faitsDe).
+        const controles = ajouts.map((a) => ({
+          ...a,
+          content: (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).map((b) => (b.type === "tool_result" && typeof b.content === "string" && estFiche(b.content) ? { ...b, content: faitsDe(b.content) } : b)),
+        }));
+        const sortant = JSON.stringify({ s: systemeControle, v: variableSortant, m: controles });
+        const sortantA = JSON.stringify({ s: systemeControleA, v: await sansRoles(variableSortant, req.exemptes?.roles), m: controles });
         const sortantOutils = JSON.stringify(outilsSortants.map((o, i) => (listes[i].length ? [...descriptionsOutil(o), ...sortantes[i].map(String)] : descriptionsOutil(o))));
         // Les formats se jugent aussi sur la phrase d'ouverture d'un outil tiers (le nom du service), le vocabulaire non.
         const outilsA = outilsSortants.some(
@@ -478,8 +487,8 @@ export class Passerelle extends WorkerEntrypoint<Env> {
             (serveurTiers(o.nom) !== null && (contientFormatA(o.description) || listeA(sortantes[i], sures, estA))),
         );
         // Chaque texte comme le sas l'a lu : un résultat en JSON, valeur par valeur.
-        const partants = ajouts.flatMap((a) =>
-          (a.content as Anthropic.Beta.Messages.BetaContentBlockParam[]).flatMap((b) => {
+        const partants = controles.flatMap((a) =>
+          a.content.flatMap((b) => {
             if (b.type === "text") return [b.text];
             if (b.type !== "tool_result" || typeof b.content !== "string") return [];
             const lus: string[] = [];

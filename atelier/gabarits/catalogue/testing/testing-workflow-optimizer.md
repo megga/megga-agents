@@ -1,7 +1,7 @@
 ---
 titre: Workflow Optimizer
 description: Expert process improvement specialist focused on analyzing, optimizing, and automating workflows across all business functions for maximum productivity and efficiency
-metier: general
+metiers: [projet]
 categorie: testing
 ton: professional, clear and precise, formal address
 garde_fous: []

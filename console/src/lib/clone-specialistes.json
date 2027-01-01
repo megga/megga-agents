@@ -44,7 +44,7 @@
     {"id": "marketing-cross-border-ecommerce", "nom": "Vente à l'étranger", "phrase": "Vend vos produits hors frontières", "categorie": "marketing", "icone": "ship"},
     {"id": "marketing-developer-community-builder", "nom": "Communauté de développeurs", "phrase": "Anime votre communauté technique", "categorie": "marketing", "icone": "raising-hands"},
     {"id": "marketing-douyin-strategist", "nom": "Stratège Douyin", "phrase": "Fait grandir votre compte Douyin", "categorie": "marketing", "icone": "musical-note"},
-    {"id": "marketing-email-strategist", "nom": "Emailing", "phrase": "Écrit et envoie vos campagnes mail", "categorie": "marketing", "icone": "envelope-with-arrow"},
+    {"id": "marketing-email-strategist", "nom": "Emailing", "phrase": "Écrit vos campagnes, vous les envoyez", "categorie": "marketing", "icone": "envelope-with-arrow"},
     {"id": "marketing-global-podcast-strategist", "nom": "Podcast international", "phrase": "Lance votre podcast partout", "categorie": "marketing", "icone": "microphone"},
     {"id": "marketing-growth-hacker", "nom": "Croissance", "phrase": "Trouve des clients par des idées malignes", "categorie": "marketing", "icone": "magnet"},
     {"id": "marketing-instagram-curator", "nom": "Instagram", "phrase": "Soigne votre compte Instagram", "categorie": "marketing", "icone": "camera-with-flash"},

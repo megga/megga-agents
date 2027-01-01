@@ -15,7 +15,7 @@ import { cleDePrix, deviseDuPays, ESSAI, estPaquet, estPayante, estRythme, PAQUE
 import { facturer, PaiementRefuse, PanneSansPrelevement } from "./achats";
 import type { Env } from "../env";
 import type { Titulaire } from "../titulaire/instance";
-import type { Precisions, Resultat } from "../titulaire/abonnement";
+import type { AchatPaye, LigneSolde, Precisions, Resultat } from "../titulaire/abonnement";
 import { hmac } from "../titulaire/chiffrement";
 import { instanceDe } from "./instances";
 import * as parrainage from "./parrainage";
@@ -76,14 +76,64 @@ const debutDuMois = () => Date.UTC(new Date().getUTCFullYear(), new Date().getUT
 const ms = (x: number | null | undefined) => (typeof x === "number" && x > 0 ? x * 1000 : null);
 
 /**
- * L'essai encore possible pour cette personne : jamais pris sur cette instance, ni par cette adresse ailleurs (dans ce mode) ;
- * et les essais du mois sous PLACES_GRATUITES (décision D). Au-delà, l'offre reste possible, sans essai.
+ * L'essai encore possible pour cette personne : jamais pris sur cette instance, ni demandé avec cette adresse (dans ce mode) ;
+ * et les essais accordés du mois (genre « place », une ligne par titulaire) sous PLACES_GRATUITES (décision D). Au-delà, l'offre
+ * reste possible, sans essai.
  */
 async function essaiPossible(env: Env, f: Fiche, essaiPris: boolean, mode: "test" | "reel"): Promise<boolean> {
   if (essaiPris) return false;
-  if (await env.ANNUAIRE.prepare("SELECT 1 FROM essais WHERE empreinte = ? AND mode = ? AND titulaire != ?").bind(f.empreinte_courriel, mode, f.id).first()) return false;
-  const n = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM essais WHERE mode = ? AND genre = 'courriel' AND le >= ?").bind(mode, debutDuMois()).first<{ n: number }>();
+  if (await env.ANNUAIRE.prepare("SELECT 1 FROM essais WHERE empreinte = ? AND mode = ?").bind(f.empreinte_courriel, mode).first()) return false;
+  const n = await env.ANNUAIRE.prepare("SELECT COUNT(*) AS n FROM essais WHERE mode = ? AND genre = 'place' AND le >= ?").bind(mode, debutDuMois()).first<{ n: number }>();
   return (n?.n ?? 0) < Number(env.PLACES_GRATUITES);
+}
+
+/**
+ * L'essai d'un abonnement est-il accordé ? Rejouable : un essai accordé le reste, sauf si sa carte devient celle d'un autre.
+ * - « plein » : le mois est plein depuis l'ouverture de la page. Rien n'est noté dans `essais` : la personne garde son droit à un
+ *   essai.
+ * - « pris » : la carte a servi à l'essai d'un autre, ou ce titulaire a déjà présenté un autre essai.
+ *
+ * La carte est lue d'abord : une panne de Stripe ne laisse rien de noté. La place du mois, l'adresse et la carte s'écrivent
+ * ensuite dans une seule transaction (`batch`), qui compte aussi les places : des pages payées au même instant ne dépassent pas
+ * le plafond, et celui qui arrive trop tard ne perd rien. La place se prend une fois par titulaire et jamais avec la carte d'un
+ * autre, sinon une seule carte derrière beaucoup d'adresses fermerait l'essai à tous.
+ */
+async function accorderEssai(env: Env, f: Fiche, a: Abonnement, mode: "test" | "reel"): Promise<"accorde" | "plein" | "pris"> {
+  const moi = await instanceDe(env, f.id, f.zone);
+  // Lu avant d'écrire : un abonnement déjà payé n'est pas un essai, et un second essai ne prend pas de place ni ne note sa carte.
+  const connu = await moi.essaiPresente(a.id, false);
+  if (connu === "paye") return "accorde";
+  if (connu === "autre") return "pris";
+  let carte: string | null = null;
+  if (a.moyen) {
+    const pm = await stripe<{ card?: { fingerprint?: string } }>(env, "GET", `/v1/payment_methods/${encodeURIComponent(a.moyen)}`);
+    if (pm.card?.fingerprint) carte = await hmac(env.CLE_ANNUAIRE, `carte:${pm.card.fingerprint}`);
+  }
+  const maintenant = Date.now();
+  const place = `place:${f.id}`;
+  // ?1 le mode, ?2 le titulaire, ?3 sa place, ?4 la carte (NULL sans empreinte : jamais celle d'un autre).
+  const A_SA_PLACE = "EXISTS (SELECT 1 FROM essais WHERE empreinte = ?3 AND mode = ?1)";
+  const CARTE_D_UN_AUTRE = "EXISTS (SELECT 1 FROM essais WHERE empreinte = ?4 AND mode = ?1 AND titulaire != ?2)";
+  const base = [mode, f.id, place, carte] as const;
+  const noter = (empreinte: string, genre: "courriel" | "carte") =>
+    env.ANNUAIRE.prepare(`INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) SELECT ?5, ?6, ?2, ?1, ?7 WHERE ${A_SA_PLACE} OR ${CARTE_D_UN_AUTRE}`).bind(...base, empreinte, genre, maintenant);
+  const r = await env.ANNUAIRE.batch<{ place: number; autre: number }>([
+    env.ANNUAIRE.prepare(
+      "INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) SELECT ?3, 'place', ?2, ?1, ?5 " +
+        `WHERE NOT ${CARTE_D_UN_AUTRE} AND (SELECT COUNT(*) FROM essais WHERE mode = ?1 AND genre = 'place' AND le >= ?6) < ?7`,
+    ).bind(...base, maintenant, debutDuMois(), Number(env.PLACES_GRATUITES)),
+    noter(f.empreinte_courriel, "courriel"),
+    ...(carte ? [noter(carte, "carte")] : []),
+    env.ANNUAIRE.prepare(`SELECT ${A_SA_PLACE} AS place, ${CARTE_D_UN_AUTRE} AS autre`).bind(...base),
+  ]);
+  const vu = r[r.length - 1].results[0];
+  // Un essai que l'instance tient déjà ne dépend plus des places du mois.
+  if (!vu.place && !vu.autre && connu !== "tenu") return "plein";
+  // Accordé ou refusé pour sa carte, cet abonnement compte comme l'essai du titulaire : le suivant n'en est plus un.
+  const presente = await moi.essaiPresente(a.id, true);
+  // Payé pendant la lecture de la carte (« Commencer maintenant ») : gardé.
+  if (presente === "paye") return "accorde";
+  return presente !== "autre" && !vu.autre ? "accorde" : "pris";
 }
 
 /**
@@ -217,15 +267,18 @@ export async function commencer(env: Env, titulaire: string, moi: DurableObjectS
   if (!f) throw new RefusPaiement("titulaire introuvable", 404);
   const ab = await moi.abonnement();
   if (ab.etat !== "sans") throw new RefusPaiement("abonnement déjà en cours", 409);
+  // Avant tout refus : une page payée dont l'application a échoué se reprend ici, même si son adresse est déjà notée.
+  const connu = idsDe(env, f).client;
+  const vu = Date.now();
+  const vivant = connu ? (await abonnementsDu(env, connu)).find((s) => VIVANTS.has(s.status) && lireAbonnement(s)) : undefined;
+  if (vivant) {
+    await appliquer(env, f, lireAbonnement(vivant, vu)!, vivant, `relu:${crypto.randomUUID()}`);
+    throw new RefusPaiement("abonnement déjà en cours", 409);
+  }
   const essai = await essaiPossible(env, f, ab.essaiPris, mode);
   const renonciation = c.tout_de_suite === true;
   if (!essai && f.pays.toUpperCase() !== "CH" && !renonciation) throw new RefusPaiement("accord attendu : commencer tout de suite", 400, { champ: "tout_de_suite" });
   const cus = await client(env, f, moi, mode);
-  const vivant = (await abonnementsDu(env, cus)).find((s) => VIVANTS.has(s.status) && lireAbonnement(s));
-  if (vivant) {
-    await appliquer(env, (await fiche(env, f.id)) ?? f, lireAbonnement(vivant)!, vivant, `relu:${crypto.randomUUID()}`);
-    throw new RefusPaiement("abonnement déjà en cours", 409);
-  }
   const ouvertes = await stripe<{ data: { id: string }[] }>(env, "GET", "/v1/checkout/sessions", { customer: cus, status: "open", limit: 10 });
   for (const s of ouvertes.data) await ouAbsent(() => stripe(env, "POST", `/v1/checkout/sessions/${encodeURIComponent(s.id)}/expire`));
   const depuis = c.depuis === "forfait" ? "/clone/reglages/forfait" : "/clone/essai";
@@ -255,7 +308,13 @@ export async function commencer(env: Env, titulaire: string, moi: DurableObjectS
   return { url: s.url, essai };
 }
 
-/** Rembourser en entier les factures payées d'un abonnement (un doublon arrêté), une fois par facture. */
+/** Une facture de cet abonnement a déjà été payée, quelle qu'elle soit (la dernière peut être celle d'un refus). */
+async function dejaPaye(env: Env, abonnement: string): Promise<boolean> {
+  const l = await stripe<{ data: { amount_paid: number }[] }>(env, "GET", "/v1/invoices", { subscription: abonnement, status: "paid", limit: 100 });
+  return l.data.some((f) => f.amount_paid > 0);
+}
+
+/** Rembourser en entier les factures payées d'un abonnement (un doublon, un essai payé pendant son arrêt), une fois par facture. */
 async function rembourserTout(env: Env, abonnement: string, motif: string): Promise<void> {
   const l = await stripe<{ data: { id: string; amount_paid: number; post_payment_credit_notes_amount?: number }[] }>(env, "GET", "/v1/invoices", { subscription: abonnement, status: "paid", limit: 100 });
   for (const f of l.data) {
@@ -272,30 +331,50 @@ async function rembourserTout(env: Env, abonnement: string, motif: string): Prom
 }
 
 /**
+ * Arrêter un essai qui n'est pas accordé. Relu juste avant : s'il n'est plus en essai (« Commencer maintenant » entre-temps, ou
+ * déjà arrêté par un autre traitement), il est rendu tel quel. Un paiement passé entre cette relecture et l'arrêt est remboursé.
+ * Si l'arrêt ou le remboursement échoue, le journal le dit à l'équipe : à la relivraison, l'abonnement peut être déjà fini, et
+ * rien ne referait ce remboursement (un annuel rend quand même ses mois non commencés, rembourserAnnuel).
+ */
+async function arreterEssai(env: Env, a: Abonnement): Promise<{ a: Abonnement; brut: ObjetAbonnement }> {
+  const relu = await relireAbonnement(env, a.id);
+  if (relu.a && relu.a.etat !== "essai") return { a: relu.a, brut: relu.brut };
+  const aVerifier = () => console.log(JSON.stringify({ porte: "essai-arrete-remboursement-a-verifier", abonnement: a.id }));
+  let brut: ObjetAbonnement;
+  try {
+    brut = await stripe<ObjetAbonnement>(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
+  } catch (e) {
+    // Une réponse perdue : l'arrêt a pu se faire.
+    aVerifier();
+    throw e;
+  }
+  // Un arrêt est définitif : daté à la réponse, il passe après toute lecture partie avant lui.
+  const fini = lireAbonnement(brut) ?? a;
+  try {
+    await rembourserTout(env, a.id, "Abonnement arrêté");
+  } catch {
+    aVerifier();
+  }
+  return { a: fini, brut };
+}
+
+/**
  * L'abonnement relu chez Stripe, appliqué à l'instance puis recopié dans l'annuaire (offre, statut, client, abonnement, mode).
- * L'essai est noté (l'adresse et la carte) ; une carte qui a déjà servi à l'essai d'un autre titulaire arrête cet essai (rien
- * n'a été prélevé) : le titulaire revient sur « Votre offre », sans essai, avec son accord à donner. Un second abonnement
+ * Un essai n'est gardé que s'il est accordé (accorderEssai) ; sinon il est arrêté (arreterEssai) : le titulaire revient
+ * sur « Votre offre », sans essai, avec son accord à donner. Un second abonnement
  * vivant, que l'instance ne prend pas, est arrêté et remboursé.
  */
 async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnement, evenement: string, facture?: Precisions["facture"]): Promise<Resultat | null> {
   const mode = modePaiement(env, f.id);
   if (mode === "coupe" || a.mode !== mode) return null;
   const p: Precisions = facture ? { facture } : {};
-  const maintenant = Date.now();
   if (a.etat === "essai") {
-    await env.ANNUAIRE.prepare("INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'courriel', ?, ?, ?)").bind(f.empreinte_courriel, f.id, mode, maintenant).run();
-    if (a.moyen) {
-      const pm = await stripe<{ card?: { fingerprint?: string } }>(env, "GET", `/v1/payment_methods/${encodeURIComponent(a.moyen)}`);
-      const empreinte = pm.card?.fingerprint ? await hmac(env.CLE_ANNUAIRE, `carte:${pm.card.fingerprint}`) : null;
-      if (empreinte) {
-        await env.ANNUAIRE.prepare("INSERT OR IGNORE INTO essais (empreinte, genre, titulaire, mode, le) VALUES (?, 'carte', ?, ?, ?)").bind(empreinte, f.id, mode, maintenant).run();
-        const deja = await env.ANNUAIRE.prepare("SELECT titulaire FROM essais WHERE empreinte = ? AND mode = ?").bind(empreinte, mode).first<{ titulaire: string }>();
-        if (deja && deja.titulaire !== f.id) {
-          const arrete = await stripe<ObjetAbonnement>(env, "DELETE", `/v1/subscriptions/${encodeURIComponent(a.id)}`, { prorate: false, invoice_now: false });
-          a = lireAbonnement(arrete) ?? a;
-          p.essaiPris = true;
-        }
-      }
+    const reponse = await accorderEssai(env, f, a, mode);
+    if (reponse !== "accorde") {
+      const s = await arreterEssai(env, a);
+      a = s.a;
+      brut = s.brut;
+      if (reponse === "pris") p.essaiPris = true;
     }
   }
   // Un impayé : le montant et la date de la facture refusée, pour les e-mails, quel que soit l'événement qui l'apprend.
@@ -304,6 +383,8 @@ async function appliquer(env: Env, f: Fiche, a: Abonnement, brut: ObjetAbonnemen
     const x = id ? await ouAbsent(() => stripe<{ amount_due: number; currency: string; created: number }>(env, "GET", `/v1/invoices/${encodeURIComponent(id)}`)) : null;
     if (x) p.facture = { montant: x.amount_due, devise: x.currency === "chf" ? "chf" : "eur", le: x.created * 1000 };
   }
+  // Un paiement dont l'événement s'est perdu : un abonné qui a payé garde ses 14 jours.
+  if (a.etat === "impaye" && !a.paye) a = { ...a, paye: await dejaPaye(env, a.id) };
   const moi = await instanceDe(env, f.id, f.zone);
   const r = await moi.synchroniserAbonnement(evenement, a, p);
   if (!r.accepte && a.etat !== "sans" && r.id && r.id !== a.id) {
@@ -582,10 +663,91 @@ export function valeursSansLe(statut: string, mode: string | null, instant: numb
   return [statut, statut, mode, instant, instant];
 }
 
+type FactureCredits = { id: string; amount_paid: number; post_payment_credit_notes_amount?: number; metadata?: Record<string, string> };
+
+/**
+ * Le solde des crédits achetés, rendu quand le titulaire supprime son compte (conditions § 10), au prix payé, par un avoir de
+ * Stripe par facture. L'instance fait le plan et retire les crédits d'abord (abonnement.planifierSolde) ; ici, chaque avoir du
+ * plan passe une seule fois : on cherche d'abord s'il existe (Stripe ne garde une clé d'idempotence que 24 h). L'usage à la
+ * tranche ne se rend pas.
+ *
+ * Un avoir que Stripe refuse pour de bon (un litige, un paiement déjà rendu ailleurs) n'empêche pas l'effacement, qui est un
+ * droit : le journal nomme la facture, à vérifier à la main avant de rendre quoi que ce soit. Une panne (réseau, clé, débit)
+ * l'arrête, comme pour l'annuel : le journal nomme ce qui reste dû, et le plan attend le nouvel essai. Ce que l'équipe a rendu
+ * de la facture entre-temps se déduit. À l'effacement à douze mois (`neuf` faux), seul un plan déjà écrit s'exécute.
+ */
+async function rembourserAchetes(env: Env, f: Fiche, client: string, neuf: boolean): Promise<void> {
+  const achats: AchatPaye[] = [];
+  let apres: string | undefined;
+  for (;;) {
+    const l = await ouAbsent(() => stripe<{ data: FactureCredits[]; has_more?: boolean }>(env, "GET", "/v1/invoices", { customer: client, status: "paid", limit: 100, starting_after: apres }));
+    if (!l) {
+      console.log(JSON.stringify({ porte: "solde-sans-factures", titulaire: f.id }));
+      break;
+    }
+    for (const x of l.data) {
+      const credits = Number(x.metadata?.credits);
+      if (x.metadata?.usage !== "clone-credits" || x.metadata.genre !== "achat" || !Number.isInteger(credits) || credits <= 0) continue;
+      achats.push({ facture: x.id, credits, paye: x.amount_paid, rendu: x.post_payment_credit_notes_amount ?? 0 });
+    }
+    apres = l.data.at(-1)?.id;
+    if (!l.has_more || !apres) break;
+  }
+  const moi = await instanceDe(env, f.id, f.zone);
+  const plan = await moi.planifierSolde(neuf ? achats : []);
+  /** Rendu de cette facture depuis le plan, par l'équipe ou par notre avoir dont la réponse s'est perdue. */
+  const renduDepuis = (l: LigneSolde) => Math.max(0, (achats.find((a) => a.facture === l.facture)?.rendu ?? l.rendu) - l.rendu);
+  for (const [i, l] of plan.entries()) {
+    const { facture, cle } = l;
+    const depuis = renduDepuis(l);
+    const montant = Math.max(0, l.montant - depuis);
+    const aVerifier = (statut: number | null, code: string | null) => console.log(JSON.stringify({ porte: "solde-a-verifier", facture, montant, statut, code }));
+    try {
+      const avoirs = await stripe<{ data: { status?: string; metadata?: Record<string, string> }[] }>(env, "GET", "/v1/credit_notes", { invoice: facture, limit: 100 });
+      // Le nôtre, passé alors que sa réponse s'est perdue : lui aussi compte dans ce qui a été rendu depuis.
+      if (!avoirs.data.some((a) => a.status !== "void" && a.metadata?.usage === "clone-solde" && a.metadata.cle === cle)) {
+        // Rendu entre-temps par l'équipe, ou un paquet réglé sans argent (le solde du client chez Stripe) : rien à rendre ici.
+        if (montant <= 0) aVerifier(null, null);
+        else {
+          await stripe(
+            env,
+            "POST",
+            "/v1/credit_notes",
+            {
+              invoice: facture,
+              "lines[0][type]": "custom_line_item",
+              "lines[0][description]": "Crédits non utilisés",
+              "lines[0][quantity]": 1,
+              "lines[0][unit_amount]": montant,
+              refund_amount: montant,
+              "metadata[usage]": "clone-solde",
+              "metadata[cle]": cle,
+            },
+            `clone-${cle}-${facture}-${l.essai}-${montant}`,
+          );
+          // Passé, en moins : ce que l'équipe avait rendu entre-temps en est déduit. Rien à faire à la main.
+          if (depuis > 0) console.log(JSON.stringify({ porte: "solde-reduit", facture, montant, deduit: depuis }));
+        }
+      }
+    } catch (e) {
+      const statut = e instanceof PanneStripe ? e.statut : 0;
+      const code = e instanceof PanneStripe ? (e.code ?? null) : null;
+      if (statut < 400 || statut >= 500 || [401, 403, 409, 429].includes(statut)) {
+        for (const r of plan.slice(i)) console.log(JSON.stringify({ porte: "solde-en-attente", facture: r.facture, montant: Math.max(0, r.montant - renduDepuis(r)), statut, code }));
+        // Stripe rejoue un 5xx sous la même clé pendant 24 h : le prochain essai en prend une autre, après avoir cherché l'avoir.
+        if (statut >= 500) await moi.avancerSolde(cle, facture, "panne");
+        throw e;
+      }
+      aVerifier(statut, code);
+    }
+    await moi.avancerSolde(cle, facture, "fini");
+  }
+}
+
 /**
  * L'effacement du compte (conditions § 10) : chaque abonnement vivant du titulaire est arrêté tout de suite, un annuel est
- * remboursé des mois non commencés, les pages de paiement encore ouvertes sont fermées, puis le client est effacé chez Stripe
- * (son adresse avec). Rejouable : un remboursement en panne se refait au nouvel essai. Une panne de Stripe empêche l'effacement
+ * remboursé des mois non commencés, le solde des crédits achetés est rendu (quand le titulaire supprime lui-même), les pages de
+ * paiement encore ouvertes sont fermées, puis le client est effacé chez Stripe (son adresse avec). Rejouable : un remboursement en panne se refait au nouvel essai. Une panne de Stripe empêche l'effacement
  * (502) : un abonnement ne doit jamais survivre à son titulaire. Des identifiants d'un autre mode (de test, en réel) ne se
  * touchent pas.
  *
@@ -619,6 +781,7 @@ export async function arreterPourEffacement(env0: Env, titulaire: string, etat: 
     const fin = ms(brut.ended_at);
     if (a && fin && maintenant - fin < 30 * JOUR) await rembourserAnnuel(env, a, brut);
   }
+  await rembourserAchetes(env, f, cus, etat === "actif");
   const ouvertes = (await ouAbsent(() => stripe<{ data: { id: string }[] }>(env, "GET", "/v1/checkout/sessions", { customer: cus, status: "open", limit: 10 })))?.data ?? [];
   for (const s of ouvertes) await ouAbsent(() => stripe(env, "POST", `/v1/checkout/sessions/${encodeURIComponent(s.id)}/expire`));
   await ouAbsent(() => stripe(env, "DELETE", `/v1/customers/${encodeURIComponent(cus)}`));

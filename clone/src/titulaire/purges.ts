@@ -13,6 +13,7 @@
 
 import { dureeConversations } from "./garde";
 import type { Magasin } from "./magasin";
+import { abandonner } from "./rendus";
 
 export const LOT_PURGE = 500;
 const JOUR = 86_400_000;
@@ -27,7 +28,7 @@ const JOUR = 86_400_000;
  */
 export const GARDE = {
   mesures: 390 * JOUR, sorties: 390 * JOUR, episodes: 390 * JOUR, taches: 390 * JOUR, activite: 390 * JOUR, entetes: 390 * JOUR,
-  a_valider: 90 * JOUR, raisons: 30 * JOUR,
+  a_valider: 90 * JOUR, raisons: 30 * JOUR, pont_textes: 9 * JOUR,
 } as const;
 
 const SORTIES_CLOSES = "('parti', 'annule', 'echec', 'incertain')";
@@ -289,8 +290,21 @@ const activite: Nuit = (m, maintenant, n) => {
   n.connexions = m.sql("DELETE FROM connexions WHERE le < ? RETURNING id", maintenant - GARDE.activite).length;
 };
 
+const pont: Nuit = (m, maintenant, n) => {
+  // Les textes d'une question que l'entreprise n'a pas relevée : partis après neuf jours, avant que sa ligne quitte l'index
+  // de l'annuaire (porte/pont.ts, dix jours) et que l'effacement d'un visiteur ne sache plus la retrouver.
+  // Close du même coup (remis_le) : hors de l'index, l'entreprise ne pourrait plus en accuser réception, et le relevé la
+  // rendrait à chaque passage, devant les questions nouvelles. Jamais préparée (l'instance arrêtée au milieu), elle rend
+  // d'abord ses crédits : plus aucun relevé ne le ferait.
+  for (const { id } of m.sql<{ id: number }>("SELECT id FROM pont_questions WHERE etat = 'recue' AND recu_le < ?", maintenant - GARDE.pont_textes)) abandonner(m, id);
+  n.pont_textes = m.sql("UPDATE pont_questions SET question_c = '', nom_c = NULL, sujet_c = NULL, reponse_c = NULL, remis_le = COALESCE(remis_le, ?) WHERE question_c <> '' AND recu_le < ? RETURNING id", maintenant, maintenant - GARDE.pont_textes).length;
+  // Les questions d'une entreprise (pont.ts) de plus de 90 jours, comme les propositions closes : aucune n'attend plus (une
+  // proposition échoit à 48 heures), et l'entreprise a relevé leur état depuis longtemps.
+  n.pont_questions = m.sql("DELETE FROM pont_questions WHERE id IN (SELECT id FROM pont_questions WHERE recu_le < ? ORDER BY id LIMIT ?) RETURNING id", maintenant - GARDE.a_valider, LOT_PURGE).length;
+};
+
 /** Dans l'ordre : les tâches après ce qui les tient (les propositions, les épisodes). */
-const PURGES: Record<string, Nuit> = { mesures, propositions, sorties: sortiesEtEpisodes, causes, conversation, taches, activite };
+const PURGES: Record<string, Nuit> = { mesures, propositions, sorties: sortiesEtEpisodes, causes, conversation, taches, activite, pont };
 
 /**
  * Une nuit de purges. Synchrone de bout en bout : rien ne s'écrit entre la lecture d'une ligne et son effacement. Rend les

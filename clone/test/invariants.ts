@@ -5,7 +5,8 @@
 
 import type { CoupeReponseDef } from "../commun/coupes";
 import { FORMES_FERMEES, gesteDe, type Geste } from "../commun/gestes";
-import { LECTURES_WORKFLOW, litUneApplication, reserveAuTitulaire, toutesLesEtapes, type Graphe } from "../commun/workflows";
+import { definition } from "../commun/specialistes";
+import { convient, LECTURES_WORKFLOW, litUneApplication, reserveAuTitulaire, toutesLesEtapes, type Graphe } from "../commun/workflows";
 
 type Json = Record<string, any>;
 
@@ -17,32 +18,6 @@ const rompu = (quoi: string, enCause: readonly string[]): void => {
 
 /** Les outils d'un graphe, dans l'ordre de toutesLesEtapes. */
 export const outilsDe = (g: Graphe): string[] => toutesLesEtapes(g).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
-
-// ---- les copies des workflows ------------------------------------------------------------------------------------------
-
-/**
- * Les identifiants que le catalogue doit porter : chaque workflow d'un fichier de spécialiste, et une copie de chaque workflow
- * partagé sous chacun de ses spécialistes (« <spécialiste>.<nom> »).
- */
-export function copiesAttendues(fichiers: Record<string, unknown>, partages: readonly Json[]): string[] {
-  return [
-    ...Object.values(fichiers).flatMap((c) => (c as Json[]).map((g) => g.id as string)),
-    ...partages.flatMap((x) => (x.specialistes as string[]).map((s) => `${s}.${x.nom}`)),
-  ];
-}
-
-/** Le catalogue porte chaque copie attendue une fois, et rien d'autre. */
-export function verifierCopies(attendus: readonly string[], reels: Iterable<string>): void {
-  const vus = [...reels];
-  const doubles = (l: readonly string[]) => l.filter((x, i) => l.indexOf(x) !== i);
-  rompu("copie attendue deux fois", doubles(attendus));
-  rompu("copie présente deux fois", doubles(vus));
-  rompu("copie absente", attendus.filter((x) => !vus.includes(x)));
-  rompu("copie en trop", vus.filter((x) => !attendus.includes(x)));
-}
-
-/** Les copies d'un spécialiste : celles des fichiers rangés sous lui et des partagés qui le nomment. */
-export const copiesDe = (specialiste: string, attendus: readonly string[]): string[] => attendus.filter((x) => x.startsWith(`${specialiste}.`));
 
 // ---- l'ordre d'une liste -----------------------------------------------------------------------------------------------
 
@@ -212,19 +187,14 @@ export const modifieUneLigneCommeW15 = (g: Graphe): boolean => !appelle(g, "tabl
 
 // ---- la couverture des spécialistes -----------------------------------------------------------------------------------
 
-/** Les spécialistes qui ont au moins un workflow livré, et ceux qui en ont un que leur agent peut se voir offrir. */
-export function couverture(graphes: Iterable<Graphe>): { tous: number; agents: number } {
-  const tous = new Set<string>();
-  const agents = new Set<string>();
-  for (const g of graphes) {
-    tous.add(g.metadata.specialiste);
-    if (g.metadata.parLeTitulaire !== true) agents.add(g.metadata.specialiste);
-  }
-  return { tous: tous.size, agents: agents.size };
+/** Les spécialistes à qui la règle donne au moins un workflow, et ceux qui en ont un que leur agent peut se voir offrir. */
+export function couverture(graphes: readonly Graphe[]): { tous: number; agents: number } {
+  const ont = (l: readonly Graphe[]) => definition().specialistes.filter((s) => l.some((g) => convient(g, s.id))).length;
+  return { tous: ont(graphes), agents: ont(graphes.filter((g) => g.metadata.parLeTitulaire !== true)) };
 }
 
-/** La couverture ne descend pas sous son plancher : un workflow ou un rattachement de plus ne la baisse jamais. */
-export function verifierCouverture(graphes: Iterable<Graphe>, plancher: { tous: number; agents: number }): void {
+/** La couverture ne descend pas sous son plancher : un workflow ou un métier de plus ne la baisse jamais. */
+export function verifierCouverture(graphes: readonly Graphe[], plancher: { tous: number; agents: number }): void {
   const c = couverture(graphes);
   rompu("couverture sous son plancher", [
     ...(c.tous < plancher.tous ? [`tous ${c.tous} < ${plancher.tous}`] : []),

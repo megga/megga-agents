@@ -35,8 +35,10 @@ from typing import Any, Iterator
 from sqlalchemy import (JSON, REAL, TEXT, CheckConstraint, Column, Float, Index, Integer, MetaData, String, Table, Text, UniqueConstraint, and_,
                         create_engine, delete, event, func, insert, inspect, or_, select, text, update)
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, InvalidRequestError
 from sqlalchemy.pool import NullPool
+
+from .journal import decrire
 
 log = logging.getLogger("megga.stockage")
 
@@ -187,14 +189,18 @@ def moteur(url: str) -> Engine:
         return _MOTEURS[url]
 
 
-def message(e: BaseException, longueur: int = 200) -> str:
-    """Le texte d'une erreur pour un journal. Une erreur de la base ne dit que son type et sa contrainte : son texte cite
-    des valeurs (le DETAIL de Postgres, « Key (personne)=(+41...) already exists »), que hide_parameters ne couvre pas."""
-    if isinstance(e, DBAPIError):
-        orig = getattr(e, "orig", None)
-        contrainte = getattr(getattr(orig, "diag", None), "constraint_name", None)
-        return f"{type(e).__name__} ({type(orig).__name__}{', ' + contrainte if contrainte else ''})"
-    return str(e)[:longueur]
+def message(e: BaseException) -> str:
+    """Une erreur pour un journal : sa classe, son statut, sa cause et l'endroit, jamais son texte (noyau/journal.py)."""
+    return decrire(e)
+
+
+def genre(e: BaseException) -> str:
+    """Le type d'une erreur, jamais son texte ; celui du pilote et la contrainte pour une erreur de la base."""
+    if not isinstance(e, DBAPIError):
+        return type(e).__name__
+    orig = getattr(e, "orig", None)
+    contrainte = getattr(getattr(orig, "diag", None), "constraint_name", None)
+    return f"{type(e).__name__} ({type(orig).__name__}{', ' + contrainte if contrainte else ''})"
 
 
 # Les attentes du verrou d'écriture de SQLite, en secondes, quand un banc ou un essai les relève (une liste) ; None sinon.
@@ -336,6 +342,21 @@ def base_agno(url: str):
     from agno.db.postgres import PostgresDb
 
     return PostgresDb(db_engine=e)
+
+
+def oublier_en_memoire(url: str, personne: str, base=None) -> None:
+    """Après l'effacement d'une personne : ce que ce processus garde de ses lignes. Les requêtes déjà préparées portent les valeurs
+    de leur premier emploi ; la base d'Agno (`base`), les tours qu'elle a relus, par session (« <personne> » ou « <personne>:<heure> »)."""
+    if base is not None:
+        relus = base._run_object_cache
+        for session in list(relus._per_session):
+            if session == personne or session.startswith(f"{personne}:"):
+                relus.drop_session(session)
+    while True:
+        try:
+            return moteur(url).clear_compiled_cache()
+        except RuntimeError:  # un autre fil y ajoute une requête
+            continue
 
 
 # Les marques de l'export, pour ce que le JSON n'écrit pas : {"$t": genre, "v": valeur}. Un JSON de la base qui a lui-même
@@ -873,7 +894,8 @@ def preparer(url: str) -> None:
 # export. Un essai vérifie qu'aucune table de l'atelier n'est oubliée ici (tests/test_atelier_base.py).
 TABLES_D_AILLEURS = {nom: "atelier.tables" for nom in (
     "megga_abonnements", "megga_recharges", "megga_alertes_etats", "megga_parrainage_codes", "megga_parrainages",
-    "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos", "megga_factures")}
+    "megga_stripe_evenements", "megga_entreprises_fiches", "megga_entreprises_logos", "megga_factures",
+    "megga_demandes_forfait")}
 
 
 def preparer_d_ailleurs(url: str, noms) -> list[str]:
@@ -1328,29 +1350,31 @@ class ClesApi:
             Column("par_minute", Integer, nullable=False),
             Column("cree", Float, nullable=False),
             Column("retiree", Float, nullable=True),
+            Column("par_jour", Integer, nullable=True),  # son plafond du jour ; vide : ceux de tous seulement (garde.Plafond)
         )
 
-    def ajouter(self, ident: str, logiciel: str, empreinte: str, par_minute: int, quand: float | None = None) -> bool:
+    def ajouter(self, ident: str, logiciel: str, empreinte: str, par_minute: int, quand: float | None = None, *,
+                par_jour: int | None = None) -> bool:
         """Faux si cet identifiant ou cette empreinte existent déjà."""
         try:
             with ecriture(self._e) as c:
                 c.execute(insert(self._t).values(id=ident, empreinte=empreinte, logiciel=logiciel, par_minute=par_minute,
-                                                 cree=quand or time.time(), retiree=None))
+                                                 cree=quand or time.time(), retiree=None, par_jour=par_jour))
             return True
         except IntegrityError:
             return False
 
     def par_empreinte(self, empreinte: str) -> dict | None:
-        """La clé en service de cette empreinte : {id, logiciel, par_minute}, ou None."""
+        """La clé en service de cette empreinte : {id, logiciel, par_minute, par_jour}, ou None."""
         t = self._t
         with self._e.connect() as c:
-            l = c.execute(select(t.c.id, t.c.logiciel, t.c.par_minute).where(t.c.empreinte == empreinte, t.c.retiree.is_(None))).first()
+            l = c.execute(select(t.c.id, t.c.logiciel, t.c.par_minute, t.c.par_jour).where(t.c.empreinte == empreinte, t.c.retiree.is_(None))).first()
         return dict(l._mapping) if l else None
 
     def lister(self) -> list[dict]:
         t = self._t
         with self._e.connect() as c:
-            lignes = c.execute(select(t.c.id, t.c.logiciel, t.c.par_minute, t.c.cree, t.c.retiree).order_by(t.c.cree))
+            lignes = c.execute(select(t.c.id, t.c.logiciel, t.c.par_minute, t.c.par_jour, t.c.cree, t.c.retiree).order_by(t.c.cree))
             return [dict(l._mapping) for l in lignes]
 
     def retirer(self, ident: str, quand: float | None = None) -> bool:
@@ -1373,14 +1397,14 @@ class Bloques:
         )
 
     def bloquer(self, personne: str, par: str = "", quand: float | None = None, nom: str = "") -> bool:
-        """Faux s'il l'était déjà (son nom est alors mis à jour, s'il en est donné un)."""
-        t = self._t
+        """Faux s'il l'était déjà : son heure avance alors, et son nom est mis à jour s'il en est donné un."""
+        t, quand = self._t, quand or time.time()
         with ecriture(self._e) as c:
-            if c.execute(select(t.c.personne).where(t.c.personne == personne)).first() is not None:
-                if nom:
-                    c.execute(update(t).where(t.c.personne == personne).values(nom=nom[:120]))
+            depuis = c.execute(select(t.c.quand).where(t.c.personne == personne)).scalar()
+            if depuis is not None:
+                c.execute(update(t).where(t.c.personne == personne).values(quand=max(depuis, quand), **({"nom": nom[:120]} if nom else {})))
                 return False
-            c.execute(insert(t).values(personne=personne, quand=quand or time.time(), par=par, nom=nom[:120]))
+            c.execute(insert(t).values(personne=personne, quand=quand, par=par, nom=nom[:120]))
             return True
 
     def debloquer(self, personne: str) -> bool:
@@ -1421,15 +1445,15 @@ class Partenaires:
         )
 
     def inscrire(self, personne: str, nom: str = "", par: str = "", quand: float | None = None, famille: str = "", agence: str = "") -> bool:
-        """Faux s'il l'était déjà (son nom, sa famille et son agence sont alors mis à jour)."""
-        t = self._t
+        """Faux s'il l'était déjà : son heure avance alors, et son nom, sa famille et son agence sont mis à jour."""
+        t, quand = self._t, quand or time.time()
         with ecriture(self._e) as c:
-            if c.execute(select(t.c.personne).where(t.c.personne == personne)).first() is not None:
+            depuis = c.execute(select(t.c.ajoute).where(t.c.personne == personne)).scalar()
+            if depuis is not None:
                 champs = {k: v for k, v in {"nom": nom[:120], "famille": famille[:60], "agence": agence[:120]}.items() if v}
-                if champs:
-                    c.execute(update(t).where(t.c.personne == personne).values(**champs))
+                c.execute(update(t).where(t.c.personne == personne).values(ajoute=max(depuis, quand), **champs))
                 return False
-            c.execute(insert(t).values(personne=personne, nom=nom[:120], ajoute=quand or time.time(), par=par, famille=famille[:60],
+            c.execute(insert(t).values(personne=personne, nom=nom[:120], ajoute=quand, par=par, famille=famille[:60],
                                        agence=agence[:120], regle=""))
             return True
 
@@ -1685,6 +1709,8 @@ class Questions:
             Column("reponse", Text, nullable=True),
             Column("prise", Float, nullable=True),  # le gestionnaire s'en charge lui-même
             Column("prevenu", Float, nullable=True),
+            Column("en_route", Float, nullable=True),  # sa réponse part : l'heure où, sans confirmation, l'envoi est perdu
+            Column("doutes", Integer, nullable=True),  # les envois du pont dont personne ne sait s'ils sont arrivés
         )
 
     def poser(self, visiteur: str, gestionnaire: str, question: str, sujet: str, langue: str, prevenir: float | None,
@@ -1718,12 +1744,64 @@ class Questions:
             q = c.execute(select(t.c.id, t.c.reponse).where(t.c.id == str(ident).upper()).with_for_update()).first()
             if q is None:
                 return
-            valeurs: dict = {"prevenir": None}
+            valeurs: dict = {"prevenir": None, "en_route": None}
             if prise:
                 valeurs["prise"] = time.time()
             if reponse:
                 valeurs["reponse"] = f"{q.reponse}\n{reponse}" if q.reponse else reponse
             c.execute(update(t).where(t.c.id == q.id).values(**valeurs))
+
+    def repondre_si_ouverte(self, ident: str, reponse: str, en_route: float, douter: bool = False) -> bool:
+        """Une réponse prend la question avant de partir (WhatsApp, le panneau, le clone du gestionnaire,
+        docs/pont-agent-clone.md) : seulement si elle est encore ouverte, sans réponse ni prise en charge. Une seule écriture,
+        qui porte sa condition : de deux réponses au même instant, une seule passe. Rend vrai si celle-ci a pris la question.
+        `en_route` : l'heure où, sans confirmation (confirmer), l'envoi est tenu pour perdu. Le suivi des six heures reste posé.
+        `douter` (le pont) : l'envoi est compté dans `doutes` dès la prise, que seul un échec sûr retire (rendre). Un serveur
+        arrêté au milieu laisse donc son doute, sans que rien ait à le noter après."""
+        t = self._t
+        with ecriture(self._e) as c:
+            r = c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse.is_(None), t.c.prise.is_(None))
+                          .values(reponse=reponse, en_route=en_route, **({"doutes": func.coalesce(t.c.doutes, 0) + 1} if douter else {})))
+            return r.rowcount == 1
+
+    def douter(self, ident: str) -> None:
+        """Un doute de plus : le gestionnaire a été prévenu, une fois."""
+        t = self._t
+        with ecriture(self._e) as c:
+            c.execute(update(t).where(t.c.id == str(ident).upper()).values(doutes=func.coalesce(t.c.doutes, 0) + 1))
+
+    def confirmer(self, ident: str, reponse: str) -> bool:
+        """La réponse prise par repondre_si_ouverte est partie : plus de suivi. Rouverte pendant un envoi trop lent, la question
+        reprend cette réponse. Rend vrai si la question attendait cette confirmation."""
+        t = self._t
+        with ecriture(self._e) as c:
+            r = c.execute(update(t).where(t.c.id == str(ident).upper(),
+                                          or_(and_(t.c.reponse == reponse, t.c.en_route.is_not(None)), t.c.reponse.is_(None)))
+                          .values(reponse=reponse, prevenir=None, en_route=None))
+            return r.rowcount == 1
+
+    def rendre(self, ident: str, reponse: str, sans_doute: bool = False) -> None:
+        """Défaire repondre_si_ouverte quand le message n'a pas pu partir : la question se rouvre avec son suivi, si sa réponse
+        est encore celle-là et n'est pas confirmée (un complément du gestionnaire, arrivé depuis, la garde).
+        `sans_doute` : l'échec est sûr, le doute compté à la prise se retire."""
+        t = self._t
+        with ecriture(self._e) as c:
+            c.execute(update(t).where(t.c.id == str(ident).upper(), t.c.reponse == reponse, t.c.en_route.is_not(None))
+                      .values(reponse=None, en_route=None, **({"doutes": t.c.doutes - 1} if sans_doute else {})))
+
+    def rouvrir_perdues(self, maintenant: float, ident: str = "") -> int:
+        """Les réponses en route que rien n'a confirmées à l'heure dite (le serveur s'est arrêté au milieu) : leurs questions
+        se rouvrent, avec leur suivi. `ident` : cette question seulement. Rend leur nombre."""
+        t = self._t
+        with ecriture(self._e) as c:
+            q = update(t).where(t.c.en_route <= maintenant)
+            return c.execute((q.where(t.c.id == str(ident).upper()) if ident else q).values(reponse=None, en_route=None)).rowcount
+
+    def depuis(self, quand: float) -> list[dict]:
+        """Toutes les questions posées depuis `quand`, de tous les gestionnaires, dans l'ordre."""
+        t = self._t
+        with self._e.connect() as c:
+            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.cree >= quand).order_by(t.c.cree))]
 
     def du_visiteur(self, visiteur: str, depuis: float) -> list[dict]:
         t = self._t
@@ -1738,7 +1816,7 @@ class Questions:
     def a_prevenir(self, maintenant: float) -> list[dict]:
         t = self._t
         with self._e.connect() as c:
-            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.prevenir.is_not(None), t.c.prevenir <= maintenant))]
+            return [dict(l._mapping) for l in c.execute(select(t).where(t.c.prevenir.is_not(None), t.c.prevenir <= maintenant, t.c.en_route.is_(None)))]
 
     def prevenu(self, ident: str, quand: float | None) -> None:
         """Le suivi est fait (`quand`), ou abandonné (None) : il ne se refait pas."""
@@ -1748,7 +1826,9 @@ class Questions:
     def prochain(self) -> float | None:
         t = self._t
         with self._e.connect() as c:
-            return c.execute(select(func.min(t.c.prevenir)).where(t.c.prevenir.is_not(None))).scalar()
+            heures = [c.execute(select(func.min(t.c.prevenir)).where(t.c.prevenir.is_not(None), t.c.en_route.is_(None))).scalar(),
+                      c.execute(select(func.min(t.c.en_route)).where(t.c.en_route.is_not(None))).scalar()]
+        return min((h for h in heures if h is not None), default=None)
 
 
 class Differes:
@@ -2105,13 +2185,13 @@ class Etats:
 
     def purger(self, prefixe: str, avant: float, limite: int = 200) -> int:
         """Les états dont la clé commence par `prefixe` et écrits avant `avant`, pour toutes les personnes : `limite` au
-        plus, les plus anciens d'abord ; rend leur nombre."""
+        plus, les plus anciens d'abord ; rend leur nombre. Un état récrit entre-temps reste."""
         t = self._t
         with ecriture(self._e) as c:
             lignes = list(c.execute(select(t.c.personne, t.c.cle).where(t.c.cle.startswith(prefixe, autoescape=True), t.c.quand < avant)
                                     .order_by(t.c.quand).limit(limite)))
             for personne, cle in lignes:
-                c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle))
+                c.execute(delete(t).where(t.c.personne == personne, t.c.cle == cle, t.c.quand < avant))
         return len(lignes)
 
 
@@ -2364,12 +2444,13 @@ class Suivi:
         self._table: Table | None = None
 
     def _runs(self) -> Table | None:
-        """La table des tours, lue une fois dans le catalogue de la base (Agno la crée au premier tour)."""
+        """La table des tours, lue une fois dans le catalogue de la base ; None tant qu'elle n'y est pas (Agno la crée au premier
+        tour). Lève si la base refuse la lecture."""
         if self._table is None:
             meta = MetaData(schema=self._schema)
             try:
                 meta.reflect(bind=self._e, only=["agno_runs"])
-            except Exception:
+            except InvalidRequestError:
                 return None
             self._table = meta.tables.get(f"{self._schema}.agno_runs" if self._schema else "agno_runs")
         return self._table
@@ -2384,10 +2465,11 @@ class Suivi:
         except (TypeError, ValueError):
             return {}
 
-    def tours(self, depuis: float) -> list[dict]:
+    def tours(self, depuis: float, debut: str = "", outils: bool = True) -> list[dict]:
         """Les tours depuis cette date : personne, heure, statut, modèles et jetons (sans texte).
 
-        Seules les métriques sont lues dans la base, pas les messages de chaque tour.
+        Seules les métriques sont lues dans la base, pas les messages de chaque tour. `debut` : seulement les personnes dont le
+        nom commence ainsi. `outils` faux : les appels d'outils ne sont pas lus.
         """
         t = self._runs()
         if t is None:
@@ -2396,12 +2478,15 @@ class Suivi:
 
         json_natif = isinstance(t.c.run_data.type, JSON)
         metriques = t.c.run_data["metrics"] if json_natif else t.c.run_data
-        colonnes = [t.c.user_id, t.c.created_at, t.c.status, metriques.label("m")] + ([t.c.run_data["tools"].label("o")] if json_natif else [])
+        appels_lus = json_natif and outils
+        colonnes = [t.c.user_id, t.c.created_at, t.c.status, metriques.label("m"),
+                    *([t.c.run_data["tools"].label("o")] if appels_lus else [])]
+        filtres = [t.c.created_at >= int(depuis)] + ([t.c.user_id.startswith(debut, autoescape=True)] if debut else [])
         sortie = []
         with self._e.connect() as c:
-            for l in c.execute(select(*colonnes).where(t.c.created_at >= int(depuis))):
+            for l in c.execute(select(*colonnes).where(*filtres)):
                 m = self._donnees(l.m)
-                appels = l.o if json_natif else m.get("tools")
+                appels = l.o if appels_lus else m.get("tools") if outils else None
                 if "metrics" in m and not json_natif:
                     m = m.get("metrics") or {}
                 modeles = [x for liste in (m.get("details") or {}).values() for x in (liste or [])]

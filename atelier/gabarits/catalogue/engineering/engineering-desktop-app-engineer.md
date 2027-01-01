@@ -1,7 +1,7 @@
 ---
 titre: Desktop App Engineer
 description: Expert desktop application engineer for Electron and Tauri, secure IPC and process isolation, code signing and notarization, auto-update pipelines, native OS integration, and resource-footprint discipline.
-metier: general
+metiers: [technique]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []

@@ -8,10 +8,11 @@ import table from "../../atelier/gabarits/catalogue/_gestes.json";
 import type { ApplicationsRpc } from "../commun/applications";
 import { lireConfig } from "../commun/config";
 import { GESTES, lireGeste, lireGestes } from "../commun/gestes";
-import { choixAuLancement, PARTAGES, verifier, WORKFLOWS } from "../commun/workflows";
+import { choixAuLancement, verifier, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { ENTREES } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, viderJournaux } from "./c3-outils";
 import { COUPES_REPONSE } from "../commun/coupes";
 import { FICHES_LUES, FORMES_FERMEES } from "../commun/gestes";
@@ -79,7 +80,7 @@ function dansSeptJours(f: string): string {
 }
 /** relancer-prospect jusqu'à la tâche proposée : le mail validé, la proposition de la tâche et son entrée. */
 async function jusquALaTache(jeton: string, titulaire: string) {
-  const r = await lancerPar(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" });
+  const r = await lancerPar(titulaire, "relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" });
   expect(r).toMatchObject({ etat: "en_pause" });
   const [envoi] = await propositions(titulaire, r.id);
   await decider(jeton, titulaire, envoi.id as number, "oui");
@@ -129,22 +130,21 @@ describe("la table des gestes : Pipedrive pour le CRM", () => {
   });
 
   it("revue-pipeline ne fige plus d'application : version 3, aucune application nommée devant la lecture", () => {
-    const x = (PARTAGES as Json[]).find((y) => y.nom === "revue-pipeline")!;
+    const x = ENTREES.find((y) => y.nom === "revue-pipeline")!;
     expect(x.workflow.metadata.version).toBe(3);
     // Un outil suit toujours une correspondance, jamais vide (commun/workflows.ts, simple et mapping) : celle d'avant la
     // lecture reste, sans « application ». Son seul champ, le sujet tapé, n'est pas un champ du geste : le pont ne l'envoie pas.
     expect(JSON.parse((x.workflow.graph as Json[])[0].mapConfig)).toEqual({ sujet: { initData: true, path: "sujet" } });
     expect((x.workflow.graph as Json[]).map((e) => e.id)).toEqual(["affaires-prepare", "affaires", "consigne", "point", "envoi-prepare", "envoi"]);
     expect(JSON.stringify(x.workflow)).not.toMatch(/hubspot|pipedrive/);
-    for (const s of x.specialistes as string[]) expect(WORKFLOWS.get(`${s}.revue-pipeline`)!.metadata.version, s).toBe(3);
   });
 
   it("les quatre workflows CRM laissent choisir l'application au lancement, sans en nommer aucune : versions montées", () => {
-    const versions: Json = { "repondre-prospect": 2, "relancer-prospect": 2, "fiche-avant-rendez-vous": 2, "revue-pipeline": 3 };
+    const versions: Json = { "repondre-prospect": 3, "relancer-prospect": 3, "fiche-avant-rendez-vous": 2, "revue-pipeline": 3 };
     for (const [nom, v] of Object.entries(versions)) {
-      const x = (PARTAGES as Json[]).find((y) => y.nom === nom)!;
+      const x = ENTREES.find((y) => y.nom === nom)!;
       expect(x.workflow.metadata.version, nom).toBe(v);
-      const g = WORKFLOWS.get(`${x.specialistes[0]}.${nom}`)!;
+      const g = WORKFLOWS.get(nom)!;
       expect(choixAuLancement(g), nom).toBe(true);
       // Facultative, et aucune correspondance ne la reprend : elle ne part jamais vers une application.
       expect(g.inputSchema.required, nom).not.toContain("application");
@@ -159,7 +159,7 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
   it("repondre-prospect : le contact proposé dans Pipedrive", async () => {
     const { titulaire } = await titulaireAvec("pd-prospect@exemple.fr");
     await recu(titulaire, "Léa Martin <lea@prospect.example>", "Votre offre", `Bonjour, quels sont vos tarifs ? ${extrait({ prenom: "Léa", nom: "Martin" })}`);
-    const r = await lancerPar(titulaire, "sales-outbound-strategist.repondre-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" });
+    const r = await lancerPar(titulaire, "repondre-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" });
     expect(r).toMatchObject({ etat: "en_pause" });
     const [p] = await propositions(titulaire, r.id);
     expect(p).toMatchObject({ etat: "en_attente" });
@@ -174,7 +174,7 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
     const issue = async (crm: "pipedrive" | "hubspot") => {
       const { jeton, titulaire } = await titulaireAvec(`pd-doublon-${crm}@exemple.fr`, crm === "pipedrive" ? {} : { pipedrive: false, slugs: ["hubspot"] });
       await recu(titulaire, "Ada Essai <ada@exemple.fr>", "Votre offre", `Bonjour, quels sont vos tarifs ? ${extrait({ prenom: "Ada", nom: "Essai" })}`);
-      const r = await lancerPar(titulaire, "sales-outbound-strategist.repondre-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Nos tarifs" });
+      const r = await lancerPar(titulaire, "repondre-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Nos tarifs" });
       const [p] = await propositions(titulaire, r.id);
       if (crm === "hubspot") await reglerConnexions({ w3: { echec: "Contact already exists. Existing ID: 5" } });
       const statut = (await appel(`/a-valider/${p.id}`, jeton, { decision: "oui" })).statut;
@@ -196,7 +196,7 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
 
   it("relancer-prospect : la personne cherchée, la tâche proposée avec sa date seule", async () => {
     const { jeton, titulaire } = await titulaireAvec("pd-relance@exemple.fr");
-    const r = await lancerPar(titulaire, "sales-outbound-strategist.relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" });
+    const r = await lancerPar(titulaire, "relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" });
     expect(r).toMatchObject({ etat: "en_pause" });
     // L'adresse tapée par le titulaire : la recherche part seule.
     const recus = await versPipedrive();
@@ -246,7 +246,7 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
 
   it("fiche-avant-rendez-vous : la recherche part vers Pipedrive", async () => {
     const { titulaire } = await titulaireAvec("pd-fiche@exemple.fr");
-    await lancerPar(titulaire, "sales-account-strategist.fiche-avant-rendez-vous", { personne: "Ada", courriel: "ada@exemple.fr", du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Ada" });
+    await lancerPar(titulaire, "fiche-avant-rendez-vous", { personne: "Ada", courriel: "ada@exemple.fr", du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Ada" });
     const recus = await versPipedrive();
     expect(recus.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /api/v2/persons/search"]);
     const q = new URLSearchParams(recus[0].q);
@@ -256,7 +256,7 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
 
   it("revue-pipeline : les affaires lues dans Pipedrive, avec le nom de l'étape", async () => {
     const { titulaire } = await titulaireAvec("pd-revue@exemple.fr");
-    const r = await lancerPar(titulaire, "sales-pipeline-analyst.revue-pipeline", { sujet: "Le pipeline" });
+    const r = await lancerPar(titulaire, "revue-pipeline", { sujet: "Le pipeline" });
     expect(r.etat).not.toBe("echec");
     const recus = await versPipedrive();
     expect(recus.map((x) => x.methode)).toEqual(["GET", "GET", "GET"]);
@@ -271,7 +271,7 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
 
   it("revue-pipeline avec HubSpot seul : inchangé", async () => {
     const { titulaire } = await titulaireAvec("pd-hubspot-seul@exemple.fr", { pipedrive: false, slugs: ["hubspot"] });
-    const r = await lancerPar(titulaire, "sales-pipeline-analyst.revue-pipeline", { sujet: "Le pipeline" });
+    const r = await lancerPar(titulaire, "revue-pipeline", { sujet: "Le pipeline" });
     expect(r.etat).not.toBe("echec");
     expect(await executions()).toEqual(["HUBSPOT_LIST_DEALS"]);
     expect(await versPipedrive()).toEqual([]);
@@ -281,10 +281,10 @@ describe("les quatre workflows CRM sur Pipedrive", () => {
 
 /** Les quatre workflows CRM, chacun avec une entrée tapée par le titulaire. */
 const LANCEMENTS: [string, Json][] = [
-  ["sales-outbound-strategist.repondre-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" }],
-  ["sales-outbound-strategist.relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" }],
-  ["sales-account-strategist.fiche-avant-rendez-vous", { personne: "Ada", courriel: "ada@exemple.fr", du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Ada" }],
-  ["sales-pipeline-analyst.revue-pipeline", { sujet: "Le pipeline" }],
+  ["repondre-prospect", { courriel: "lea@prospect.example", objet: "offre", sujet: "Nos tarifs" }],
+  ["relancer-prospect", { courriel: "ada@exemple.fr", objet: "offre", sujet: "Notre échange" }],
+  ["fiche-avant-rendez-vous", { personne: "Ada", courriel: "ada@exemple.fr", du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Ada" }],
+  ["revue-pipeline", { sujet: "Le pipeline" }],
 ];
 const [REPONDRE, RELANCER, FICHE, REVUE] = LANCEMENTS;
 /** HubSpot et Pipedrive branchés, Pipedrive le premier. */
@@ -488,8 +488,8 @@ describe("le lancement juge l'application qui servira, et la garde (points 1 et 
       }),
     );
     const g = {
-      id: "sales-outbound-strategist.essai-tache",
-      metadata: { specialiste: "sales-outbound-strategist", version: 1, source: "MEGGA" },
+      id: "essai-tache",
+      metadata: { metiers: ["vente"], sauf: [], version: 1, source: "MEGGA" },
       inputSchema: { type: "object", properties: { sujet: { type: "string" } } },
       outputSchema: { type: "object" },
       graph: [
@@ -553,7 +553,7 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
 
   it("revue-pipeline et fiche-avant-rendez-vous : la coupe faite, les identifiants et les coordonnées hors de la consigne", async () => {
     const { titulaire } = await titulaireAvec("pd-p-coupes@exemple.fr");
-    const r = await lancerPar(titulaire, "sales-pipeline-analyst.revue-pipeline", { sujet: "Le pipeline" });
+    const r = await lancerPar(titulaire, "revue-pipeline", { sujet: "Le pipeline" });
     expect(r.etat).not.toBe("echec");
     const revue = (await consignes()).at(-1)!;
     for (const t of ["Affaire essai", "ETAPE_ESSAI_PIPEDRIVE", "TUNNEL_ESSAI_PIPEDRIVE", "2027-01-15"]) expect(revue, t).toContain(t);
@@ -588,7 +588,7 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
 
   it("taches-du-jour : les tâches de l'utilisateur du jeton, échues avant demain, résumées ; aucune d'un autre utilisateur", async () => {
     const { titulaire } = await titulaireAvec("pd-p-taches@exemple.fr");
-    const r = await lancerPar(titulaire, "sales-outreach.taches-du-jour", { sujet: "Mes tâches" });
+    const r = await lancerPar(titulaire, "taches-du-jour", { sujet: "Mes tâches" });
     expect(r.etat).not.toBe("echec");
     const recus = await versPipedrive();
     expect(recus.map((x) => `${x.methode} ${x.chemin}`)).toEqual(["GET /v1/users/me", "GET /api/v2/activities"]);
@@ -604,7 +604,7 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
   it("taches-du-jour, aucune tâche échue : la lecture vide passe, rien n'échoue", async () => {
     const { titulaire } = await titulaireAvec("pd-p-taches-vide@exemple.fr");
     await reglerApplications({ pdActivites: [] });
-    const r = await lancerPar(titulaire, "sales-outreach.taches-du-jour", { sujet: "Mes tâches" });
+    const r = await lancerPar(titulaire, "taches-du-jour", { sujet: "Mes tâches" });
     expect(r.etat).not.toBe("echec");
     expect((await consignes()).at(-1)).toContain('\\"items\\":[]');
   });
@@ -612,7 +612,7 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
   it("taches-du-jour, la limite du compte atteinte : le workflow échoue, rien n'est rédigé", async () => {
     const { titulaire } = await titulaireAvec("pd-p-taches-limite@exemple.fr");
     await reglerApplications({ limite: true });
-    const r = await lancerPar(titulaire, "sales-outreach.taches-du-jour", { sujet: "Mes tâches" });
+    const r = await lancerPar(titulaire, "taches-du-jour", { sujet: "Mes tâches" });
     expect(r).toMatchObject({ etat: "echec" });
     expect(await consignes()).toEqual([]);
   });
@@ -620,7 +620,7 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
   it("noter-echange : le calcul de la fiche lue passe ; la note est proposée sur la personne (P2, test/workflows-p2-pipedrive.test.ts)", async () => {
     const { titulaire } = await titulaireAvec("pd-p-fiche@exemple.fr");
     await recu(titulaire, "ada@exemple.fr", "Rendez-vous du 12", "Merci pour l'échange, nous signons la semaine prochaine.");
-    const r = await lancerExact(titulaire, "sales-outreach.noter-echange", NOTER);
+    const r = await lancerExact(titulaire, "noter-echange", NOTER);
     // Le calcul « fiche_lue » ne refuse plus : la recherche, sa relecture, les mails et la rédaction se font. Depuis P2, la
     // note est proposée par add_note, que Pipedrive porte ; rien n'est écrit avant le « oui ».
     expect(await compteur(titulaire, "workflows_echecs_reponse_refusee")).toBe(0);
@@ -638,7 +638,7 @@ describe("le bloc P : les coupes des gestes, la fiche lue, les tâches ouvertes"
       await regler();
       await reglerApplications(reglage);
       await viderJournaux();
-      const r = await lancerExact(titulaire, "sales-outreach.noter-echange", entree);
+      const r = await lancerExact(titulaire, "noter-echange", entree);
       expect(await etat(titulaire, r.id), JSON.stringify(reglage)).toBe("echec");
       expect(await compteur(titulaire, "workflows_echecs_reponse_refusee"), JSON.stringify(reglage)).toBe(++n);
       expect(await consignes()).toEqual([]);

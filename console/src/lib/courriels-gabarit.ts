@@ -8,11 +8,9 @@
 // sont ceux de Julien (`modele`), au mot près ; les valeurs arrivent en paramètres, passent par `francais` puis sont échappées.
 
 /**
- * Toutes les images des e-mails sont servies d'ici (copie de site/public/courriels/). Le site répond à son adresse provisoire
- * tant que megga.ai ne se voit pas (Julien, 02.12.2026, site/README.md) : le jour où megga.ai revient, remettre
- * https://megga.ai ici et dans ADRESSE_POLICES, et rendre au pied ses liens Confidentialité et Conditions (voir PIED).
+ * Toutes les images des e-mails sont servies d'ici (copie de site/public/courriels/).
  */
-export const ADRESSE_SITE = "https://megga-ai.api-963.workers.dev";
+export const ADRESSE_SITE = "https://megga.ai";
 export const ADRESSE_IMAGES = `${ADRESSE_SITE}/courriels`;
 /** Poppins, servie par le site (licence SIL OFL) : aucune requête chez un tiers. */
 export const ADRESSE_POLICES = `${ADRESSE_SITE}/polices`;
@@ -811,10 +809,10 @@ const scene = (genre: "bienvenue" | "pause", a: Agent): Image | undefined => (a.
 const appareilDe = (nom: string): "telephone" | "ordinateur" => (/iphone|ipad|android/i.test(nom) ? "telephone" : "ordinateur");
 
 /**
- * Les liens du pied : Aide seul (Julien, 20.12.2026). Confidentialité et Conditions reviendront le jour où megga.ai revient
- * (console/src/lib/liens-legaux.ts), jamais vers l'adresse provisoire du site.
+ * Les liens du pied : l'aide, et les deux textes légaux, revenus avec megga.ai (Julien, 20.12.2026).
  */
-const LIENS_PIED: [string, string][] = [["Aide", `mailto:${SUPPORT}`]];
+const AIDE: [string, string] = ["Aide", `mailto:${SUPPORT}`];
+const LIENS_LEGAUX: [string, string][] = [["Confidentialité", `${ADRESSE_SITE}/confidentialite/`], ["Conditions", `${ADRESSE_SITE}/conditions/`]];
 
 /**
  * Les coupures de ligne des phrases : après un mot (ou avant, « avant »), un « \n » dur ou un « \r » seulement sur
@@ -905,7 +903,7 @@ const sinonDe = (id: IdCourriel, m: Modele, textes: TextesAFournir) => {
 };
 
 /** Les liens du pied : aucun sur une alerte interne, sans « Aide » quand le bouton écrit déjà au support. */
-const liensDuPied = (id: IdCourriel, m: Modele) => (familleDe(id) === "alerte" ? [] : m.aide ? LIENS_PIED : []);
+const liensDuPied = (id: IdCourriel, m: Modele) => (familleDe(id) === "alerte" ? [] : m.aide ? [AIDE, ...LIENS_LEGAUX] : LIENS_LEGAUX);
 
 /**
  * Le titre du bandeau, ligne par ligne. « petite » accompagne ; « titre » est le titre d'un e-mail sans chiffre ;
@@ -1145,9 +1143,12 @@ function htmlCourriel(d: DonneesCourriel, m: Modele, theme: Theme, ctx: Contexte
       case "mesure":
         return libelle(b.l) + texte("t-n", 400, 32, 40, "encre", secable(T(b.v)), 4);
       case "code": {
-        // Le code d'un seul tenant (un double clic le sélectionne), lu chiffre par chiffre.
-        const chiffres = b.t.replace(/\s/g, "").split("").join(" ");
-        return table(`<tr><td class="c-champ c-encre t-c" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:12px;padding:22px 0 22px 0.1em;${corps(400, 40, 48)}letter-spacing:0.1em;color:${j.encre};text-align:center;white-space:nowrap;"><span role="text" aria-label="${echapper(chiffres)}">${echapper(b.t)}</span></td></tr>`, "border-collapse:separate;");
+        // Le code d'un seul tenant (un double clic le sélectionne), lu chiffre par chiffre. Le code long (douze chiffres, après
+        // trop d'erreurs) est plus petit, à l'écran d'un ordinateur aussi : en 40 px il dépasserait d'un téléphone.
+        const serre = b.t.replace(/\s/g, "");
+        const chiffres = serre.split("").join(" ");
+        const long = serre.length > 8;
+        return table(`<tr><td class="c-champ c-encre${long ? "" : " t-c"}" align="center" bgcolor="${j.champ}" style="background-color:${j.champ};border-radius:12px;padding:22px 0 22px 0.1em;${long ? corps(400, 24, 32) : corps(400, 40, 48)}letter-spacing:0.1em;color:${j.encre};text-align:center;white-space:nowrap;"><span role="text" aria-label="${echapper(chiffres)}">${echapper(b.t)}</span></td></tr>`, "border-collapse:separate;");
       }
       case "codeParrain":
         return boite("c-champ", j.champ, "12px", "20px 24px", libelle(b.l) + texte("t-v", 500, 20, 28, "encre", `<span style="letter-spacing:0.08em;word-break:break-all;">${echapper(b.t)}</span>`, 4));

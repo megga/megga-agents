@@ -12,11 +12,12 @@ import { COUPES_REPONSE, CoupeInvalide, coupeReponseDe, couperReponse, lireCoupe
 import { clesRefuseesValides, GESTES, GestesInvalides, lienAttendu, lienExigeDe, LIENS_EXIGES, liensExigesValides, lireGestes, nomTiers } from "../commun/gestes";
 import { contientSecret, contientSecretEnLigne } from "../commun/secrets";
 import { applicationsDe, definition } from "../commun/specialistes";
-import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, WORKFLOWS } from "../commun/workflows";
+import { reserveAuTitulaire, toutesLesEtapes, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import { appeler } from "../src/titulaire/tiers";
 import * as workflows from "../src/titulaire/workflows";
+import { AVANT, deFamille, ENTREES, entreeDe, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 import { commeLInstance } from "./coupe-comme-instance";
 import { outilsDe as outilsDuGraphe, verifierCoupes, verifierOrdre } from "./invariants";
@@ -102,8 +103,7 @@ const ecart = async (titulaire: string, nom: string, f: () => Promise<unknown>) 
   return (await compteur(titulaire, nom)) - avant;
 };
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const copie = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const outilsDe = (id: string) => toutesLesEtapes(WORKFLOWS.get(id)!).flatMap((e) => (e.type === "tool" ? [e.toolId as string] : []));
 const W10 = ["resume-pr", "resume-page", "rediger-document"];
 const VERSION = "20261208_00";
@@ -556,7 +556,7 @@ describe("la table de W10 : relue au chargement", () => {
 });
 
 describe("le résumé d'une demande de fusion", () => {
-  const ID = copie("resume-pr");
+  const ID = "resume-pr";
   const ENTREE = { proprietaire: "megga", depot: "site.web", numero: "42", sujet: "Résumé de la demande 42" };
 
   it("la demande tapée part seule, coupée par le relais ; le résumé la lit sans empreinte, comme une donnée ; il va au titulaire", async () => {
@@ -724,7 +724,7 @@ describe("la coupe gardée par l'instance", () => {
       const ancien = { ...v.env, RELAIS: new Proxy(v.env.RELAIS, { get: (t, k) => (k === "appelerComposio" ? (d: Json) => t.appelerComposio({ ...d, coupeReponse: undefined, empreinteCoupe: undefined } as never) : Reflect.get(t, k)) }) };
       const vm = new Proxy(v, { get: (t, k) => (k === "env" ? ancien : Reflect.get(t, k)) });
       const cles = Object.keys(entree);
-      return workflows.lancer(vm, copie("resume-pr"), entree, { parLeTitulaire: true, tapes: cles, exacts: cles, paires: ["megga/site.web"] });
+      return workflows.lancer(vm, "resume-pr", entree, { parLeTitulaire: true, tapes: cles, exacts: cles, paires: ["megga/site.web"] });
     })) as Json;
     expect(r).toMatchObject({ etat: "echec" });
     expect(await compteur(titulaire, "tiers_coupes_absentes")).toBe(1);
@@ -735,7 +735,7 @@ describe("la coupe gardée par l'instance", () => {
 });
 
 describe("le résumé d'une page", () => {
-  const ID = copie("resume-page");
+  const ID = "resume-page";
   const ENTREE = { page: UUID_PAGE, sujet: "Résumé de la page" };
 
   it("la page tapée part seule, coupée ; le résumé lit le texte, sans identifiant ni adresse ; il va au titulaire", async () => {
@@ -813,7 +813,7 @@ describe("le résumé d'une page", () => {
 });
 
 describe("la rédaction d'un document", () => {
-  const ID = copie("rediger-document");
+  const ID = "rediger-document";
   const ENTREE = { sujet: "Le plan d'ouverture de la boutique", elements: "Ouverture le 3 mars. Vitrine livrée le 1er mars. Budget : 12 000 francs.", page: UUID_PAGE, titre: "Plan d'ouverture" };
 
   it("aucune lecture : le document rédigé d'après la demande et les éléments, la page proposée sous la page tapée", async () => {
@@ -838,15 +838,15 @@ describe("la rédaction d'un document", () => {
   it("lancé par un agent spécialisé avec ses droits : la page est proposée, rien ne part seul", async () => {
     const { jeton, titulaire } = await titulaireAvec("w10-doc-agent@exemple.fr", "notion");
     expect((await appel("/agents", jeton, { prenom: "Inès", specialite: { catalogue: "research-synthesist" }, outils: ["envoyer_mail"] })).statut).toBe(201);
-    const id = "research-synthesist.rediger-document";
+    const id = "rediger-document";
     const cles = Object.keys(ENTREE);
     const droits = { outils: ["envoyer_mail"], applications: ["notion"], lecture: false };
-    const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits, tapes: cles, exacts: cles }))) as Json;
+    const r = (await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, specialiste: "research-synthesist", droits, tapes: cles, exacts: cles }))) as Json;
     expect(r).toMatchObject({ etat: "en_pause" });
     expect(await executions()).toEqual([]);
     expect((await propositions(titulaire, r.id)).map((x) => x.outil)).toEqual(["t_c-notion__NOTION_CREATE_NOTION_PAGE"]);
     // En lecture seule, l'agent ne le voit pas.
-    expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, droits: { ...droits, lecture: true } }))).toEqual({ refus: "inconnu" });
+    expect(await dans(titulaire, async (m) => workflows.lancer(m as unknown as VraiMagasin, id, ENTREE, { parLeTitulaire: true, agent: 2, specialiste: "research-synthesist", droits: { ...droits, lecture: true } }))).toEqual({ refus: "inconnu" });
   });
 
   it("une page parente qui n'est pas un UUID : refusée au lancement, rien n'est rédigé", async () => {
@@ -870,21 +870,18 @@ describe("les workflows de W10 : relus au chargement", () => {
     "testing-workflow-optimizer",
   ];
 
-  it("chacun recopié sous ses spécialistes, dans l'ordre demandé ; les deux résumés lisent en premier une seule application, pour le titulaire seul", () => {
+  it("chacun offert à ses spécialistes ; les deux résumés lisent en premier une seule application, pour le titulaire seul", () => {
     // Les trois de W10, dans cet ordre, chacun dans le fichier de sa famille (S4) : le résumé d'une PR après les tickets du
     // développement, puis les deux autres, qui se suivent, dans celui des documents.
-    const noms = (f: string) => (PARTAGES_PAR_FAMILLE[f] as Json[]).map((x) => x.nom as string);
+    const noms = (f: string) => deFamille(f).map((x) => x.nom as string);
     expect(() => verifierOrdre(noms("developpement"), ["trier-ticket", "commenter-ticket", W10[0]])).not.toThrow();
     const docs = noms("documents_notes");
     expect(docs.slice(docs.indexOf(W10[1]), docs.indexOf(W10[1]) + 2)).toEqual(W10.slice(1));
-    expect(partage("resume-pr").specialistes).toEqual(partage("trier-ticket").specialistes);
-    // S3 : ceux-là en tête et à la suite ; un rattachement plus tardif vient après eux.
-    expect(partage("resume-page").specialistes[0]).toBe(DOCUMENTS[0]);
-    expect(() => verifierOrdre(partage("resume-page").specialistes, [...DOCUMENTS, ...RATTACHES], { suivis: true })).not.toThrow();
-    expect(partage("rediger-document").specialistes[0]).toBe(DOCUMENTS[0]);
-    expect(() => verifierOrdre(partage("rediger-document").specialistes, [...DOCUMENTS, ...RATTACHES, "sales-proposal-strategist"], { suivis: true })).not.toThrow();
+    expect(offertA("resume-pr")).toEqual(offertA("trier-ticket"));
+    expect(offertA("resume-page")).toEqual(expect.arrayContaining([...DOCUMENTS, ...RATTACHES]));
+    expect(offertA("rediger-document")).toEqual(expect.arrayContaining([...DOCUMENTS, ...RATTACHES, "sales-proposal-strategist"]));
     // Chacun a l'outil de notes parmi ses applications.
-    for (const s of partage("rediger-document").specialistes as string[]) expect(applicationsDe(definition(), s), s).toContain("notion");
+    for (const s of AVANT["rediger-document"]) expect(applicationsDe(definition(), s), s).toContain("notion");
     const outils: Record<string, string[]> = {
       "resume-pr": ["geste_developpement__lire_pr", "clone_envoyer_mail"],
       "resume-page": ["geste_documents_notes__lire_page", "clone_envoyer_mail"],
@@ -893,9 +890,8 @@ describe("les workflows de W10 : relus au chargement", () => {
     for (const nom of W10) {
       const x = partage(nom);
       expect(x.workflow.metadata, nom).toEqual(nom === "rediger-document" ? { version: 1, source: "MEGGA" } : { version: 1, source: "MEGGA", parLeTitulaire: true });
-      for (const [i, s] of (x.specialistes as string[]).entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(copieDuClone(g), g.id).toBe(i === 0);
+      for (const s of AVANT[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
         expect(outilsDe(g.id), g.id).toEqual(outils[nom]);
         if (nom !== "rediger-document") {
           expect(reserveAuTitulaire(g), g.id).toBe(true);
@@ -903,7 +899,7 @@ describe("les workflows de W10 : relus au chargement", () => {
         }
       }
       // Aucune rédaction ne décide d'arrêter.
-      expect(toutesLesEtapes(WORKFLOWS.get(copie(nom))!).some((e) => e.type === "agent" && e.arret), nom).toBe(false);
+      expect(toutesLesEtapes(WORKFLOWS.get(nom)!).some((e) => e.type === "agent" && e.arret), nom).toBe(false);
     }
     // Les champs de l'entrée.
     expect(Object.keys(partage("resume-pr").workflow.inputSchema.properties)).toEqual(["proprietaire", "depot", "numero", "sujet", "application"]);
@@ -923,15 +919,15 @@ describe("les workflows de W10 : relus au chargement", () => {
   });
 
   it("la rédaction d'un document ne refait aucun workflow livré : seul le compte rendu crée aussi une page, après l'agenda", () => {
-    const creent = (PARTAGES as Json[]).filter((x) => JSON.stringify(x.workflow.graph).includes("geste_documents_notes__creer_page")).map((x) => x.nom);
+    const creent = ENTREES.filter((x) => JSON.stringify(x.workflow.graph).includes("geste_documents_notes__creer_page")).map((x) => x.nom);
     expect(() => verifierOrdre(creent, ["compte-rendu-document", "rediger-document"])).not.toThrow();
-    expect(outilsDe(copie("compte-rendu-document"))).toEqual(["clone_voir_agenda", "geste_documents_notes__creer_page"]);
+    expect(outilsDe("compte-rendu-document")).toEqual(["clone_voir_agenda", "geste_documents_notes__creer_page"]);
     // S3 : aucun autre workflow livré n'a la même suite d'outils que la rédaction d'un document.
-    const seule = JSON.stringify(outilsDe(copie("rediger-document")));
-    for (const g of WORKFLOWS.values()) if (copieDuClone(g) && !g.id.endsWith(".rediger-document")) expect(JSON.stringify(outilsDuGraphe(g)), g.id).not.toBe(seule);
+    const seule = JSON.stringify(outilsDe("rediger-document"));
+    for (const g of WORKFLOWS.values()) if (g.id !== "rediger-document") expect(JSON.stringify(outilsDuGraphe(g)), g.id).not.toBe(seule);
   });
 
-  it("les deux résumés : jamais offerts à un agent ni à une routine ; la rédaction d'un document offerte aux agents qui écrivent dans l'outil de notes", async () => {
+  it("les deux résumés : offerts à un agent qui écrit, jamais en lecture seule ni à une routine ; la rédaction d'un document offerte aux agents qui écrivent dans l'outil de notes", async () => {
     const { titulaire } = await inscrire("w10-offres@exemple.fr");
     const r = await dans(titulaire, async (m) => {
       const v = m as unknown as VraiMagasin;
@@ -940,18 +936,20 @@ describe("les workflows de W10 : relus au chargement", () => {
       return {
         routine: enumDe(workflows.lanceur(v, undefined, undefined, { sansLeTitulaire: true })),
         agents: ["engineering-code-reviewer", "specialized-document-generator", "research-synthesist"].flatMap((s) => enumDe(workflows.lanceur(v, s, droits(["notion", "github"])))),
+        enLecture: ["engineering-code-reviewer", "specialized-document-generator", "research-synthesist"].flatMap((s) => enumDe(workflows.lanceur(v, s, droits(["notion", "github"], true)))),
         avecNotion: enumDe(workflows.lanceur(v, "research-synthesist", droits(["notion"]))),
         sansNotion: enumDe(workflows.lanceur(v, "research-synthesist", droits([]))),
         lecture: enumDe(workflows.lanceur(v, "research-synthesist", droits(["notion"], true))),
         titulaire: enumDe(workflows.lanceur(v)),
       };
     });
-    const resumes = ["resume-pr", "resume-page"].flatMap((n) => (partage(n).specialistes as string[]).map((s) => `${s}.${n}`));
+    const resumes = ["resume-pr", "resume-page"];
     expect(r.routine.filter((x) => resumes.includes(x))).toEqual([]);
-    expect(r.agents.filter((x) => resumes.includes(x))).toEqual([]);
-    for (const n of W10) expect(r.titulaire, n).toContain(copie(n));
-    expect(r.avecNotion).toContain("research-synthesist.rediger-document");
-    expect(r.sansNotion).not.toContain("research-synthesist.rediger-document");
-    expect(r.lecture).not.toContain("research-synthesist.rediger-document");
+    expect(r.agents).toEqual(expect.arrayContaining(resumes));
+    expect(r.enLecture.filter((x) => resumes.includes(x))).toEqual([]);
+    for (const n of W10) expect(r.titulaire, n).toContain(n);
+    expect(r.avecNotion).toContain("rediger-document");
+    expect(r.sansNotion).not.toContain("rediger-document");
+    expect(r.lecture).not.toContain("rediger-document");
   });
 });

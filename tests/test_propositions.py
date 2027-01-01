@@ -1,6 +1,8 @@
 """Lot E3 : les voix à écouter et les outils à brancher, que MEGGA propose et que l'accueil fait choisir au client."""
 
+import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -9,8 +11,8 @@ from fastapi.testclient import TestClient
 from atelier import routes_propositions
 from atelier.app import creer
 from test_accueil import ModeleScenario, tour
-from test_composio import FauxComposio
-from test_lot5 import ADMIN, MEGGA, FaussePorte, jeton_client
+from test_composio import FauxComposio, journal, leve, rend
+from test_lot5 import ADMIN, MEGGA, FaussePorte, conf_exemple, jeton_client
 
 IDENTITE = {"id": "boulangerie-du-lac", "entreprise": "Boulangerie du Lac", "zone": "europe", "numero_id": "100000000000077"}
 ELISE = "EST9Ui6982FZPSi7gCHi"
@@ -35,13 +37,17 @@ class FauxElevenLabs:
 
 @pytest.fixture
 def atelier(tmp_path):
+    return ouvrir(tmp_path, {"gabarit": "generaliste", "client": IDENTITE, "nom_agent": "Lea"})
+
+
+def ouvrir(tmp_path, creation: dict) -> TestClient:
     modele, voix, comp = ModeleScenario(), FauxElevenLabs(), FauxComposio()
     t = TestClient(creer({"ADMIN_TOKEN": ADMIN, "DATABASE_URL": f"sqlite:///{tmp_path}/a.db", "ESSAIS_DIR": str(tmp_path / "e"),
                           "ELEVENLABS_API_KEY": "cle-voix", "COMPOSIO_API_KEY": "cle-composio"},
                          porte=FaussePorte(), principal_essai=modele, transport_elevenlabs=httpx.MockTransport(voix),
                          transport_composio=httpx.MockTransport(comp)))
     t.modele, t.voix, t.composio = modele, voix, comp
-    assert t.post("/atelier/clients", headers=MEGGA, json={"gabarit": "generaliste", "client": IDENTITE, "nom_agent": "Lea"}).status_code == 201
+    assert t.post("/atelier/clients", headers=MEGGA, json=creation).status_code == 201
     t.client = jeton_client(t, IDENTITE["id"])
     return t
 
@@ -61,6 +67,41 @@ def test_megga_tient_l_offre_le_client_la_lit_sans_le_reglage(atelier):
                  {**OFFRE, "voix": [OFFRE["voix"][0], OFFRE["voix"][0]]},
                  {"voix": []}):
         assert t.put("/atelier/propositions", headers=MEGGA, json=faux).status_code == 400, faux
+
+
+def test_un_reglage_parti_d_une_lecture_perimee_est_refuse(atelier):
+    t = atelier
+    lu = t.get("/atelier/propositions", headers=MEGGA).json()
+    assert "empreinte" not in t.get("/atelier/propositions", headers=t.client).json()
+    un = t.put("/atelier/propositions", headers=MEGGA, json={**OFFRE, "empreinte": lu["empreinte"]})
+    assert un.status_code == 200 and un.json()["empreinte"] == t.get("/atelier/propositions", headers=MEGGA).json()["empreinte"]
+    # La seconde page part de la même lecture : refusée, l'ajout de la première reste
+    deux = t.put("/atelier/propositions", headers=MEGGA, json={**lu["reglage"], "empreinte": lu["empreinte"]})
+    assert deux.status_code == 409
+    assert [v["nom"] for v in t.get("/atelier/propositions", headers=MEGGA).json()["voix"]] == ["Elise", "Hugo"]
+    # L'empreinte rendue par un réglage sert au suivant ; sans empreinte (une console plus ancienne), rien ne change
+    assert t.put("/atelier/propositions", headers=MEGGA, json={**lu["reglage"], "empreinte": un.json()["empreinte"]}).status_code == 200
+    assert t.put("/atelier/propositions", headers=MEGGA, json=OFFRE).status_code == 200
+
+
+def test_deux_reglages_simultanes_d_une_meme_lecture(atelier, monkeypatch):
+    t = atelier
+    lire = routes_propositions.propositions.lire
+
+    def lentement(reglages):
+        p = lire(reglages)
+        time.sleep(0.1)  # l'autre réglage arrive entre la lecture et l'écriture
+        return p
+
+    monkeypatch.setattr(routes_propositions.propositions, "lire", lentement)
+    empreinte = t.get("/atelier/propositions", headers=MEGGA).json()["empreinte"]
+
+    async def partir():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=t.app), base_url="http://atelier") as c:
+            return await asyncio.gather(*(c.put("/atelier/propositions", headers=MEGGA, json={**OFFRE, "voix": [v], "empreinte": empreinte})
+                                          for v in OFFRE["voix"]))
+
+    assert sorted(r.status_code for r in asyncio.run(partir())) == [200, 409]
 
 
 def test_un_extrait_dit_le_prenom_et_l_entreprise(atelier):
@@ -110,6 +151,54 @@ def test_le_client_branche_lui_meme_un_outil_de_l_offre(atelier):
     assert t.post(f"/atelier/clients/{IDENTITE['id']}/outils/inconnu/lien", headers=t.client).status_code == 404
     for retour in ("http://x.ch", "https://ailleurs.ch/accueil", "https://megga.ai.ailleurs.ch/x"):
         assert t.post(f"/atelier/clients/{IDENTITE['id']}/outils/agenda/lien", headers=t.client, json={"retour": retour}).status_code == 400
+
+
+def test_le_client_debranche_son_compte(atelier):
+    t = atelier
+    base = f"/atelier/clients/{IDENTITE['id']}/outils"
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    # Un compte d'une autre boîte n'est jamais supprimé, même si Composio ignore le filtre (le faux l'ignore).
+    r = t.delete(f"{base}/agenda/compte", headers=t.client)
+    assert r.status_code == 200 and r.json()["comptes"] == 0 and t.composio.supprimes == set()
+    r = t.delete(f"{base}/courriel/compte", headers=t.client)
+    assert r.json() == {"client": IDENTITE["id"], "outil": "courriel", "comptes": 1} and t.composio.supprimes == {"ca_1"}
+    lectures = [a[2] for a in t.composio.appels if a[0] == "GET" and a[1].endswith("/connected_accounts") and "toolkit_slugs" in a[2]]
+    assert lectures and all(x["user_ids"] == IDENTITE["id"] or x["user_ids"].startswith("verification-") for x in lectures)
+    assert not any(o["branche"] for o in t.get(base, headers=t.client).json()["outils"])
+    assert t.delete(f"{base}/courriel/compte", headers=t.client).json()["comptes"] == 0  # refait : rien de plus
+    # Hors de l'offre, chez un autre client, sans jeton, Composio en panne : refusé.
+    assert t.delete(f"{base}/inconnu/compte", headers=t.client).status_code == 404
+    assert t.delete("/atelier/clients/voisin/outils/courriel/compte", headers=t.client).status_code == 404
+    assert t.delete(f"{base}/courriel/compte").status_code == 401
+    t.composio.supprimes, t.composio.sans_filtre = set(), True  # Composio ne filtre plus par client : rien n'est supprimé
+    assert t.delete(f"{base}/courriel/compte", headers=t.client).status_code == 502 and t.composio.supprimes == set()
+    t.composio.echec = True
+    assert t.delete(f"{base}/courriel/compte", headers=t.client).status_code == 502
+
+
+@pytest.mark.parametrize("panne, genre", [(rend(500, text="TEXTE"), "Composio 500"), (leve(httpx.ReadError("TEXTE")), "ReadError")])
+def test_une_panne_du_service_laisse_son_genre_au_journal(atelier, caplog, panne, genre):
+    t, base = atelier, f"/atelier/clients/{IDENTITE['id']}"
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    t.composio.echec, t.composio.panne = True, panne
+    for appel, statut, ligne in (
+            (lambda: t.get(f"{base}/composio/comptes", headers=MEGGA), 502, "Composio injoignable"),
+            (lambda: t.get(f"{base}/outils", headers=t.client), 502, "Composio injoignable"),
+            (lambda: t.post(f"{base}/outils/agenda/lien", headers=t.client), 502, "Composio injoignable"),
+            (lambda: t.delete(f"{base}/outils/courriel/compte", headers=t.client), 502, "Composio, débranchement en échec"),
+            (lambda: t.post(f"{base}/accueil/preparer", headers=t.client), 409,
+             f"Composio injoignable pour l'accueil de {IDENTITE['id']}")):
+        caplog.clear()
+        r = appel()
+        assert r.status_code == statut and "TEXTE" not in r.text, r.text
+        assert journal(caplog) == [f"{ligne} : {genre}"]
+
+
+def test_megga_lit_toujours_le_refus_du_service(atelier):
+    t = atelier
+    t.composio.echec, t.composio.panne = True, rend(400, text="TEXTE")
+    r = t.get(f"/atelier/clients/{IDENTITE['id']}/composio/comptes", headers=MEGGA)
+    assert r.status_code == 400 and r.json() == {"erreur": "refusé par Composio", "details": {"texte": "TEXTE"}}
 
 
 def test_l_accueil_fait_choisir_la_voix_et_les_outils(atelier):
@@ -219,6 +308,70 @@ def test_un_client_en_service_prend_un_outil_de_l_offre_et_le_met_en_service_lui
     assert '"mise_en_service": "client"' in flux.replace('\\"', '"')
     assert t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{v}/essai", headers=t.client, json={"message": "Bonjour"}).status_code == 200
     assert t.post(f"/atelier/clients/{IDENTITE['id']}/versions/{v}/activer", headers=t.client).status_code == 200
+
+
+CONNECTEURS = {"outils": ["connecteurs"]}
+GMAIL, HUBSPOT = ["GMAIL_FETCH_EMAILS"], ["HUBSPOT_LIST_CONTACTS"]
+PAR_MEGGA = "cette version donne de nouveaux connecteurs à vos partenaires ou à vos visiteurs : sa mise en service passe par MEGGA"
+
+
+def un_agent(tmp_path, **reglages) -> TestClient:
+    """L'atelier, l'offre, et un client créé avec un connecteur et ces réglages de MEGGA, qui a dit son activité."""
+    t = ouvrir(tmp_path, {"config": conf_exemple(id=IDENTITE["id"], **CONNECTEURS, composio={"outils": HUBSPOT}, **reglages)})
+    t.put("/atelier/propositions", headers=MEGGA, json=OFFRE)
+    t.modele.etapes = [[("noter", {"sujet": "activite", "texte": "Boulangerie"})], "Merci."]
+    tour(t, "Une boulangerie.")
+    return t
+
+
+def en_service(t) -> int | None:
+    return t.get(f"/atelier/clients/{IDENTITE['id']}", headers=MEGGA).json()["version_en_service"]
+
+
+def activer(t, v: int, qui=None, **corps):
+    """Le client (ou MEGGA) met cette version en service, après son essai."""
+    url = f"/atelier/clients/{IDENTITE['id']}/versions/{v}"
+    assert t.post(f"{url}/essai", headers=t.client, json={"message": "Bonjour"}).status_code == 200
+    return t.post(f"{url}/activer", headers=qui or t.client, json=corps)
+
+
+@pytest.mark.parametrize("deja", [False, True], ids=["première", "suivante"])
+@pytest.mark.parametrize("reglages, par", [
+    ({"roles": {"visiteur": CONNECTEURS}}, "megga"), ({"roles": {"partenaire": CONNECTEURS, "visiteur": {}}}, "megga"),
+    ({"roles": {"visiteur": CONNECTEURS}, "api": {"connecteurs": GMAIL}}, "megga"),
+    ({}, "client"), ({"api": {"connecteurs": GMAIL}}, "client"),
+    ({"roles": {"gestionnaire": CONNECTEURS, "visiteur": {}}, "api": {"connecteurs": GMAIL}}, "client"),
+    ({"roles": {"visiteur": {**CONNECTEURS, "connecteurs": HUBSPOT}}}, "client"),
+], ids=["visiteur", "partenaire", "visiteur et API", "sans rôles", "sans rôles, API", "gestionnaire", "liste du rôle"])
+def test_qui_met_en_service_un_outil_que_le_client_prend(tmp_path, reglages, par, deja):
+    """Comparé à la version en service, ou à la création pour la première mise en service."""
+    t = un_agent(tmp_path, **reglages)
+    if deja:
+        assert activer(t, 1, MEGGA).status_code == 200
+    config, v, flux = preparer(t, "courriel")
+    assert config["composio"] == {"outils": HUBSPOT + GMAIL} and f'"mise_en_service": "{par}"' in flux.replace('\\"', '"')
+    r = activer(t, v)
+    if par == "client":
+        assert r.status_code == 200 and en_service(t) == v
+        return
+    assert r.status_code == 403 and r.json()["erreur"] == PAR_MEGGA and en_service(t) == (1 if deja else None)
+    assert activer(t, v, MEGGA).status_code == (409 if deja else 200)
+    assert not deja or activer(t, v, MEGGA, elargir=True).status_code == 200
+    assert en_service(t) == v
+
+
+def test_un_client_retire_seul_un_outil_et_megga_le_rend(tmp_path):
+    t = un_agent(tmp_path, roles={"visiteur": CONNECTEURS})
+    _, avec, _ = preparer(t, "courriel")
+    assert activer(t, avec, MEGGA).status_code == 200
+    t.modele.etapes = [[("retirer_outil", {"outil": "courriel"})], "D'accord."]
+    tour(t, "Plus de Gmail.")
+    config, sans, flux = preparer(t)
+    assert config["composio"] == {"outils": HUBSPOT} and '"mise_en_service": "client"' in flux.replace('\\"', '"')
+    assert activer(t, sans).status_code == 200
+    # Revenir à la version d'avant, déjà publiée, rend l'outil aux visiteurs
+    r = activer(t, avec)
+    assert r.status_code == 403 and r.json()["erreur"] == PAR_MEGGA and en_service(t) == sans
 
 
 def test_un_brouillon_de_megga_ne_passe_pas_par_une_version_derivee(atelier):

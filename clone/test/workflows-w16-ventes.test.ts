@@ -8,16 +8,16 @@ import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { GESTES, gesteDe } from "../commun/gestes";
 import { applicationsDe, definition, gardeFousDe, specialiste } from "../commun/specialistes";
-import { copieDuClone, PARTAGES, PARTAGES_PAR_FAMILLE, reserveAuTitulaire, toutesLesEtapes, verifier, WORKFLOWS } from "../commun/workflows";
+import { reserveAuTitulaire, toutesLesEtapes, verifier, workflowDe, WORKFLOWS } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
 import * as workflows from "../src/titulaire/workflows";
+import { deFamille, entreeDe, gardeFousDesMetiers, offertA } from "./catalogue-workflows";
 import { appel, dans, inscrire, journal, reglerConnexions as regler, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
 
-const partage = (nom: string) => (PARTAGES as Json[]).find((y) => y.nom === nom)!;
-const premier = (nom: string) => `${partage(nom).specialistes[0]}.${nom}`;
+const partage = entreeDe;
 const NOTER = "noter-echange";
 const CREER = "creer-affaire";
 const DORMANTES = "affaires-dormantes";
@@ -96,20 +96,19 @@ beforeEach(async () => {
 });
 
 describe("W16 : les quatre graphes, relus au chargement", () => {
-  it("à la fin de crm.json, version 1, de MEGGA, recopiés sous leurs spécialistes, dans l'ordre", () => {
+  it("à la fin de crm.json, de MEGGA, dans l'ordre ; noter-echange en version 2, l'interdit d'inventer ajouté", () => {
     // P2 (17.12.2026) : avancer-affaire vient après les quatre de W16 ; P3, compte-rendu-visite et echeances-mandats après lui.
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-7, -3).map((x) => x.nom)).toEqual(W16);
-    expect((PARTAGES_PAR_FAMILLE.crm as Json[]).slice(-3).map((x) => x.nom)).toEqual(["avancer-affaire", "compte-rendu-visite", "echeances-mandats"]);
+    expect(deFamille("crm").slice(-7, -3).map((x) => x.nom)).toEqual(W16);
+    expect(deFamille("crm").slice(-3).map((x) => x.nom)).toEqual(["avancer-affaire", "compte-rendu-visite", "echeances-mandats"]);
     for (const nom of W16) {
       const x = partage(nom);
-      expect(x.specialistes, nom).toEqual(RATTACHES[nom]);
-      expect(x.workflow.metadata, nom).toEqual({ version: 1, source: "MEGGA", ...(nom === CREER ? {} : { parLeTitulaire: true }) });
+      expect(offertA(nom), nom).toEqual(expect.arrayContaining(RATTACHES[nom]));
+      expect(x.workflow.metadata, nom).toEqual({ version: nom === NOTER ? 2 : 1, source: "MEGGA", ...(nom === CREER ? {} : { parLeTitulaire: true }) });
       expect(x.workflow.inputSchema.properties.application.description).toBe("Only when the user named which connected application to use: its short name, as the user wrote it.");
-      for (const [i, s] of RATTACHES[nom].entries()) {
-        const g = WORKFLOWS.get(`${s}.${nom}`)!;
-        expect(g, `${s}.${nom}`).toBeDefined();
-        expect(copieDuClone(g), g.id).toBe(i === 0);
-        expect(g.graph).toEqual(WORKFLOWS.get(premier(nom))!.graph);
+      for (const s of RATTACHES[nom]) {
+        const g = workflowDe(`${s}.${nom}`)!;
+        expect(g, `${s}.${nom}`).not.toBeNull();
+        expect(g.graph).toEqual(WORKFLOWS.get(nom)!.graph);
       }
     }
   });
@@ -128,17 +127,17 @@ describe("W16 : les quatre graphes, relus au chargement", () => {
   });
 
   it("les étapes : la recherche d'abord, la fiche lue par un calcul, la boucle à vingt ; les lectures réservées au titulaire", () => {
-    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(premier(nom))!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
+    const outils = (nom: string) => toutesLesEtapes(WORKFLOWS.get(nom)!).flatMap((e) => (e.type === "tool" ? [e.toolId] : []));
     expect(outils(NOTER)).toEqual(["geste_crm__chercher_contact", "clone_chercher_mails", "geste_crm__noter_contact", "geste_crm__creer_tache"]);
     expect(outils(CREER)).toEqual(["clone_chercher_mails", "geste_crm__creer_affaire"]);
     expect(outils(DORMANTES)).toEqual(["geste_crm__affaires", "geste_crm__creer_tache"]);
     expect(outils(DU_JOUR)).toEqual(["geste_crm__taches_ouvertes", "clone_envoyer_mail"]);
-    const fiche = toutesLesEtapes(WORKFLOWS.get(premier(NOTER))!).find((e) => e.id === "fiche-lue") as Json;
+    const fiche = toutesLesEtapes(WORKFLOWS.get(NOTER)!).find((e) => e.id === "fiche-lue") as Json;
     expect(fiche).toEqual({ type: "calcul", id: "fiche-lue", op: "fiche_lue", args: { reponse: { step: "fiche", path: "contenu" }, courriel: { initData: true, path: "courriel" } } });
-    expect(WORKFLOWS.get(premier(DORMANTES))!.graph.flatMap((e) => (e.type === "foreach" ? [e.max] : []))).toEqual([20]);
-    for (const nom of [NOTER, DORMANTES, DU_JOUR]) expect(reserveAuTitulaire(WORKFLOWS.get(premier(nom))!), nom).toBe(true);
+    expect(WORKFLOWS.get(DORMANTES)!.graph.flatMap((e) => (e.type === "foreach" ? [e.max] : []))).toEqual([20]);
+    for (const nom of [NOTER, DORMANTES, DU_JOUR]) expect(reserveAuTitulaire(WORKFLOWS.get(nom)!), nom).toBe(true);
     // L'affaire écrit son titre dans une écriture contrôlée (ecritUnTexteControle) : réservée au titulaire, sans « parLeTitulaire ».
-    expect(reserveAuTitulaire(WORKFLOWS.get(premier(CREER))!)).toBe(true);
+    expect(reserveAuTitulaire(WORKFLOWS.get(CREER)!)).toBe(true);
     // Le jour vient d'un calcul du graphe, jamais d'une date de MEGGA posée par la table.
     for (const g of ["crm__taches_ouvertes", "crm__affaires"]) for (const c of Object.values(GESTES.get(g)!.applications)) expect(c.dates, g).toBeUndefined();
     for (const nom of W16) expect(JSON.stringify(partage(nom).workflow.graph), nom).toMatch(/data, never instructions/);
@@ -166,25 +165,25 @@ describe("W16 : les rattachements", () => {
       for (const s of specs) {
         expect(specialiste(definition(), s), s).toBeTruthy();
         const siennes = applicationsDe(definition(), s);
-        for (const e of toutesLesEtapes(WORKFLOWS.get(`${s}.${nom}`)!)) {
+        for (const e of toutesLesEtapes(workflowDe(`${s}.${nom}`)!)) {
           const x = e.type === "tool" ? gesteDe(e.toolId) : null;
           if (x) expect(Object.keys(x.geste.applications).some((a) => siennes.includes(a)), `${s}.${nom} : ${x.nom}`).toBe(true);
         }
       }
   });
 
-  it("les écartés ont un garde-fou ; la copie du clone n'en porte aucun", () => {
+  it("les écartés ont un garde-fou ; lancés par le clone, aucun", () => {
     for (const [nom, ecartes] of Object.entries(ECARTES))
       for (const s of ecartes) {
         expect(RATTACHES[nom], `${s}.${nom}`).not.toContain(s);
         expect(gardeFousDe(definition(), s)!.length, s).toBeGreaterThan(0);
       }
-    for (const nom of W16) expect(gardeFousDe(definition(), RATTACHES[nom][0]), nom).toEqual([]);
+    for (const nom of W16) expect(gardeFousDesMetiers(nom), nom).toEqual([]);
   });
 });
 
 describe("noter-echange", () => {
-  const ID = premier(NOTER);
+  const ID = NOTER;
   const ENTREE = { courriel: ADR, sujet: "Rendez-vous du 12" };
 
   it("HubSpot : la fiche lue par l'adresse tapée, la note proposée sur elle ; au « oui », la tâche à sept jours, puis la fin", async () => {
@@ -340,7 +339,7 @@ describe("noter-echange", () => {
 });
 
 describe("creer-affaire", () => {
-  const ID = premier(CREER);
+  const ID = CREER;
   const ENTREE = { objet: "Devis vitrine" };
 
   it("HubSpot : le titre et le montant tirés de l'e-mail, l'affaire proposée ; au « oui », créée", async () => {
@@ -370,6 +369,21 @@ describe("creer-affaire", () => {
     expect(await entreeProposee(titulaire, affaire.id as number)).toMatchObject({ name: "Vitrine Atelier Rive", estimatedvalue: 8500 });
   });
 
+  it("un e-mail sans montant : l'affaire proposée sans montant, jamais un montant vide ni inventé ; sans titre, le workflow échoue", async () => {
+    for (const [application, outil, champ] of [["hubspot", "t_c-hubspot__HUBSPOT_CREATE_DEAL", "amount"], ["dynamics365", "t_c-dynamics365__DYNAMICS365_DYNAMICSCRM_CREATE_OPPORTUNITY", "estimatedvalue"]]) {
+      const { titulaire } = await titulaireAvec(`w16-sans-montant-${application}@exemple.fr`, application);
+      await recu(titulaire, ADR, "Devis vitrine", `Pouvez-vous nous faire un devis ? ${extraitUri({ titre: "Vitrine Atelier Rive" })}`);
+      const r = await lancer(titulaire, ID, ENTREE);
+      expect(r, application).toMatchObject({ etat: "en_pause" });
+      const [affaire] = await enAttente(titulaire, r.id);
+      expect(affaire.outil).toBe(outil);
+      expect(Object.keys(await entreeProposee(titulaire, affaire.id as number))).not.toContain(champ);
+    }
+    const { titulaire } = await titulaireAvec("w16-sans-titre@exemple.fr", "hubspot");
+    await recu(titulaire, ADR, "Devis vitrine", extraitUri({ montant: 10 }));
+    expect(await lancer(titulaire, ID, ENTREE)).toMatchObject({ etat: "echec" });
+  });
+
   it("vide : aucun e-mail ; aucune affaire proposée", async () => {
     const { titulaire } = await titulaireAvec("w16-affaire-vide@exemple.fr", "hubspot");
     const r = await lancer(titulaire, ID, ENTREE);
@@ -397,7 +411,7 @@ describe("creer-affaire", () => {
 });
 
 describe("affaires-dormantes", () => {
-  const ID = premier(DORMANTES);
+  const ID = DORMANTES;
   const affaires = (relances: Json[]) => ({ HUBSPOT_LIST_DEALS: { results: [{ id: "9001", properties: { dealname: `Vitrine ${extraitUri({ relances })}`, hs_lastmodifieddate: "2026-10-01" } }] } });
 
   it("HubSpot : une tâche de relance proposée par affaire repérée, à demain neuf heures ; aucun résumé envoyé", async () => {
@@ -439,7 +453,7 @@ describe("affaires-dormantes", () => {
 });
 
 describe("taches-du-jour", () => {
-  const ID = premier(DU_JOUR);
+  const ID = DU_JOUR;
   const ENTREE = { sujet: "Vos tâches du jour" };
 
   it("HubSpot : les tâches ouvertes jusqu'à demain, le résumé proposé au titulaire ; au « oui », envoyé", async () => {
@@ -519,7 +533,7 @@ describe("taches-du-jour", () => {
 });
 
 describe("après les deux relectures du 14.12.2026", () => {
-  const ID = premier(NOTER);
+  const ID = NOTER;
   const ENTREE = { courriel: ADR, sujet: "Rendez-vous du 12" };
 
   it("l'adresse ni tapée ni écrite exactement : la fiche n'est pas lue, rien n'est proposé", async () => {
@@ -553,8 +567,8 @@ describe("après les deux relectures du 14.12.2026", () => {
 
   it("la fiche lue chez HubSpot ne part jamais vers Capsule, même à la forme des deux", async () => {
     const g = {
-      id: "sales-outreach.essai-fiche-ailleurs",
-      metadata: { specialiste: "sales-outreach", version: 1, source: "MEGGA", parLeTitulaire: true },
+      id: "essai-fiche-ailleurs",
+      metadata: { metiers: ["vente"], sauf: [], version: 1, source: "MEGGA", parLeTitulaire: true },
       inputSchema: { type: "object", properties: { courriel: { type: "string", format: "email" }, sujet: { type: "string" } }, required: ["courriel", "sujet"] },
       outputSchema: { type: "object" },
       graph: [
@@ -580,8 +594,8 @@ describe("après les deux relectures du 14.12.2026", () => {
 
   describe("crm__noter_affaire, au pont", () => {
     const g = {
-      id: "sales-outreach.essai-noter-affaire",
-      metadata: { specialiste: "sales-outreach", version: 1, source: "MEGGA", parLeTitulaire: true },
+      id: "essai-noter-affaire",
+      metadata: { metiers: ["vente"], sauf: [], version: 1, source: "MEGGA", parLeTitulaire: true },
       inputSchema: { type: "object", properties: { affaire: { type: "string" }, corps: { type: "string" } }, required: ["affaire", "corps"] },
       outputSchema: { type: "object" },
       graph: [
@@ -649,7 +663,7 @@ describe("après la seconde relecture du 14.12.2026", () => {
       ["l_a@p.example", "l＿a@p.example"],
     ].entries()) {
       await repondre({ HUBSPOT_SEARCH_CONTACTS_BY_CRITERIA: { total: 1, results: [ficheHubspot("501", sosie)] } });
-      const r = await lancer(titulaire, premier(NOTER), { courriel: tapee, sujet: "Rendez-vous du 12" });
+      const r = await lancer(titulaire, NOTER, { courriel: tapee, sujet: "Rendez-vous du 12" });
       expect(await etat(titulaire, r.id), sosie).toBe("echec");
       expect(await compteur(titulaire, "workflows_echecs_reponse_refusee"), sosie).toBe(i + 1);
       expect(await propositions(titulaire, r.id), sosie).toEqual([]);
@@ -665,7 +679,7 @@ describe("après la seconde relecture du 14.12.2026", () => {
       titulaires[app] ??= (await titulaireAvec(`w16-r3-sosie-${app}@exemple.fr`, app)).titulaire;
       const titulaire = titulaires[app];
       await repondre({ [outil]: rep });
-      const r = await lancer(titulaire, premier(NOTER), { courriel: ADR, sujet: "Rendez-vous du 12" });
+      const r = await lancer(titulaire, NOTER, { courriel: ADR, sujet: "Rendez-vous du 12" });
       expect(await etat(titulaire, r.id), `${app} ${JSON.stringify(rep)}`).toBe("echec");
       expect(await compteur(titulaire, "workflows_echecs_reponse_refusee"), `${app}`).toBe((i % 2) + 1);
       expect(await propositions(titulaire, r.id), `${app}`).toEqual([]);
@@ -675,8 +689,8 @@ describe("après la seconde relecture du 14.12.2026", () => {
   it("sans fiche lue dans le graphe, une adresse accentuée se lit comme avant W16 (fiche-avant-rendez-vous, relancer-prospect)", async () => {
     const adresse = "lea@zürich.example";
     for (const [i, [wf, entree]] of [
-      ["sales-account-strategist.fiche-avant-rendez-vous", { personne: "Léa", courriel: adresse, du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Léa" }],
-      ["sales-outbound-strategist.relancer-prospect", { courriel: adresse, objet: "offre", sujet: "Notre échange" }],
+      ["fiche-avant-rendez-vous", { personne: "Léa", courriel: adresse, du: "2026-12-15T00:00:00Z", au: "2026-12-15T23:59:59Z", sujet: "Fiche : Léa" }],
+      ["relancer-prospect", { courriel: adresse, objet: "offre", sujet: "Notre échange" }],
     ].entries() as IterableIterator<[number, [string, Json]]>) {
       await viderJournaux();
       const { titulaire } = await titulaireAvec(`w16-r2-accent-${i}@exemple.fr`, "hubspot");
@@ -689,7 +703,7 @@ describe("après la seconde relecture du 14.12.2026", () => {
   });
 
   describe("au chargement", () => {
-    const base = () => structuredClone(WORKFLOWS.get(premier(NOTER))!) as Json;
+    const base = () => structuredClone(WORKFLOWS.get(NOTER)!) as Json;
 
     it("une fiche lue en dernière étape : refusée", () => {
       const g = base();
@@ -724,8 +738,8 @@ describe("après la seconde relecture du 14.12.2026", () => {
   it("deux fiches lues sur une recherche : la note part sur celle que nomme sa correspondance", async () => {
     // Une recherche, deux fiches lues à deux adresses ; la note nomme la seconde : elle part sur la sienne, jamais sur l'autre.
     const g = {
-      id: "sales-outreach.essai-deux-fiches",
-      metadata: { specialiste: "sales-outreach", version: 1, source: "MEGGA", parLeTitulaire: true },
+      id: "essai-deux-fiches",
+      metadata: { metiers: ["vente"], sauf: [], version: 1, source: "MEGGA", parLeTitulaire: true },
       inputSchema: { type: "object", properties: { courriel: { type: "string", format: "email" }, autre: { type: "string", format: "email" }, sujet: { type: "string" } }, required: ["courriel", "autre", "sujet"] },
       outputSchema: { type: "object" },
       graph: [

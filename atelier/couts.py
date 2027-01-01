@@ -17,18 +17,18 @@ class Strict(BaseModel):
 class TarifModele(Strict):
     """Par million de jetons."""
 
-    entree: float = Field(ge=0)
-    sortie: float = Field(ge=0)
-    cache_lecture: float = Field(default=0, ge=0)
-    cache_ecriture: float = Field(default=0, ge=0)
+    entree: float = Field(ge=0, allow_inf_nan=False)
+    sortie: float = Field(ge=0, allow_inf_nan=False)
+    cache_lecture: float = Field(default=0, ge=0, allow_inf_nan=False)
+    cache_ecriture: float = Field(default=0, ge=0, allow_inf_nan=False)
 
 
 class Tarifs(Strict):
     devise: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
     modeles: dict[str, TarifModele] = {}
     # La voix d'ElevenLabs, pour 1000 caractères dits ; l'écoute, par vocal entendu.
-    voix_par_1000_caracteres: float | None = Field(default=None, ge=0)
-    par_vocal_entendu: float | None = Field(default=None, ge=0)
+    voix_par_1000_caracteres: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    par_vocal_entendu: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 def couts(activite: dict, tarifs: Tarifs) -> dict:

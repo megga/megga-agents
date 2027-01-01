@@ -4,13 +4,15 @@ import { Conversation } from "@/app/clone/(logiciel)/conversation";
 import CoquilleLogiciel from "@/app/clone/(logiciel)/layout";
 import EspaceClone from "@/app/clone/(logiciel)/page";
 import { AvisArgent } from "@/app/clone/(logiciel)/avis-argent";
+import { Bandeau } from "@/app/clone/(logiciel)/bandeau";
+import { AvisPause, DireEtatClone } from "@/app/clone/(logiciel)/pause";
 import { AvisHorsLigne, Panne } from "@/components/clone/etats";
 import { OublierOffreVoulue } from "@/app/clone/inscription/offre-voulue";
 
 // L'entrée du logiciel (lot 6 de l'audit) : la conversation tant que l'onboarding est fini à la porte, l'onboarding sinon ; la
 // porte muette, la panne dite, jamais une redirection (pas d'aller-retour entre les deux pages).
 
-const etat = vi.hoisted(() => ({ accueil: null as unknown, paiement: null as unknown, entetes: new Headers(), lectures: 0 }));
+const etat = vi.hoisted(() => ({ accueil: null as unknown, paiement: null as unknown, pause: null as unknown, entetes: new Headers(), lectures: 0 }));
 vi.mock("next/headers", () => ({ headers: async () => etat.entetes }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -23,9 +25,18 @@ vi.mock("@/lib/clone-garde", () => ({
 vi.mock("@/lib/clone-profil", () => ({
   etatDuClone: async () => (etat.lectures++, etat.accueil),
   paiementDuClone: async () => (etat.lectures++, etat.paiement),
+  pauseDuClone: async () => (etat.lectures++, etat.pause),
   profilDuClone: async () => ({ nom: "Zephi", mascotte: "Zephi", avatar: false }),
 }));
 
+/** Un enfant de la page, le bandeau déplié : ce qu'il choisit de montrer, après l'état qu'il dit à la barre (sans rien à l'écran). */
+function deplie(x: unknown): unknown {
+  if (!isValidElement(x) || x.type !== Bandeau) return x;
+  const { pause } = x.props as Parameters<typeof Bandeau>[0];
+  const [dit, montre, ...reste] = (Bandeau(x.props as Parameters<typeof Bandeau>[0]) as ReactElement<{ children: ReactElement[] }>).props.children;
+  expect([dit.type, dit.props, reste]).toEqual([DireEtatClone, { etat: pause }, []]);
+  return montre;
+}
 const ouvrir = (q: Record<string, string> = {}) => EspaceClone({ searchParams: Promise.resolve(q) } as never) as Promise<ReactElement<{ children: unknown[] }>>;
 /** Le dernier enfant de la page : la conversation, ou la panne (l'avis de l'argent, s'il y en a un, la précède). */
 const ecran = async (q?: Record<string, string>) => {
@@ -76,7 +87,7 @@ describe("l'entrée du logiciel", () => {
   it("le clone qui attend (lot 3 de l'audit, 3.5) : l'avis de l'argent en tête, la conversation sans saisie", async () => {
     etat.accueil = { termine: true, comptes: [], autonomie: {} };
     etat.paiement = { ouvert: true, etat: "actif", attente: "credits", periodeFin: Date.UTC(2026, 11, 16), usage: { actif: false, plafond: null } };
-    const enfants = (await ouvrir()).props.children as unknown[];
+    const enfants = ((await ouvrir()).props.children as unknown[]).map(deplie);
     const avis = enfants.find((x) => isValidElement(x) && x.type === AvisArgent) as ReactElement<{ avis: unknown }> | undefined;
     expect(avis?.props.avis).toMatchObject({ genre: "credits", attend: true });
     expect((await ecran())?.props).toMatchObject({ cloneAttend: true });
@@ -86,9 +97,9 @@ describe("l'entrée du logiciel", () => {
     etat.paiement = null;
   });
 
-  it("n'a qu'un bandeau, après l'en-tête : l'argent, sinon « Hors ligne » (issue #457)", async () => {
+  it("n'a qu'un bandeau, après l'en-tête : arrêté par MEGGA, l'argent, la pause, sinon « Hors ligne » (issue #457)", async () => {
     etat.accueil = { termine: true, comptes: [], autonomie: {} };
-    const types = async () => ((await ouvrir()).props.children as unknown[]).map((x) => (isValidElement(x) ? x.type : null));
+    const types = async () => ((await ouvrir()).props.children as unknown[]).map(deplie).map((x) => (isValidElement(x) ? x.type : null));
     // Sans avis de l'argent : la place est à « Hors ligne », juste après l'en-tête.
     let t = await types();
     expect(t.indexOf(AvisHorsLigne)).toBe(1);
@@ -98,6 +109,16 @@ describe("l'entrée du logiciel", () => {
     t = await types();
     expect(t.indexOf(AvisArgent)).toBe(1);
     expect(t).not.toContain(AvisHorsLigne);
+    // La coupure par MEGGA passe avant l'argent ; la pause du titulaire laisse la place à l'argent qui fait attendre le clone.
+    etat.pause = "megga";
+    expect((await types())[1]).toBe(AvisPause);
+    etat.pause = "pause";
+    expect((await types())[1]).toBe(AvisArgent);
+    etat.paiement = null;
+    expect((await types())[1]).toBe(AvisPause);
+    etat.pause = "marche";
+    expect((await types())[1]).toBe(AvisHorsLigne);
+    etat.pause = null;
     // La porte muette : la panne, et « Hors ligne » à sa place.
     etat.accueil = null;
     t = await types();

@@ -403,6 +403,19 @@ def test_une_version_part_de_l_atelier_et_l_agent_la_sert(canal):
     assert activer(c.t, v).status_code == 409
 
 
+def test_pas_de_reglage_de_l_api_hors_cloudflare(canal):
+    """Une image d'avant la section `api` refuserait toute la configuration, même la section vide : aucun ordre ne part, et la
+    version d'avant reste en service dans l'atelier."""
+    c = canal
+    assert activer(c.t, 1).status_code == 200
+    for reglage in ({"par_jour": 40}, {}):
+        r = activer(c.t, nouvelle_version(c.t, api=reglage))
+        assert r.status_code == 409 and "hors Cloudflare" in r.text, r.text
+    assert c.t.get("/atelier/clients/exemple", headers=MEGGA).json()["version_en_service"] == 1 and list(c.ordres()) == [1]
+    # Sans la section, la version suivante part
+    assert activer(c.t, nouvelle_version(c.t, api=None)).status_code == 200
+
+
 def test_avec_l_accord_du_client(canal):
     c = canal
     p = c.pilote(PILOTAGE_ACCORD="oui")

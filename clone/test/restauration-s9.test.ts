@@ -6,7 +6,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { JOUR_MS, jourDe } from "../commun/mesures";
-import { PARTAGES } from "../commun/workflows";
 import { instanceDe } from "../src/porte/instances";
 import type { Titulaire } from "../src/titulaire/instance";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
@@ -20,7 +19,7 @@ const SIGNET = "0000000a-0000000b-00000000-0123456789abcdef0123456789abcdef";
 const reglerApplis = (d: Json) => env.FAUX.fetch("https://x/__applications", { method: "POST", body: JSON.stringify(d) });
 const lignes = (titulaire: string, q: string, ...p: unknown[]) => dans(titulaire, async (m) => m.sql(q, ...p) as Json[]);
 const extraitUri = (o: unknown) => `EXTRAITURI:${encodeURIComponent(JSON.stringify(o))}`;
-const ID = `${(PARTAGES as Json[]).find((y) => y.nom === "brouillon-campagne")!.specialistes[0]}.brouillon-campagne`;
+const ID = "brouillon-campagne";
 const ENTREE = { audience: "a1b2c3d4e5", campagne: `Nos pains de fête arrivent le 15.\n${extraitUri({ objet: "Noël", apercu: "Pains", titre: "Noël 2026" })}`, sujet: "Campagne de Noël" };
 
 async function brancher(jeton: string, slug: string) {

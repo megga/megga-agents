@@ -203,7 +203,7 @@ def test_seul_le_texte_du_tour_passe(atelier):
         assert t.post(f"/atelier/clients/{IDENTITE['id']}/accueil", headers=t.client, json=mauvais).status_code == 400
 
 
-def test_une_panne_du_modele_ne_dit_rien_de_technique(atelier):
+def test_une_panne_du_modele_ne_dit_rien_de_technique(atelier, caplog):
     t = atelier
 
     def panne(*a, **k):
@@ -212,6 +212,7 @@ def test_une_panne_du_modele_ne_dit_rien_de_technique(atelier):
     t.modele.invoke = t.modele.ainvoke = panne
     flux = tour(t, "Bonjour")
     assert "RUN_ERROR" in flux and "10.0.0.7" not in flux and "Un souci est survenu" in flux
+    assert [x.getMessage() for x in caplog.records if x.name == "megga.atelier"] == [f"accueil de {IDENTITE['id']} en échec"]
 
 
 def test_pas_de_presentation_hors_cloudflare(atelier):

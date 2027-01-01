@@ -12,6 +12,7 @@ from collections import Counter
 from types import SimpleNamespace
 
 from noyau import credit
+from noyau.stockage import message as _message
 
 from . import garde
 
@@ -174,12 +175,12 @@ class Redactrice:
             demande = contenu if isinstance(contenu, str) else sans_images
             log = logging.getLogger("megga")
             if not credit.relayable(e) or self._relais is None or demande is None:
-                log.error("rédaction en échec : %s", str(e)[:200])
+                log.error("rédaction en échec : %s", _message(e))
                 raise Indisponible from e
             try:
                 texte = await self._relais(systeme, demande, maximum)
             except Exception as panne:
-                log.error("rédaction et relais en échec (%s) : %s", type(panne).__name__, str(e)[:200])
+                log.error("rédaction et relais en échec (%s) : %s", type(panne).__name__, _message(e))
                 raise Indisponible from e
             return SimpleNamespace(content=[SimpleNamespace(text=texte)], stop_reason=None, sans_images=not isinstance(contenu, str))
 
@@ -396,7 +397,7 @@ class Choisisseuse(Redactrice):
             try:
                 vignettes = dict(zip(lourdes, await vignettes_recues([vues[i] for i in lourdes])))
             except ValueError as e:  # le processus à part n'a pas pu s'isoler, ou a échoué : ces photos ne sont pas montrées
-                logging.getLogger("megga").warning("choix des photos : vignettes non faites (%s)", str(e)[:200])
+                logging.getLogger("megga").warning("choix des photos : vignettes non faites (%s)", _message(e))
                 sans_vignette = set(lourdes)
         candidates, montrees, poids = [], [], 0
         for i, p in enumerate(vues):

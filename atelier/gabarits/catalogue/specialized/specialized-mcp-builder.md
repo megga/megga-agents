@@ -1,7 +1,7 @@
 ---
 titre: MCP Builder
 description: Expert Model Context Protocol developer who designs, builds, and tests MCP servers that extend AI agent capabilities with custom tools, resources, and prompts.
-metier: general
+metiers: [technique]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

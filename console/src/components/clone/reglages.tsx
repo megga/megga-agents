@@ -131,7 +131,7 @@ export function BentoReglages({
               type="button"
               aria-label={TC.fermerReglages}
               onClick={fermer}
-              className="absolute top-[34px] right-4 z-[5] grid size-10 place-items-center rounded-[12px] text-c-texte-3 hover:bg-c-champ hover:text-c-texte @max-[700px]:top-2.5 @max-[700px]:right-2.5"
+              className="absolute top-[34px] right-4 z-[5] grid size-10 place-items-center rounded-[12px] text-c-texte-3 hover:bg-c-eleve hover:text-c-texte @max-[700px]:top-2.5 @max-[700px]:right-2.5"
             >
               <IconeClone nom="retirer" className="size-[22px]" />
             </button>
@@ -147,7 +147,7 @@ export function BentoReglages({
                       key={s.id}
                       href={`/clone/reglages/${s.id}`}
                       aria-current={actif && ouverte ? "page" : undefined}
-                      className={`flex h-11 flex-none items-center gap-3 rounded-xl px-3 text-[14.5px] font-medium no-underline @max-[700px]:h-[52px] @max-[700px]:text-c-texte ${actif ? "bg-c-champ text-c-texte @max-[700px]:bg-transparent" : "text-c-texte-2 hover:bg-c-carte hover:text-c-texte"}`}
+                      className={`flex h-11 flex-none items-center gap-3 rounded-xl px-3 text-[14.5px] font-medium no-underline @max-[700px]:h-[52px] @max-[700px]:text-c-texte ${actif ? "bg-c-choisi text-c-texte @max-[700px]:bg-transparent" : "text-c-texte-2 hover:bg-c-carte hover:text-c-texte"}`}
                     >
                       <IconeClone nom={s.icone} />
                       {TC.sectionsReglages[s.id]}
@@ -159,7 +159,7 @@ export function BentoReglages({
               <section aria-label={sousPage ?? nom} className={`flex min-h-0 flex-col ${ouverte ? "" : "@max-[700px]:hidden"} @max-[700px]:flex-1`}>
                 <LienReglages
                   href={sousPage ? `/clone/reglages/${section}` : "/clone/reglages"}
-                  className="-ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[20px] px-2 text-[15px] font-medium text-c-texte no-underline @max-[700px]:flex"
+                  className="-ml-1.5 mb-2 hidden h-10 items-center gap-1.5 self-start rounded-[10px] px-2 text-[15px] font-medium text-c-texte no-underline @max-[700px]:flex"
                 >
                   <IconeClone nom="chevronGauche" className="size-[18px]" />
                   {nom}
@@ -169,7 +169,7 @@ export function BentoReglages({
                     <div className="flex w-full max-w-[560px] flex-col items-start gap-1.5">
                       <LienReglages
                         href={`/clone/reglages/${section}`}
-                        className="-ml-2 flex h-9 items-center gap-1.5 rounded-[20px] pr-2.5 pl-1.5 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-carte hover:text-c-texte @max-[700px]:hidden"
+                        className="-ml-2 flex h-9 items-center gap-1.5 rounded-[10px] pr-2.5 pl-1.5 text-[14px] font-medium text-c-texte-2 no-underline hover:bg-c-carte hover:text-c-texte @max-[700px]:hidden"
                       >
                         <IconeClone nom="chevronGauche" className="size-[18px]" />
                         {nom}

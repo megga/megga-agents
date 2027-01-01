@@ -1,8 +1,7 @@
-// Les workflows des spécialistes (plan 26, sous-lot W0) : de la donnée, jamais du code. Un fichier par spécialiste, à côté
-// du catalogue (atelier/gabarits/catalogue/_workflows/<spécialiste>.json), qui contient la liste de ses workflows, et les
-// workflows partagés entre plusieurs spécialistes (sous-lot W2, recopiés sous chacun), un fichier par famille d'applications
-// (_workflows/_partages/<famille>.json, plan 29, S4). Écrits et relus par MEGGA, livrés avec le code : jamais le texte d'un
-// fournisseur ni d'un modèle, jamais enregistrés à la volée.
+// La bibliothèque de workflows (plan 26, sous-lot W0) : de la donnée, jamais du code. Chaque workflow est écrit une fois, dans
+// le fichier de sa famille d'applications, à côté du catalogue (atelier/gabarits/catalogue/_workflows/_partages/<famille>.json,
+// plan 29, S4), et porte ses métiers : ils disent à quels spécialistes il est offert (convient). Écrits et relus par MEGGA,
+// livrés avec le code : jamais le texte d'un fournisseur ni d'un modèle, jamais enregistrés à la volée.
 //
 // La forme est le format JSON de workflows dynamiques repris d'un framework libre, réduit à six entrées : « mapping » (une correspondance),
 // « tool » (un outil du clone, ou un geste d'une famille d'applications, sous-lot W1 : commun/gestes.ts), « agent » (la rédaction, ou
@@ -46,7 +45,6 @@
 //
 // Ils sont exécutés par un seul interprète, dans l'instance du titulaire (src/titulaire/workflows.ts).
 
-import relanceFacture from "../../atelier/gabarits/catalogue/_workflows/finance-bookkeeper-controller.json";
 import clone from "../../atelier/gabarits/catalogue/_workflows/_partages/clone.json";
 import publicite from "../../atelier/gabarits/catalogue/_workflows/_partages/publicite.json";
 import support_client from "../../atelier/gabarits/catalogue/_workflows/_partages/support_client.json";
@@ -71,7 +69,7 @@ import suivi_temps from "../../atelier/gabarits/catalogue/_workflows/_partages/s
 import avis_clients from "../../atelier/gabarits/catalogue/_workflows/_partages/avis_clients.json";
 import { champsControles } from "./ecritures";
 import { CHAMP_APPLICATION, CHAMP_FICHE, gesteDe, estGeste, GESTES_DU_TITULAIRE, GESTES_FICHES, PREFIXE_GESTE, TEXTE_LIBRE } from "./gestes";
-import { definition, specialiste } from "./specialistes";
+import { applicationsDe, definition, specialiste } from "./specialistes";
 
 /**
  * Les champs du geste que l'étape suivante appelle directement (jamais dans une branche) et qu'une valeur lue peut remplir
@@ -108,7 +106,7 @@ const peutPause = (s: { type?: unknown; toolId?: unknown }): boolean =>
 export { TEXTE_LIBRE };
 export const ETAPES_MAX = 30;
 
-/** Un identifiant de workflow (« <spécialiste>.<nom> ») ou d'étape : des minuscules et des chiffres, séparés par des traits d'union. */
+/** Un identifiant de workflow (son nom) ou d'étape : des minuscules et des chiffres, séparés par des traits d'union. */
 const NOM = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Une clé de correspondance ou d'entrée : un identifiant simple. */
 const CLE = /^[a-z_][a-z0-9_]*$/;
@@ -242,10 +240,11 @@ export interface Graphe {
   id: string;
   description?: string;
   /**
-   * `parLeTitulaire` (W6) : offert au titulaire seul, jamais à un agent spécialisé ni à une routine, et lancé seulement par sa
-   * propre demande (reserveAuTitulaire, lanceur et lancer).
+   * `metiers` et `sauf` : à quels spécialistes il est offert (convient). `parLeTitulaire` (W6) : lancé seulement par la
+   * propre demande du titulaire, à son clone ou à un agent qui n'est pas en lecture seule (lot A3.1) ; jamais offert à une
+   * routine ni à un agent en lecture seule (reserveAuTitulaire, offertsA, lanceur et lancer). `retire` : plus offert à personne ni lançable, mais une pause déjà ouverte se reprend.
    */
-  metadata: { specialiste: string; version: number; source: "MEGGA"; parLeTitulaire?: true };
+  metadata: { metiers: string[]; sauf: string[]; version: number; source: "MEGGA"; parLeTitulaire?: true; retire?: true };
   inputSchema: { type: "object"; properties: Record<string, ChampEntree>; required?: string[] };
   outputSchema: { type: "object" };
   graph: Entree[];
@@ -400,13 +399,17 @@ export function verifier(g: unknown): Graphe {
   if (!clesExactes(g, ["id", "metadata", "inputSchema", "outputSchema", "graph"], ["description"])) refus(`${id} : champs invalides`);
   const meta = g.metadata;
   if (
-    !objet(meta) || !clesExactes(meta, ["specialiste", "version", "source"], ["parLeTitulaire"]) || meta.source !== "MEGGA" || typeof meta.specialiste !== "string" ||
-    !Number.isInteger(meta.version) || (meta.version as number) < 1 || (meta.parLeTitulaire !== undefined && meta.parLeTitulaire !== true)
+    !objet(meta) || !clesExactes(meta, ["metiers", "sauf", "version", "source"], ["parLeTitulaire", "retire"]) || meta.source !== "MEGGA" ||
+    !Number.isInteger(meta.version) || (meta.version as number) < 1 || (meta.parLeTitulaire !== undefined && meta.parLeTitulaire !== true) || (meta.retire !== undefined && meta.retire !== true)
   )
-    refus(`${id} : métadonnées invalides`);
-  const spec = (meta as { specialiste: string }).specialiste;
-  // L'identifiant porte son spécialiste : « <spécialiste>.<nom> ».
-  if (!id.startsWith(`${spec}.`) || !nomSur(spec) || !nomSur(id.slice(spec.length + 1))) refus(`${id} : identifiant invalide`);
+    return refus(`${id} : métadonnées invalides`);
+  if (!nomSur(id)) refus(`${id} : identifiant invalide`);
+  // Ses métiers, un au moins, pris dans _metiers.yaml, et `sauf`, les spécialistes de ces métiers à qui il ne va pas.
+  const uniques = (v: unknown): v is string[] => Array.isArray(v) && v.every((s, i) => typeof s === "string" && v.indexOf(s) === i);
+  if (!uniques(meta.metiers) || !meta.metiers.length) return refus(`${id} : métiers invalides`);
+  for (const m of meta.metiers) if (!Object.hasOwn(definition().metiers, m)) refus(`${id} : ${m} : métier inconnu`);
+  if (!uniques(meta.sauf)) return refus(`${id} : sauf invalide`);
+  for (const s of meta.sauf) if (!specialiste(definition(), s)) refus(`${id} : sauf : ${s} : spécialiste inconnu`);
   if (g.description !== undefined && (typeof g.description !== "string" || g.description.length > 500)) refus(`${id} : description invalide`);
 
   // L'entrée : des champs simples, nommés ; ceux qui sont requis en font partie. Depuis W4, une liste aussi : de numéros (des
@@ -806,23 +809,6 @@ export function verifier(g: unknown): Graphe {
   return g as unknown as Graphe;
 }
 
-/**
- * Le fichier d'un spécialiste : la liste de ses workflows, chacun vérifié, chacun à lui (son identifiant et ses métadonnées
- * le nomment), le spécialiste connu du catalogue.
- */
-export function lireFichier(nom: string, contenu: unknown): Graphe[] {
-  if (!nomSur(nom) || !specialiste(definition(), nom)) throw new WorkflowInvalide(`${nom} : spécialiste inconnu`);
-  if (!Array.isArray(contenu) || !contenu.length) throw new WorkflowInvalide(`${nom} : une liste de workflows attendue`);
-  const graphes = contenu.map(verifier);
-  for (const g of graphes) if (g.metadata.specialiste !== nom) throw new WorkflowInvalide(`${g.id} : rangé chez un autre spécialiste`);
-  return graphes;
-}
-
-/** Les fichiers livrés, par spécialiste : un import par fichier, rien n'est lu d'ailleurs. */
-export const FICHIERS: Record<string, unknown> = {
-  "finance-bookkeeper-controller": relanceFacture,
-};
-
 /** Le graphe écrit-il au titulaire lui-même : une correspondance qui prend son adresse de son compte (« titulaire: courriel ») ? */
 export const utiliseLeTitulaire = (g: Graphe): boolean => toutesLesEtapes(g).some((e) => e.type === "mapping" && Object.values(correspondance(e)).some((s) => "titulaire" in s));
 
@@ -1040,208 +1026,49 @@ export function besoinDuTitulaire(g: Graphe): boolean {
   return false;
 }
 
-/**
- * Les workflows partagés (W2) : un workflow écrit une fois, rattaché à plusieurs spécialistes, rangé dans le fichier de sa
- * famille d'applications (_workflows/_partages/<famille>.json, S4). Chaque entrée : son nom, la liste de ses spécialistes, et le
- * workflow sans identifiant ni spécialiste. Il est recopié sous chacun (« <spécialiste>.<nom> », ses métadonnées le nomment) :
- * l'identifiant reste unique, le lancement et les droits ne changent pas.
- *
- * Un workflow en pause se reprend par son identifiant (reprendre, workflowDe), quelle que soit la copie : retirer un
- * spécialiste d'une entrée fait échouer les workflows en pause lancés sous sa copie (par ses agents, ou par le clone si
- * c'était le premier). Le clone ne lance que la copie du premier spécialiste (copieDuClone) : le déplacer ne change que la
- * copie de ses nouveaux lancements. Ranger une entrée dans un autre fichier ne change ni son nom, ni ses copies, ni leur
- * version. Le JSON n'admet pas de commentaire, la règle est ici ; un essai fixe la copie retenue de chaque workflow partagé.
- */
-function entreesPartagees(contenu: unknown): { nom: string; specialistes: string[]; workflow: Record<string, unknown> }[] {
-  if (!Array.isArray(contenu)) throw new WorkflowInvalide("partagés : une liste attendue");
-  const noms = new Set<string>();
-  return contenu.map((x) => {
-    if (!objet(x) || !clesExactes(x, ["nom", "specialistes", "workflow"]) || !nomSur(x.nom) || noms.has(x.nom)) throw new WorkflowInvalide("partagés : entrée invalide");
-    noms.add(x.nom);
-    const specs = x.specialistes;
-    if (!Array.isArray(specs) || !specs.length || specs.some((s, i) => !nomSur(s) || specs.indexOf(s) !== i)) throw new WorkflowInvalide(`${x.nom} : spécialistes invalides`);
-    const w = x.workflow;
-    if (!objet(w) || !clesExactes(w, ["metadata", "inputSchema", "outputSchema", "graph"], ["description"])) throw new WorkflowInvalide(`${x.nom} : workflow invalide`);
-    if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"], ["parLeTitulaire"])) throw new WorkflowInvalide(`${x.nom} : métadonnées invalides`);
-    return { nom: x.nom, specialistes: specs as string[], workflow: w };
-  });
-}
+/** Le format des fichiers de la bibliothèque : l'entrée d'un workflow porte ses métiers. Aucun autre n'est lu. */
+export const FORMAT = 2;
 
-/** La copie d'un workflow partagé sous un spécialiste : elle ne partage d'objet ni avec le fichier, ni avec une autre copie. */
-const copieSous = (nom: string, w: Record<string, unknown>, s: string): Graphe =>
-  structuredClone({ ...w, id: `${s}.${nom}`, metadata: { specialiste: s, ...(w.metadata as object) } }) as unknown as Graphe;
-
-/** Les workflows partagés recopiés sous chacun de leurs spécialistes, sans les vérifier : pour les essais, charger ne s'en sert pas. */
-export function deplier(contenu: unknown): Record<string, Graphe[]> {
-  const parSpecialiste: Record<string, Graphe[]> = Object.create(null);
-  for (const x of entreesPartagees(contenu)) for (const s of x.specialistes) (parSpecialiste[s] ??= []).push(copieSous(x.nom, x.workflow, s));
-  return parSpecialiste;
-}
-
-/** Le fichier des workflows partagés qui n'appellent aucun geste (seulement le courrier et l'agenda du clone). */
+/** Le fichier des workflows qui n'appellent aucun geste (seulement le courrier et l'agenda du clone). */
 export const FAMILLE_DU_CLONE = "clone";
 
-/**
- * La famille d'un workflow partagé : celle de son premier geste, dans l'ordre de toutesLesEtapes (branches et corps de boucle
- * compris), ou FAMILLE_DU_CLONE s'il n'en appelle aucun. Lue avant toute vérification du graphe : une forme inattendue ne
- * compte pas comme un geste, et verifier la refuse ensuite.
- */
-function familleDe(w: unknown): string {
-  const graphe = objet(w) && Array.isArray(w.graph) ? (w.graph as unknown[]) : [];
-  const etapes = graphe.flatMap((e) => (objet(e) && (e.type === "conditional" || e.type === "foreach") && Array.isArray(e.steps) ? [e, ...e.steps] : [e]));
-  const geste = etapes.find((e) => objet(e) && e.type === "tool" && estGeste(e.toolId)) as { toolId: string } | undefined;
+/** La famille d'un workflow : celle de son premier geste, dans l'ordre de toutesLesEtapes, ou FAMILLE_DU_CLONE sans geste. */
+function familleDe(g: Graphe): string {
+  const geste = toutesLesEtapes(g).find((e) => e.type === "tool" && estGeste(e.toolId)) as EtapeOutil | undefined;
   return geste ? geste.toolId.slice(PREFIXE_GESTE.length).split("__")[0] : FAMILLE_DU_CLONE;
 }
 
 /**
- * Les fichiers des workflows partagés, par famille, réunis en une seule liste dans l'ordre de la table puis de chaque fichier.
- * Une famille inconnue de _familles.yaml (hors FAMILLE_DU_CLONE), un fichier vide, un workflow rangé ailleurs que dans la famille
- * de son premier geste (un geste dans clone.json compris) ou un même nom dans deux fichiers sont refusés.
+ * Tous les workflows livrés, par leur nom, dans l'ordre de la table puis de chaque fichier, vérifiés au chargement : un fichier
+ * invalide empêche le clone de démarrer, jamais en silence. Une entrée : `nom`, `metiers`, `sauf`, `workflow` (description,
+ * metadata, inputSchema, outputSchema, graph) et, si le workflow est retiré, `retire`. Sont refusés aussi une famille inconnue
+ * de _familles.yaml (hors FAMILLE_DU_CLONE), un fichier vide, un workflow rangé ailleurs que dans la famille de son premier
+ * geste (un geste dans clone.json compris) et un même nom deux fois. Le JSON n'admet pas de commentaire, la règle est ici.
  */
-export function lirePartages(parFamille: Record<string, unknown>): unknown[] {
-  const tous: unknown[] = [];
-  const noms = new Set<string>();
-  for (const [famille, contenu] of Object.entries(parFamille)) {
-    if (famille !== FAMILLE_DU_CLONE && !Object.hasOwn(definition().familles, famille)) throw new WorkflowInvalide(`${famille} : famille inconnue`);
-    if (!Array.isArray(contenu) || !contenu.length) throw new WorkflowInvalide(`${famille} : une liste de workflows attendue`);
-    for (const x of contenu) {
-      const nom = objet(x) && typeof x.nom === "string" ? x.nom : "?";
-      const sienne = familleDe(objet(x) ? x.workflow : undefined);
-      if (sienne !== famille) throw new WorkflowInvalide(`${nom} : rangé dans ${famille}, sa famille est ${sienne}`);
-      if (noms.has(nom)) throw new WorkflowInvalide(`${nom} : nom repris`);
-      noms.add(nom);
-      tous.push(x);
-    }
-  }
-  return tous;
-}
-
-/** Une copie pas encore faite d'un workflow partagé : jamais celle du premier spécialiste, faite et vérifiée au chargement. */
-class CopieAFaire {
-  constructor(
-    readonly nom: string,
-    readonly workflow: Record<string, unknown>,
-    readonly specialiste: string,
-  ) {}
-}
-
-/**
- * Tous les workflows livrés, par identifiant. Un workflow partagé n'est vérifié qu'une fois, sur la copie de son premier
- * spécialiste : le verdict de verifier ne dépend du spécialiste que par l'identifiant (« <spécialiste>.<nom> », des noms sûrs),
- * et chaque spécialiste est contrôlé au chargement. Les autres copies sont faites à la demande (get, workflowDe), puis
- * gardées ; parcourir la table entière (values, entries) les fait toutes. offerts ne fait que celles qu'il rend.
- */
-export class Catalogue extends Map<string, Graphe> {
-  #aFaire = 0;
-
-  /** Toujours vide au départ : le constructeur de Map appellerait set avant que #aFaire existe. */
-  constructor() {
-    super();
-  }
-
-  /** Les copies pas encore faites. */
-  get aFaire(): number {
-    return this.#aFaire;
-  }
-
-  /** Une copie à faire à la demande : elle prend sa place dans la table, comme une copie faite. */
-  attendre(id: string, c: CopieAFaire): void {
-    Map.prototype.set.call(this, id, c as unknown as Graphe);
-    this.#aFaire++;
-  }
-
-  #brut(id: string): Graphe | CopieAFaire | undefined {
-    return super.get(id) as Graphe | CopieAFaire | undefined;
-  }
-
-  override get(id: string): Graphe | undefined {
-    const v = this.#brut(id);
-    if (!(v instanceof CopieAFaire)) return v;
-    const g = copieSous(v.nom, v.workflow, v.specialiste);
-    super.set(id, g);
-    this.#aFaire--;
-    return g;
-  }
-
-  override set(id: string, g: Graphe): this {
-    if (this.#brut(id) instanceof CopieAFaire) this.#aFaire--;
-    return super.set(id, g);
-  }
-
-  override delete(id: string): boolean {
-    if (this.#brut(id) instanceof CopieAFaire) this.#aFaire--;
-    return super.delete(id);
-  }
-
-  override clear(): void {
-    this.#aFaire = 0;
-    super.clear();
-  }
-
-  override *values(): MapIterator<Graphe> {
-    for (const id of super.keys()) yield this.get(id) as Graphe;
-  }
-
-  override *entries(): MapIterator<[string, Graphe]> {
-    for (const id of super.keys()) yield [id, this.get(id) as Graphe];
-  }
-
-  override [Symbol.iterator](): MapIterator<[string, Graphe]> {
-    return this.entries();
-  }
-
-  override forEach(f: (g: Graphe, id: string, m: Map<string, Graphe>) => void, ceci?: unknown): void {
-    for (const [id, g] of this.entries()) f.call(ceci, g, id, this);
-  }
-
-  /**
-   * Les workflows qu'un lanceur peut offrir, dans l'ordre de la table, sans faire d'autre copie : `specialiste` absent, ceux
-   * que le clone voit (copieDuClone) ; sinon, ceux de ce spécialiste.
-   */
-  offerts(specialiste?: string): Graphe[] {
-    const rendus: Graphe[] = [];
-    for (const [id, v] of super.entries()) {
-      const a = v as Graphe | CopieAFaire;
-      const garde = a instanceof CopieAFaire ? specialiste !== undefined && a.specialiste === specialiste : specialiste === undefined ? copieDuClone(a) : a.metadata.specialiste === specialiste;
-      if (garde) rendus.push(this.get(id) as Graphe);
-    }
-    return rendus;
-  }
-}
-
-/**
- * Tous les workflows livrés, vérifiés au chargement : un fichier invalide empêche le clone de démarrer, jamais en silence. Les
- * fichiers des spécialistes passent par lireFichier ; de chaque partagé, la copie du premier spécialiste passe par verifier, et
- * chacun de ses spécialistes doit être connu du catalogue. Un identifiant repris est refusé.
- */
-export function charger(fichiers: Record<string, unknown>, partages: unknown = []): Catalogue {
-  const tous = new Catalogue();
-  const libre = (id: string) => {
-    if (tous.has(id)) throw new WorkflowInvalide(`${id} : identifiant repris`);
+export function charger(parFamille: Record<string, unknown>): Map<string, Graphe> {
+  const tous = new Map<string, Graphe>();
+  const refus = (m: string): never => {
+    throw new WorkflowInvalide(m);
   };
-  for (const [nom, contenu] of Object.entries(fichiers))
-    for (const g of lireFichier(nom, contenu)) {
-      libre(g.id);
+  for (const [famille, contenu] of Object.entries(parFamille)) {
+    if (famille !== FAMILLE_DU_CLONE && !Object.hasOwn(definition().familles, famille)) refus(`${famille} : famille inconnue`);
+    if (!objet(contenu) || contenu.format !== FORMAT) return refus(`${famille} : format ${FORMAT} attendu`);
+    if (!clesExactes(contenu, ["format", "workflows"]) || !Array.isArray(contenu.workflows) || !contenu.workflows.length) return refus(`${famille} : une liste de workflows attendue`);
+    for (const x of contenu.workflows) {
+      if (!objet(x) || !clesExactes(x, ["nom", "metiers", "sauf", "workflow"], ["retire"])) return refus(`${famille} : entrée invalide`);
+      const { nom, metiers, sauf, workflow: w, ...retire } = x;
+      if (!objet(w) || !clesExactes(w, ["metadata", "inputSchema", "outputSchema", "graph"], ["description"])) return refus(`${nom} : workflow invalide`);
+      if (!objet(w.metadata) || !clesExactes(w.metadata, ["version", "source"], ["parLeTitulaire"])) return refus(`${nom} : métadonnées invalides`);
+      const g = verifier(structuredClone({ ...w, id: nom, metadata: { ...w.metadata, metiers, sauf, ...retire } }));
+      if (familleDe(g) !== famille) refus(`${nom} : rangé dans ${famille}, sa famille est ${familleDe(g)}`);
+      if (tous.has(g.id)) refus(`${nom} : nom repris`);
       tous.set(g.id, g);
     }
-  for (const x of entreesPartagees(partages)) {
-    for (const s of x.specialistes) if (!specialiste(definition(), s)) throw new WorkflowInvalide(`${s} : spécialiste inconnu`);
-    const [premier, ...autres] = x.specialistes;
-    // Le modèle des copies, cloné une fois : une entrée importée modifiée plus tard ne change aucune copie à faire.
-    const modele = structuredClone(x.workflow);
-    const g = verifier(copieSous(x.nom, modele, premier));
-    libre(g.id);
-    tous.set(g.id, g);
-    for (const s of autres) {
-      const id = `${s}.${x.nom}`;
-      libre(id);
-      tous.attendre(id, new CopieAFaire(x.nom, modele, s));
-    }
   }
   return tous;
 }
 
-/** Les fichiers des workflows partagés livrés, par famille : un import par fichier, rien n'est lu d'ailleurs. */
+/** Les fichiers livrés, par famille : un import par fichier, rien n'est lu d'ailleurs. */
 export const PARTAGES_PAR_FAMILLE: Record<string, unknown> = {
   clone,
   publicite,
@@ -1267,27 +1094,36 @@ export const PARTAGES_PAR_FAMILLE: Record<string, unknown> = {
   avis_clients,
 };
 
-/** Les workflows partagés livrés, tels quels, en une seule liste (lirePartages). */
-export const PARTAGES: unknown = lirePartages(PARTAGES_PAR_FAMILLE);
+export const WORKFLOWS = charger(PARTAGES_PAR_FAMILLE);
 
-export const WORKFLOWS = charger(FICHIERS, PARTAGES);
-
-/** La copie que le clone voit et lance : tout workflow d'un fichier de spécialiste, et d'un partagé celle de son premier spécialiste. */
-export const copieDuClone = (g: Graphe): boolean => {
-  const nom = g.id.slice(g.metadata.specialiste.length + 1);
-  const x = Array.isArray(PARTAGES) ? PARTAGES.find((y) => objet(y) && y.nom === nom && Array.isArray(y.specialistes) && y.specialistes.includes(g.metadata.specialiste)) : undefined;
-  return !x || (x as { specialistes: string[] }).specialistes[0] === g.metadata.specialiste;
-};
-
-export function workflowDe(id: string): Graphe | null {
-  return WORKFLOWS.get(id) ?? null;
+/**
+ * Ce workflow va-t-il à ce spécialiste ? Un métier en commun, le spécialiste hors de `sauf`, et, pour chaque geste du graphe, une
+ * application du geste dans ses familles. La seule règle, lue par le lanceur, l'écran et la reprise. Elle ne juge que le
+ * spécialiste : `retire` se lit au lancement (offerts), les droits de l'agent et la réserve au titulaire dans l'instance.
+ */
+export function convient(g: Graphe, id: string): boolean {
+  const s = specialiste(definition(), id);
+  if (!s || g.metadata.sauf.includes(id) || !s.metiers.some((m) => g.metadata.metiers.includes(m))) return false;
+  const siennes = applicationsDe(definition(), id);
+  return toutesLesEtapes(g).every((e) => {
+    const x = e.type === "tool" ? gesteDe(e.toolId) : undefined;
+    return !x || Object.keys(x.geste.applications).some((a) => siennes.includes(a));
+  });
 }
 
-/** Le nom d'un workflow sans le spécialiste qui en a une copie (« relance-facture ») : un seul nom pour un workflow partagé. */
-export const nomDuWorkflow = (g: Graphe): string => {
-  const prefixe = `${g.metadata.specialiste}.`;
-  return g.id.startsWith(prefixe) ? g.id.slice(prefixe.length) : g.id;
-};
+/** Les workflows offerts à un spécialiste (convient), ou au clone (`id` absent) : tous, une fois chacun, sauf les retirés. */
+export const offerts = (id?: string): Graphe[] => [...WORKFLOWS.values()].filter((g) => !g.metadata.retire && (id === undefined || convient(g, id)));
+
+/**
+ * Le workflow de cet identifiant, ou null. Avant les métiers, un identifiant portait son spécialiste (« <spécialiste>.<nom> ») :
+ * les workflows en pause (7 jours au plus) et les lignes closes gardées 30 jours l'ont encore. Il est résolu si la règle donne
+ * ce workflow à ce spécialiste, jamais deviné.
+ */
+export function workflowDe(id: string): Graphe | null {
+  const point = id.indexOf(".");
+  const g = WORKFLOWS.get(id.slice(point + 1));
+  return g && (point === -1 || convient(g, id.slice(0, point))) ? g : null;
+}
 
 /**
  * L'étape d'un workflow notée sur ce qu'elle écrit au journal (lot J2, episodes.etape et a_valider.etape) : « <nom du
@@ -1296,6 +1132,5 @@ export const nomDuWorkflow = (g: Graphe): string => {
 export function etapeDuJournal(workflow: string, etape: string): string | null {
   const g = workflowDe(workflow);
   if (!g || !toutesLesEtapes(g).some((e) => e.id === etape)) return null;
-  const nom = nomDuWorkflow(g);
-  return nomSur(nom) && nomSur(etape) ? `${nom}:${etape}` : null;
+  return nomSur(g.id) && nomSur(etape) ? `${g.id}:${etape}` : null;
 }

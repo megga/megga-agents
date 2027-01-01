@@ -346,7 +346,7 @@ export const CONCEPTS_A: readonly ConceptA[] = [
   },
   {
     concept: "soignants",
-    sauf: String.raw`dermatolog\w*(?: |-)(?:test\w*|cosm[ée]ti\w*|getestet|testat[oa])|dermatologically|dermatologicamente|neurolog\w* of design`,
+    sauf: String.raw`dermatolog\w*[ -]?(?:test\w*|cosm[ée]ti\w*|getestet|testat[oa])|dermatologically|dermatologicamente|neurolog\w* of design`,
     fr: String.raw`infirmi\w*|aides?-soignant\w*|sages?-femmes?|ost[ée]opathes?|chirurg\w*|p[ée]diatres?|gyn[ée]co(?:logues?)?|dentistes?|kinés?|(?:chez (?:le|la|mon|ma|un|une) |s[ée]ances? de |rendez-vous (?:chez le|de) |mon |ma |du |au )kines?|physios?|(?:onco|cardio|neuro|dermato)log\w*`,
     en: String.raw`nurses?|nursing (?:home|care)|midwi(?:fe|ves)|osteopaths?|surgeons?|surger(?:y|ies)|pediatricians?|gyn(?:a)?ecologists?|paramedics?|dentists?|physios?|(?:onco|cardio|neuro|dermato)log\w*`,
     de: String.raw`krankenpfleg\w*|krankenschwester\w*|altenpfleg\w*|pflege(?:fach\w*|kraft\w*|heim\w*|dienst\w*|personal|bedue?rftig\w*)|spitex|hebamme\w*|osteopath\w*|chirurg\w*|gynae?kolog\w*|physio(?:s|termin\w*|praxis)?|(?:onko|kardio|neuro|dermato)log\w*`,
@@ -922,6 +922,68 @@ const nomsA = (t: string): boolean => {
   return CONCEPTS_NOMS.some((r) => nomme(r, v));
 };
 
+/** Le vocabulaire entier, noms compris. Ceux-ci dans la dernière lecture seulement : sans marques ni blancs répétés, elle leur suffit. */
+const toutVocabulaire = (ls: readonly string[]): boolean => vocabulaireA(ls) || nomsA(ls[ls.length - 1]);
+
+/** Une fin de ligne, puis les blancs, les signes sans largeur et le « > » d'un mail cité qui la suivent. */
+const FIN_LIGNE = String.raw`[\n\r\f\v\x85\u2028\u2029][\s\x85\u200B-\u200F\u2060>]*`;
+/**
+ * Une ligne qui n'est qu'un numéro de page, tombée entre les deux moitiés d'un mot coupé d'une page à l'autre (règle de Julien
+ * du 29.12.2026), sous ses écritures courantes dans les quatre langues. Rien d'autre sur la ligne. Ses blancs sont bornés, sauf
+ * les derniers, donc chaque essai s'arrête vite.
+ */
+const NUMERO = String.raw`\d{1,4}(?:[ \xA0]{0,2}(?:[/|]|sur|of|von|di)[ \xA0]{0,2}\d{1,4})?`;
+const NOM_PAGE = String.raw`(?:page|seite|pagina|pag\.?|[ps]\.)`;
+const NUMERO_PAGE = String.raw`(?:[-–—|(\[][ \xA0]{0,2})?(?:${NOM_PAGE}[ \xA0]{0,2}[:|]?[ \xA0]{0,2}${NUMERO}|${NUMERO}(?:[ \xA0]{0,2}\|?[ \xA0]{0,2}${NOM_PAGE})?)(?:[ \xA0]{0,2}[-–—|)\].])?[ \t\xA0\u200B-\u200F\u202F]*`;
+/**
+ * Une coupure en fin de ligne : une lettre, un trait d'union, une fin de ligne, puis une lettre. Le trait est « - », l'un de ses
+ * jumeaux, la césure U+00AD, « ¬ » ou les signes que rend la copie d'un PDF (U+0002, U+FFFE) ; jamais le demi-cadratin d'une
+ * incise. Deux espaces au plus le précèdent (un PDF le pose parfois à part) ; des blancs, des signes sans largeur et le « > »
+ * d'un mail cité peuvent le suivre. Aucun trait n'est de ceux-là, donc chaque suite se lit une fois : le temps reste linéaire.
+ */
+const DEBUT_COUPURE = String.raw`(?<=\p{L}[\p{M}\p{Cf}]{0,4})[ \xA0\u202F]{0,2}[-\xAC\xAD\u2010-\u2012\u2212\uFE63\uFF0D\x02\uFFFE][ \t\xA0\u1680\u2000-\u200F\u202F\u205F\u2060\u3000\uFEFF]*${FIN_LIGNE}`;
+const COUPURE = new RegExp(String.raw`${DEBUT_COUPURE}(?=\p{L})`, "gu");
+/** La même, un ou deux numéros de page entre les deux moitiés (le bas d'une page, le haut de la suivante). */
+const COUPURE_PAGES = new RegExp(String.raw`${DEBUT_COUPURE}(?:${NUMERO_PAGE}${FIN_LIGNE}){0,2}(?=\p{L})`, "giu");
+/**
+ * Le même texte, ses coupures en fin de ligne ôtées. `trait` prend leur place : aucun pour un mot coupé (« schizo-\nphrénie »),
+ * « - » pour un mot composé, coupé au trait qu'il a déjà (« sage-\nfemme », « IV-\nRente »). `pages` : aussi celles qu'un
+ * numéro de page sépare.
+ */
+export function motsRecolles(t: string, trait: "" | "-" = "", pages = false): string {
+  return t.replace(pages ? COUPURE_PAGES : COUPURE, trait);
+}
+
+/**
+ * Un trait d'union dans un mot : « anti-dépresseurs » se lit aussi « antidépresseurs ». Devant une minuscule, ou entre deux
+ * capitales : devant une seule capitale, c'est un nom composé (« Velo-Klinik »), dont chaque moitié se lit déjà.
+ */
+const TRAIT_DANS_UN_MOT = /(?<=\p{L}[\p{M}\p{Cf}]{0,4})[-\u2010\u2011](?=\p{Ll})|(?<=\p{Lu}[\p{M}\p{Cf}]{0,4})[-\u2010\u2011](?=\p{Lu})/gu;
+const sansTraits = (t: string) => t.replace(TRAIT_DANS_UN_MOT, "");
+
+/**
+ * Le vocabulaire, puis celui des mots recollés, si le texte a des coupures en fin de ligne (sans le trait puis avec, avec les
+ * numéros de page sautés ou non) ou des traits d'union dans ses mots (sans eux). Ces lectures s'ajoutent à celles du texte et
+ * les unes aux autres, sans en remplacer une : elles ne peuvent que trouver plus. Les formats et les clés ne les lisent pas.
+ * Avec le trait, la dernière lecture suffit : les mots où un accent compte se lisent déjà sans lui.
+ */
+function vocabulaireRecolle(ls: readonly string[]): boolean {
+  if (toutVocabulaire(ls)) return true;
+  const t = ls[0];
+  const lus = new Set([t]);
+  const relu = (r: string, avecTrait = false) => {
+    if (lus.has(r)) return false;
+    lus.add(r);
+    const autres = lectures(r, CROISSANCE * t.length + MARGE);
+    return autres === null || toutVocabulaire(avecTrait ? autres.slice(-1) : autres);
+  };
+  for (const pages of [false, true]) {
+    const colle = motsRecolles(t, "", pages);
+    if (relu(colle) || relu(motsRecolles(t, "-", pages), true) || relu(sansTraits(colle))) return true;
+  }
+  return relu(sansTraits(t));
+}
+
 /**
  * Un chiffre d'une autre écriture (\p{Nd}) ramené au chiffre ASCII de même valeur. Unicode n'attribue les chiffres décimaux
  * que par suites contiguës de dix, de 0 à 9 : la valeur est le nombre de chiffres qui le précèdent sans interruption,
@@ -1057,9 +1119,7 @@ const DETECTEURS: Detecteur[] = [
   { raison: "ssn-us", trouve: chacune((t) => /\b\d{3}-\d{2}-\d{4}\b/.test(t)) },
   { raison: "mrz", trouve: chacune(mrz) },
   { raison: "cle", trouve: chacune(cleDans) },
-  { raison: "vocabulaire", trouve: vocabulaireA },
-  // La dernière lecture seulement : sans marques ni blancs répétés, elle suffit à des mots qui n'en ont pas besoin.
-  { raison: "vocabulaire", trouve: (ls) => nomsA(ls[ls.length - 1]) },
+  { raison: "vocabulaire", trouve: vocabulaireRecolle },
 ];
 
 /** La raison d'un texte au-delà de la garde de mémoire de la lecture (LECTURE_MAX, CROISSANCE) : classe A d'office. */

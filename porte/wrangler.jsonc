@@ -67,7 +67,9 @@
   // privée, qui vit hors de la plateforme (question 7 du plan). Vide : aucun export (jamais un export en clair). Celle-ci,
   // d'identifiant b408f8cacc965149, tirée le 29.11.2026 (docs/base-cloudflare/deroules.md, 2).
   // CLIENT_EXERCICES : le seul client que sert la route des exercices (deroules.md, 3 et 10) ; vide, elle refuse tout.
-  "vars": { "PORTE_URL": "https://megga-agents.api-963.workers.dev", "API_HOTE": "api.megga.ai", "COURRIEL_DE": "alertes@notifications.megga.ai", "SAUVEGARDES_CLE_PUBLIQUE": "NsdkshynuvZq+Se/dp/tdSDN4CF0DA6J3menUv7gglY=", "CLIENT_EXERCICES": "exercices" },
+  // CLONE_URL : la porte du clone, pour le pont avec le clone des gestionnaires (src/pont.js, docs/pont-agent-clone.md). Sans
+  // le secret CLE_PONT, elle n'est jamais appelée.
+  "vars": { "CLONE_URL": "https://clone.megga.ai", "PORTE_URL": "https://megga-agents.api-963.workers.dev", "API_HOTE": "api.megga.ai", "COURRIEL_DE": "alertes@notifications.megga.ai", "SAUVEGARDES_CLE_PUBLIQUE": "NsdkshynuvZq+Se/dp/tdSDN4CF0DA6J3menUv7gglY=", "CLIENT_EXERCICES": "exercices" },
   // Les alertes envoyées (20.11.2026) : l'évaluation toutes les 5 minutes, et les courriels par Email Service.
   "triggers": { "crons": ["*/5 * * * *"] },
   "send_email": [{ "name": "COURRIEL" }],
@@ -91,5 +93,7 @@
   // facultatifs : CLOUDFLARE_BROWSER_TOKEN, CLOUDFLARE_ACCOUNT_ID (le rendu des annonces lues d'après leur lien) ;
   // CLIENTS_TOUJOURS_EVEILLES (18.12.2026), les clients dont le conteneur ne dort jamais, des identifiants séparés par des
   // virgules, absent : tous dorment (src/agent.js, VEILLE_MS). Un secret pour que le dépôt ne nomme aucun client, comme les
-  // listes de titulaires du clone (clone/wrangler.jsonc) ; jamais dans vars ci-dessus.
+  // listes de titulaires du clone (clone/wrangler.jsonc) ; jamais dans vars ci-dessus ;
+  // CLE_PONT, la même valeur que chez la porte du clone (clone/wrangler.jsonc), 32 signes au moins, jamais celle de la
+  // console : elle ouvre le pont (src/pont.js) ; absente, la porte ne fait rien au pont, sans erreur.
 }

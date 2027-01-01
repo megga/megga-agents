@@ -1,6 +1,8 @@
 """Lot 11 : le catalogue des 283 agents d'agency-agents, en modèles prêts à l'emploi."""
 
+import hashlib
 import importlib.util
+import json
 import re
 import shutil
 from collections import Counter
@@ -25,7 +27,9 @@ SANTE = {"healthcare-clinical-evidence-agent", "healthcare-innovation-strategist
          "healthcare-aging-parent-care-companion", "healthcare-customer-service", "healthcare-marketing-compliance",
          "medical-billing-coding-specialist"}
 JURIDIQUE = {"legal-billing-time-tracking", "legal-client-intake", "legal-document-review", "support-legal-compliance-checker",
-             "data-privacy-officer", "healthcare-marketing-compliance", "finance-tax-strategist", "study-abroad-advisor"}
+             "data-privacy-officer", "healthcare-marketing-compliance", "finance-tax-strategist", "study-abroad-advisor",
+             "real-estate-buyer-seller"}
+IMMOBILIER = {"real-estate-buyer-seller"}
 ADAPTES = {"security-penetration-tester", "security-blockchain-security-auditor", "security-architect",
            "security-appsec-engineer", "security-cloud-security-architect", "security-threat-detection-engineer",
            "security-threat-intelligence-analyst"}
@@ -81,14 +85,14 @@ def test_les_socles_ne_promettent_que_ce_que_l_agent_sait_faire():
     for g in gabarits.CATALOGUE.values():
         c = g["reglages"]["consignes"]
         assert "passer_la_main" not in c and "enregistrer_lead" not in c
-    for nom in ("_catalogue.md", "_securite.md", "_sante.md", "_juridique.md"):
+    for nom in ("_catalogue.md", "_securite.md", "_sante.md", "_juridique.md", "_immobilier.md"):
         assert not re.search(r"transmit|forward|pass (it|the question) on", socle(nom)), nom
 
 
 def test_les_textes_de_l_agent_sont_en_anglais():
     """Les agents servent dans toutes les langues : leurs consignes et leur ton sont en anglais (comme le rôle de la
     source), et l'agent répond dans la langue de la personne. Rien n'y suppose le français."""
-    for nom in ("_catalogue.md", "_securite.md", "_sante.md", "_juridique.md"):
+    for nom in ("_catalogue.md", "_securite.md", "_sante.md", "_juridique.md", "_immobilier.md"):
         assert not re.search(r"\b(tu|ne|jamais|personne|entreprise|français)\b|[éèàç]", socle(nom), re.I), nom
     assert "language of the person" in socle("_catalogue.md")
     for ident, g in gabarits.CATALOGUE.items():
@@ -127,6 +131,17 @@ def test_sante_et_juridique_sans_avis_et_la_sante_pas_aux_etats_unis():
             gabarits.reglages_pour(ident, {"zone": "etats-unis"})
     for ident in JURIDIQUE - SANTE:   # sans numéro d'urgence suisse : ouverts aux États-Unis
         configuration.lire(gabarits.nouvelle_config(ident, usa, "Lea"))
+
+
+def test_l_agent_immobilier_sert_dans_tous_les_pays():
+    """Réécrit pour tous les pays : plus rien de propre aux États-Unis, et deux garde-fous, le droit puis l'immobilier."""
+    assert {k for k, g in gabarits.CATALOGUE.items() if "immobilier" in g["garde_fous"]} == IMMOBILIER
+    agent = gabarits.CATALOGUE["real-estate-buyer-seller"]
+    assert agent["garde_fous"] == ["juridique", "immobilier"] and "adapte:" in (
+        CATALOGUE / "specialized" / "real-estate-buyer-seller.md").read_text(encoding="utf-8")
+    assert not re.search(r"fair housing|earnest|escrow|HUD-1|ALTA|FHA|lead paint|\bHOA\b|\bMLS\b|by state|attorney",
+                         agent["reglages"]["consignes"] + agent["description"], re.I)
+    configuration.lire(gabarits.nouvelle_config("real-estate-buyer-seller", {"id": "essai", "entreprise": "Essai", "zone": "etats-unis"}, "Lea"))
 
 
 def test_le_catalogue_se_choisit_dans_l_atelier(atelier):  # noqa: F811
@@ -192,3 +207,70 @@ def test_le_script_nettoie_raccourcit_et_adapte():
     with pytest.raises(SystemExit, match="trouvé 0 fois"):
         s.adapter("security-architect", "une source qui a changé")
     assert s.INTERDITS_SECURITE.search("run atomic red team tests")
+
+
+def test_le_chef_de_projet_reecrit_survit_au_script(monkeypatch):
+    """La réécriture de MEGGA est dans le script : relancé, il rend le fichier livré, à l'identique, et dit qu'il l'a adapté."""
+    m = script()
+    chemin = "project-management/project-manager-senior.md"
+    source = "---\nname: Senior Project Manager\ndescription: Laravel\n---\n# Agent\n\nUse Laravel and FluxUI.\n"
+    monkeypatch.setattr(m, "git", lambda clone, *a: source)
+    ident, contenu, resume = m.convertir(Path("."), "project-management", chemin)
+    assert contenu == (CATALOGUE / chemin).read_text(encoding="utf-8")
+    assert ident == "project-manager-senior" and resume["adapte"]
+    assert not re.search(r"laravel|fluxui|livewire|memory-bank", contenu, re.I)
+
+
+def test_l_agent_immobilier_reecrit_survit_au_script(monkeypatch):
+    m = script()
+    chemin = "specialized/real-estate-buyer-seller.md"
+    source = "---\nname: Real Estate Buyer & Seller\ndescription: Earnest money\n---\n# Agent\n\nUse the HUD-1 form.\n"
+    monkeypatch.setattr(m, "git", lambda clone, *a: source)
+    ident, contenu, resume = m.convertir(Path("."), "specialized", chemin)
+    assert contenu == (CATALOGUE / chemin).read_text(encoding="utf-8")
+    assert ident == "real-estate-buyer-seller" and resume["adapte"] and resume["garde_fous"] == ["juridique", "immobilier"]
+
+
+def consignes_d_avant() -> str:
+    """Les consignes du chef de projet telles que l'atelier les composait avant sa réécriture."""
+    ancien = (Path(__file__).parent / "donnees" / "chef-de-projet-avant.md").read_text(encoding="utf-8").strip()
+    # Le socle de ce jour-là : à figer dans tests/donnees si `_catalogue.md` change (l'empreinte ci-dessous le dira).
+    return socle("_catalogue.md") + "\n\n" + ancien
+
+
+def test_les_consignes_d_avant_une_reecriture_restent_celles_d_un_modele():
+    consignes = consignes_d_avant()
+    assert "Laravel" in consignes and consignes not in gabarits.CONSIGNES_CONNUES
+    assert regles.consignes_de_gabarit(consignes)
+    assert not regles.consignes_de_gabarit(consignes + "\nNever sell on Sundays.")   # retouché : sur mesure
+
+
+def test_un_client_d_avant_la_reecriture_change_encore_de_modele(atelier):  # noqa: F811
+    """Par les routes : il prend le modèle réécrit, puis un autre, les met en service et revient à son ancienne version."""
+    t, base = atelier, "/atelier/clients/cabinet-x"
+    corps = {"gabarit": "project-manager-senior", "nom_agent": "Lea",
+             "client": {"id": "cabinet-x", "entreprise": "Cabinet X", "zone": "europe"}}
+    assert t.post("/atelier/clients", headers=MEGGA, json=corps).status_code == 201
+    r = t.post(f"{base}/versions", headers=MEGGA, json={"changements": {"consignes": consignes_d_avant()}})
+    assert r.status_code == 201 and r.json()["config"]["consignes"] == consignes_d_avant(), r.text
+    assert t.post(f"{base}/versions/2/activer", headers=MEGGA, json={"forcer": True}).status_code == 200
+    client = jeton_client(t, "cabinet-x")
+    for numero, ident in ((3, "project-manager-senior"), (4, "marketing-seo-specialist")):
+        r = t.post(f"{base}/gabarit", headers=client, json={"gabarit": ident, "base": 2})
+        assert r.status_code == 201 and r.json()["version"] == numero, r.text
+        assert r.json()["config"]["consignes"] == gabarits.CATALOGUE[ident]["reglages"]["consignes"]
+        assert t.post(f"{base}/versions/{numero}/essai", headers=client, json={"message": "Bonjour"}).status_code == 200
+        r = t.post(f"{base}/versions/{numero}/activer", headers=client)
+        assert r.status_code == 200, r.text
+    r = t.post(f"{base}/versions/2/activer", headers=client)
+    assert r.status_code == 200, r.text
+
+
+def test_aucune_consigne_livree_n_est_oubliee():
+    """Un modèle dont le texte change (rôle, socle ou garde-fou) laisse des clients avec l'ancien. Si cet essai échoue :
+    ajouter la nouvelle empreinte à tests/donnees/empreintes-consignes.json, et l'ancienne à ANCIENNES_CONSIGNES."""
+    livrees = json.loads((Path(__file__).parent / "donnees" / "empreintes-consignes.json").read_text(encoding="utf-8"))
+    actuelles = {k: hashlib.sha256(g["reglages"]["consignes"].encode("utf-8")).hexdigest() for k, g in gabarits.MODELES.items()}
+    assert [k for k, e in actuelles.items() if e not in livrees.get(k, [])] == []   # chaque texte d'aujourd'hui est dans la liste
+    connues = set(actuelles.values()) | gabarits.ANCIENNES_CONSIGNES
+    assert [k for k, es in livrees.items() if not set(es) <= connues] == []   # chaque texte livré est encore reconnu

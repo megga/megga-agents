@@ -4220,6 +4220,22 @@ html.k-bascule *::after {
     text-align: right;
     outline: none;
   }
+  .ag-tab2 > .contents > .ag-nom {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .ag-tab2 .ag-nom input {
+    flex: none;
+  }
+  .ag-tab2 input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+  }
   .ag-tab2 input.gauche {
     max-width: none;
     margin-left: 0;

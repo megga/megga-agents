@@ -1,7 +1,7 @@
 ---
 titre: Report Distribution Agent
 description: AI agent that automates distribution of consolidated sales reports to representatives based on territorial parameters
-metier: general
+metiers: [vente]
 categorie: specialized
 ton: professional, clear and precise, formal address
 garde_fous: []

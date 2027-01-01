@@ -329,6 +329,15 @@ def test_le_texte_d_une_note_de_visiteur_reste_hors_du_contexte(monde):
     assert "notaire" not in run(monde.c._envois_de_soi(GREG))
 
 
+def test_le_contexte_cite_le_rappel_sans_ce_qui_ne_se_dessine_pas(monde):
+    monde.fenetre()
+    monde.gestion.notes[N1]["texte_lu"] = "Budget < 3M\u200b pour Conches."
+    monde.rappel()
+    run(monde.r.echeance(time.time()))
+    assert monde.exp.envois[-1][2].endswith("Budget < 3M\u200b pour Conches.")  # le message de Greg : sa note, telle quelle
+    assert f"note {N1} : « Budget < 3M pour Conches »" in run(monde.r.contexte(GREG))
+
+
 def test_l_etat_ecrit_apres_une_gestion_muette_est_retente(monde):
     monde.fenetre()
     le = monde.rappel()
@@ -373,6 +382,21 @@ def test_le_modele_refuse_le_rappel_attend_le_prochain_message_puis_part(monde):
     assert f"note {N1}" in run(monde.r.contexte(GREG))
     run(monde.r.echeance(t + 60))
     assert monde.puts()[-1] == {"etat": "envoye", "si": le} and monde.gestion.notes[N1]["rappel"]["etat"] == "envoye"
+
+
+@pytest.mark.parametrize("auteur", ["greg", "visiteur"])
+def test_un_rappel_garde_n_entre_pas_dans_les_envois_du_noyau(monde, auteur):
+    monde.exp.refuses.add("fsp_agent_greg_rappel")
+    monde.gestion.notes[N1]["auteur"] = auteur
+    monde.rappel()
+    run(monde.r.echeance(time.time()))
+    monde.fenetre()
+    run(monde.c._rappels_differes(GREG))
+    assert monde.exp.envois[-1] == ("texte", GREG, LIBRE)
+    assert "notaire" not in run(monde.c._envois_de_soi(GREG))
+    # Le Contexte des rappels le tient, sans le texte d'une note de visiteur.
+    ctx = run(monde.r.contexte(GREG))
+    assert f"note {N1}" in ctx and ("notaire" in ctx) is (auteur == "greg")
 
 
 def test_un_rappel_en_attente_retire_dans_la_gestion_ne_part_plus(monde):

@@ -12,6 +12,9 @@ import { lireGrille, OffresClones } from "../clones";
 import { entreeArgent } from "../commun";
 import { ecrire, prixDe, type Devise } from "@/lib/admin/argent-devises";
 import { ForfaitsEntreprises } from "./entreprises";
+import Link from "next/link";
+import { jourDe, seRetire } from "@/lib/admin/facturation";
+import { TE } from "@/lib/admin/textes-entreprises";
 
 // Les forfaits (toile Console MEGGA, Argent.dc.html, état Forfaits ; couts.voir pour les lire). Entreprises : la carte de
 // tête et le tableau (forfaits/entreprises.tsx) ; avec tarifs.regler, sous le tableau, l'abonnement d'un client et sa
@@ -31,13 +34,29 @@ async function Entreprises({ a, qui, vues, bascule, devise }: Entree) {
   const abonnes = Object.fromEntries(c.forfaits.map((f) => [f.id, v.clients.filter((l) => l.abonnement.forfait === f.id && l.abonnement.statut !== "parti").length]));
   const remise = remiseCommune(c.forfaits);
   const recharge = rechargeCommune(c.forfaits);
+  const noms = new Map(liste instanceof RefusChamps ? [] : liste.clients.map((x) => [x.id, x.entreprise]));
   const lesAbonnements = new Map(lu.clients.map((l) => [l.client, l]));
   const clients = liste instanceof RefusChamps ? [] : filtrerClients(a, liste.clients).map((x) => ({
     id: x.id, nom: x.entreprise || x.id, abonnement: lesAbonnements.get(x.id)?.abonnement ?? null, stripeRelie: !!lesAbonnements.get(x.id)?.stripe?.relie,
-    devise: x.devise ?? lesAbonnements.get(x.id)?.devise,
+    seRetire: seRetire(lesAbonnements.get(x.id)?.stripe),
+    devise: x.devise ?? lesAbonnements.get(x.id)?.devise, contrat: lesAbonnements.get(x.id)?.contrat ?? null,
   }));
   return (
     <EcranArgent key={qui} qui={qui} vue="forfaits" bascule={bascule} vues={vues} devise={devise}>
+      {!!v.demandes?.length && (
+        <section className="ag-carte ag-gestes" aria-label={TE.demandesForfait} data-testid="demandes-forfait">
+          <h2 className="m-0 text-[16px] font-semibold">{TE.demandesForfait}</h2>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px]">
+            {v.demandes.map((d) => (
+              <li key={d.client}>
+                <Link href={`/admin/entreprises/${encodeURIComponent(d.client)}/argent`} className="font-semibold hover:underline">{noms.get(d.client) || d.client}</Link>
+                {", "}
+                {TE.demandeDe(c.forfaits.find((f) => f.id === d.forfait)?.nom ?? d.forfait, TA.rythmes[d.rythme].toLowerCase(), jourDe(d.quand))}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <ForfaitsEntreprises
         catalogue={c}
         abonnes={abonnes}
@@ -54,7 +73,7 @@ async function Entreprises({ a, qui, vues, bascule, devise }: Entree) {
       {regle && liste instanceof RefusChamps && <Bandeau etat="warn">{liste.message}</Bandeau>}
       {regle && c.forfaits.length > 0 && clients.length > 0 && (
         <section className="ag-carte ag-gestes">
-          <FormAbonnement clients={clients} forfaits={c.forfaits} />
+          <FormAbonnement clients={clients} forfaits={c.forfaits} devise={c.devise} />
           <FormRecharge clients={clients} />
         </section>
       )}

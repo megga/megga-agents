@@ -20,14 +20,17 @@ import * as effacementDouze from "./porte/effacement-douze";
 import * as dictee from "./porte/dictee";
 import * as portraitPorte from "./porte/portrait";
 import * as quotaPortrait from "./porte/quota-portrait";
+import * as pont from "./porte/pont";
 import { modePaiement, modeVoulu, PanneStripe } from "./porte/stripe";
 import { instanceDe } from "./porte/instances";
 import { zoneDe } from "./porte/zones";
 import type { Domaine, Genre, NiveauAutonomie } from "./titulaire/autonomie";
 import { egal, hmac } from "./titulaire/chiffrement";
+import { voixOuverte } from "./titulaire/agents";
 import { BORNES_DOCUMENTS } from "./titulaire/documents";
 import { BORNES_PIECES, type RefusPiece, refusPiece } from "../commun/pieces";
 import { BORNES_TRANSMIS, lireTransmis } from "../commun/transmis";
+import { LANGUES_VOIX, VITESSE, VOIX_MONTREES } from "../commun/voix";
 import { estMultipart, lireMultipart, MARGE_MULTIPART, reserverEnVol } from "./porte/pieces";
 import type { Titulaire } from "./titulaire/instance";
 import { estGarde } from "./titulaire/garde";
@@ -369,6 +372,8 @@ async function changerCourriel(env: Env, r: Request): Promise<Response> {
   }
   // Les reçus et les factures de Stripe suivent la nouvelle adresse (lot 3 de l'audit) ; une panne ne défait rien.
   await paiement.changerAdresse(env, ligne.id, courriel);
+  // Le pont avec une entreprise se fait par l'adresse : il s'éteint avec l'ancienne (src/porte/pont.ts).
+  await pont.eteindreApresChangement(env, ligne.id, ligne.zone).catch(() => console.log(JSON.stringify({ porte: "pont-a-eteindre" })));
   return reponse({ change: true });
 }
 
@@ -466,7 +471,7 @@ async function gesteDeLaConsole(env: Env, r: Request, geste: "session" | "revoqu
     return reponse({ revoque: true });
   }
   const recu = await (await instance(env, ligne.id, ligne.zone)).effacer();
-  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
+  await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id), ...pont.aEffacer(env, ligne.id)]);
   return reponse(recu);
 }
 
@@ -490,6 +495,7 @@ async function stripe(env: Env, r: Request): Promise<Response> {
   const evt = JSON.parse(brut) as {
     id?: string;
     type: string;
+    livemode?: boolean;
     data: { object: { metadata?: Record<string, string>; customer?: string; payment_status?: string; amount_paid?: number; amount_total?: number } };
   };
   if (typeof evt.id !== "string" || !evt.id) return erreur("événement sans identifiant", 400);
@@ -503,6 +509,9 @@ async function stripe(env: Env, r: Request): Promise<Response> {
       return erreur("à reprendre", 503);
     }
   }
+  // La lecture d'avant ne vaut que pour un événement réel : un événement de test, signé par le secret d'un point d'arrivée
+  // de test, ne donne ni offre ni crédits en production (audit du 21.12.2026).
+  if (evt.livemode !== true) return reponse({ ignore: true });
   const meta = evt.data.object.metadata ?? {};
   const ligne = meta.titulaire
     ? await env.ANNUAIRE.prepare("SELECT id, zone FROM titulaires WHERE id = ? AND etat = 'actif'").bind(meta.titulaire).first<{ id: string; zone: string }>()
@@ -722,6 +731,26 @@ async function route(env: Env, r: Request): Promise<Response> {
       return tropVite();
     }
     return naissance(env, await lireCorps(r), false);
+  }
+  // Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, src/porte/pont.ts) : sa propre clé, ses seules routes.
+  // Sans clé posée, ou avec une autre : la réponse de toute route sans session, rien ne dit qu'un pont est là.
+  if (chemin.startsWith("/pont/")) {
+    if (!(await pont.pontAutorise(env, r))) return erreur("session absente ou expirée", 401);
+    const rendre = (i: pont.Issue) => (i.corps === undefined ? new Response(null, { status: i.statut, headers: { "cache-control": "no-store" } }) : reponse(i.corps, i.statut));
+    if (r.method === "POST" && chemin === "/pont/questions") return rendre(await pont.deposer(env, await lireCorps(r)));
+    if (r.method === "POST" && chemin === "/pont/questions/fermer") return rendre(await pont.fermer(env, await lireCorps(r)));
+    if (r.method === "POST" && chemin === "/pont/questions/effacer") return rendre(await pont.effacer(env, await lireCorps(r)));
+    if (r.method === "GET" && chemin === "/pont/liens") return rendre(await pont.entreprises(env));
+    if (r.method === "POST" && chemin === "/pont/liens") return rendre(await pont.lies(env, await lireCorps(r)));
+    if (r.method === "GET" && chemin === "/pont/reponses") return rendre(await pont.relever(env, url.searchParams.get("client") ?? ""));
+    if (r.method === "POST" && chemin === "/pont/reponses/acquitter") return rendre(await pont.acquitter(env, await lireCorps(r)));
+    return erreur("introuvable", 404);
+  }
+  // Le lien du pont, allumé ou éteint par le titulaire depuis la console ; et son état, pour l'interrupteur.
+  if (r.method === "POST" && (chemin === "/interne/pont" || chemin === "/interne/pont/etat")) {
+    if (!(await consoleAutorisee(env, r))) return erreur("non autorisé", 401);
+    const i = chemin === "/interne/pont" ? await pont.lier(env, await lireCorps(r)) : await pont.etatDuLien(env, await lireCorps(r));
+    return reponse(i.corps, i.statut);
   }
   if (r.method === "POST" && chemin === "/connexion")
     return erreur("introuvable", 404);
@@ -1025,6 +1054,10 @@ async function route(env: Env, r: Request): Promise<Response> {
       const x = cle === "POST /agents" ? await moi.creerAgent(c) : await moi.modifierAgent(id, c);
       return "agent" in x ? reponse(x.agent, cle === "POST /agents" ? 201 : 200) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
     }
+    // Les voix qu'un agent peut prendre. VOIX_AGENTS fermé : une route introuvable.
+    case "GET /voix":
+      if (!voixOuverte(env)) break;
+      return reponse({ voix: VOIX_MONTREES, langues: LANGUES_VOIX, vitesse: VITESSE });
     // L'état d'un agent (lot M1 de la barre) : { pause?, archive? }, des booléens, au moins un, rien d'autre (agents.ts,
     // lireEtat). Rend l'agent, comme PUT /agents/:id. La pause du clone (l'agent 1) passe aussi par ici.
     case "PUT /agents/:id/etat": {
@@ -1034,6 +1067,11 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /agents/:id": {
       const x = await moi.supprimerAgent(id);
       return "supprime" in x ? reponse({ ok: true }) : reponse({ erreur: x.erreur, champ: x.champ }, x.statut);
+    }
+    // Ce que cet agent sait faire (les workflows que son lanceur offre), avec le prix de chacun en crédits.
+    case "GET /agents/:id/workflows": {
+      const l = await moi.savoirFaire(id);
+      return l ? reponse(l) : erreur("introuvable", 404);
     }
     case "GET /agents/:id/image": {
       const a = await moi.imageAgent(id);
@@ -1272,7 +1310,7 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "DELETE /compte": {
       await paiement.arreterPourEffacement(env, ligne.id);
       const recu = await moi.effacer();
-      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id)]);
+      await env.ANNUAIRE.batch([env.ANNUAIRE.prepare("DELETE FROM titulaires WHERE id = ?").bind(ligne.id), ...parrainage.aEffacer(env, ligne.id), ...dictee.aEffacer(env, ligne.id), ...quotaPortrait.aEffacer(env, ligne.id), ...pont.aEffacer(env, ligne.id)]);
       return reponse({ ...recu, message: "Votre clone et toutes ses données sont effacés. Les copies de récupération de l'hébergeur expirent sous 30 jours." });
     }
     case "POST /demo/mail-entrant": {

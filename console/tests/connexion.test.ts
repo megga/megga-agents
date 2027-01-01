@@ -169,8 +169,10 @@ describe("les écrans de la connexion (maquette du 22.12.2026)", () => {
     expect(html).toMatch(/<button[^>]*class="[^"]*ob-tout[^"]*"/);
   });
 
-  it("« Pas encore de compte ? » mène à l'inscription d'un clone, à celle d'une entreprise, ou n'est pas là", () => {
-    expect(rendre("/connexion")).toContain(`<a href="/clone/inscription" class="ob-lien">${T.pasDeCompte}</a>`);
+  it("les deux entrées, un clone ou une demande d'entreprise ; sans clone, l'inscription d'une entreprise, ou rien", () => {
+    expect(rendre("/connexion")).toContain(`<a href="/clone/inscription" class="ob-lien">${T.creerClone}</a>`);
+    expect(rendre("/connexion")).toContain(`<a href="https://megga.ai/entreprises/demande/" class="ob-lien">${T.agentPourClients}</a>`);
+    expect(rendre("/connexion", { clone: false, inscription: true })).not.toContain(T.agentPourClients);
     expect(rendre("/connexion", { clone: true, inscription: true })).toContain('<a href="/clone/inscription"');
     expect(rendre("/connexion", { clone: false, inscription: true })).toContain(`<button type="button" class="ob-lien">${T.pasDeCompte}</button>`);
     expect(rendre("/connexion", { clone: false })).not.toContain(T.pasDeCompte);

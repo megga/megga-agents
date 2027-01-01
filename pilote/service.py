@@ -64,6 +64,7 @@ from noyau import pilotage, stockage
 from noyau import suivi as suivi_agent
 from noyau.config import Config
 from noyau.environnement import charger
+from noyau.journal import avec_statut
 from noyau.version import revision, version
 
 from . import image as images
@@ -82,8 +83,25 @@ FENETRES = (1, 7, 30)  # les périodes du suivi, en jours
 SANTE = ("ok", "version", "revision", "config", "schema", "installation", "zone", "licence", "configuration")
 
 
+# Ce que MEGGA répond à un relevé qu'elle refuse (atelier/app.py, POST /pilotage/releve) : des phrases fixes, dites au journal.
+RAISONS = ("installation non reconnue", "requête rejouée",
+           "heure de la requête hors fenêtre : l'horloge de l'installation est-elle juste ?",
+           "relevé trop gros", "relevé trop profond", "relevé illisible", "relevé : nombre hors bornes",
+           "relevé : pilotage « suivi » ou « complet »", "relevé : état mal formé", "relevé : suivi mal formé",
+           "relevé : ordres mal formés")
+
+
 class PiloteErreur(RuntimeError):
-    pass
+    raison = ""  # d'un relevé refusé, quand c'est une des RAISONS
+
+
+def raison_dite(r: httpx.Response) -> str:
+    """La raison que MEGGA donne, mot pour mot une des RAISONS ; rien pour une autre réponse (celle d'un proxy)."""
+    try:
+        dite = r.json().get("erreur")
+    except (ValueError, AttributeError):
+        return ""
+    return dite if dite in RAISONS else ""
 
 
 def oui(valeur: str | None, nom: str, defaut: bool) -> bool:
@@ -225,7 +243,7 @@ class Installation:
         return "ordre"
 
     def noter(self, evenement: str, numero: int | None, detail: str) -> None:
-        log.info("pilotage, ordre %s : %s (%s)", numero if numero is not None else "?", evenement, detail)
+        log.info("pilotage, ordre %s : %s", numero if numero is not None else "?", evenement)
         self.journal.noter(self.client, evenement, numero, detail)
 
     # Les ordres de MEGGA
@@ -487,7 +505,7 @@ class Installation:
                 try:
                     self.maj.kube.poser(self.maj.agent, "agent", r["reference"])
                 except Exception as e:  # refusé par l'API (droits, règle d'admission) : le délai court, puis le retour
-                    log.error("changement d'image refusé par Kubernetes : %s", pilotage.sans_donnees(e))
+                    log.error("changement d'image refusé par Kubernetes : %s", stockage.message(e))
                     self._detail(r["numero"], f"changement d'image refusé par Kubernetes : {pilotage.sans_donnees(e)}", maintenant)
                 else:
                     if not self._poser_maj({**r, "en_place": True, "depuis": self.horloge()}, r):
@@ -503,7 +521,7 @@ class Installation:
                     try:
                         self.maj.kube.poser(self.maj.agent, "agent", r["avant"])
                     except Exception as e:  # le retour refusé : au-delà du délai, la main au client (comme sous Compose)
-                        log.error("retour refusé par Kubernetes : %s", pilotage.sans_donnees(e))
+                        log.error("retour refusé par Kubernetes : %s", stockage.message(e))
                         if maintenant - r["depuis"] > self.delai:
                             self._abandon(r, f"retour refusé par Kubernetes en {self.delai / 60:.0f} minutes", maintenant, r.get("avant"))
                         return
@@ -604,7 +622,7 @@ class Installation:
             try:
                 self.maj.kube.poser(self.maj.agent, "agent", lancee["reference"])
             except Exception as e:  # redemandé au relevé suivant ; le délai court
-                log.error("changement d'image refusé par Kubernetes : %s", pilotage.sans_donnees(e))
+                log.error("changement d'image refusé par Kubernetes : %s", stockage.message(e))
                 return lancee
             place = {**lancee, "en_place": True, "depuis": self.horloge()}
             if self._poser_maj(place, lancee):
@@ -762,7 +780,9 @@ class Pilote:
         except httpx.HTTPError as e:
             raise PiloteErreur(f"MEGGA injoignable ({type(e).__name__})") from e
         if r.status_code != 200:
-            raise PiloteErreur(f"MEGGA a refusé le relevé ({r.status_code}) : {r.text[:200]}")
+            refus = avec_statut(PiloteErreur(f"MEGGA a refusé le relevé ({r.status_code}) : {r.text[:200]}"), r.status_code)
+            refus.raison = raison_dite(r)
+            raise refus
         try:
             d = r.json()
         except ValueError as e:
@@ -791,19 +811,19 @@ class Pilote:
                 try:  # un registre ou Kubernetes en panne n'empêche pas le relevé ; la mise à jour reprend au suivant
                     await asyncio.to_thread(inst.suivre_image, sante, maintenant)
                 except Exception as e:
-                    log.warning("mise à jour de l'image : %s", pilotage.sans_donnees(e))
+                    log.warning("mise à jour de l'image : %s", stockage.message(e))
                 statuts = await asyncio.to_thread(inst.statuts)
                 dernier = await asyncio.to_thread(inst.ordres.dernier_numero, inst.client)
         except Exception as e:
             prete, statuts, dernier, erreur = False, [], None, type(e).__name__
-            log.warning("base de l'installation en échec : %s", str(e)[:200])
+            log.warning("base de l'installation en échec : %s", stockage.message(e))
         if prete and maintenant - self.dernier_suivi >= PERIODE_SUIVI:
             # Calculé toutes les 5 minutes au plus, même si l'envoi échoue : gardé et renvoyé jusqu'à ce que MEGGA le prenne.
             self.dernier_suivi = maintenant
             try:
                 self.suivi_a_envoyer = await asyncio.to_thread(inst.suivi, maintenant)
             except Exception as e:
-                log.warning("suivi en échec : %s", str(e)[:200])
+                log.warning("suivi en échec : %s", stockage.message(e))
         corps = {"protocole": PROTOCOLE, "pilotage": self.mode, "accord": self.accord,
                  "etat": {"agent": sante, "pilote": {"version": version(), "revision": revision()}, "base": prete,
                           "mises_a_jour": self.maj.actif,
@@ -820,7 +840,7 @@ class Pilote:
                     try:  # un ordre qui ne passe pas n'empêche pas les suivants
                         await asyncio.to_thread(inst.recevoir, jeton, self.accord, maintenant)
                     except Exception as e:
-                        log.warning("ordre illisible : %s", str(e)[:200])
+                        log.warning("ordre illisible : %s", stockage.message(e))
         return reponse
 
     async def tourner(self, arret: asyncio.Event) -> None:
@@ -834,7 +854,8 @@ class Pilote:
             try:
                 await self.tour()
             except Exception as e:  # MEGGA injoignable, base en panne : le relevé suivant réessaie
-                log.warning("relevé en échec : %s", str(e)[:200])
+                raison = getattr(e, "raison", "")
+                log.warning("relevé en échec : %s%s", stockage.message(e), f" : {raison}" if raison else "")
             vivant()
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(arret.wait(), timeout=self.intervalle)

@@ -75,8 +75,12 @@ Suivi (lu dans le conteneur du client, qui se réveille s'il dormait) :
   GET   /clients/{id}/conversations/{personne}  le client seulement : les derniers échanges avec elle
   GET   /clients/{id}/alertes[?jours=7]         échecs, pannes du conteneur, écart avec l'annuaire
   GET   /tarifs, PUT /tarifs                    MEGGA : les tarifs des modèles et de la voix
+  GET   /depassement, PUT /depassement          MEGGA : la marge et les taux du paiement à l'usage (routes_depassement)
+  PUT   /clients/{id}/depassement               MEGGA ou le client : ce qui se passe une fois ses conversations épuisées
   GET   /forfaits, /abonnements, …              MEGGA : les forfaits et les clients payants (atelier/routes_forfaits.py)
   GET   /clients/{id}/abonnement              MEGGA ou le client : son abonnement, sans revenu ni coût (lot E4.3)
+  GET|PUT /clients/{id}/contrat, POST …/stripe/facturer, …/resilier, …/reprendre, GET …/factures, POST …/factures/{f}/payee
+                                              la facturation d'une entreprise (atelier/routes_facturation.py)
   GET   /clients/{id}/parrainage, …             MEGGA ou le client : son parrainage ; MEGGA : /parrainages, le réglage
                                                 (atelier/routes_parrainage.py, docs/parrainage.md)
   GET   /releves[?jours=7]                      MEGGA : le relevé chiffré de tous les agents, jour par jour (92 au plus),
@@ -132,8 +136,8 @@ from noyau import stockage
 from noyau.app import CLES
 from noyau.config import SANS_WHATSAPP_SCHEMA, Config
 
-from . import devises, fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_forfaits, routes_installations, routes_soldes, routes_stripe
-from . import routes_parrainage
+from . import devises, fiche, gabarits, pays, propositions, regles, routes_accueil, routes_alertes, routes_propositions, routes_cles, routes_composio, routes_facturation, routes_forfaits, routes_installations, routes_soldes, routes_stripe
+from . import routes_depassement, routes_parrainage
 from . import moteur as journal_moteur
 from . import routes_suivi
 from .alertes import Etats as EtatsAlertes
@@ -290,7 +294,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         try:
             return await porte.etats(ident)
         except PorteErreur as e:  # l'état de la porte n'empêche pas de lister
-            log.warning("porte injoignable : %s", str(e)[:120])
+            log.warning("porte injoignable : %s", stockage.message(e))
             return None
 
     def zone_en_service(ident: str) -> str | None:
@@ -335,7 +339,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         """Pourquoi un client ne met pas lui-même cette configuration en service, ou None. Ses réglages de MEGGA sont
         comparés à ceux de la version en service, sinon (première mise en service) à ceux de la création : un brouillon
         de MEGGA ne passe pas par une version dérivée (relecture du 21.11.2026). Les outils de l'offre de MEGGA ne comptent
-        pas : le client les prend lui-même (atelier/propositions.py)."""
+        pas : le client les prend lui-même (atelier/propositions.py), sauf pour ses partenaires et ses visiteurs."""
         if ((versions.client(ident) or {}).get("metadata") or {}).get("gere_par_megga"):
             return "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA"
         reference = reference_de(ident, courante)
@@ -350,6 +354,11 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                     "sa mise en service passe par MEGGA")
         if not propositions.voix_du_client(propositions.voix_de(config), offre, propositions.voix_de(reference["config"])):
             return "cette voix n'est pas une de celles que MEGGA propose : sa mise en service passe par MEGGA"
+        # Sans rôles, les outils de l'offre vont d'avance à tous. Avec des rôles (les mêmes dans les deux versions : un réglage de
+        # MEGGA), ce qui va à d'autres qu'au gestionnaire passe par elle.
+        conf = regles.valider(config)
+        if conf.les_roles() and regles.elargissement(regles.valider(reference["config"]), conf):
+            return "cette version donne de nouveaux connecteurs à vos partenaires ou à vos visiteurs : sa mise en service passe par MEGGA"
         return None
 
     def voix_gardee(ident: str, base: dict) -> str | None:
@@ -462,29 +471,33 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             figer_devise(ident)
 
     @r.put("/clients/{ident}/pays")
-    def regler_pays(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
+    async def regler_pays(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
         """MEGGA : le pays du client sur la carte du monde (un code ISO à deux lettres, ou null). Une entreprise qui paie
-        sans devise dans sa fiche y reçoit d'abord sa devise du moment : le pays ne la change jamais."""
+        sans devise dans sa fiche y reçoit d'abord sa devise du moment : le pays ne la change jamais. Il est dans l'adresse de ses
+        factures : il part aussi chez Stripe s'il la facture."""
         megga(qui)
-        client_de(qui, ident)
+        c = await bd(client_de, qui, ident)
         pays.verifier(corps.get("pays"))
-        if paie(ident):
-            figer_devise(ident)
-        return {"client": ident, "pays": pays.regler(reglages, ident, corps.get("pays"))}
+        if await bd(paie, ident):
+            await bd(figer_devise, ident)
+        await facturation.avant_fiche(ident, c, {"pays": corps.get("pays")})
+        return {"client": ident, "pays": await bd(pays.regler, reglages, ident, corps.get("pays"))}
 
     @r.patch("/clients/{ident}/fiche")
-    def regler_fiche(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
+    async def regler_fiche(ident: str, qui: Identite = Depends(identite), corps: dict = Body(...)):
         """MEGGA : les champs donnés de la fiche de l'entreprise (null ou "" les vide, les autres restent) ; aucune version.
-        La devise effective ne change plus dès un abonnement ou une facture payée (409) ; l'écrire telle quelle reste permis."""
+        La devise effective ne change plus dès un abonnement ou une facture payée (409) ; l'écrire telle quelle reste permis.
+        Ce que ses factures portent (l'adresse, l'e-mail du responsable) part aussi chez Stripe s'il la facture."""
         megga(qui)
-        client_de(qui, ident)
+        c = await bd(client_de, qui, ident)
         changements = fiche.valider(corps)
         if "devise" in changements:
-            son_pays = pays.tous(reglages).get(ident)
-            avant = devise_effective(fiches.lire(ident)["devise"], son_pays)
-            if devise_effective(changements["devise"], son_pays) != avant and paie(ident):
+            son_pays = (await bd(pays.tous, reglages)).get(ident)
+            avant = devise_effective((await bd(fiches.lire, ident))["devise"], son_pays)
+            if devise_effective(changements["devise"], son_pays) != avant and await bd(paie, ident):
                 raise Refus(409, f"devise : elle reste {avant} tant que l'entreprise a un abonnement ou une facture payée")
-        return {"client": ident, "fiche": fiches.changer(ident, changements)}
+        await facturation.avant_fiche(ident, c, changements)
+        return {"client": ident, "fiche": await bd(fiches.changer, ident, changements)}
 
     @r.get("/clients/{ident}/logo")
     def lire_logo(ident: str, qui: Identite = Depends(identite)):
@@ -583,6 +596,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
     @r.post("/clients/{ident}/versions/{numero}/activer")
     async def activer(ident: str, numero: int, qui: Identite = Depends(identite), corps: dict | None = Body(None)):
         forcer = regles.oui_non((corps or {}).get("forcer"), False, "forcer")
+        elargir = regles.oui_non((corps or {}).get("elargir"), False, "elargir")
         async with verrous[ident]:
             c = await bd(client_de, qui, ident)
             v = await bd(version_de, ident, numero)
@@ -591,6 +605,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                     raise Refus(403, "MEGGA a repris la main sur cet agent : la mise en service passe par MEGGA")
                 if forcer:
                     raise Refus(403, "forcer : réservé à MEGGA")
+                if elargir:
+                    raise Refus(403, "elargir : réservé à MEGGA")
                 if v["auteur"] == "megga" and v["etat"] == "brouillon":
                     # Un brouillon de MEGGA n'est pas encore validé : MEGGA le met en service elle-même (première mise en
                     # service comprise, quand rien ne sert de comparaison). Revenir à une version publiée reste permis.
@@ -609,6 +625,14 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             conf = config_de(v)
             avant = await bd(version_de, ident, courante) if courante else None
             regles.verifier_zone(conf, (avant["config"] or {}).get("zone") if avant else None)
+            if qui.role == "megga" and avant and not elargir:  # un client, lui, ne change pas les réglages de MEGGA (refus_client)
+                try:
+                    servie = regles.valider(avant["config"])
+                except Refus:  # le code d'aujourd'hui ne la lit plus : MEGGA confirme tous les connecteurs de la nouvelle
+                    log.warning("la version en service de %s ne se lit plus : comparée à un agent sans connecteur", ident)
+                    servie = conf.model_copy(update={"composio": None})
+                if plus := regles.elargissement(servie, conf):
+                    raise Refus(409, f"cette version ouvre des connecteurs de plus : {', '.join(plus)} (confirmez avec elargir)", plus)
             if conf.zone not in regles.ZONES_PORTE:
                 # Suisse et installation chez le client : un ordre signé, remis par le pilotage.
                 return await activer_hors_porte(qui, ident, numero, courante, conf, v)
@@ -625,7 +649,7 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
                 await bd(versions.mettre_en_service, ident, numero, courante)
             except Exception as e:
                 # L'annuaire sert déjà la nouvelle version : on le remet sur celle d'avant.
-                log.error("mise en service de %s v%s interrompue : %s", ident, numero, str(e)[:200])
+                log.error("mise en service de %s v%s interrompue : %s", ident, numero, stockage.message(e))
                 retabli = False
                 if avant is not None:
                     try:
@@ -643,6 +667,10 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         if conf.presentation:
             # Une image d'avant ce champ refuserait toute la configuration (Config refuse les champs inconnus).
             raise Refus(409, "la présentation de l'entreprise n'est pas encore servie hors Cloudflare : retirez-la de cette version")
+        if conf.api is not None:  # de même, la section vide comprise (config_a_envoyer l'envoie)
+            raise Refus(409, "le réglage de l'API n'est pas encore servi hors Cloudflare : retirez-le de cette version")
+        if any(r.connecteurs is not None for r in conf.les_roles().values()):
+            raise Refus(409, "les connecteurs d'un rôle ne sont pas encore servis hors Cloudflare : retirez-les de cette version")
         if canal.cle is None:
             raise Refus(503, "clé de pilotage absente : l'atelier ne peut pas signer d'ordre (scripts/pilotage.py poser)")
         if conf.whatsapp is None:
@@ -663,13 +691,13 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             try:
                 await bd(versions.mettre_en_service, ident, numero, courante)
             except Exception as e:
-                log.error("mise en service de %s v%s interrompue : %s", ident, numero, str(e)[:200])
+                log.error("mise en service de %s v%s interrompue : %s", ident, numero, stockage.message(e))
                 raise Refus(500, "mise en service interrompue") from e
         try:
             ordre = await bd(canal.deposer, ident, "config", {"version": numero, "config": pilotages.config_a_envoyer(conf)}, qui.role,
                              qui.membre)
         except Exception as e:
-            log.error("ordre de %s v%s non déposé : %s", ident, numero, str(e)[:200])
+            log.error("ordre de %s v%s non déposé : %s", ident, numero, stockage.message(e))
             raise Refus(500, "version mise en service dans l'atelier, mais l'ordre n'est pas parti : relancez la mise en service") from e
         enregistree = await bd(canal.installations.cle, ident) is not None
         return {"client": ident, "version_en_service": numero, "retour": v["etat"] == "publiee",
@@ -742,7 +770,8 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
 
     routes_alertes.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
                           etats=EtatsAlertes(env["DATABASE_URL"]), porte=porte, rassembler_tout=rassembler_tout,
-                          transport=transport_alertes)
+                          transport=transport_alertes, retards=lambda: abonnements.retards(),
+                          demandes=lambda: {c: d["quand"] for c, d in abonnements.demandes().items()})
     abonnements = Abonnements(env["DATABASE_URL"])
     parrainages = Parrainages(env["DATABASE_URL"], reglages, abonnements)
     def devises_des_clients() -> dict[str, str]:
@@ -751,10 +780,20 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
         reglees, lus, du_catalogue = fiches.devises(), pays.tous(reglages), lire_catalogue(reglages).devise
         return {c: devises.de(reglees.get(c), lus.get(c), du_catalogue) for c in {*reglees, *lus, *abonnements.tous()}}
 
-    routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages,
+    stripe = Stripe(env["STRIPE_CLE"], transport_stripe, adresse_api(env)) if env.get("STRIPE_CLE") else None
+    facturation = routes_facturation.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
+                                            client_de=client_de, stripe=stripe, devises=devises_des_clients, figer_devise=figer_devise,
+                                            fiche_de=lambda ident: {**fiches.lire(ident), "pays": pays.tous(reglages).get(ident)})
+    depassements = routes_depassement.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
+                                             client_de=client_de, rassembler_tout=rassembler_tout, versions=versions,
+                                             lire_tarifs=lire_tarifs, porte=porte, stripe=stripe,
+                                             geste_client=routes_stripe.geste_client, devises=devises_des_clients)
+    routes_forfaits.monter(r, identite=identite, megga=megga, bd=bd, reglages=reglages, regler_abonnement_paye=facturation.regler,
+                           verifier_retrait=facturation.verifier_retrait,
                            abonnements=abonnements, client_de=client_de, rassembler_tout=rassembler_tout,
                            devises=devises_des_clients, figer_devise=figer_devise,
-                           figer_devises_des_payeurs=figer_devises_des_payeurs)
+                           figer_devises_des_payeurs=figer_devises_des_payeurs, etat_depassement=depassements.etat_client,
+                           avant_retrait=depassements.avant_retrait)
     routes_parrainage.monter(r, identite=identite, megga=megga, bd=bd, client_de=client_de, parrainages=parrainages, porte=porte)
 
     @r.get("/tarifs")
@@ -851,12 +890,11 @@ def creer(env: dict[str, str] | None = None, db=None, porte=None, principal_essa
             return JSONResponse({"erreur": dicible}, status_code=401)
 
     # Stripe (atelier/routes_stripe.py) : sa route d'événements est hors de /atelier, sans jeton mais signée.
-    stripe = Stripe(env["STRIPE_CLE"], transport_stripe, adresse_api(env)) if env.get("STRIPE_CLE") else None
     rattrapage = routes_stripe.monter(app, r, identite=identite, megga=megga, bd=bd, reglages=reglages, abonnements=abonnements,
                                       client_de=client_de, rassembler_tout=rassembler_tout, stripe=stripe,
                                       secret=env.get("STRIPE_SIGNATURE"), registre=Evenements(env["DATABASE_URL"]),
                                       parrainages=parrainages, porte=porte, devises=devises_des_clients,
-                                      figer_devise=figer_devise)
+                                      figer_devise=figer_devise, depassements=depassements)
     au_demarrage.append(rattrapage.boucle)
     app.state.rattrapage = rattrapage
     app.include_router(r)

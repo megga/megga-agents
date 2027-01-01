@@ -20,6 +20,7 @@ const SANS_COMPTE = new Map([
   ['"/api/clone/deconnexion"', "ferme la session de ce navigateur, quel que soit l'onglet"],
   ['"/api/clone/code"', "le code de l'inscription : pas encore de compte"],
   ["src", "l'image du métier, un fichier de la console (marketplace)"],
+  ["ADRESSES[m]()", "les vignettes du choix du clone, des fichiers de la console (premiers-pas/sequences.ts)"],
 ]);
 /** Ce qui agit sur le compte de la session par le compte retenu : authClient, la preuve, les gestes du logiciel. */
 const AGIT = /(?:lib\/auth-client|components\/clone\/avec-preuve|components\/compte\/preuve|components\/compte\/cles-acces|components\/admin\/preuve-compte|\(logiciel\)\/gestes)$/;

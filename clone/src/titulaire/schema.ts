@@ -2,7 +2,7 @@
 // Une base par titulaire : aucune requête ne peut lire deux titulaires, parce qu'aucune base n'en contient deux.
 // Les colonnes « _c » sont chiffrées avec la clé du titulaire.
 
-export const VERSION_SCHEMA = 39;
+export const VERSION_SCHEMA = 43;
 
 /**
  * Le premier agent : le clone lui-même (lot A du multi-agents). Sa ligne ne porte ni prénom ni image : ils restent ceux du
@@ -215,6 +215,30 @@ export const MIGRATIONS: Record<number, string[]> = {
   // Les groupes d'agents (lot M2 de la barre, groupes.ts) : deux tables neuves (SCHEMA), rejouées à chaque réveil. Aucune colonne
   // ajoutée à une table d'avant, donc rien à ajouter aux PREUVES ; rien à recopier : aucun groupe ne naît d'une migration.
   39: [],
+  // La routine à relais (routines.ts, relayer) : le drapeau, et ce que le clone a fait de la dernière remise de l'agent (son état,
+  // sa tâche, sa réponse chiffrée). Les routines d'avant ne passent pas le relais : rien à recopier.
+  40: [
+    "ALTER TABLE routines ADD COLUMN relais INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE routines ADD COLUMN relais_etat TEXT",
+    "ALTER TABLE routines ADD COLUMN relais_tache TEXT",
+    "ALTER TABLE routines ADD COLUMN relais_reponse_c TEXT",
+  ],
+  // Ce que la carte « À valider » dit de vérifier (moteur.ts, signaux). Une proposition qui attend déjà garde ce que son motif
+  // en disait.
+  41: [
+    "ALTER TABLE a_valider ADD COLUMN signaux TEXT",
+    "UPDATE a_valider SET signaux = motif WHERE etat = 'en_attente' AND motif IN ('inconnu', 'lien')",
+    // Une routine née d'une proposition du clone : sa consigne est écrite par le modèle, pas par le titulaire.
+    // Une proposition déjà purgée n'a plus de ligne : sa routine reste sans marque.
+    "ALTER TABLE routines ADD COLUMN proposee INTEGER NOT NULL DEFAULT 0",
+    "UPDATE routines SET proposee = 1 WHERE id IN (SELECT routine FROM routines_proposees WHERE routine IS NOT NULL)",
+  ],
+  // La voix d'un agent (agents.ts) : sa clé, sa vitesse, sa langue, en clair comme la couleur. NULL, pas choisi : la voix de
+  // départ se lit de la mascotte du moment. Rien à recopier.
+  42: ["ALTER TABLE agents ADD COLUMN voix TEXT", "ALTER TABLE agents ADD COLUMN voix_vitesse REAL", "ALTER TABLE agents ADD COLUMN voix_langue TEXT"],
+  // Le spécialiste de l'agent qui a lancé un workflow (workflows.ts, specialisteDe) : l'identifiant du workflow ne le porte plus.
+  // NULL pour les lignes d'avant, dont l'ancien identifiant le nomme encore : rien à recopier.
+  43: ["ALTER TABLE workflows ADD COLUMN specialiste TEXT"],
 };
 
 /** Les index, posés après les migrations (ils portent sur des colonnes qu'une instance ancienne n'a qu'après elles). */
@@ -306,6 +330,11 @@ export const PREUVES: [number, string, string][] = [
   [35, "mails", "cite_le"],
   [37, "personnes", "lien_dit"],
   [37, "faits", "personne"],
+  [39, "routines", "relais"],
+  [40, "a_valider", "signaux"],
+  [40, "routines", "proposee"],
+  [41, "agents", "voix"],
+  [42, "workflows", "specialiste"],
 ];
 
 export const SCHEMA = `
@@ -397,10 +426,10 @@ CREATE TABLE IF NOT EXISTS reprises (
 -- Les workflows des spécialistes (plan 26, sous-lot W0, workflows.ts), une ligne par workflow lancé, du même identifiant que
 -- sa tâche. etape : le rang de la prochaine étape ; attend : la proposition de « À valider » qui le tient en pause ; etat_c,
 -- chiffré et lié à la ligne : l'entrée, les résultats des étapes, ce qui a été lu (vidé à la fin). etat : en_cours,
--- en_pause, prete, finie, echec, abandonnee. Une table neuve, posée ici sans migration : le SCHEMA est rejoué à chaque réveil.
+-- en_pause, prete, finie, echec, abandonnee. specialiste : celui de l'agent du catalogue qui l'a lancé, NULL pour le clone.
 CREATE TABLE IF NOT EXISTS workflows (
   id TEXT PRIMARY KEY, workflow TEXT NOT NULL, etape INTEGER NOT NULL DEFAULT 0, attend INTEGER, etat TEXT NOT NULL, etat_c TEXT NOT NULL,
-  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL);
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, specialiste TEXT);
 -- Les étapes d'une trace (lot C, trace.ts) : la structure seule (le genre, le nom d'un outil de MEGGA ou, pour un outil tiers,
 -- son service et son genre, un palier, la décision, les heures), jamais un texte, un argument ni un résultat. 30 jours, dans
 -- l'export du titulaire.
@@ -413,11 +442,13 @@ CREATE TABLE IF NOT EXISTS etapes (
 -- gabarit d'un spécialiste, relu du catalogue à chaque tâche) ; outils, les noms des outils permis, en JSON (des
 -- identifiants de MEGGA seulement) ; couleur ; image, son genre en clair (mascotte, importee) pour ne pas ouvrir l'image
 -- à chaque lecture ; image_c, la mascotte ou l'image importée, en JSON ; pause, 1 s'il est en pause ; archive_le, l'heure
--- de son archive (NULL : pas archivé). Le clone garde pause à 0 : sa pause est le réglage « pause » du titulaire. Un
+-- de son archive (NULL : pas archivé). Le clone garde pause à 0 : sa pause est le réglage « pause » du titulaire. voix (une
+-- clé de commun/voix.ts), voix_vitesse, voix_langue : ce que le titulaire a choisi, le clone compris (NULL : rien). Un
 -- identifiant ne resert jamais (AUTOINCREMENT) : les tâches d'un agent supprimé ne passent pas à un autre.
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT, prenom_c TEXT, specialite_c TEXT, consigne_c TEXT, outils TEXT, couleur TEXT, image TEXT, image_c TEXT,
-  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER);
+  cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL, pause INTEGER NOT NULL DEFAULT 0, archive_le INTEGER,
+  voix TEXT, voix_vitesse REAL, voix_langue TEXT);
 -- Les groupes d'agents (lot M2 de la barre, groupes.ts) : nom_c, le nom ; maj_le, l'heure de son dernier nom. Un identifiant ne
 -- resert jamais (AUTOINCREMENT), sauf pour rétablir le même groupe.
 CREATE TABLE IF NOT EXISTS groupes (
@@ -447,10 +478,11 @@ CREATE TABLE IF NOT EXISTS documents_lus (tache TEXT NOT NULL, document INTEGER 
 -- « reglage » peut se valider en lot. entree_c est vidée dès que la proposition est close (le journal garde ce qui est parti).
 -- noms_c (sous-lot 26.6) : les noms lus avec les identifiants de ses arguments, pour l'aperçu ; vidés avec entree_c.
 -- etape (lot J2) : l'étape du workflow qui l'a proposée, comme episodes.etape ; recopiée sur l'épisode qui la tranche.
+-- signaux : ce que la carte dit de vérifier, séparés par une virgule (inconnu, non_verifie, lien) ; NULL sans rien à dire.
 CREATE TABLE IF NOT EXISTS a_valider (
   id INTEGER PRIMARY KEY, tache TEXT NOT NULL, domaine TEXT NOT NULL, genre TEXT NOT NULL, outil TEXT NOT NULL,
   entree_c TEXT NOT NULL, raison TEXT NOT NULL, etat TEXT NOT NULL DEFAULT 'en_attente', cree_le INTEGER NOT NULL, expire_le INTEGER NOT NULL,
-  motif TEXT, noms_c TEXT, etape TEXT);
+  motif TEXT, noms_c TEXT, etape TEXT, signaux TEXT);
 -- Les sorties vers Google (C4.2) : ce que le clone fait vraiment chez Gmail ou dans l'agenda, confirmé par Google. genre :
 -- mail, archive, evenement, et (C4.2c) etiquette, modification, invitation ; etat : en_attente (un mail, dans sa fenêtre d'annulation), parti, annule, echec ; episode : la
 -- ligne du journal ; entree_c : le mail à envoyer, vidé dès qu'il est parti, annulé ou en échec ; externe, fil : chez Google ;
@@ -485,11 +517,14 @@ CREATE TABLE IF NOT EXISTS echeances (id INTEGER PRIMARY KEY, genre TEXT NOT NUL
 -- chiffrée ; frequence, en JSON (une_fois, jour, semaine, mois ; des nombres et des heures seulement) ; prochaine, l'instant UTC
 -- de la prochaine occurrence (NULL : aucune) ; derniere, l'instant prévu de la dernière occurrence menée ou sautée, son état
 -- (dernier_etat), sa tâche et sa réponse (derniere_reponse_c, chiffrée). Le fuseau reste celui de la config, jamais copié ici.
--- titre_c : le titre, chiffré ; NULL pour une routine sans titre (celles d'avant le schéma 27).
+-- titre_c : le titre, chiffré ; NULL pour une routine sans titre (celles d'avant le schéma 27). relais : ce que l'agent rend passe
+-- au clone (jamais 1 pour une routine du clone) ; relais_etat, relais_tache, relais_reponse_c : ce que le clone en a fait la
+-- dernière fois, NULL s'il n'a rien reçu. proposee : 1 quand le clone a écrit la consigne (une routine proposée puis acceptée),
+-- jusqu'à ce que le titulaire la réécrive.
 CREATE TABLE IF NOT EXISTS routines (
   id INTEGER PRIMARY KEY AUTOINCREMENT, agent INTEGER NOT NULL, consigne_c TEXT NOT NULL, frequence TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
   prochaine INTEGER, derniere INTEGER, dernier_etat TEXT, derniere_tache TEXT, derniere_reponse_c TEXT, cree_le INTEGER NOT NULL, maj_le INTEGER NOT NULL,
-  titre_c TEXT);
+  titre_c TEXT, relais INTEGER NOT NULL DEFAULT 0, relais_etat TEXT, relais_tache TEXT, relais_reponse_c TEXT, proposee INTEGER NOT NULL DEFAULT 0);
 -- Les tâches menées par chaque routine : sa suppression ferme leurs propositions et vide leur fil.
 CREATE TABLE IF NOT EXISTS routines_taches (routine INTEGER NOT NULL, tache TEXT NOT NULL);
 -- Les routines proposées dans la conversation (la routine dite, routines-proposees.ts) : la carte ne porte que l'identifiant.
@@ -514,8 +549,8 @@ CREATE TABLE IF NOT EXISTS applications_defaut (famille TEXT PRIMARY KEY, applic
 -- événement. Treize mois, puis effacées par jour (la clé commence par jour) ; dans l'export du titulaire. Les jours clos partent
 -- vers l'annuaire la nuit (0007_mesures.sql) : le réglage « mesures_poussees » garde le dernier jour poussé, et une panne entre
 -- la poussée et le réglage peut compter un jour deux fois (limite acceptée).
--- mesures_workflows, à chaque clôture d'un workflow : specialiste, '' hors catalogue ; lanceur : titulaire, agent ou routine ;
--- issue, motif : comment il s'est clos ; credits, cout (en millionièmes de dollar, comme taches.cout), duree_ms : des sommes.
+-- mesures_workflows, à chaque clôture d'un workflow : specialiste, celui de l'agent qui l'a lancé, '' pour le clone ;
+-- lanceur : titulaire, agent ou routine ; issue, motif : comment il s'est clos ; credits, cout (en millionièmes de dollar, comme taches.cout), duree_ms : des sommes.
 CREATE TABLE IF NOT EXISTS mesures_workflows (
   jour INTEGER NOT NULL, ${IDENTIFIANT("workflow")}, ${IDENTIFIANT("specialiste", true)}, ${IDENTIFIANT("lanceur")},
   ${IDENTIFIANT("issue")}, ${IDENTIFIANT("motif", true)},
@@ -589,4 +624,15 @@ CREATE TABLE IF NOT EXISTS credits_vus (cle TEXT PRIMARY KEY, le INTEGER NOT NUL
 -- appareil, sa ville, jamais son adresse IP) et chaque modification du compte. Les 1 000 dernières, treize mois au plus, lisibles
 -- par le titulaire seul (GET /activite, l'export).
 CREATE TABLE IF NOT EXISTS activite (id INTEGER PRIMARY KEY, le INTEGER NOT NULL, genre TEXT NOT NULL, appareil_c TEXT, ville_c TEXT);
+
+-- Le pont avec l'agent d'une entreprise (docs/pont-agent-clone.md, pont.ts) : les questions que cet agent a passées au
+-- titulaire, son gestionnaire. client : l'entreprise ; ref : la question chez elle (une fois par couple). La question, le nom
+-- du visiteur et le sujet, chiffrés ; etat : recue, preparee, repondue, refusee, expiree, fermee, indisponible. proposition :
+-- la carte d'« À valider » qui porte la réponse ; tache : celle qui l'a rédigée ; reponse_c : la réponse validée, chiffrée ;
+-- remis_le : l'entreprise a relevé son état. id : AUTOINCREMENT, pour qu'un rang ne resserve jamais après une purge (une
+-- proposition gardée plus longtemps ne montrerait pas une autre question). Une table neuve, posée ici sans migration : le
+-- SCHEMA est rejoué à chaque réveil.
+CREATE TABLE IF NOT EXISTS pont_questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT NOT NULL, ref TEXT NOT NULL, question_c TEXT NOT NULL, nom_c TEXT, sujet_c TEXT, langue TEXT,
+  recu_le INTEGER NOT NULL, etat TEXT NOT NULL, reponse_c TEXT, proposition INTEGER, tache TEXT, remis_le INTEGER, UNIQUE (client, ref));
 `;

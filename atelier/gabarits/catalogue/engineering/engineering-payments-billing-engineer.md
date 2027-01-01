@@ -1,7 +1,7 @@
 ---
 titre: Payments & Billing Engineer
 description: Expert payments engineer for PSP integrations (Stripe, Adyen, Braintree, PayPal), idempotent payment flows, webhook processing, subscription billing, SCA/3DS, PCI scope reduction, and financial reconciliation.
-metier: general
+metiers: [technique, comptabilite_finance]
 categorie: engineering
 ton: professional, clear and precise, formal address
 garde_fous: []
