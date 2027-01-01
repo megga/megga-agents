@@ -16,6 +16,8 @@ describe("le mot d'alerte", () => {
 
   it("se lit à travers deux messages, et dans n'importe lequel", () => {
     expect(alerte(["je", "saigne"], mots)).toBe(true);
+    // Un mot qu'un message porte à lui seul se trouve, quoi que dise celui d'avant.
+    expect(alerte(["plan b", "s o s"], ["sos"])).toBe(true);
     expect(alerte(["bonjour", "un malaise", "merci"], mots)).toBe(true);
   });
 

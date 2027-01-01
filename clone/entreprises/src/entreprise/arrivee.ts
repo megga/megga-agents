@@ -48,6 +48,31 @@ async function enAttente(m: Magasin, conversation: number): Promise<string[]> {
 /** Les états d'un message que la personne a reçu. */
 export const RECUS = ["envoye", "remis", "lu"];
 
+/** Au-delà de tout rang. */
+export const SANS_BORNE = Number.MAX_SAFE_INTEGER;
+/** Les messages relus à la recherche d'un mot d'alerte : l'attente à sa borne, et celles des tours jetés avant elle. */
+const SANS_REPONSE_MAX = 3 * ATTENTE_MESSAGES;
+
+export interface Entrant {
+  id: number;
+  texte_c: string;
+}
+/**
+ * Les messages de la personne restés sans réponse, du plus ancien au plus récent : ceux qui attendent, et ceux d'un tour jeté. Ni ceux
+ * d'avant la dernière réponse reçue, ni ceux d'avant la dernière remise de la main : un humain les avait.
+ */
+export function sansReponse(m: Magasin, conversation: number, attente: number[]): Entrant[] {
+  const remise = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? -1;
+  let repondu = false;
+  const lus: Entrant[] = [];
+  for (const l of m.sql<{ id: number; sens: string; texte_c: string | null; etat: string; le: number }>("SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id < ? ORDER BY id DESC LIMIT ?", conversation, SANS_BORNE, SANS_REPONSE_MAX)) {
+    if (l.sens === "sortant") repondu ||= RECUS.includes(l.etat);
+    else if (l.texte_c !== null && (attente.includes(l.id) || (!repondu && l.le > remise))) lus.unshift({ id: l.id, texte_c: l.texte_c });
+  }
+  return lus;
+}
+export const clair = (m: Magasin, l: Entrant[]): Promise<string[]> => Promise.all(l.map((e) => m.d(e.texte_c, `messages:${e.id}:texte`)));
+
 /** La conversation a tout ce qu'elle peut garder sans réponse. Une réponse écrite mais pas partie y compte comme un message. */
 function pleine(m: Magasin, conversation: number): boolean {
   const derniers = m.sql<{ etat: string }>("SELECT etat FROM messages WHERE conversation = ? ORDER BY id DESC LIMIT ?", conversation, SANS_REPONSE);
@@ -62,6 +87,9 @@ function pleine(m: Magasin, conversation: number): boolean {
  * Un message déjà jugé ne le fait pas dire à lui seul. Ceux reçus pendant une coupure ne l'ont pas été : ils comptent comme neufs.
  */
 async function alerteADire(m: Magasin, conversation: number, texte: string, mots: readonly string[]): Promise<boolean> {
+  // Dit une fois par passage de main. Un texte retenu n'est arrivé à personne : il ne compte pas. Lu d'abord : rien ne se déchiffre pour rien.
+  const passage = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? 0;
+  if (m.sql("SELECT id FROM messages WHERE conversation = ? AND regle = 'alerte' AND etat <> 'retenu' AND le >= ? LIMIT 1", conversation, passage).length) return false;
   const remise = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? AND vers = 'agent' ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? -1;
   const neufs: { id: number; texte_c: string }[] = [];
   const juges: typeof neufs = [];
@@ -72,10 +100,17 @@ async function alerteADire(m: Magasin, conversation: number, texte: string, mots
   }
   const lus = await Promise.all([...juges, ...neufs].map((l) => m.d(l.texte_c, `messages:${l.id}:texte`)));
   const [avant, apres] = [lus.slice(0, juges.length), [...lus.slice(juges.length), texte]];
-  if (!alerte([...avant, ...apres], mots) || (alerte(avant, mots) && !alerte(apres, mots))) return false;
-  // Dit une fois par passage de main. Un texte retenu n'est arrivé à personne : il ne compte pas.
-  const passage = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? 0;
-  return !m.sql("SELECT id FROM messages WHERE conversation = ? AND regle = 'alerte' AND etat <> 'retenu' AND le >= ? LIMIT 1", conversation, passage).length;
+  return alerte([...avant, ...apres], mots) && (!alerte(avant, mots) || alerte(apres, mots));
+}
+
+/**
+ * L'agent a la main : son prochain tour dira-t-il le texte d'alerte à cause de ce message ? Jugé sur ce que ce tour lira (tour.ts). Un
+ * mot d'alerte qui l'attend déjà suffit.
+ */
+async function alerteAuTour(m: Magasin, conversation: number | undefined, texte: string, mots: readonly string[]): Promise<boolean> {
+  const ids = conversation === undefined ? [] : m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? AND etat = 'recu' AND tour IS NULL AND marque IS NULL", conversation).map((l) => l.id);
+  const avant = conversation === undefined ? [] : await clair(m, sansReponse(m, conversation, ids));
+  return alerte([...avant, texte], mots) && !alerte(avant, mots);
 }
 
 /** Un rang : une époque et un numéro de ligne. Après un retour à un instant donné, l'époque change et l'on relit du début. */
@@ -172,9 +207,8 @@ export async function arriver(m: Magasin, canal: Canal, a: Message, horloge: () 
       const config = !coupee && (borne || tenue !== null) ? await m.config() : null;
       let dire = false;
       if (config?.textes.alerte && config.textes.mention) {
-        const { mots } = config;
-        // À l'agent, son tour dira le texte. Un mot d'alerte qui attend déjà ce tour suffit.
-        dire = tenue !== null ? await alerteADire(m, tenue, a.texte, mots.alerte) : alerte([...attente, a.texte], mots.alerte) && !alerte(attente, mots.alerte);
+        const mots = config.mots.alerte;
+        dire = tenue !== null ? await alerteADire(m, tenue, a.texte, mots) : await alerteAuTour(m, ouverte?.id, a.texte, mots);
       }
       if (borne && !dire) {
         arret = { refus: borne };

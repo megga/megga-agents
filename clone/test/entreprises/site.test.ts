@@ -531,6 +531,45 @@ describe("ce que le site garde par jour", () => {
     expect(await ecrire(q, neuf, "urgence", sansAttendre)).toEqual(refus(429, "plafond_messages"));
   });
 
+  it("au plafond, le mot d'alerte se juge comme le tour le jugera : coupé en deux, ou épelé derrière une lettre seule", async () => {
+    for (const [mot, avant, apres] of [["mal à la poitrine", "J'ai très mal", "à la poitrine"], ["sos", "Plan b", "s o s"]]) {
+      const q = await equipe({ plafonds: { ...PLAFONDS, messages_site_jour: 1 }, mots: { alerte: [mot], interdits: [] } });
+      const personne = visiteur();
+      await ecrire(q, personne, avant, sansAttendre);
+      await q.sql("INSERT INTO tours (ref, conversation, personne, vu, ouvert_le) VALUES ('tour-deja-ouvert', 1, 1, 1, ?)", q.heure);
+      await q.sql("UPDATE messages SET tour = 1");
+      await q.sql("DELETE FROM echeances");
+      expect((await ecrire(q, personne, apres, sansAttendre)).statut, apres).toBe(200);
+      await q.passer(0);
+      expect((await q.sql("SELECT issue FROM tours ORDER BY id")).map((t) => t.issue), apres).toEqual(["depasse", "alerte"]);
+      expect(await ecrire(q, personne, apres, sansAttendre)).toEqual(refus(429, "plafond_messages"));
+    }
+  });
+
+  it("au plafond, MEGGA l'apprend au premier mot d'alerte qui passe, une fois par jour", async () => {
+    const q = await equipe({ plafonds: { ...PLAFONDS, messages_site_jour: 1 } });
+    await ecrire(q, visiteur(), "Bonjour", sansAttendre);
+    expect(await alertes(q, "plafond-messages")).toEqual([]);
+    for (let n = 0; n < 2; n++) expect((await ecrire(q, visiteur(), "urgence", sansAttendre)).statut).toBe(200);
+    expect(await alertes(q, "plafond-messages")).toEqual([ALERTE("plafond-messages")]);
+    await ecrire(q, visiteur(), "Bonjour", sansAttendre);
+    expect((await alertes(q, "plafond-messages")).length).toBe(1);
+  });
+
+  it("un mot d'alerte ne passe ni les messages et les signes en attente de l'agent, ni une coupure", async () => {
+    const q = await equipe();
+    const [court, long] = [visiteur(), visiteur()];
+    for (let n = 0; n < 20; n++) {
+      if (n === 10) q.heure += MINUTE;
+      expect((await ecrire(q, court, "Bonjour", sansAttendre)).statut).toBe(200);
+    }
+    q.heure += MINUTE;
+    for (let n = 0; n < 3; n++) expect((await ecrire(q, long, "a".repeat(3_900), sansAttendre)).statut).toBe(200);
+    for (const [p, t] of [[court, "urgence"], [long, `urgence ${"a".repeat(3_000)}`]]) expect(await ecrire(q, p, t, sansAttendre)).toEqual(refus(429, "trop_de_messages"));
+    await q.i.couper();
+    expect(await ecrire(q, visiteur(), "urgence", sansAttendre)).toEqual(refus(409, "coupee"));
+  });
+
   it("un mot d'alerte ne passe pas le débit d'une minute", async () => {
     const q = await equipe(PLAFOND);
     for (let n = 0; n < DEBITS.personnesNeuves; n++) await ecrire(q, visiteur(), "urgence", sansAttendre);

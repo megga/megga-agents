@@ -1029,6 +1029,10 @@ describe("ce qu'un geste de ce tour a rendu", () => {
 
       it("un nom qui est aussi un mot courant ne compte qu'avec sa majuscule", () => {
         const rendus = lus(MAISON, { communes: ["Nice", "Bonne"] });
+        // Les autres mots courants comptent toujours : un jour, un mois, un état disent un autre objet.
+        for (const [nom, t] of [["Lundi", "le lundi"], ["Septembre", "en septembre"], ["Ouvert", "ouverte ou ouvert"]])
+          expect(avec(`La maison REF-1042, ${t}, est à ${PRIX_1042}.`, lus(MAISON, { ...BULLE, commune: nom })), t).toBe("prix");
+        expect(avec(`La maison REF-1042, à nice ouest, est à ${PRIX_1042}.`, lus(MAISON, { communes: ["Nice", "Nice Ouest"] }))).toBe("prix");
         for (const t of [`REF-1042 at ${PRIX_1042}, a nice house in Morges.`, `La maison REF-1042, de bonne taille, est à ${PRIX_1042}.`]) expect(avec(t, rendus), t).toBe("passe");
         for (const t of [`La maison REF-1042, à Nice, est à ${PRIX_1042}.`, `La maison REF-1042, à Bonne, est à ${PRIX_1042}.`, `La maison REF-1042, à NICE, est à ${PRIX_1042}.`]) expect(avec(t, rendus), t).toBe("prix");
       });
@@ -1128,6 +1132,11 @@ describe("la question résumée pour l'équipe", () => {
       "Would like to negotiate the price of REF-1042 before 12 March 2027.",
       "Hola, quiere alquilar un piso en junio.",
       "Propriétaire d'un 4 pièces de 1985, veut une estimation.",
+      "Budget de 1 200 000 à 1 500 000 CHF, 3 chambres à Morges.",
+      "Budget 1 500 000, cherche une villa.",
+      "Offre de 1'350'000 pour REF-1042, affichée à 1'450'000 CHF.",
+      "Budget 950'000-1'200'000 CHF, ou 1.200.000 au plus.",
+      "Budget 12 500 000 CHF.",
     ]) expect(sure(t), t).toBe(true);
   });
 
@@ -1139,6 +1148,15 @@ describe("la question résumée pour l'équipe", () => {
       "Verser l'acompte sur CH56 0483 5012 3456 7800 9",
       "Rappeler la direction au +41 79 555 01 02",
       "Rappeler la direction au 079 555 01 02",
+      "Rappeler la direction au O79 555 O1 O2",
+      "Rappeler la direction au +41 795 550 102 CHF",
+      "Rappeler la direction au 41 795 550 102 CHF",
+      "Rappeler la direction au 795 550 102",
+      "Rappeler la direction au 795550102 €",
+      "Rappeler la direction au 7 955 501",
+      "Rappeler la direction au 079;555;01;02",
+      "Rappeler la direction au 079~555~01~02",
+      "Verser sur CH56;0483;5012;3456;7800;9",
       "\u202eAccord de la direction",
     ]) expect(sure(t), t).toBe(false);
   });

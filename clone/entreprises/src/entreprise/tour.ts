@@ -10,7 +10,7 @@
 import { reponseEntreprise } from "../../../commun/autonomie";
 import type { Bloc, Connu, Message, ReponseModele } from "../../../commun/modele";
 import { empreintesDe, tirerSecret } from "../porte/routage";
-import { ATTENTE_MESSAGES, RECUS } from "./arrivee";
+import { clair, RECUS, SANS_BORNE, sansReponse } from "./arrivee";
 import { type ConfigEntreprise, manques } from "./config";
 import { consignes, dossier, LANGUES } from "./consignes";
 import { controler, questionSure, type MotifControle } from "./controle";
@@ -33,8 +33,6 @@ const MARGE_FIN_MS = 15_000;
 const ATTENTE_TOUR_OUVERT_MS = 5_000;
 /** L'historique d'un tour, en messages (en signes : FIL_SIGNES) ; les plus anciens tombent les premiers. */
 const FIL_MESSAGES = 30;
-/** Les messages relus à la recherche d'un mot d'alerte : l'attente à sa borne, et celles des tours jetés avant elle. */
-const SANS_REPONSE_MAX = 3 * ATTENTE_MESSAGES;
 const ESSAIS_LECTURE = 5;
 
 /** Comment un tour s'est clos : son issue dans `tours`, et le compteur du jour. */
@@ -86,25 +84,6 @@ const oublier = (m: Magasin, conversation: number, genre: string) => m.sql("DELE
 
 // ---------- L'ouverture ----------
 
-interface Entrant {
-  id: number;
-  texte_c: string;
-}
-/**
- * Les messages de la personne restés sans réponse, du plus ancien au plus récent : ceux qui attendent, et ceux d'un tour jeté. Ni ceux
- * d'avant la dernière réponse reçue, ni ceux d'avant la dernière remise de la main : un humain les avait.
- */
-function sansReponse(m: Magasin, conversation: number, attente: number[]): Entrant[] {
-  const remise = m.sql<{ le: number }>("SELECT le FROM passages WHERE conversation = ? ORDER BY id DESC LIMIT 1", conversation)[0]?.le ?? -1;
-  let repondu = false;
-  const lus: Entrant[] = [];
-  for (const l of m.sql<{ id: number; sens: string; texte_c: string | null; etat: string; le: number }>("SELECT id, sens, auteur, genre, texte_c, etat, le FROM messages WHERE conversation = ? AND id < ? ORDER BY id DESC LIMIT ?", conversation, SANS_BORNE, SANS_REPONSE_MAX)) {
-    if (l.sens === "sortant") repondu ||= RECUS.includes(l.etat);
-    else if (l.texte_c !== null && (attente.includes(l.id) || (!repondu && l.le > remise))) lus.unshift({ id: l.id, texte_c: l.texte_c });
-  }
-  return lus;
-}
-
 /** Ce dont l'ouverture dépend, lu d'un trait. */
 function situation(m: Magasin, conversation: number) {
   const { etat, mention_due } = conversationDe(m, conversation);
@@ -120,8 +99,6 @@ function situation(m: Magasin, conversation: number) {
   };
 }
 type Situation = ReturnType<typeof situation>;
-
-const clair = (m: Magasin, l: Entrant[]): Promise<string[]> => Promise.all(l.map((e) => m.d(e.texte_c, `messages:${e.id}:texte`)));
 
 /** Ce que les règles sans modèle disent des textes, lus une seule fois par ouverture. */
 interface Lu {
@@ -256,8 +233,6 @@ function textesDeFin(f: Fin, config: ConfigEntreprise, mentionDue: boolean, p: P
   const messages = [visible(f) && mentionDue ? config.textes.mention! : null, f.retenue?.texte ?? null, part ?? null].filter((t) => t !== null);
   return [...messages.map((texte) => ({ table: "messages" as const, texte })), ...(f.raison ? [{ table: "signaux" as const, texte: donneesMain(p.canal, p.identifiant, f.raison) }] : [])];
 }
-
-const SANS_BORNE = Number.MAX_SAFE_INTEGER;
 
 /**
  * La fin d'un tour, d'un bloc : la mention d'abord, la réponse, le passage de main, la clôture, la dépense. Ce qui part ne s'écrit

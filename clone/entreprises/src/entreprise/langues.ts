@@ -8,7 +8,8 @@ const mots = (l: string) => new Set(l.trim().split(/\s+/));
 
 /**
  * Les mots courants d'une réponse d'accueil, par langue lue. La dernière ligne de chacune est de l'immobilier : « 14 biens correspondent »
- * n'a pas d'autre mot. Aucun n'est un mot d'une langue voisine.
+ * n'a pas d'autre mot. « objekte » est aussi
+ * albanais : seul dans une phrase courte, il suffit à la faire lire.
  */
 const LUES = [
   // Français
@@ -26,13 +27,13 @@ const LUES = [
     great had happy has have having hello help her here him his hours how i if in information instead is isn it its just know last let like ll look looking m make many may me message mind monday more morning most much must my
     need needs never new next no noon nor not nothing now of off office on once one only open opening opens or other our out over own pay payment people phone please prefer price prices problem question questions re reach really right
     s same saturday say see send share she should show since so some someone something soon sorry speak still such sunday sure t take tell thank thanks that the their them then there these they thing things this those though through thursday time to today tomorrow too tuesday two
-    under until up us use ve very visit want was way we wednesday week weekend welcome well were what when where whether which while who why will wish with without won work works would yes yet you your yours january february march april june july august september october november december three four five six seven eight nine ten twelve pm usually quick needed left did sounds simple small best direct directly certainly absolutely exactly indeed both fine glad anytime reply answer nice
+    under until up us use ve very visit want was way we wednesday week weekend welcome well were what when where whether which while who why will wish with without won work works would yes yet you your yours january february march april june july august september october november december three four five six seven eight nine ten twelve pm usually quick needed left did sounds simple small best direct directly certainly absolutely exactly indeed both fine glad anytime reply answer
     property properties apartments houses bedroom bedrooms search`),
   // Allemand
   mots(`ab aber abend alle allem allen aller alles als also am an andere anderen anrufen auch auf aus auskunft bei beim bereits besten bin bis bist bitte bringen brauchen brauche da dabei dafur dann daran darf darum das dass davon dazu dein deine dem den denn der des deshalb dich die dies diese diesem diesen dieser dieses dir doch dort du durch durfen ein eine einem einen einer eines einfach er erreichen es etwas euch euer
     fragen frage freitag fur ganz geben gegen geht genau gern gerne geschlossen geoffnet gibt gut guten habe haben hat hatte heute hier hilft hilfe helfen ich ihm ihn ihnen ihr ihre ihrem ihren ihrer im immer in ins ist ja jede jeden jeder jetzt kann kein keine keinem keinen keiner kommen konnen konnte konnten leider lieber machen man mehr mein meine melden mich mir mit mittag mittwoch mochte mochten montag morgen muss mussen
     nach nachmittag nachricht nachste nein nehmen nicht nichts noch nur ob oder offnet ohne per personlich praxis rufen sagen samstag schicken schon sehr sein seine seit sich sicher sie sind so sofort soll sollen sondern sonntag sonst telefon telefonisch telefonnummer termin termine tag tage tut uber uhr um und uns unser unsere unserem unseren unter viel vielen vom von vor vorbei vorher wann war waren warten warum was weil weiss welche welchen welcher wenn wer werden wie wieder willkommen wir wird wo wochenende woche wollen wunschen zu zum zur zwei zwischen dienstag donnerstag januar februar marz april mai juni juli august september oktober november dezember dank danke schonen schon naturlich selbstverstandlich sicherlich genauso drei vier funf sechs sieben acht neun zehn zwolf preis preise adresse
-    objekte entsprechen entspricht suche wohnung wohnungen zimmer`),
+    objekte entsprechen entspricht wohnung wohnungen`),
   // Italien
   mots(`a abbiamo accetta ad adesso ai al alcun alcuna alla alle allo altra altre altri altro anche ancora apre aperta aperti aperto appuntamenti appuntamento aprile arrivederci assistente avere bene bisogno buon buona buonasera buongiorno c caso certo che chi chiama chiamare chiami chiamarci chiede chiedere chieda chiusa chiuso ci cio coi col come con contatti cosa cosi cui cura
     da dai dal dalla dalle dallo davanti degli dei del dell della delle dello deve di dice dire dirle disagio disponibile dispiace do domanda domande domani domenica dopo dove dovrebbe due e ecco ed entro era essere esserle fa facile fare fatto favore fino fra gia giorni giorno giovedi gli grazie ha hai hanno ho i il in indicare indirizzo informazione informazioni ingresso invece io l la le lei li lo loro lunedi ma mai mandi martedi mattina medico meglio mercoledi messaggio mi mia mio molto momento

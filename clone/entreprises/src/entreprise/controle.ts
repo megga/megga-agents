@@ -939,6 +939,8 @@ function formesDuNom(nom: string): string[] {
   const court = nom.replace(/\s*\([^()]*\)$/, "").replace(/\s\p{Lu}{2}$/u, "");
   return [nom, court, ...court.split("/")].map(enMots).filter((f) => lettres(f) >= 3);
 }
+/** Des communes dont le nom est un mot de tous les jours : « a nice house » ne dit pas Nice. En minuscules, ces mots-là ne nomment rien. */
+const HOMONYMES = /(?<!\p{L})(?:nice|bonne|sens|vers|port|wald|die)(?!\p{L})/gu;
 /** Ce texte dit-il un nom rendu par un geste, que l'objet de la référence `bonne` ne porte pas ? */
 function lireNoms(lus: Lus, relire: (t: string) => string): (t: string, bonne: string) => boolean {
   const objets = [...lus.textes].map(([refs, valeurs]) => {
@@ -947,6 +949,8 @@ function lireNoms(lus: Lus, relire: (t: string) => string): (t: string, bonne: s
     return { refs: (refs ?? []).map((r) => nomDe(relire(r))), noms: new Set(noms.flatMap(formesDuNom)), reste: ` ${textes.filter((x) => !estNom(x)).map(enMots).join(" 0 ")} ` };
   });
   const tous = new Set(objets.flatMap((o) => [...o.noms]));
+  // « Nice Ouest » se reconnaît même en minuscules.
+  const composes = new Set([...tous].filter((f) => f.includes(" ")).flatMap((f) => f.split(" ")));
   const longueur = Math.max(0, ...[...tous].map((f) => f.split(" ").length));
   const porteurs = new Map<string, Set<string>>();
   const porte = (bonne: string, f: string): boolean => {
@@ -954,8 +958,7 @@ function lireNoms(lus: Lus, relire: (t: string) => string): (t: string, bonne: s
     return porteurs.get(f)!.has(bonne);
   };
   return (t, bonne) => {
-    // « a nice house » ne dit pas la ville de Nice : un mot courant ne nomme qu'avec sa majuscule.
-    const noms = t.replace(/(?<!\p{L})\p{Ll}{3,}(?!\p{L})/gu, (m) => (motCourant(m) && tous.has(enMots(m)) ? "¤" : m));
+    const noms = t.replace(HOMONYMES, (m) => (composes.has(m) ? m : "¤"));
     const mots = enMots(noms.replace(/¤+/g, " 0 ")).split(" ");
     const trouves = mots.flatMap((_, ou) =>
       Array.from({ length: Math.min(longueur, mots.length - ou) }, (_, n) => ({ ou, fin: ou + n + 1, nom: mots.slice(ou, ou + n + 1).join(" ") })).filter((x) => tous.has(x.nom)),
@@ -1088,6 +1091,19 @@ export function controler(texte: string, config: Config, lus: readonly string[] 
 }
 
 /**
+ * Un montant sans monnaie, par milliers : « 1 200 000 », « 1'350'000 », et la fourchette « 950'000-1'200'000 ». À huit chiffres au plus :
+ * au-delà, et derrière un « + » ou un autre chiffre, c'est un numéro.
+ */
+const PAR_MILLIERS = String.raw`[1-9]\d?(?:([ '’.,\u00a0\u202f])\d{3})(?:\1\d{3})`;
+const MONTANT_NU = new RegExp(String.raw`(?<![\p{L}\p{N}+]|[+\d][ .,'’(\u00a0\u202f])${PAR_MILLIERS}(?!\d|[ .,'’\u00a0\u202f-]\d)`, "gu");
+/** Le texte sans ses montants, qui ont la longueur d'un numéro ; ceux qu'on annonce comme un numéro y restent. */
+function sansMontants(t: string): string {
+  const prix = prixDans(t, [], new Set(), (cle) => /^\d{1,8}(?:\.\d+)? /.test(cle)).filter((p) => !/\+\s?$/.test(t.slice(0, p.ou)));
+  const nu = effacer(t, prix).replace(/(?<=\d)-(?=\d{1,2}[ .,'’\u00a0\u202f]\d{3}[ .,'’\u00a0\u202f]\d{3}(?!\d))/gu, "¤");
+  return nu.replace(MONTANT_NU, (x, _s, ou: number) => (ANNONCE.test(minuscules(nu.slice(Math.max(0, ou - 60), ou))) ? x : "¤"));
+}
+
+/**
  * La question résumée peut-elle se montrer à l'équipe ? Elle semble écrite par l'agent : un lien, un compte ou un numéro qu'un inconnu lui
  * ferait recopier y gagnerait du crédit. Elle parle librement du reste, dans toute langue, montants compris.
  */
@@ -1095,11 +1111,14 @@ export function questionSure(texte: string, config: Config, contenus: readonly s
   try {
     if (DIRECTION.test(decode(decode(texte)))) return false;
     const { ibans, telephones } = config.coordonnees;
-    const lues = ecritures(texte);
-    const sans = lues.map((t) => sansNumeros(sansIbans(t, ibans), telephones));
-    if (etranger(lues, sans, config) || sans.some(numeroDicte)) return false;
-    // À sept chiffres, un montant a la longueur d'un numéro : sa monnaie les sépare.
-    return !lectures(sans, lireLus(contenus, demandes), (t) => t).some(({ nu }) => numeroInconnu(effacer(nu, prixDans(nu, [], new Set(), () => true)), telephones));
+    // « 079;555;01;02 » se lit comme « 079 555 01 02 ».
+    const lues = [...new Set([texte, texte.replace(/(?<=[\p{L}\d])[;~=]+(?=[\p{L}\d])/gu, " ")].flatMap(ecritures))];
+    const propre = (t: string) => sansNumeros(sansIbans(t, ibans), telephones);
+    const sans = lues.map(propre);
+    const relues = lues.map((t) => propre(enChiffres(t)));
+    if (etranger(lues, sans, config) || [...sans, ...relues].some(numeroDicte)) return false;
+    const lus = lireLus(contenus, demandes);
+    return ![...lectures(sans, lus, (t) => t), ...lectures(relues, lus, enChiffres)].some(({ nu }) => numeroInconnu(sansMontants(nu), telephones));
   } catch {
     return false;
   }
