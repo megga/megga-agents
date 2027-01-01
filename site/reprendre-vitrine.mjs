@@ -32,11 +32,11 @@ const ARTICLES = [
 
 /** Les pages reprises de la maquette : leur titre (sinon celui de la maquette) et leur description pour les moteurs de recherche. */
 export const VITRINE = {
-  "index.html": ["MEGGA, votre clone fait le travail à votre place", "Votre clone connaît votre métier, écrit comme vous et travaille dans vos applications : e-mails, agenda, factures, formulaires."],
+  "index.html": ["MEGGA, votre clone fait le travail à votre place", "Votre clone connaît votre métier, écrit comme vous et travaille dans votre boîte mail et votre agenda, avec votre accord."],
   "specialistes/index.html": ["Spécialistes | MEGGA", "283 spécialistes, de la comptabilité au recrutement. Votre clone confie chaque tâche à celui qui la connaît."],
-  "integrations/index.html": ["Intégrations | MEGGA", "Gmail, Google Agenda, Notion, Stripe, HubSpot : votre clone lit, range, prépare et relance dans les outils que vous utilisez déjà."],
+  "integrations/index.html": ["Intégrations | MEGGA", "Gmail, Google Agenda, Outlook : votre clone lit vos e-mails, prépare vos réponses et tient votre agenda."],
   "prix/index.html": ["Prix | MEGGA", "Les offres du clone, au mois ou à l'année, et l'offre pour les entreprises."],
-  "blog/index.html": ["Blog | MEGGA", "Des guides et des exemples pour confier ses e-mails, ses factures et son agenda à son clone."],
+  "blog/index.html": ["Blog | MEGGA", "Des guides et des exemples pour confier ses e-mails, ses relances et son agenda à son clone."],
   "contact/index.html": ["Contact | MEGGA", "Écrivez à MEGGA : votre clone, la facturation, vos données, votre entreprise."],
   ...Object.fromEntries(ARTICLES.map((a) => [`blog/${a}/index.html`, null])),
 };
@@ -94,6 +94,9 @@ const CORRECTIONS = {
     ['<h2 class="px-liste-titre">Toutes les offres comprennent</h2>', '<p class="px-idesc" style="margin-bottom:max(48px,5vw)">Prix du clone taxes&nbsp;comprises. Hors de Suisse et du Liechtenstein, vous payez les mêmes montants en&nbsp;euros.</p>\n    <h2 class="px-liste-titre">Toutes les offres comprennent</h2>', 1],
     // Cent agents au plus, le clone compris (AGENTS_MAX, clone/src/titulaire/agents.ts).
     ['<h3 class="px-label">Agents sans limite</h3>', '<h3 class="px-label">Jusqu\'à 99 agents</h3>', 1],
+    // En production, la boîte et l'agenda seulement : les deux voies des applications tierces sont fermées
+    // (clone/wrangler.jsonc). À défaire quand elles ouvrent.
+    ['<h3 class="px-label">1 800+ applications</h3><p class="px-idesc">Vos comptes se branchent en&nbsp;un&nbsp;geste, avec votre&nbsp;accord.</p>', '<h3 class="px-label">Boîte mail et agenda</h3><p class="px-idesc">Google ou Microsoft, avec votre&nbsp;accord. Les autres applications ne sont pas encore&nbsp;ouvertes.</p>', 1],
     ['<p class="px-pdesc">[à fournir]</p>', "<p class=\"px-pdesc\">Un agent qui répond à vos&nbsp;clients, au nom de votre&nbsp;entreprise.</p>", 1],
     ['<p class="px-cap">[à fournir]</p>', '<p class="px-cap">Dès 149&nbsp;CHF par mois, hors&nbsp;taxes</p>', 1],
     ['<span class="px-prix texte">Sur mesure</span>', '<span class="px-prix texte">Cinq forfaits</span>', 1],
@@ -115,6 +118,184 @@ const CORRECTIONS = {
     ['<p class="sr-l" id="envoi-ok" role="status"></p>', '<p class="sr-l" id="envoi-ok" role="status"></p><p class="ct-err" id="envoi-err" role="alert" hidden>Votre message n\'est pas parti. Réessayez, ou écrivez à support@megga.ai.</p>', 1],
   ],
 };
+
+/**
+ * La « Réflexion approfondie » des offres Pro et Ultra : aucune tâche du clone ne la lance. Les exports récents de la maquette
+ * ne la portent plus : retirée si elle y est, sans compter. À défaire quand le moteur la lance.
+ */
+const REFLEXION = /[ \t]*<li class="px-f">(?:(?!<\/li>)[\s\S])*Réflexion(?:\s|&nbsp;)+approfondie\s*<\/span>\s*<\/li>\n?/g;
+
+/**
+ * Les applications fermées en production (COMPOSIO et APPLICATIONS_CLE, clone/wrangler.jsonc) sortent de l'accueil, des
+ * Intégrations, du blog et du décor de la page Prix : il reste la boîte mail et l'agenda, chez Google ou Microsoft. À
+ * défaire quand elles ouvrent.
+ */
+const SVG = '<svg\\b[^>]*>(?:(?!</svg>)[\\s\\S])*</svg>';
+const LOGO_OUTLOOK = '<img src="/img/outlook.svg" alt="" style="width:46%;height:46%;object-fit:contain">';
+const FOND_OUTLOOK = "--tc:#E3EEF9";
+/** Dans les décors, ce qui prend la place d'une application fermée ; les autres laissent leur case vide. */
+const REMPLACANTES = { Notion: "Outlook", Dropbox: "Outlook", Asana: "Outlook", Trello: "Gmail", "Google Sheets": "Google Calendar", PayPal: "Google Calendar" };
+
+const VIDES = ["Stripe", "Zoom", "HubSpot", "Google Drive", "QuickBooks", "Calendly", "Typeform", "Google Meet"];
+
+/** Retire de html ce qui va de debut (compris) à fin (non compris), une seule fois, ou s'arrête. */
+function couper(html, debut, fin, ou, apres = "") {
+  const i = html.indexOf(debut);
+  const j = html.indexOf(fin, i + debut.length);
+  if (i < 0 || j < 0 || html.indexOf(debut, i + 1) >= 0) throw new Error(`${ou} : bloc « ${debut.slice(0, 80)} » introuvable ou en double. La maquette a changé.`);
+  return html.slice(0, i) + apres + html.slice(j);
+}
+
+/**
+ * L'article sur la relance d'une facture, sans comptabilité connectée : la maquette le faisait passer par QuickBooks, Odoo,
+ * FreeAgent, Zoho Books et Stripe. Les faits viennent du clone : une pièce jointe à un message et l'accord qu'elle impose
+ * (clone/src/titulaire/pieces.ts), et aucun envoi autonome tant que MEGGA ne l'a pas ouvert (moteur.ts, « envois_autonomes »).
+ */
+const RELANCE = "relancer-une-facture-impayee-sans-l-ecrire-soi-meme";
+const ARTICLE_RELANCE = `<div class="ba-texte">
+<p class="ba-chapeau">Joignez la facture à la conversation, ou donnez son numéro et son montant. Votre clone écrit la relance dans votre style et vous la montre avant l'envoi.</p>
+<h2>Ce que vous lui donnez</h2>
+<p>Ouvrez la conversation et demandez la relance avec vos mots. Dites quelle facture est en retard, à quelle adresse écrire, et si vous avez déjà relancé ce client.</p>
+<p>Le plus simple est de joindre la facture en PDF : le clone y cherche le numéro, le montant et l'échéance. S'il n'arrive pas à la lire, par exemple parce qu'elle est scannée, écrivez-les dans votre message. Il peut enfin chercher dans votre boîte mail ce que vous et votre client vous êtes déjà écrit.</p>
+<p>Votre clone ne se branche pas encore à un logiciel de comptabilité. Il ne sait donc pas seul qu'une facture est en retard, ni qu'elle vient d'être payée : c'est vous qui le lui dites.</p>
+<h2>Choisir le ton</h2>
+<p>La relance est écrite en votre nom, dans votre style. Dites-lui s'il s'agit d'un premier rappel aimable, d'un deuxième message plus direct ou d'une demande ferme avec une date de paiement.</p>
+<p>Si vous tenez à une mention, comme des intérêts de retard, demandez-la ou ajoutez-la vous-même en modifiant le texte.</p>
+<h2>Relire avant l'envoi</h2>
+<p>Avec ou sans pièce jointe, la relance ne part pas sans votre accord : elle vous attend dans «&nbsp;À&nbsp;valider&nbsp;».</p>
+<p>La carte montre l'adresse, l'objet et le texte complets. Comparez le montant et l'échéance avec votre facture : une IA peut se tromper en recopiant un chiffre. Vous validez, vous retouchez ou vous écartez. Une fois la relance partie, elle a sa ligne dans le journal, avec son résultat.</p>
+<h2>Penser à la suite</h2>
+<p>Demandez-lui aussi un rappel dans votre agenda, à la date de votre choix, pour vérifier que le paiement est arrivé. S'il manque toujours, revenez dans la conversation et demandez la relance suivante.</p>
+`;
+
+/**
+ * Les autres phrases du blog que le logiciel dément : [page, début, fin (gardée), texte]. L'onboarding est celui de
+ * console/src/lib/clone-premiers-pas.ts ; aucun e-mail ne part sans accord (clone/src/titulaire/moteur.ts, « envois_autonomes »).
+ */
+const PHRASES = [
+  ["blog/creer-son-clone-en-une-conversation/index.html", "<h2>Six questions, une par écran</h2>", "<h2>Le portrait, ligne par ligne</h2>", `<h2>Quelques écrans pour commencer</h2>
+<p>Votre clone vous pose ses questions une par une, et vos réponses ne sont pas remplies d'avance.</p>
+<ol><li>Que faites-vous dans la vie ? Quelques mots, comme vous le diriez à quelqu'un.</li><li>Quels outils utilisez-vous ? Vous cochez ceux de votre quotidien. Votre clone sait ainsi avec quoi vous travaillez, mais il ne se branche pour l'instant qu'à votre boîte mail et à votre agenda, chez Google ou Microsoft.</li><li>Choisissez votre clone : une mascotte, ou un avatar que vous importez, avec son prénom.</li><li>Que ne doit-il jamais faire seul ? Envoyer un message, payer et supprimer attendent toujours votre accord ; vous ajoutez vos propres limites.</li></ol>
+<p>Vos réponses restent dans votre navigateur jusqu'à l'écran suivant. Elles partent alors en une seule fois.</p>
+<h2>Ce que vous lui confiez</h2>
+<p>L'écran « Que voulez-vous confier ? » propose des tâches tirées de votre métier et de vos outils. Vous corrigez ce qui ne va pas et vous ajoutez ce qui manque.</p>
+<p>Le clone se construit ensuite sous vos yeux, étape par étape. Si une étape échoue, « Réessayer » reprend à partir d'elle, sans vous faire répondre une seconde fois.</p>
+`],
+  ["blog/creer-son-clone-en-une-conversation/index.html", "Les six questions donnent", " un point de départ", "Ces premières réponses donnent"],
+  ["blog/vider-sa-boite-mail-sans-y-passer-la-soiree/index.html", ", sauf si vous l'avez laissé faire seul", ".</p>", ""],
+  ["blog/regler-ce-que-votre-clone-fait-seul/index.html", "<p>D'autres actions repassent", " en «", "<p>Envoyer un e-mail attend aussi votre accord pour l'instant, même si le domaine est sur « Agir ».</p>\n<p>D'autres actions repassent"],
+  ["blog/regler-ce-que-votre-clone-fait-seul/index.html", "Si vous validez sans retouche les réponses à un même genre de mail", ", rien ne vous", "Si vous validez sans retouche le classement de vos mails"],
+  ["blog/regler-ce-que-votre-clone-fait-seul/index.html", " Un mail que le clone envoie seul", "</p>", ""],
+  ["blog/relire-avant-l-envoi-avec-la-file-a-valider/index.html", "Si les réponses à un même genre de mail passent toutes sans retouche, vous pouvez laisser ce domaine agir seul.", " Si vous corrigez", "Si vos mails sont toujours bien classés, vous pouvez laisser ce domaine agir seul ; les envois, eux, attendent encore votre accord."],
+  ["blog/le-journal-note-chaque-action-et-son-resultat/index.html", " Un mail que la tâche a envoyé seule", "</p>", ""],
+];
+
+export function sansApplicationsFermees(html, page) {
+  if (page.startsWith("blog/")) {
+    for (const [ou, debut, fin, texte] of PHRASES) if (ou === page) html = couper(html, debut, fin, page, texte);
+    // L'illustration de cet article, partout où elle paraît (sa page, la liste du blog, les articles liés) : une mascotte.
+    const image = new RegExp(`<div class="bg-img-in logos"><div class="tuile" style="--tc:#635BFF" role="img" aria-label="Stripe">${SVG}</div><div class="tuile" style="--tc:#2CA01C" role="img" aria-label="QuickBooks">${SVG}</div></div>`, "g");
+    const fois = (html.match(image) ?? []).length;
+    const attendu = html.split(`href="${page === "blog/index.html" ? "" : "../"}${RELANCE}/"`).length - 1 + (page.includes(RELANCE) ? 1 : 0);
+    if (fois !== attendu) throw new Error(`${page} : l'illustration de la relance, ${fois} fois, attendu ${attendu}. La maquette a changé.`);
+    html = html.replace(image, '<div class="bg-img-in"><img src="/img/c-nilo.webp" alt=""></div>');
+    return page.includes(RELANCE) ? couper(html, '<div class="ba-texte">', "</div>\n</article>", page, ARTICLE_RELANCE) : html;
+  }
+  const r = (avant, apres, fois = 1) => (html = remplacer(html, avant, apres, fois, page));
+  const logo = (couleur) => {
+    const m = html.match(new RegExp(`style="--tc:${couleur}[^"]*"[^>]*>(${SVG})`));
+    if (!m) throw new Error(`${page} : logo ${couleur} introuvable. La maquette a changé.`);
+    return m[1];
+  };
+  if (page === "prix/index.html") {
+    // Le décor : Gmail reste, une case devient Outlook, les autres se vident.
+    const fermee = new RegExp(`<div class="px-c app(?: fonce)?" style="--tc:(#[0-9A-Fa-f]{6})">${SVG}</div>`, "g");
+    const cases = [...html.matchAll(fermee)].map((m) => m[1]);
+    if (cases.length !== html.split('class="px-c app').length - 1 || ["#EA4335", "#4285F4", "#0061FF"].some((c) => !cases.includes(c))) throw new Error(`${page} : le décor a changé (${cases.join(", ")}).`);
+    return html.replace(fermee, (tout, c) => (c === "#EA4335" || c === "#4285F4" ? tout : c === "#0061FF" ? `<div class="px-c app" style="${FOND_OUTLOOK}">${LOGO_OUTLOOK}</div>` : '<div class="px-c"></div>'));
+  }
+  if (page === "index.html") {
+    const gmail = logo("#EA4335");
+    const agenda = logo("#4285F4");
+    // Aucun outil du clone ne remplit un formulaire ni ne lit une comptabilité.
+    r('<span class="l">factures, formulaires.</span>', '<span class="l">relances, rappels.</span>');
+    // La question « Comment je le crée ? » : l'onboarding ne demande plus les corvées ni l'écriture.
+    r("En répondant à six questions&nbsp;: votre métier, ce que vous aimeriez ne plus faire, vos outils, votre façon d'écrire et ce qu'il ne doit jamais faire seul.", "En quelques écrans&nbsp;: votre métier, vos outils, l'apparence de votre clone et ce qu'il ne doit jamais faire seul. Il vous propose ensuite des tâches à lui confier.");
+    // Les six tuiles du haut de page.
+    let hautes = 0;
+    html = html.replace(new RegExp(`<div class="tuile flux-t(?: fonce)?" style="--tc:#[0-9A-F]{6}">${SVG}</div>`, "g"), () => {
+      const [fond, dessin] = [["--tc:#EA4335", gmail], [FOND_OUTLOOK, LOGO_OUTLOOK], ["--tc:#4285F4", agenda]][hautes++ % 3];
+      return `<div class="tuile flux-t" style="${fond}">${dessin}</div>`;
+    });
+    if (hautes !== 6) throw new Error(`${page} : ${hautes} tuiles en haut de page, attendu 6. La maquette a changé.`);
+    // L'exemple « Workflows » : le clone étiquette un e-mail, il ne range pas de fichier dans Google Drive.
+    const drive = new RegExp(`<span class="k-logo" style="--tc:#4285F4">${SVG}</span><span>Classer les pièces<br>reçues</span>`, "g");
+    if ((html.match(drive) ?? []).length !== 1) throw new Error(`${page} : la carte « Classer les pièces » a changé.`);
+    html = html.replace(drive, () => `<span class="k-logo" style="--tc:#EA4335">${gmail}</span><span>Étiqueter<br>ses e-mails</span>`);
+    // La facture en retard : lue dans la boîte mail, pas dans une comptabilité.
+    const facture = new RegExp(`<span class="lgo" style="--tc:#2CA01C">${SVG}</span>`, "g");
+    if ((html.match(facture) ?? []).length !== 1) throw new Error(`${page} : le logo de la facture a changé.`);
+    html = html.replace(facture, () => `<span class="lgo" style="--tc:#EA4335">${gmail}</span>`);
+    // « Il agit dans vos comptes » : les tuiles des deux rangées, une par une (le défilement boucle sur quinze, multiple de trois).
+    const defile = [["--tc:#EA4335", gmail], ["--tc:#4285F4", agenda], [FOND_OUTLOOK, LOGO_OUTLOOK]];
+    let rangees = 0;
+    html = html.replace(new RegExp(`(<div class="w1-rangee"[^>]*>)((?:<div class="tuile[^>]*>${SVG}</div>)+)`, "g"), (_, tete, tuiles) => {
+      const [combien, decalage] = [tuiles.split('<div class="tuile').length - 1, rangees++];
+      return tete + Array.from({ length: combien }, (_, k) => defile[(k + decalage) % 3]).map(([fond, dessin]) => `<div class="tuile" style="${fond}">${dessin}</div>`).join("");
+    });
+    if (rangees !== 2) throw new Error(`${page} : ${rangees} rangées de tuiles, attendu 2. La maquette a changé.`);
+    // La scène « Les plus utilisées » : Notion et Stripe sortent. Reste Google seul, le clone ne branche qu'un fournisseur à la fois.
+    for (const c of ["#000000", "#635BFF"]) {
+      const petite = new RegExp(`<span class="lgo" style="--tc:${c};width:52px;height:52px;border-radius:14px">${SVG}</span>`, "g");
+      if ((html.match(petite) ?? []).length !== 1) throw new Error(`${page} : « Les plus utilisées » a changé.`);
+      html = html.replace(petite, "");
+    }
+    // « En un clic » : deux rangées de trois comptes, chacune deux fois (le défilement boucle sur trois).
+    // Le fournisseur sous chaque nom, et non « Connecté » : Google et Microsoft ne se branchent pas ensemble.
+    const paire = ([nom, fond, dessin, fournisseur]) => `<div class="a1-paire"><span class="lgo" style="${fond}">${dessin}</span><div class="a1-pilule"><span><span class="a1-nom">${nom}</span><span class="a1-etat">${fournisseur}</span></span></div></div>`;
+    const comptes = [["Gmail", "--tc:#EA4335", gmail, "Google"], ["Google Agenda", "--tc:#4285F4", agenda, "Google"], ["Outlook", FOND_OUTLOOK, LOGO_OUTLOOK, "Microsoft"], ["Calendrier Outlook", FOND_OUTLOOK, LOGO_OUTLOOK, "Microsoft"]];
+    const rangee = (haut, ordre) => `<div class="a1-rangee" style="top:${haut}">${[...ordre, ...ordre].map((i) => paire(comptes[i])).join("")}</div>`;
+    html = couper(html, '<div class="a1-rangee" style="top:96.5px">', '<div class="a1-rangee" style="top:204px">', page, `${rangee("96.5px", [0, 1, 2])}\n        `);
+    html = couper(html, '<div class="a1-rangee" style="top:204px">', "\n      </div></div>\n    </article>", page, rangee("204px", [3, 0, 1]));
+    // « Par sa clé » et « Lecture seule » (Stripe) : une seule carte reste.
+    r('id="pile-apps" style="--n:3"', 'id="pile-apps" style="--n:1"');
+    const i = html.indexOf('id="pile-apps"');
+    const fin = "</article>";
+    const premiere = html.indexOf(fin, i) + fin.length;
+    const derniere = html.lastIndexOf(fin, html.indexOf("</section>", i)) + fin.length;
+    const retire = html.slice(premiere, derniere);
+    if (i < 0 || retire.split(fin).length !== 3 || !retire.includes("Par sa clé") || !retire.includes("Lecture seule")) throw new Error(`${page} : les cartes des applications ont changé.`);
+    html = html.slice(0, premiere) + html.slice(derniere);
+    // Le bandeau et sa liste.
+    r('<span class="persp-in">1 800+ applications</span>', '<span class="persp-in">Google ou&nbsp;Microsoft</span>');
+    const tuile = ([nom, fond, dessin], double) => `<div class="tuile" style="${fond}" ${double ? 'aria-hidden="true" data-double="1"' : `role="img" aria-label="${nom}"`}>${dessin}</div>`;
+    // Douze tuiles, puis les mêmes en double, comme la maquette ; les répétitions ne sont pas lues à voix haute.
+    const bande = (sens, ordre, lues) => `<div class="rangee" data-sens="${sens}">${Array.from({ length: 24 }, (_, k) => tuile(comptes[ordre[k % 4]], !(lues && k < 4)).replace(k < 12 ? ' data-double="1"' : "\0", "")).join("")}</div>`;
+    html = couper(html, '<div class="rangee" data-sens="-1">', '\n  </div>\n  <ul class="atouts"', page, `${bande(-1, [0, 2, 1, 3], true)}\n    ${bande(1, [3, 1, 2, 0], false)}`);
+    html = couper(html, '<ul class="atouts" data-io="atouts">', "</ul>", page, '<ul class="atouts" data-io="atouts">\n    <li style="--delay:0s"><i class="fa-solid fa-envelope"></i>Votre boîte mail,</li>\n    <li style="--delay:.05s"><i class="fa-solid fa-calendar-days"></i>votre agenda.</li>\n  ');
+    return html;
+  }
+  if (page !== "integrations/index.html") return html;
+  const dessins = { Gmail: ["#EA4335", logo("#EA4335")], "Google Calendar": ["#4285F4", logo("#4285F4")] };
+  const tuile = (nom) => (nom === "Outlook" ? `<div class="tuile" style="${FOND_OUTLOOK}" role="img" aria-label="Outlook">${LOGO_OUTLOOK}</div>` : `<div class="tuile" style="--tc:${dessins[nom][0]}" role="img" aria-label="${nom}">${dessins[nom][1]}</div>`);
+  // Les familles « Documents et projets » et « Clients et argent », leurs listes, et les trois raccourcis du haut.
+  html = couper(html, '<section class="ig-fam" id="documents"', '<section class="ig-appel">', page);
+  html = couper(html, '<section class="ig-familles"', '<section class="ig-fam" id="messagerie"', page);
+  r("Toutes vos applications, un&nbsp;seul&nbsp;clone", "Votre boîte mail et&nbsp;votre&nbsp;agenda, un&nbsp;seul&nbsp;clone");
+  r("Votre clone lit, range, prépare et relance dans les outils que vous utilisez déjà.", "Votre clone lit vos e-mails, prépare vos réponses et tient votre&nbsp;agenda.");
+  // Le clone ne crée pas de lien de visio.
+  r("<h4>La visio</h4><p>Le lien de la réunion part avec l'invitation.</p>", "<h4>Google ou Microsoft</h4><p>Vous branchez votre boîte et votre agenda chez l'un ou chez&nbsp;l'autre.</p>");
+  html = couper(html, '<div class="v-apps">', "\n        </div>\n      </div>\n      <div class=\"ig-texte\"><h4>Google ou Microsoft", page, `<div class="v-apps">${tuile("Gmail")}${tuile("Outlook")}</div>`);
+  html = couper(html, '<div class="ig-app"><div class="tuile" style="--tc:#006BFF"', "\n  </div>\n</section>", page, `<div class="ig-app">${tuile("Outlook")}<h4>Outlook</h4><p>Messagerie</p></div>\n    <div class="ig-app">${tuile("Outlook")}<h4>Calendrier Outlook</h4><p>Agenda</p></div>`);
+  r("<p>Une application vous manque&nbsp;?</p>", "<p>Les autres applications ne sont pas encore ouvertes. Laquelle vous&nbsp;manque&nbsp;?</p>");
+  // Le décor du haut : chaque tuile est reconnue, sinon la reprise s'arrête.
+  const connues = ["Outlook", ...Object.keys(dessins), ...Object.keys(REMPLACANTES), ...VIDES];
+  return html.replace(new RegExp(`<div class="tuile[^>]*>(?:${SVG}|<img[^>]*>)</div>`, "g"), (tout) => {
+    const nom = tout.match(/ aria-label="([^"]+)"/)?.[1];
+    if (!connues.includes(nom)) throw new Error(`${page} : application inconnue, « ${nom} ». La maquette a changé.`);
+    return nom === "Outlook" || dessins[nom] ? tout : REMPLACANTES[nom] ? tuile(REMPLACANTES[nom]) : "";
+  });
+}
 
 /** L'envoi du formulaire de contact : dans la maquette, rien ne part. « Envoyé » seulement après une réponse réussie. */
 const ENVOI_MAQUETTE = /var form = \$\("#form"\);\s*if \(form\) form\.addEventListener\("submit", function\(e\) \{[\s\S]*?\n  \}\);/;
@@ -217,6 +398,8 @@ function reprendre(source, page) {
     html = html.slice(0, j) + r + html.slice(j + "[à fournir]".length);
   }
   for (const [avant, apres, fois] of CORRECTIONS[page] ?? []) html = remplacer(html, avant, apres, fois, page);
+  if (page === "prix/index.html") html = html.replace(REFLEXION, "");
+  html = sansApplicationsFermees(html, page);
   html = commun(html, page);
   const titre = html.match(/<title>([^<]*)<\/title>/)[1];
   const premier = html.match(/<main>[\s\S]*?<p class="[^"]*(?:chapeau|desc)[^"]*"[^>]*>([\s\S]*?)<\/p>/)?.[1].split(/<[^>]+>/).join("").replaceAll("&nbsp;", "\u00a0").trim();

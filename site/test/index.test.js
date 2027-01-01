@@ -341,6 +341,36 @@ test("les prix d'entreprise sont les mêmes partout : la page Entreprises, la de
   assert.ok(entreprises.match(/<meta name="description" content="([^"]*)"/)[1].includes(`dès ${mois[0]} CHF par mois`));
 });
 
+test("la vitrine ne promet ni la réflexion approfondie, ni des applications fermées en production", () => {
+  const texte = (f) => readFileSync(join(PUBLIC, f), "utf8").replaceAll("&nbsp;", " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  // Aucune tâche du clone ne lance cette gamme ; à retirer d'ici quand le moteur la lance.
+  assert.doesNotMatch(texte("prix/index.html"), /réflexion approfondie/i);
+  // Les deux voies des applications tierces, clone/wrangler.jsonc : le jour où l'une s'ouvre, cet essai demande de relire ces pages.
+  const clone = readFileSync(join(PUBLIC, "../../clone/wrangler.jsonc"), "utf8");
+  for (const voie of ["COMPOSIO", "APPLICATIONS_CLE"]) assert.match(clone, new RegExp(`"${voie}": "ferme"`), `${voie} est ouverte : l'accueil, les Intégrations et la page Prix sont à relire`);
+  for (const f of ["index.html", "integrations/index.html", "prix/index.html"]) {
+    const html = readFileSync(join(PUBLIC, f), "utf8").replace(/&nbsp;|&#8239;|[\u00a0\u202f]/g, " ");
+    // Le HTML entier : les descriptions et les noms lus à voix haute comptent aussi.
+    assert.doesNotMatch(html, /1\s?800|Notion|HubSpot|Stripe|Dropbox|Trello|Asana|Airtable|QuickBooks|PayPal|Zoom|Calendly|Typeform|Google (Drive|Sheets|Docs|Meet)|WhatsApp|MailChimp|Slack|Odoo|Par sa clé|formulaires/i, f);
+    // Les logos sans nom : seuls Gmail et Google Agenda sont dessinés dans la page, Outlook est une image.
+    const fonds = new Set([...html.matchAll(/class="(?:tuile|lgo|px-c app|k-logo)[^"]*" style="--tc:(#[0-9A-F]{6})/gi)].map((m) => m[1].toUpperCase()));
+    // Google Drive a le même bleu que Google Agenda : un seul dessin sur ce bleu.
+    const bleus = new Set([...html.matchAll(/style="--tc:#4285F4[^"]*"[^>]*>(<svg\b[\s\S]*?<\/svg>)/g)].map((m) => m[1].match(/ d="([^"]+)"/)[1]));
+    assert.ok(bleus.size <= 1, f);
+    assert.deepEqual([...fonds].filter((c) => !["#EA4335", "#4285F4", "#E3EEF9"].includes(c)), [], f);
+  }
+  // Le blog, article par article.
+  for (const f of PAGES.filter((f) => f.startsWith("blog/"))) {
+    const html = readFileSync(join(PUBLIC, f), "utf8").replace(/&nbsp;|&#8239;|[\u00a0\u202f]/g, " ");
+    assert.doesNotMatch(html, /1\s?800|Notion|HubSpot|Stripe|Dropbox|Trello|Airtable|QuickBooks|PayPal|Zoom|Calendly|Typeform|Google (Drive|Sheets|Docs|Meet)|MailChimp|Slack|Odoo|FreeAgent|Zoho|Asana|WhatsApp|Par sa clé|formulaire|comptabilité connectée/i, f);
+    // L'ancien onboarding, et les envois sans accord (clone/src/titulaire/moteur.ts, « envois_autonomes »).
+    assert.doesNotMatch(html, /six questions|laissé faire seul|envoie seul|envoyé seule/i, f);
+  }
+  assert.ok(existsSync(join(PUBLIC, "img/outlook.svg")));
+  assert.match(texte("prix/index.html"), /Google ou Microsoft, avec votre accord\. Les autres applications ne sont pas encore ouvertes\./);
+  assert.match(texte("integrations/index.html"), /Les autres applications ne sont pas encore ouvertes\./);
+});
+
 test("tant que les Conditions disent la bêta gratuite, la page Prix le dit aussi et ne vend pas d'essai", () => {
   const texte = (f) => readFileSync(join(PUBLIC, f), "utf8").replaceAll("&nbsp;", " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
   const prix = texte("prix/index.html");
@@ -836,20 +866,13 @@ test("le favicon : ses liens s'ajoutent à la fin du <head> de chaque page, 404 
   assert.equal(readFileSync(join(PUBLIC, "favicon.svg"), "utf8"), readFileSync(join(PUBLIC, "../../console/src/app/icon.svg"), "utf8"));
 });
 
-test("en ligne : les pages légales et les e-mails par leurs routes, le reste à la page coming soon, et l'ancienne adresse y renvoie", async () => {
+test("en ligne : tout megga.ai par ses deux routes, et l'ancienne adresse y renvoie, sans casser les e-mails ni les textes légaux", async () => {
   const conf = readFileSync(join(PUBLIC, "../wrangler.jsonc"), "utf8");
   assert.doesNotMatch(conf, /"SITE_HOTE"/);
   assert.match(conf, /"workers_dev": true/);
-  // Jusqu'à l'ouverture, la page coming soon garde le domaine : une route générale ici le lui reprendrait au déploiement
-  // (arrivé le 28.12.2026). Le site garde ce que le logiciel, les e-mails et Microsoft prennent sur megga.ai.
   const routes = [...conf.matchAll(/\{ "pattern": "([^"]+)", "zone_name": "megga\.ai" \}/g)].map((m) => m[1]);
   assert.equal(routes.length, conf.match(/"pattern"/g).length);
-  const servie = (adresse) => routes.some((r) => (r.endsWith("*") ? adresse.startsWith(r.slice(0, -1)) : adresse === r));
-  for (const adresse of ["megga.ai/", "megga.ai/prix/", "megga.ai/contact/", "www.megga.ai/", "www.megga.ai/conditions/"]) assert.ok(!servie(adresse), adresse);
-  for (const chemin of [
-    ...["conditions", "confidentialite", "cookies", "mentions-legales"].flatMap((p) => [p, `${p}/`]),
-    ...["courriels/logo-bandeau.png", "polices/poppins.css", ".well-known/security.txt", ".well-known/microsoft-identity-association.json"],
-  ]) assert.ok(servie(`megga.ai/${chemin}`), chemin);
+  assert.deepEqual(routes, ["megga.ai/*", "www.megga.ai/*"]);
   const { env } = environnement();
   for (const chemin of ["/", "/entreprises/?a=1", "/contact/"]) {
     const r = await Worker.fetch(new Request(`https://${PROVISOIRE}${chemin}`), env);

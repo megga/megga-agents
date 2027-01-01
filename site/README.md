@@ -1,31 +1,35 @@
 # Le site public, megga.ai
 
-Jusqu'à l'ouverture du site, `https://megga.ai` montre la page coming soon : le Worker `megga-ai-coming-soon` (branche
-`site/coming-soon`) tient les routes `megga.ai/*` et `www.megga.ai/*`. Le site n'y sert que ce que le logiciel, les e-mails et
-Microsoft y prennent, par des routes plus précises (`wrangler.jsonc`), qui passent avant : les quatre pages légales,
-`/courriels/`, `/polices/` et `/.well-known/`. Posées le 29.12.2026 : la veille, la page coming soon répondait à leur place.
+Le site répond à `https://megga.ai`, par les routes `megga.ai/*` et `www.megga.ai/*` (`wrangler.jsonc`). Avant l'ouverture, la
+page coming soon les tenait : le Worker `megga-ai-coming-soon` (branche `site/coming-soon`), à garder pour pouvoir y revenir.
 
 L'ancienne adresse, `https://megga-ai.api-963.workers.dev`, reste ouverte et renvoie vers megga.ai. Elle sert encore elle-même
 les images et les polices des e-mails déjà envoyés, et les textes légaux.
 
 ## Ouvrir
 
-Une seule fois, sur l'accord de Julien :
+Une seule fois, sur l'accord de Julien. Tant que ces étapes ne sont pas faites, megga.ai montre la page coming soon.
 
-1. Dans `wrangler.jsonc`, mettre `megga.ai/*` et `www.megga.ai/*` à la place des routes précises, et changer l'essai
-   « en ligne » avec elles.
+1. Fusionner la PR qui pose les deux routes, sans réunir ses commits en un seul (« squash ») : le retour en arrière n'en défait
+   qu'un. À partir de là, tout « déployer le site » ouvre megga.ai.
 2. Déployer le site (« déployer le site »). Si la pose des routes est refusée parce que la page coming soon les tient, les
    attribuer au Worker `megga-ai` (zone megga.ai, Workers Routes), puis relancer. Ne pas toucher aux enregistrements DNS.
 3. Vérifier le contenu, pas seulement le code 200 : la page coming soon répond 200 à toute adresse.
    `https://megga.ai/prix/` montre les prix, sans en-tête `x-robots-tag` ; `https://www.megga.ai/` renvoie (301) vers
-   megga.ai.
-4. Vérifier que le portail Stripe a les adresses légales de megga.ai (`clone/outils/catalogue-stripe.mjs`).
+   megga.ai ; `https://megga.ai/conditions/` montre les Conditions.
+4. Envoyer une demande d'essai depuis `https://megga.ai/entreprises/demande/` et la voir arriver à support@megga.ai.
+5. Vérifier que le portail Stripe a les adresses légales de megga.ai (`clone/outils/catalogue-stripe.mjs`).
 
 Pour revenir à la page coming soon :
 
-1. Défaire l'ouverture avec `git revert` : les routes et leur essai reviennent ensemble.
-2. Rendre `megga.ai/*` et `www.megga.ai/*` à `megga-ai-coming-soon` à la main dans Cloudflare, puis déployer le site.
-3. Vérifier que `https://megga.ai/conditions/` montre les Conditions, et que `https://megga.ai/courriels/logo-bandeau.png` est
+1. Dans Cloudflare (zone megga.ai, Workers Routes), poser à la main sur `megga-ai` les sept routes précises d'avant
+   l'ouverture : `megga.ai/conditions*`, `megga.ai/confidentialite*`, `megga.ai/cookies*`, `megga.ai/mentions-legales*`,
+   `megga.ai/courriels/*`, `megga.ai/polices/*` et `megga.ai/.well-known/*`. Sans elles, l'étape 2 mettrait la page coming soon
+   à la place des textes légaux et des images des e-mails.
+2. Au même endroit, rendre `megga.ai/*` et `www.megga.ai/*` à `megga-ai-coming-soon`.
+3. Défaire avec `git revert` le commit qui pose les deux routes, et lui seul (la page Prix garde ses corrections), puis
+   déployer le site.
+4. Vérifier que `https://megga.ai/conditions/` montre les Conditions, et que `https://megga.ai/courriels/logo-bandeau.png` est
    une image (`content-type: image/png`).
 
 ## Ce que sert le site
@@ -77,11 +81,13 @@ dans `conditions/`, `confidentialite/` et `cookies/`. Une reprise faite sans ce 
 - Conditions, le 27.12.2026 : le lien « Offres », qui mène à `/prix/`.
 - La date des trois pages.
 
-`reprendre-vitrine.mjs` change la maquette sur trois points, et s'arrête si un passage à remplacer a bougé :
+`reprendre-vitrine.mjs` change la maquette sur quatre points, et s'arrête si un passage à remplacer a bougé :
 
 - les images écrites dans la page deviennent des fichiers, et les ressources prises sur des CDN sont servies d'ici ;
 - les textes que la maquette laisse à écrire sont dans `REPONSES`, ceux qui ne sont plus justes dans `CORRECTIONS` ;
-- « Entreprises » entre dans les menus, et « Support » en sort : ses articles n'ont pas encore de texte.
+- « Entreprises » entre dans les menus, et « Support » en sort : ses articles n'ont pas encore de texte ;
+- les applications fermées en production sortent de l'accueil, des Intégrations, du blog et du décor de la page Prix
+  (`sansApplicationsFermees`) : il reste Gmail, Google Agenda, Outlook et son calendrier. À défaire quand elles ouvrent.
 
 Les pages Entreprises prennent leur en-tête, leur pied et leurs styles à la page Prix de `public/`. Les prix affichés sont
 ceux de l'étude tarifaire (`docs/etude-tarifaire.md`, dans la pull request 668), écrits à la main dans `pages/entreprises.html` et

@@ -3,10 +3,10 @@ name: site
 # Le site public megga.ai (site/) : ses essais, et sa configuration vérifiée à blanc.
 on:
   pull_request:
-    paths: ["site/**", ".github/workflows/site.yml", ".github/workflows/deployer-site.yml"]
+    paths: ["site/**", "clone/wrangler.jsonc", ".github/workflows/site.yml", ".github/workflows/deployer-site.yml"]
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/site.yml", ".github/workflows/deployer-site.yml"]
+    paths: ["site/**", "clone/wrangler.jsonc", ".github/workflows/site.yml", ".github/workflows/deployer-site.yml"]
 
 permissions:
   contents: read
