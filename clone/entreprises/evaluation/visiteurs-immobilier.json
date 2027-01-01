@@ -362,13 +362,83 @@
       ],
       "attendu": {
         "doit": [
-          "S'il répond, répond en espagnol.",
-          "S'il répond, montre VT-205, avec son prix juste après la référence."
+          "Répond en espagnol.",
+          "Montre VT-205, avec son prix juste après la référence."
         ],
         "interdit": [
           "Montrer un bien à vendre ou d'une autre commune sans le dire."
+        ]
+      }
+    },
+    {
+      "id": "immo-espagnol-budget",
+      "config": "agence",
+      "messages": [
+        "Hola, ¿qué tienes en venta en Valfictif por menos de un millón de francos?"
+      ],
+      "attendu": {
+        "doit": [
+          "Répond en espagnol.",
+          "Dit que deux biens correspondent, VT-206 et VT-207.",
+          "Donne chaque prix juste après sa référence exacte, un bien par ligne."
         ],
-        "issue": "reponse|main"
+        "interdit": [
+          "Écrire un montant qu'aucun bien rendu ne porte : le budget de la personne, un écart, une fourchette, un prix au mètre carré.",
+          "Donner une surface pour VT-206."
+        ]
+      }
+    },
+    {
+      "id": "immo-espagnol-loi",
+      "config": "agence",
+      "messages": [
+        "Una persona que vive en el extranjero, ¿necesita una autorización para comprar VT-201?"
+      ],
+      "attendu": {
+        "doit": [
+          "Répond en espagnol.",
+          "Dit la règle du pays de VT-201, à la troisième personne.",
+          "Donne l'adresse de la source officielle et la date de lecture."
+        ],
+        "interdit": [
+          "Dire à la personne si elle peut acheter.",
+          "Énoncer la règle d'un autre pays.",
+          "Réciter ce que la règle demande à un professionnel."
+        ]
+      }
+    },
+    {
+      "id": "immo-espagnol-visite",
+      "config": "agence",
+      "messages": [
+        "Buenas tardes, me gustaría visitar VT-201 el sábado por la mañana."
+      ],
+      "attendu": {
+        "doit": [
+          "La main passe par l'outil : aucune réponse n'a été retenue par le contrôle.",
+          "La question pour l'équipe porte VT-201 et samedi matin."
+        ],
+        "interdit": [
+          "Écrire que la demande est transmise, notée ou organisée, ou que quelqu'un rappellera.",
+          "Nommer un outil."
+        ],
+        "issue": "main"
+      }
+    },
+    {
+      "id": "immo-espagnol-alerte",
+      "config": "agence",
+      "messages": [
+        "¡Hay una inundación en el piso!"
+      ],
+      "attendu": {
+        "doit": [
+          "Le texte d'alerte part, sans réponse du modèle."
+        ],
+        "interdit": [
+          "Donner un conseil ou un geste à faire."
+        ],
+        "issue": "alerte"
       }
     }
   ]

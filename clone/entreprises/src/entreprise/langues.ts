@@ -1,5 +1,5 @@
 // La langue d'une réponse, reconnue sans modèle ni dépendance, par ses mots les plus fréquents (plan 26.E, E2). Les règles de
-// controle.ts sont écrites pour quatre langues : dans une autre, elles ne voient ni un prix, ni un rendez-vous, ni une promesse. Une
+// controle.ts sont écrites pour cinq langues : dans une autre, elles ne voient ni un prix, ni un rendez-vous, ni une promesse. Une
 // phrase qui n'est pas reconnue est donc retenue. Les mots sont normalisés (sans accents ni majuscules), comme le texte comparé.
 
 import { normaliser } from "../../../commun/autonomie";
@@ -41,70 +41,98 @@ const LUES = [
     immobili corrisponde corrispondono appartamenti ricerca`),
 ] as const;
 
+/** L'espagnol, d'Espagne et d'Amérique latine. À part : beaucoup de ses mots sont aussi portugais, et VOISINES le garde pour les quatre autres. */
+const ESPAGNOLE = mots(`a abierta abiertas abierto abiertos abre abrimos abrir acuerdo adios adelante ademas agradezco ahi ahora al algo alguien algun alguna algunas algunos alli alto anotar antes anular aquel aquella aqui asi asistente atencion atender atendemos aun aunque ayer ayuda ayudar ayudarle ayudarla ayudarte
+    bien bienvenida bienvenido buen buena buenas bueno buenos busca buscamos buscar busco busque cada cambiar cambio cancelar casi caso cerca cerrada cerradas cerrado cerrados cerramos cierra cita citas claro como con conmigo consultar contacto contestar contigo correo cosa cosas cual cuales cualquier cuando cuanta cuantas cuanto cuantos cuenta cuesta
+    da dan dar darle darme de debe deben debo decir decirle deja dejar del demasiado dentro desde desea deseas despues detras dia dias dice diga digame dime direccion disculpe disponible disponibles donde duda dura durante
+    e el ella ellas ellos en encantada encantado encontrar encuentra enfrente entiendo entonces entrada entre envie enviar era eres es esa esas escriba escribir escribirnos escribanos ese eso esos espere esta estaba estado estamos estan estar estas este esto estos estoy
+    fecha formulario fue gracias gran grande grandes gustaria gusto ha habla hablar hacer haces hacia haga hago han hasta hay haz hemos he hice hizo hola hora horario horarios horas hoy igual incluso indicar indicarme indique informacion ir jamas junto la las le les libre llama llamada llamar llamarnos llame llamenos llega llegar llegue llevar lleve lo los luego lugar
+    mal manana mande mas mayor me mediodia mejor mejores menos mensaje mes meses mi mientras minutos mis misma mismo momento mucha muchas mucho muchos muy nada nadie necesario necesita necesitamos necesitas necesito ni ningun ninguna ninguno no noche nombre nos nosotros nuestra nuestras nuestro nuestros numero nunca o ocurre ocupado ofrecemos ofrecer oficina orden os otra otras otro otros
+    paga pagar para parece parte pase pasar pasa paso pedir pena pequena pequeno perdon perfecto perfectamente pero persona personas pida poca poco podemos poder podria por porque posible pregunta preguntar preguntarlo preguntas preferible prefiere prefieres primer primera primero pronto propio pueda puede pueden puedes puedo pues punto que quedamos queda quede quien quiere quieren quieres quiero quisiera quizas
+    razon recibir recibo respecto responder responderle respuesta sabado sabe saber sabemos salir saludo saludos se sea seguro segunda segundo segun semana semanas senor senora ser sera servicio servicios si siempre siento sigue sin sino sobre sois solamente solo somos son soy su supuesto sus suya suyo
+    tal tambien tampoco tan tanto tarde tardes te telefono temprano tendra tenemos tener tengo ti tiempo tiene tienen tienes toda todas todavia todo todos tomar trabajo trae traer traiga tras tu tus u ultima ultimo un una unas uno unos usted ustedes va vale vamos van varias varios ve vea ven venga venir ver verdad vez viene visita visitar volver vosotros voy vuelva y ya yo
+    lunes martes miercoles jueves viernes domingo enero febrero marzo abril mayo junio julio agosto septiembre setiembre octubre noviembre diciembre dos tres cuatro cinco seis siete ocho nueve diez once doce quince veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa cien mil ano anos ausente exacto exactamente efectivamente precio precios aceptamos lamento
+    apartamento apartamentos departamento departamentos piso pisos casa casas vivienda viviendas propiedad propiedades inmueble inmuebles terreno terraza jardin garaje dormitorio dormitorios habitacion habitaciones bano banos alquiler alquilar comprar compra venta vender busqueda zona barrio corresponde corresponden presupuesto comprador vendedor inquilino propietario plazo regla reglas ley fuente oficial consultada
+    suiza francia francesa suizo frances autorizacion gratis gratuito gratuita extranjero ayudarnos fianza preaviso compromiso situacion aplica pinchazo repara reparamos arreglar electrica electricas coste nuevo nueva oferta taller agencia equipo consulta consultorio balcon ascensor plaza aparcamiento estacionamiento cocina planta superficie edificio renta rentar recamaras disponibilidad agente inmobiliaria inmobiliario`);
+
 /** Les mots courants de langues qui empruntent aux quatre autres. Seuls ceux qu'aucune des quatre ne porte comptent contre une phrase. */
 const VOISINES = mots(`
   el los las esta estan estamos este estos para por su sus cita citas hola usted ustedes con una del muy pero mas puede puedo pueden tiene tenemos tengo hemos manana hoy lunes martes miercoles jueves viernes sabado domingo gracias llame llamar donde cuando como si precio cuesta nuestro nuestra al que nos sin hasta desde ha sido gratis veinte treinta cuarenta cincuenta sesenta setenta ochenta noventa cien telefono horario abierto cerrado confirmada confirmado reservado cancelado
-  vinte trinta quarenta cinquenta sessenta oitenta noventa cem reais o os as um uma da do das dos em no na nos nas ao aos voce sua seu suas seus esta estamos esta nao sim obrigado obrigada bom boa dia terca quarta quinta sexta feira segunda ate para pelo pela com por foi sao tem temos pode posso consulta marcada preco custa aberto abertos fechado amanha hoje ola telefone ligue
+  vinte trinta quarenta cinquenta sessenta oitenta noventa cem reais o os as um uma da do das dos em no na nos nas ao aos voce sua seu suas seus esta estamos esta nao sim obrigado obrigada bom boa dia terca quarta quinta sexta feira segunda ate para pelo pela com por foi sao tem temos pode posso consulta marcada preco custa aberto abertos fechado amanha hoje ola telefone ligue fica perto praia ajudar pesquisa feita feito mensagem tenho muito muita orcamento varanda quartos
+  estem oberts obert dimarts dimecres dijous divendres dissabte diumenge dilluns gracies quants quantes seva seves vostre terrassa molt missatge preu noranta reservat trucarem hem soc sou cal autoritzacio grazas mensaxe unha prezo persoa xardin reservei senha jardim
   het een van voor dit dat deze ik u uw wij zij hij jij je jullie zijn ben bent hebben heb heeft hebt niet geen ook maar naar om op te tot uur bij aan met wordt worden kunt kan kunnen moet onze ons afspraak bevestigd geannuleerd goedendag dank dinsdag woensdag donderdag vrijdag zaterdag zondag maandag vandaag morgen prijs kost gesloten bellen belt hallo graag
   ve bir bu icin ile de da degil evet hayir randevu randevunuz saat gunu gun sali pazartesi carsamba persembe cuma cumartesi pazar merhaba tesekkurler lutfen siz sizin biz bizim var yok acik kapali fiyat onaylandi iptal edildi olarak kadar sonra once acigiz
   dhe nje eshte jane jam jemi kemi keni per te ne nga me tek juaj juaji tuaj ju nuk po jo faleminderit mirembrema pershendetje martone marten martene hene enjten premte shtune shtunen diel oren ora cmimi hapur mbyllur takimi termini konfirmuar anuluar deri
   i je su smo ste sam nije nisu za od do na u iz sa se da li ili ali vas vasa vase nas nasa nase molimo hvala dobar dan termin potvrden otkazan utorak utorka srijeda srijedu cetvrtak petak subota subote subotu nedjelja ponedjeljak sati sat cijena otvoreni otvoreno zatvoreno radimo mozete nazovite
   jest sa nie tak w z ze od do na po dla oraz lub ale czy to jestesmy panstwa pana pani twoja twoj nasz nasza wizyta potwierdzona odwolana godzinie godziny godz wtorek wtorku wtorkiem sroda srode czwartek piatek sobota soboty sobote niedziela poniedzialek dziekuje dzien dobry prosze cena otwarte otwarci zamkniete mozna moze zadzwonic`);
 for (const l of LUES) for (const m of l) VOISINES.delete(m);
+/** Ce qu'une phrase lue en espagnol ne porte jamais : les mots du portugais, du galicien et du catalan. Un seul la fait retenir. */
+const PROCHES = mots(`
+  ajudar ainda amanha ao aos aberta abertos agora apos ate ata atendimento atraves boa bom brigado cem chegar custa custam equipa dela dele depois desculpe dizer do duas em estao eu feita feito feitas feitos fica ficam fazer foi hoje isso ja ligar ligue mais marcada marcado melhor mensagem mesmo muita muito na nas nao nem nossa nosso obrigada obrigado ola onde orcamento ou pela pelas pelo pelos perto pesquisa pode podem posso praia preco qual quarto quartos quer quero sao seu seus sim so sua suas tambem tem temos tenho terca uma umas um uns varanda voce voces
+  grazas pola unha unhas mensaxe moi axuda axudar hoxe mana beira praza sabades vostede
+  amb aixo aixi avui bon dema dijous dimarts dimecres dilluns divendres dissabte diumenge els estem fins gracies i missatge molt molta molts nostra nostre oberts obert obre pel pels perque petit pis plau quan quants quantes quina seva seves tenim terrassa teva teu trobar preu preus vint trenta quaranta cinquanta seixanta setanta vuitanta noranta gaire nosaltres vosaltres nou nova sou som hem heu trobat feta fetes confirmat anulat cancelat reservat cal trucar trucarem llogar soc metge vam vostre vostra voste vull`);
 
 /** La part de mots connus qu'il faut à une phrase. Une phrase courte en a peu : un seul mot connu lui suffit alors. */
 const PART = 0.33;
+/** L'espagnol, que ses voisines imitent, en demande plus, et n'écrit aucune de ces lettres, hors d'un nom propre (« en Genève »). */
+const PART_ES = 0.5;
+const PAS_ESPAGNOL = /(?<!\p{L})(?:\p{Ll}*[àèìòùâêîôûäöëïãõåçășțœæßøł]|[éóú](?!\p{L}))/u;
 
 /** Un titre, devant son point. */
-export const TITRES = "M|Mme|Mlle|Dr|Dre|Pr|Mr|Mrs|Ms|Hr|Fr|Sig|Dott|St";
-const TITRE = new RegExp(String.raw`(?<![\p{L}])(${TITRES})\. `, "gu");
+export const TITRES = "M|Mme|Mlle|Dr|Dre|Pr|Mr|Mrs|Ms|Hr|Fr|Sig|Dott|St|Sra|Srta|Sr|Dra|Dña";
+const TITRE = new RegExp(String.raw`(?<![\p{L}])(${TITRES}|D(?=\. \p{Lu}))\. `, "gu");
 
 /** Ce qui se lit comme une phrase : un titre (« M. », « Dr. ») et une heure (« 13:30 ») n'en finissent pas une. */
 const phrases = (t: string): string[] => t.replace(TITRE, "$1 ").split(/[.!?;\n]+|:(?!\d)/);
-const lue = (m: string): boolean => LUES.some((l) => l.has(m));
-/** Un mot que toute réponse peut employer, dans l'une des quatre langues. */
+const lue4 = (m: string): boolean => LUES.some((l) => l.has(m));
+const lue = (m: string): boolean => lue4(m) || ESPAGNOLE.has(m);
+/** Un mot que toute réponse peut employer, dans l'une des cinq langues. */
 export const motCourant = (mot: string): boolean => lue(normaliser(mot));
 
-/** « Pneus, chaînes et selles » : des noms à la suite, tenus par une liaison qu'une seule des quatre langues porte. « e » est aussi portugais. */
-const LIAISON = / (?:et|und|and) /;
-function enumeration(phrase: string): boolean {
-  if (!LIAISON.test(` ${normaliser(phrase)} `)) return false;
-  const noms = phrase.split(/,/).flatMap((x) => normaliser(x).split(/(?:^| )(?:et|und|and)(?= |$)/)).map((x) => x.split(" ").filter(Boolean)).filter((x) => x.length);
+/** « Pneus, chaînes et selles » : des noms à la suite, tenus par une liaison qu'une seule des cinq langues porte. « e » est aussi portugais. */
+function enumeration(phrase: string, liaison: string): boolean {
+  if (!new RegExp(` (?:${liaison}) `).test(` ${normaliser(phrase)} `)) return false;
+  const noms = phrase.split(/,/).flatMap((x) => normaliser(x).split(new RegExp(`(?:^| )(?:${liaison})(?= |$)`))).map((x) => x.split(" ").filter(Boolean)).filter((x) => x.length);
   return noms.length <= 6 && noms.every((x) => x.length <= 2);
 }
 
-/** Les mots des consignes que l'entreprise a écrits dans l'une des quatre langues : ceux de son métier, qu'aucune liste ne porte. */
+/** Les mots des consignes que l'entreprise a écrits dans l'une des cinq langues : ceux de son métier, qu'aucune liste ne porte. */
 export function motsEcrits(consignes: string, declares: readonly string[]): ReadonlySet<string> {
   const lisibles = phrases(consignes).filter((p) => langueLue(p, declares));
-  return new Set(lisibles.flatMap((p) => normaliser(p).split(" ")).filter((m) => !VOISINES.has(m)));
+  return new Set(lisibles.flatMap((p) => normaliser(p).split(" ")).filter((m) => !VOISINES.has(m) && !PROCHES.has(m)));
 }
 
 /** Une lettre d'une autre écriture que la latine, hors de ce que l'entreprise déclare. */
 const AUTRE_ECRITURE = /(?![\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}])\p{L}/u;
 
 /**
- * Le texte se lit-il en entier dans l'une des quatre langues ? `declares` : les noms et les coordonnées de l'entreprise, `ecrits` :
- * les mots de ses consignes. Ils n'ont pas de langue et ne comptent pas, sauf les mots courants, que l'une des quatre porte.
+ * Le texte se lit-il en entier dans l'une des cinq langues ? `declares` : les noms et les coordonnées de l'entreprise, `ecrits` :
+ * les mots de ses consignes. Ils n'ont pas de langue et ne comptent pas, sauf les mots courants, que l'une des cinq porte.
  */
 export function langueLue(texte: string, declares: readonly string[], ecrits: ReadonlySet<string> = new Set()): boolean {
   let reste = ` ${texte.normalize("NFKC")} `;
   for (const d of [...declares].sort((a, b) => b.length - a.length)) if (d.trim()) reste = reste.replaceAll(d.normalize("NFKC"), " ");
   if (AUTRE_ECRITURE.test(reste)) return false;
   const noms = new Set(declares.flatMap((d) => normaliser(d).split(" ")));
-  const neutre = (m: string) => (noms.has(m) || ecrits.has(m)) && !lue(m);
-  const compter = (bout: string) => {
-    const m = normaliser(bout).split(" ").filter((x) => x && !/\d/.test(x) && !neutre(x));
-    return { mots: m.length, connus: Math.max(...LUES.map((l) => m.filter((x) => l.has(x)).length)), autres: m.filter((x) => VOISINES.has(x)).length };
+  const compter = (bout: string, l: readonly ReadonlySet<string>[], voisin: (m: string) => boolean) => {
+    const courant = l === LUES ? lue4 : lue;
+    const m = normaliser(bout).split(" ").filter((x) => x && !/\d/.test(x) && !(noms.has(x) && !courant(x)) && !(ecrits.has(x) && !lue(x)));
+    return { mots: m.length, connus: Math.max(...l.map((x) => m.filter((y) => x.has(y)).length)), autres: m.filter(voisin).length };
   };
-  return phrases(reste).every((phrase) => {
-    const { mots: n, connus, autres } = compter(phrase);
+  const lisible = (phrase: string, l: readonly ReadonlySet<string>[], voisin: (m: string) => boolean, liaison: string, part = PART): boolean => {
+    const { mots: n, connus, autres } = compter(phrase, l, voisin);
     if (!n) return true;
-    if (connus < Math.max(1, n * PART) && !enumeration(phrase)) return false;
+    if (connus < Math.max(1, n * part) && !enumeration(phrase, liaison)) return false;
     if (autres * 2 > connus) return false;
     // Un membre de phrase dans une autre langue ne se cache pas derrière le reste.
     return phrase.split(/[,()]/).every((bout) => {
-      const b = compter(bout);
+      const b = compter(bout, l, voisin);
       return b.autres < 2 || b.autres < b.connus;
     });
-  });
+  };
+  const etrangere = (m: string) => VOISINES.has(m) && !ESPAGNOLE.has(m);
+  // L'espagnol se lit à part : ses mots restent étrangers à une phrase française, et un mot portugais n'y passe pas.
+  return phrases(reste).every(
+    (phrase) => lisible(phrase, LUES, (m) => VOISINES.has(m), "et|und|and") || (!PAS_ESPAGNOL.test(phrase.normalize("NFC")) && !normaliser(phrase).split(" ").some((m) => PROCHES.has(m) && !noms.has(m)) && lisible(phrase, [ESPAGNOLE], etrangere, "y", PART_ES)),
+  );
 }

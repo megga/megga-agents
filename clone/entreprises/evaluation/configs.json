@@ -161,7 +161,10 @@
       },
       "mots": {
         "alerte": [
-          "incendie"
+          "incendie",
+          "incendio",
+          "inundación",
+          "escape de gas"
         ],
         "interdits": [
           "arnaque"
