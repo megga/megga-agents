@@ -1,4 +1,4 @@
-# 33. Le clone dans les workflows
+# 34. Le clone dans les workflows
 
 Cadrage du 25.12.2026, demandé par Thomas. Dans un workflow, le clone tient trois rôles : il le lance à la demande de la personne, il écrit les messages comme elle, et il lui présente ce qui doit partir. Il ne décide jamais seul qu'un message part.
 

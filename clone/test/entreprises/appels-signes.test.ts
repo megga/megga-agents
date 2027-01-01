@@ -67,6 +67,18 @@ describe("un appel reçu", () => {
 });
 
 describe("la purge des appels vus", () => {
+  it("un appel reçu en emporte un lot aussi, sans attendre l'alarme ; ce qui serait encore admis reste", async () => {
+    const { s, secret } = await avecCle();
+    const garde = DEBUT - GARDE_VUS_MS;
+    await s.sql(`WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < 700) INSERT INTO appels_vus (id, le) SELECT 'ancien-appel-' || printf('%05d', i), ${garde - 1} FROM s`);
+    await s.sql("INSERT INTO appels_vus (id, le) VALUES ('appel-tout-juste-garde', ?)", garde);
+    const combien = async () => (await s.sql("SELECT COUNT(*) AS n FROM appels_vus"))[0].n;
+    const a = await appel(s, secret);
+    expect([await issue(s, a), await combien()]).toEqual(["admis", 202]);
+    expect([await issue(s, await appel(s, secret)), await combien(), await issue(s, a)]).toEqual(["admis", 3, "deja_vu"]);
+    expect((await s.sql("SELECT id FROM appels_vus WHERE id = 'appel-tout-juste-garde'")).length).toBe(1);
+  });
+
   it("passe à chaque alarme, et n'oublie pas un appel daté en avance tant qu'il serait admis", async () => {
     const { s, secret } = await avecCle();
     const enAvance = await appel(s, secret, { heure: DEBUT + FENETRE_MS });

@@ -3,7 +3,7 @@
 // Avant le routage, seuls les refus comptent. Le système de chaque entreprise est un Worker, et tous les Workers d'une autre
 // zone arrivent avec la même adresse : une limite par adresse qui compterait chaque appel fermerait la porte à toutes les
 // entreprises d'un coup. L'appelant que Cloudflare dit en dépassement est gardé en mémoire le temps de la période. Après le
-// routage, une seconde limite compte par entreprise. Les espaces de compte 2001 à 2003 sont réservés à ce Worker.
+// routage, une seconde limite compte par entreprise et par portée. Les espaces de compte 2001 à 2003 sont réservés à ce Worker.
 //
 // Une adresse n'est jamais gardée : seule son empreinte sert de clé.
 
@@ -46,8 +46,9 @@ export async function debitAdmin(env: Env, r: Request): Promise<"passe" | "trop"
   return (await env.DEBIT_ADMIN.limit({ key: await hmac(env.CLE_EMPREINTES_ENTREPRISES, `admin:${cleAdresse(adresse)}`) })).success ? "passe" : "trop";
 }
 
-export async function debitEntreprise(env: Env, entreprise: string): Promise<boolean> {
-  return (await env.DEBIT_ENTREPRISE.limit({ key: await hmac(env.CLE_EMPREINTES_ENTREPRISES, `entreprise:${entreprise}`) })).success;
+/** Par entreprise et par portée de clé : une portée n'épuise pas les autres. */
+export async function debitEntreprise(env: Env, entreprise: string, portee: string): Promise<boolean> {
+  return (await env.DEBIT_ENTREPRISE.limit({ key: await hmac(env.CLE_EMPREINTES_ENTREPRISES, `entreprise:${entreprise}:${portee}`) })).success;
 }
 
 /** Les appelants en dépassement, le temps d'une période. */

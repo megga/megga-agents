@@ -149,7 +149,7 @@ async def fermer_session(stripe: Stripe, ident: str, ouverte: dict) -> None:
     except StripeErreur as e:
         # Pas fermée : déjà payée (son abonnement arrive), ou Stripe en panne. Jamais une seconde session ouverte
         # à côté d'une première encore payable.
-        log.warning("session Stripe %s non fermée pour %s : %s", ouverte["id"], ident, e.message)
+        log.warning("session Stripe %s non fermée pour %s : %s", ouverte["id"], ident, stockage.message(e))
         etat = await stripe.etat_session(ouverte["id"])
         if etat == "complete":
             raise Refus(409, "un paiement est déjà reçu : l'abonnement apparaît dans un instant") from e
@@ -566,7 +566,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
                     try:
                         await branche().expirer_session(session["id"])
                     except StripeErreur as e:
-                        log.warning("session Stripe %s non fermée pour %s : %s", session["id"], ident, e.message)
+                        log.warning("session Stripe %s non fermée pour %s : %s", session["id"], ident, stockage.message(e))
                     raise Refus(409, "votre paiement est déjà reçu : votre abonnement apparaît dans un instant")
             finally:
                 await bd(abonnements.fusionner_stripe, ident, {"reservee": None}, lambda actuel: actuel.get("reservee") == debut)
@@ -660,11 +660,11 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             return "à finir"
         except StripeErreur as e:
             if not certain or e.statut >= 500 or e.statut in (409, 429):  # Stripe ne dit pas si elle est émise, ou demande d'attendre
-                log.warning("recharge de %s à finir : %s", ident, e.message)
+                log.warning("recharge de %s à finir : %s", ident, stockage.message(e))
                 return "à finir"
             change["recharge_echec"] = {"quand": time.time(), "message": e.message}
             rendue = e.statut in (401, 403)  # la clé de MEGGA, pas le client : la tentative ne compte pas dans celles du mois
-            log.warning("recharge de %s refusée : %s", ident, e.message)
+            log.warning("recharge de %s refusée : %s", ident, stockage.message(e))
             resultat = "refusée"
         # Seulement ce que cette recharge change : une résiliation ou un paiement arrivés pendant ce temps restent ; une
         # facture déjà réglée par son événement (arrivé avant cette écriture) n'est jamais reposée « en cours ».
@@ -741,9 +741,9 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             fin = SECOND_ANNULE
         except StripeErreur as err:
             if err.statut >= 500 or err.statut == 429:  # passager : Stripe renverra l'événement
-                log.warning("second abonnement Stripe %s non annulé, nouvel essai : %s", second, err.message)
+                log.warning("second abonnement Stripe %s non annulé, nouvel essai : %s", second, stockage.message(err))
                 return False
-            log.warning("second abonnement Stripe %s non annulé (déjà annulé ?) : %s", second, err.message)
+            log.warning("second abonnement Stripe %s non annulé (déjà annulé ?) : %s", second, stockage.message(err))
             fin = SECOND_NON_ANNULE
         if isinstance(ident, str) and ident:
             await bd(registre.changer, ident, fin, SECOND_ABONNEMENT)
@@ -824,14 +824,14 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
                 etat.update(ouvert=True, erreur=f"rattrapage impossible : la clé de Stripe n'a pas le droit de lire les événements ({e.statut})")
                 log.error("%s", etat["erreur"])
                 return True
-            etat["erreur"] = f"Stripe : {e.message[:120]}"
+            etat["erreur"], dit = f"Stripe : {e.message[:120]}", stockage.message(e)
         except base_locale.RecopieNonConfirmee as e:
-            etat["erreur"] = str(e)[:120]
+            etat["erreur"], dit = str(e)[:120], stockage.message(e)
         except Exception as e:  # noqa: BLE001 (la base, le réseau : un nouvel essai plus tard ; jamais une valeur au journal)
-            etat["erreur"] = stockage.message(e, 120) if isinstance(e, DBAPIError) else type(e).__name__
+            etat["erreur"], dit = stockage.genre(e), stockage.message(e)
         finally:
             etat["en_cours"] = False
-        log.warning("rattrapage des événements de Stripe en échec : %s", etat["erreur"])
+        log.warning("rattrapage des événements de Stripe en échec : %s", dit)
         return False
 
     async def attendre(delai: float) -> bool:
@@ -879,7 +879,7 @@ def monter(app, r: APIRouter, *, identite, megga, bd, reglages, abonnements: Abo
             try:
                 lu = await branche().reglement(fid)
             except StripeErreur as e:
-                log.warning("règlement de la facture %s illisible : %s", fid, e.message)
+                log.warning("règlement de la facture %s illisible : %s", fid, stockage.message(e))
                 await bd(abonnements.reglement_essaye, fid)
                 continue
             except httpx.HTTPError as e:  # Stripe injoignable : les factures se rendent quand même, le règlement attendra

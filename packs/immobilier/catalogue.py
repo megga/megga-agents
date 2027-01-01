@@ -19,6 +19,8 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from noyau.stockage import message as _message
+
 log = logging.getLogger("megga")
 DEMO = Path(__file__).parent / "demo"
 RAFRAICHIR_S = 15 * 60
@@ -65,7 +67,7 @@ def lire_biens(donnees) -> list[Bien]:
         try:
             biens.append(Bien.model_validate(brut))
         except ValidationError as e:
-            log.warning("bien écarté (%s) : %s", str(brut.get("ref", "?"))[:40], str(e).splitlines()[0][:200])
+            log.warning("bien écarté (%s) : %s", str(brut.get("ref", "?"))[:40], _message(e))
     return biens
 
 
@@ -94,7 +96,7 @@ class Catalogue:
                 self._biens = lire_biens(r.json())
                 self._lu = time.time()
             except Exception as e:  # on garde la dernière version connue
-                log.error("catalogue illisible : %s", str(e)[:200])
+                log.error("catalogue illisible : %s", _message(e))
                 self._lu = time.time() - RAFRAICHIR_S + 60  # nouvel essai dans une minute
         return [b for b in self._biens if b.disponible]
 

@@ -1,5 +1,5 @@
-// Un mot d'alerte dans une conversation que personne n'a prise. Le plan 26.E n'a pas cette règle : Julien l'a décidée le 31.12.2026.
-// Le texte d'alerte de l'entreprise part, une fois par passage de main, sans modèle ni dépense, et la conversation reste à répondre.
+// Un mot d'alerte quand l'agent n'a pas la main : la conversation attend une réponse, ou un humain la tient (Julien, 31.12.2026 et
+// 01.01.2027). Le texte d'alerte de l'entreprise part, une fois par passage de main, sans modèle ni dépense, et la main reste où elle est.
 
 import { describe, expect, it } from "vitest";
 import { ATTENTE_MESSAGES } from "../../entreprises/src/entreprise/arrivee";
@@ -139,19 +139,121 @@ describe("une seule fois par passage de main", () => {
 });
 
 describe("la main d'un humain", () => {
-  it("rien ne part, jamais", async () => {
+  /** Prise une seconde après ce qui précède. */
+  const prise = async (s: Servie) => {
+    s.heure += SECONDE;
+    await s.regler({ heure: s.heure });
+    await s.i.essaiPrendre(1, s.heure + 3600 * SECONDE);
+  };
+
+  it("le texte d'alerte part une seule fois par prise, sans modèle ni dépense ; la main et sa reprise ne bougent pas, le signal s'écrit", async () => {
     const { s, personne } = await apresPanne();
-    await s.i.essaiPrendre(1);
-    expect(await dire(s, personne, "urgence")).toEqual([TEXTES.mention, TEXTES.panne]);
-    expect(await alertes(s)).toEqual([]);
+    await prise(s);
+    const main = () => s.sql("SELECT etat, main_raison, main_par, main_le, reprise_le FROM conversations");
+    const avant = [await depense(s), await main(), await passages(s)];
+    const attendu = [TEXTES.mention, TEXTES.panne, TEXTES.alerte];
+    expect(await dire(s, personne, "C'est une urgence")).toEqual(attendu);
+    expect(await dire(s, personne, "urgence", "urgence")).toEqual(attendu);
+    expect([await depense(s), await main(), await passages(s)]).toEqual(avant);
+    expect([await signaux(s), await echeances(s), await s.sql("SELECT mention_due FROM conversations")]).toEqual([["main_a_prendre", "message_recu"], ["nuit"], [{ mention_due: 0 }]]);
   });
 
-  it("prise entre la lecture et l'écriture, elle empêche le texte de s'écrire", async () => {
+  it("deux mots d'alerte avant tout envoi : un seul texte", async () => {
+    const { s, personne } = await apresPanne();
+    await prise(s);
+    expect(await dire(s, personne, "urgence", "urgence")).toEqual([TEXTES.mention, TEXTES.panne, TEXTES.alerte]);
+  });
+
+  it("dit dans la conversation à répondre, il se redit sous la prise, puis après une autre prise", async () => {
+    const { s, personne } = await apresPanne();
+    const lus = await dire(s, personne, "urgence");
+    await prise(s);
+    expect(await dire(s, personne, "urgence")).toEqual([...lus, TEXTES.alerte]);
+    s.heure += SECONDE;
+    await s.i.essaiRendre(1);
+    await prise(s);
+    expect(await dire(s, personne, "urgence")).toEqual([...lus, TEXTES.alerte, TEXTES.mention, TEXTES.alerte]);
+  });
+
+  it("la mention passe devant si elle est due", async () => {
+    const { s, personne } = await apresCoupure();
+    await prise(s);
+    expect(await dire(s, personne, "urgence")).toEqual([TEXTES.mention, TEXTES.alerte]);
+    expect(await s.sql("SELECT mention_due FROM conversations")).toEqual([{ mention_due: 0 }]);
+  });
+
+  it("le mot coupé en deux messages se lit ; déjà jugé, il ne le fait pas dire à lui seul", async () => {
+    const { s, personne } = await apresPanne();
+    await prise(s);
+    expect(await dire(s, personne, "urg")).toEqual([TEXTES.mention, TEXTES.panne]);
+    expect(await dire(s, personne, "ence")).toEqual([TEXTES.mention, TEXTES.panne, TEXTES.alerte]);
+
+    const t = await apresPanne();
+    await prise(t.s);
+    await dire(t.s, t.personne, "Il y a le feu");
+    const plus = { ...CONFIG_TOUR, mots: { ...CONFIG_TOUR.mots, alerte: ["urgence", "feu"] } };
+    await t.s.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (2, ?, 1)", await t.s.i.essaiSceller(JSON.stringify(plus), "config:2"));
+    expect(await dire(t.s, t.personne, "merci")).toEqual([TEXTES.mention, TEXTES.panne]);
+  });
+
+  it("sans texte d'alerte ou sans mention, rien ne part", async () => {
+    for (const vide of ["alerte", "mention"] as const) {
+      const { s, personne } = await apresPanne();
+      await prise(s);
+      const { [vide]: _, ...textes } = CONFIG_TOUR.textes;
+      await s.sql("INSERT INTO config (version, contenu_c, posee_le) VALUES (2, ?, 1)", await s.i.essaiSceller(JSON.stringify({ ...CONFIG_TOUR, textes }), "config:2"));
+      // La route d'essai refuse une configuration incomplète : le message arrive comme par un canal.
+      await s.i.essaiArriver({ texte: "urgence", personne, canal_le: s.heure });
+      await s.passer();
+      expect([await s.lus(personne), (await alertes(s)).length], vide).toEqual([[TEXTES.mention, TEXTES.panne], 0]);
+    }
+  });
+
+  it("un envoi en panne revient par l'alarme, sous la main comme une fois rendue", async () => {
+    for (const rendue of [false, true]) {
+      const { s, personne } = await apresPanne();
+      await prise(s);
+      await s.panneEnvoi(true);
+      expect(await dire(s, personne, "urgence")).toEqual([TEXTES.mention, TEXTES.panne]);
+      await s.panneEnvoi(false);
+      if (rendue) await s.i.essaiRendre(1);
+      await s.passer(60 * SECONDE);
+      expect(await s.lus(personne)).toEqual([TEXTES.mention, TEXTES.panne, TEXTES.alerte]);
+    }
+  });
+
+  it("repris par un autre avant l'envoi, le texte écrit sous la première prise est retenu", async () => {
+    const { s, personne } = await apresPanne();
+    await prise(s);
+    await s.ecrire("urgence", personne);
+    await s.i.essaiRendre(1);
+    await prise(s);
+    await s.passer();
+    expect([await s.lus(personne), await alertes(s)]).toEqual([[TEXTES.mention, TEXTES.panne], [{ etat: "retenu", motif: "main_prise", tour: null }]]);
+  });
+
+  it("coupée avant l'écriture, rien ne s'écrit ; coupée avant l'envoi, le texte et sa mention sont retenus ; relancée, un nouveau mot les fait partir", async () => {
+    const { s, personne } = await apresCoupure();
+    await prise(s);
+    await s.i.couper();
+    expect([await dire(s, personne, "urgence"), await alertes(s)]).toEqual([[], []]);
+    await s.i.relancer();
+    // Écrit pendant la coupure, le mot n'avait pas été jugé.
+    await s.ecrire("allô ?", personne);
+    await s.i.couper();
+    await s.passer();
+    expect([await s.lus(personne), await s.sql("SELECT regle, etat, motif FROM messages WHERE sens = 'sortant'")]).toEqual([[], ["mention", "alerte"].map((regle) => ({ regle, etat: "retenu", motif: "coupure" }))]);
+    await s.i.relancer();
+    expect(await dire(s, personne, "urgence")).toEqual([TEXTES.mention, TEXTES.alerte]);
+    expect((await conversation(s)).etat).toBe("humain");
+  });
+
+  it("prise entre la lecture et l'écriture du message : il s'écrit sous la main, et le texte part une fois", async () => {
     const { s, personne } = await apresPanne();
     // Les rangs 1 à 3 sont pris : le message a le 4, le texte d'alerte aurait le 5.
-    await s.i.essaiAuChiffrement("messages:5:texte", [["UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_le = 1"]]);
-    expect(await dire(s, personne, "urgence")).toEqual([TEXTES.mention, TEXTES.panne]);
-    expect([await alertes(s), (await conversation(s)).etat, await echeances(s)]).toEqual([[], "humain", ["nuit"]]);
+    await s.i.essaiAuChiffrement("messages:5:texte", [["UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_le = 1"], ["INSERT INTO passages (conversation, de, vers, raison, le) VALUES (1, 'a_repondre', 'humain', 'equipe', ?)", s.heure]]);
+    expect(await dire(s, personne, "urgence")).toEqual([TEXTES.mention, TEXTES.panne, TEXTES.alerte]);
+    expect([(await alertes(s)).length, (await conversation(s)).etat, await echeances(s)]).toEqual([1, "humain", ["nuit"]]);
   });
 
   it("prise entre l'écriture et l'envoi, elle retient le texte et sa mention, même rendue aussitôt", async () => {
@@ -170,8 +272,8 @@ describe("la main d'un humain", () => {
   it("l'envoi relit la main lui-même", async () => {
     const { s, personne } = await apresPanne();
     await s.ecrire("urgence", personne);
-    // La main a changé sans passer par une prise.
-    await s.sql("UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_le = 1");
+    // La main a changé après l'écriture du texte, sans passer par une prise.
+    await s.sql("UPDATE conversations SET etat = 'humain', main_raison = 'equipe', main_le = ?", s.heure + 1);
     await s.passer();
     expect([await s.lus(personne), await alertes(s)]).toEqual([[TEXTES.mention, TEXTES.panne], [{ etat: "retenu", motif: "main_prise", tour: null }]]);
   });

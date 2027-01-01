@@ -76,7 +76,7 @@ Outlook et son agenda se branchent de la même façon, sur l'écran d'accord de 
 5. La vérification de MEGGA comme éditeur (Microsoft Partner Network) : sans elle, beaucoup d'annuaires d'entreprise refusent l'accord de leurs utilisateurs.
 6. Débrancher Outlook efface les jetons sans rien demander à Microsoft : sa seule révocation déconnecte le titulaire de tous ses appareils. Le titulaire peut retirer l'accès lui-même dans son compte Microsoft.
 
-## Les entreprises (plan 26.E, lots E1 à E3)
+## Les entreprises (plan 26.E, lots E1 à E4)
 
 Un Worker à part, `megga-clone-entreprises`, et sa base de routage. Aucun secret n'est partagé avec les titulaires. Il est relié à la passerelle des modèles et au relais, qui doivent donc être en ligne avant lui. Toutes les commandes se lancent depuis `clone/`, wrangler connecté au compte de MEGGA Inc.
 
@@ -226,6 +226,13 @@ Toutes les cinq minutes, le Worker vérifie l'alarme de chaque entreprise en ser
 | `configuration-incomplete` | une configuration changée ne suffit plus à servir ; la conversation attend l'entreprise |
 | `tour-en-panne`, `echeance-en-panne`, `alarme-en-panne` | une erreur, par son seul nom ; l'échéance revient d'elle-même |
 | `envoi-en-panne` | une réponse écrite n'est pas partie ; l'alarme y revient |
+| `main-non-prise`, `alerte: 1` | une conversation attend l'équipe et l'entreprise n'a ni reçu ni lu son signal à temps. La prévenir |
+| `signal-non-remis` | des signaux n'ont pas été remis, avec la raison (`refus`) et leur nombre ; ils repartent plus tard |
+| `alerte-en-panne` | l'alerte d'une main à prendre a échoué ; elle revient avec la remise de son signal |
+| `remise-en-panne`, `signal-illisible` | la remise a échoué chez nous, ou un signal ne se déchiffre pas |
+| `reprise-en-panne`, `fermeture-en-panne` | une main n'a pas pu revenir à l'agent, ou les conversations muettes se fermer ; le passage suivant réessaie |
+| `mesures-en-panne` | les compteurs d'un jour n'ont pas été poussés ; la nuit suivante reprend |
+| `export-illisible`, `lecture-illisible` | des valeurs exportées, ou lues par l'équipe, ne se déchiffrent pas |
 | `echeance-non-repoussee` | une échéance en erreur n'a pas pu être remise à plus tard : la base de l'instance n'écrit plus |
 | `alarme-non-posee` | le réveil d'une instance n'a pas pu être vérifié ; la requête ou le passage suivant réessaie |
 | `purge-en-panne` | une purge de la nuit a échoué, nommée par `purge` ; elle repasse la nuit suivante. Sans empreinte, c'est celle de la base de routage |

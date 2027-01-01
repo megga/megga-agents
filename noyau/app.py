@@ -934,7 +934,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         # (plan de la base chez Cloudflare, 5.9 ; seconde relecture de la phase 3).
         effaces = {p for p in (requete.headers.get("x-megga-effaces") or "").split(",") if p} if rejoue else set()
         for echec in lire_echecs(evenement, conf.whatsapp.numero_id):
-            log.warning("envoi refusé par Meta : %s", echec)
+            log.warning("envoi refusé par Meta : %s", echec.partition(" ")[0])
             conversations.noter_journal("envoi_refuse", detail=echec)
         suivi_bien = getattr(relations, "bien_au_client", None)
         for cle, etat, code in lire_accuses(evenement, conf.whatsapp.numero_id) if suivi_bien is not None else ():
@@ -983,9 +983,9 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
         try:
             return await message_par_api(requete)
         except Exception as e:  # le logiciel lit du JSON, sans rien de l'erreur
-            # Le type et les appels avec le texte, qui est parfois vide ; jamais la pile entière, elle cite des valeurs.
+            # L'erreur et les appels ; jamais la pile entière, elle cite des valeurs.
             appels = " > ".join(f"{os.path.basename(a.filename)}:{a.lineno}" for a in traceback.extract_tb(e.__traceback__, 30))
-            log.error("message par API en échec (%s) : %s %s (%s)", conf.id, type(e).__name__, _message(e), appels)
+            log.error("message par API en échec (%s) : %s (%s)", conf.id, _message(e), appels)
             return erreur(500, "l'agent n'a pas pu répondre")
 
     async def message_par_api(requete: Request) -> JSONResponse:
@@ -2092,7 +2092,7 @@ def creer(env: dict[str, str] | None = None, agent=None, expediteur=None, voie=N
             return await asyncio.to_thread(sauvegarde.sauvegarder, url, str(corps.get("genre") or ""), cle, corps.get("effacements") or {}, conf.id)
         except (sauvegarde.ErreurSauvegarde, ValueError, OSError) as e:
             log.error("export en échec : %s", _message(e))
-            return erreur(503, f"export en échec : {_message(e)[:120]}")
+            return erreur(503, f"export en échec : {str(e)[:120]}")
 
     @app.post("/interne/oublier")
     async def interne_oublier(requete: Request):

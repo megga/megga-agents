@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pydantic import ValidationError
 
 from noyau.config import Config
+from noyau.stockage import message as _message
 
 from .gestion import Gestion, GestionErreur
 
@@ -104,7 +105,7 @@ class ReglagesDeLaGestion:
                     if e.statut == 404:
                         self._prochain = self.horloge() + SANS_ROUTE
                     else:
-                        log.warning("réglages de la gestion illisibles (%s) : %s", e.statut, e.message[:200])
+                        log.warning("réglages de la gestion illisibles : %s", _message(e))
                     return
             if r is None:  # aucun compte n'est administrateur : une seule ligne au journal, puis dix minutes de silence
                 self._prochain = self.horloge() + SANS_ROUTE

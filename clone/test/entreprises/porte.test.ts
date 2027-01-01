@@ -211,8 +211,7 @@ describe("les refus d'avant le routage", () => {
     expect((await appeler(e, routes, new Memoire(), { cle, corps: "x".repeat(64 * 1024) })).status).toBe(401);
   });
 
-  it("un chemin ou une méthode hors de la table : 404, et la table de la production est vide", async () => {
-    expect(ROUTES).toEqual([]);
+  it("un chemin ou une méthode hors de la table : 404, dans la table de la production aussi", async () => {
     const e = await environnement();
     for (const o of [{ chemin: "/" }, { chemin: "/essai/" }, { chemin: "/essai", methode: "PUT" }, { chemin: "/essai", methode: "GET" }]) expect((await appeler(e, routes, new Memoire(), o)).status).toBe(404);
     expect((await appeler(e, ROUTES, new Memoire(), { cle: tirerCle() })).status).toBe(404);
@@ -290,6 +289,15 @@ describe("la limite des refus", () => {
     const statut = async (cle: string) => (await appeler(e, routes, memoire, { cle })).status;
     expect([await statut(cles[0]), await statut(cles[0]), await statut(cles[1])]).toEqual([200, 429, 200]);
     expect((e.DEBIT_REFUS as unknown as FauxDebit).cles).toEqual([]);
+  });
+
+  it("et par portée : une portée en dépassement n'épuise pas les autres de la même entreprise", async () => {
+    const e = await environnement({ DEBIT_ENTREPRISE: new FauxDebit(1) });
+    const memoire = new Memoire();
+    const id = await creee(e, { ouverte: true });
+    const [site, autre] = [await emettre(e, id), await emettre(e, id, "export")];
+    const statut = async (cle: string, chemin: string) => (await appeler(e, routes, memoire, { cle, chemin })).status;
+    expect([await statut(site.cle, "/essai"), await statut(site.cle, "/essai"), await statut(autre.cle, "/essai/export"), await statut(autre.cle, "/essai/export")]).toEqual([200, 429, 200, 429]);
   });
 
   it("hors essai, un appel sans adresse est refusé", async () => {

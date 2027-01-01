@@ -30,6 +30,9 @@ interface Conversation extends Record<string, SqlStorageValue> {
   mention_due: number;
 }
 
+/** Un effacement a pu passer : ce qui restait à faire pour cette conversation n'a plus lieu d'être. */
+export const existe = (m: Magasin, conversation: number): boolean => m.sql("SELECT personne, etat, mention_due FROM conversations WHERE id = ?", conversation).length > 0;
+
 export function conversationDe(m: Magasin, id: number): Conversation {
   const c = m.sql<Conversation>("SELECT personne, etat, mention_due FROM conversations WHERE id = ?", id)[0];
   if (!c) throw new Error("conversation absente");
@@ -76,8 +79,10 @@ export async function envoyer(x: Contexte, conversation: number): Promise<void> 
       const vu = relire();
       if (vu.coupee !== coupee || vu.etat !== etat) throw new Depasse();
       const maintenant = x.horloge();
-      // La main a quitté l'agent depuis qu'il a répondu : sa réponse est retenue, le texte fixe qui a clos un tour part.
-      if (!coupee && etat !== "agent") retenir(m, conversation, etat === "humain" ? "humain" : "a_repondre", maintenant);
+      // La main a quitté l'agent depuis qu'il a répondu : sa réponse est retenue, et sous un humain le texte fixe d'avant la prise aussi.
+      // Le texte d'alerte écrit depuis la prise part.
+      if (!coupee && etat !== "agent")
+        retenir(m, conversation, etat === "humain" ? "humain" : "a_repondre", maintenant, m.sql<{ main_le: number }>("SELECT main_le FROM conversations WHERE id = ?", conversation)[0].main_le);
       const dus = m.sql<{ id: number }>("SELECT id FROM messages WHERE conversation = ? AND etat = 'a_envoyer' ORDER BY id", conversation);
       if (coupee && dus.length) {
         // La personne n'a pas lu la mention : elle reste due.
