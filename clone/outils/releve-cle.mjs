@@ -28,7 +28,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Illisible, SLUG } from "./garde-gestes.mjs";
 import { applicationsDeFamille } from "./gestes-cle.mjs";
-import { Arret, clesDesCoupes, finirReleve, genreDe, montrerPlan, relever } from "./releve-structures.mjs";
+import { Arret, clesDesCoupes, finirReleve, genreDe, montrerPlan, relever, verifierValeurs } from "./releve-structures.mjs";
 
 const ICI = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const FICHIER_CLES = join(homedir(), ".config", "megga", "releve-cles.json");
@@ -383,7 +383,7 @@ export async function principalCle(a, d) {
   }
   (d.gardes ?? poserGardes)();
   if (a.delaiDonne) d.log("--delai ne vaut pas pour une application à clé : le délai d'une action est celui du Worker (DELAI_ACTION, applications/src/moteur.ts).");
-  const options = { autoriser: a.autoriser, seulement: a.seulement };
+  const options = { autoriser: a.autoriser, seulement: a.seulement, valeurs: a.valeurs };
   // La clé d'abord en mode réel : rien ne se charge ni ne part sans elle. À blanc, elle n'est pas lue.
   const brute = a.aBlanc ? null : (d.cles ?? lireCles)(a.application, d.fichierCles ?? FICHIER_CLES);
   const moteur = d.moteurCle ? await d.moteurCle() : await moteurEnfant();
@@ -391,6 +391,7 @@ export async function principalCle(a, d) {
     const debut = await moteur.debut({ application: a.application, cle: brute });
     if (!objet(debut) || debut.inconnue || !Array.isArray(debut.outils)) throw new Illisible(`${a.application} : application à clé inconnue du moteur`);
     const { liste, genre } = outilsCle(a.application, debut.outils, planche);
+    verifierValeurs(liste, options);
     if (a.aBlanc) {
       montrerPlan(liste, a.application, options, d.log, genre);
       return 0;

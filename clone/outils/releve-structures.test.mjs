@@ -607,6 +607,56 @@ test("une clé absente, un compte absent, des arguments faux : code 2, aucun app
   }
 });
 
+/** Un fichier de vrais arguments (--arguments), dans un dossier jetable. */
+function fichierArguments(contenu, mode = 0o600) {
+  const f = join(dossier(), "arguments.json");
+  writeFileSync(f, typeof contenu === "string" ? contenu : JSON.stringify(contenu), { mode });
+  return f;
+}
+
+test("--arguments : l'outil part avec les valeurs du fichier, un champ à valeurs fermées compris, et rien n'en ressort", async () => {
+  const { deps, fetch, sorties, erreurs } = dependances();
+  const sortie = dossier();
+  const f = fichierArguments({ CRM_CREATE_TASK: { status: "done" }, CRM_CREATE_CONTACT: { email: "zqx0009@zqx0009.test" } });
+  for (const nom of ["CRM_CREATE_TASK", "CRM_CREATE_CONTACT"])
+    assert.equal(await principal(["--application", "crm", "--pause", "0", "--seulement", nom, "--autoriser", nom, "--arguments", f, "--sortie", sortie], deps), 0, erreurs.join("\n"));
+  assert.deepEqual(fetch.recus.map((r) => r.corps.arguments), [{ status: "done" }, { email: "zqx0009@zqx0009.test" }]);
+  sansMarqueur(sorties.join("\n"), "sorties");
+  sansMarqueur(readFileSync(join(sortie, "crm.json"), "utf8"), "fichier");
+});
+
+test("--arguments ne lève ni le plancher ni --autoriser", async () => {
+  const f = fichierArguments({ CRM_DELETE_CONTACT: { id: "zqx1" }, CRM_CREATE_CONTACT: { email: "zqx@zqx.test" } });
+  const { deps, fetch } = dependances();
+  assert.equal(await principal(["--application", "crm", "--pause", "0", "--seulement", "CRM_DELETE_CONTACT,CRM_CREATE_CONTACT", "--autoriser", "CRM_DELETE_CONTACT", "--arguments", f, "--sortie", dossier()], deps), 0);
+  assert.equal(fetch.recus.length, 0);
+});
+
+test("--arguments refusé : code 2, aucun appel, aucune valeur dite, à blanc comme en vrai", async () => {
+  const seul = ["--seulement", "CRM_CREATE_CONTACT", "--autoriser", "CRM_CREATE_CONTACT"];
+  const bon = { CRM_CREATE_CONTACT: { email: "zqx@zqx.test" } };
+  const cas = {
+    "sans --seulement": [["--autoriser", "CRM_CREATE_CONTACT"], fichierArguments(bon), /demande --seulement/],
+    "droits larges": [seul, fichierArguments(bon, 0o644), /droits trop larges/],
+    "fichier absent": [seul, join(dossier(), "rien.json"), /illisible/],
+    "JSON illisible": [seul, fichierArguments("{zqx"), /illisible/],
+    "pas un objet": [seul, fichierArguments([bon]), /illisible/],
+    "arguments qui ne sont pas un objet": [seul, fichierArguments({ CRM_CREATE_CONTACT: "zqx" }), /CRM_CREATE_CONTACT/],
+    "outil sans arguments": [seul, fichierArguments({ CRM_CREATE_TASK: { status: "done" } }), /CRM_CREATE_CONTACT/],
+    "champ non déclaré": [seul, fichierArguments({ CRM_CREATE_CONTACT: { email: "zqx@zqx.test", zqxchamp: 1 } }), /CRM_CREATE_CONTACT/],
+    "champ requis absent": [seul, fichierArguments({ CRM_CREATE_CONTACT: { name: "zqx" } }), /CRM_CREATE_CONTACT/],
+    "outil absent de la liste": [["--seulement", "CRM_ZORGLUB"], fichierArguments({ CRM_ZORGLUB: {} }), /CRM_ZORGLUB/],
+  };
+  for (const [nom, [argv, f, attendu]] of Object.entries(cas))
+    for (const blanc of [[], ["--a-blanc"]]) {
+      const { deps, fetch, sorties, erreurs } = dependances();
+      assert.equal(await principal(["--application", "crm", "--pause", "0", "--sortie", dossier(), ...argv, "--arguments", f, ...blanc], deps), 2, nom);
+      assert.equal(fetch.recus.length, 0, nom);
+      assert.match(erreurs.join("\n"), attendu, nom);
+      sansMarqueur([...sorties, ...erreurs].join("\n"), nom);
+    }
+});
+
 test("un fichier de comptes à droits larges, au mauvais format ou aux champs d'un autre type est refusé, sans afficher son contenu", async () => {
   const d = dossier();
   const ecrire = (nom, contenu, mode) => {
