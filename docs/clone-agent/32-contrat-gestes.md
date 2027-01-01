@@ -126,7 +126,7 @@ L'agent doit alors nommer cette référence, et aucune autre, dans la phrase ou 
 
 La phrase du prix ne nomme pas non plus un autre objet. Un texte qui commence par une majuscule, sans chiffre et de 40 signes au plus (`"commune": "Bulle"`), compte comme un nom. Dit dans la phrase du prix de REF-1042, il la fait retenir s'il n'est pas dans l'objet qui porte REF-1042, même s'il est dans celui qui le contient. Chaque objet porte donc ses propres noms, et un code s'écrit en minuscules : `"type": "maison"`, jamais `"Maison"`.
 
-Un bien immobilier porte le pays où il se trouve dans un champ `pays`, de préférence un code de deux lettres (`"pays": "FR"`), dans le même objet que sa référence. C'est ce pays qui décide des règles que l'agent peut dire de ce bien ; sans lui, la plateforme ne le vérifie pas.
+Un bien immobilier porte le pays où il se trouve dans un champ `pays`, de préférence un code de deux lettres (`"pays": "FR"`), dans le même objet que sa référence. C'est ce pays qui décide des règles que l'agent peut dire de ce bien ; sans lui, la réponse doit nommer le pays de la règle. `country`, `code_pays`, `country_code` et `pays_du_bien` se lisent aussi, et `"lieu": {"pays": "FR"}` quand le bien n'a pas de champ à lui. Le pays d'un vendeur, d'un propriétaire ou d'une agence n'est jamais celui du bien. Un code de trois lettres ou un nom inconnu ne confirme aucune règle.
 
 Le nombre d'objets trouvés se donne dans un champ comme `nombre`. Dans `total`, il serait lu comme un montant, et l'agent ne pourrait pas le dire.
 

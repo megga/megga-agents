@@ -519,10 +519,16 @@ function lireReponse(r: ReponseModele, m: Magasin, t: Tour, config: ConfigEntrep
 /** Un message est-il arrivé depuis l'ouverture du tour ? */
 const arriveDepuis = (m: Magasin, t: Tour): boolean => dernierDe(m, t.conversation) > t.vu;
 
+/** Un geste de l'entreprise a-t-il rendu quelque chose dans un tour d'avant de cette conversation ? */
+const gesteAvant = (m: Magasin, t: Tour): boolean =>
+  m.sql("SELECT 1 FROM tours t JOIN appels_gestes a ON a.tour = t.id WHERE t.personne = ? AND t.conversation = ? AND t.id < ? AND a.issue = 'rendu' AND a.geste <> ? LIMIT 1", t.personne, t.conversation, t.id, LIRE_REGLE).length > 0;
+
 /** Lire une règle demandée, et le noter. `biens` : ce que les gestes ont rendu jusque-là. */
 async function mettreRegle(x: Contexte, t: Tour, p: Personne, metier: string, entree: Record<string, unknown>, regles: Lectures, biens: readonly string[], reste: boolean) {
   const debut = x.horloge();
-  const { issue, ...rendu } = lireRegle(metier, entree, regles, paysDesBiens(biens).map((b) => b.pays), reste, new Date(debut).toISOString().slice(0, 10));
+  const pays = paysDesBiens(biens).map((b) => b.pays);
+  if (pays.length) regles.rappel = false;
+  const { issue, ...rendu } = lireRegle(metier, entree, regles, pays, reste, new Date(debut).toISOString().slice(0, 10));
   // Passée la borne, rien ne s'écrit, comme pour un geste.
   if (!reste) return rendu;
   noterAppel(x, t.id, LIRE_REGLE, debut, issue);
@@ -588,7 +594,7 @@ async function composer(x: Contexte, tour: Tour, p: Personne): Promise<void> {
     const lus: string[] = [];
     const dits: string[] = [];
     // À part : un nombre d'une règle n'est pas un fait de l'entreprise, et un pays demandé n'est pas celui d'un bien.
-    const regles: Lectures | null = outils.some((o) => o.nom === LIRE_REGLE) ? { lues: [], manquees: [] } : null;
+    const regles: Lectures | null = outils.some((o) => o.nom === LIRE_REGLE) ? { lues: [], manquees: [], rappel: gesteAvant(m, t) } : null;
     let reste = GESTES_MAX;
     let suite: string | undefined;
     for (let n = 0; ; n++) {

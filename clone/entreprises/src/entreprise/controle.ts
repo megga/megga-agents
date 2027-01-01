@@ -13,10 +13,11 @@ import { definition } from "../../../commun/specialistes";
 import { contientFormatA } from "../../../passerelle/src/classes";
 import type { ConfigEntreprise } from "./config";
 import { BASE, BASE_GESTES, SOCLE_REGLES } from "./consignes";
-import { conclutSurLaPersonne, motsDesFiches, nombresDesFiches, regleMalDite, sansNumerosOfficiels, sansSources } from "./controle-regles";
+import { conclutSurLaPersonne, motsDesFiches, regleMalDite, sansSources } from "./controle-regles";
 import { heuresInconnues, JOURS, lireHeures, minuscules, MOIS } from "./heures";
 import { langueLue, motCourant, motsEcrits, TITRES } from "./langues";
 import { METIERS } from "./metiers";
+import { montantDit, sansAbreges, sansCitations, sansNombresDesFiches } from "./nombres-regles";
 import { demandeSecret, humain, secours } from "./paroles";
 import { OUTIL_MAIN } from "./passer-la-main";
 import { termeTrouve } from "./regles";
@@ -147,6 +148,7 @@ const SUITE = /(?<![\p{L}\p{N}])(?:\+|00)?[ ]?\(?\d(?:[\s.\/()·,'’_*|:-]{0,3}
 /** Ce qui annonce un numéro : après lui, un numéro court et payant (3646, 0900) compte aussi. */
 const ANNONCE = /(?:appel|telephon|\btel\b|numero|compos|joign|\bcall|phone|\bnumber|\bdial|\bring\b|\btext\b|\bsms\b|whatsapp|\bfax\b|anruf|\bruf|nummer|wahl|chiam|numer)[^\n.!?]{0,30}$/;
 const UNE_HEURE = new RegExp(`^${HEURE}$`, "iu");
+const numeroAnnonce = (t: string, ou: number): boolean => ANNONCE.test(enForme(t.slice(Math.max(0, ou - 60), ou), "NFD").replace(/\p{M}/gu, "").toLowerCase());
 const AVANT_HEURE = /(?<!\p{L})(?:à|dès|from|at|until|till|before|after|avant|après|ab|um|bis|vor|nach|dalle|alle|ore|entre|between)\s*$/iu;
 const NUMERO_MIN = 7;
 
@@ -163,8 +165,22 @@ function memeNumero(suite: string, declare: string): boolean {
 /** Le texte sans les numéros déclarés : collé à un mot de deux lettres (« le 0041… »), l'un d'eux aurait la forme d'un IBAN. */
 const sansNumeros = (t: string, declares: readonly string[]): string => t.replace(SUITE, (x) => (declares.some((d) => memeNumero(x, d)) ? "¤" : x));
 
-function numeroInconnu(t: string, declares: readonly string[]): boolean {
+/** Une suite que coupent aussi des points-virgules ou d'autres signes : un numéro dicté, ou une énumération. */
+const SUITE_COUPEE = /(?<![\p{L}\p{N}])(?:\+|00)?[ ]?\(?\d(?:[\s.\/()·,'’_*|:;~=&#-]{0,5}\d){3,}/gu;
+const COUPE = /[;~=&#]/;
+/** Ce qui s'énumère : une année, une heure, un jour du mois, ou un nombre de deux chiffres au moins que l'on connaît. */
+const enumere = (x: string, connus: ReadonlySet<string>): boolean => /^(?:(?:19|20)\d\d|[0-3]?\d[.\/][01]?\d)$/.test(x) || UNE_HEURE.test(x) || (x.length > 1 && connus.has(forme(x.replace(/\s/g, ""))));
+
+/** `connus` : les nombres que l'entreprise a écrits ou qu'un geste a rendus. */
+function numeroInconnu(t: string, declares: readonly string[], connus: ReadonlySet<string>): boolean {
   const sansDates = t.replace(DATES, "¤");
+  if (
+    [...sansDates.matchAll(SUITE_COUPEE)].some(
+      (m) =>
+        COUPE.test(m[0]) && !declares.some((d) => memeNumero(m[0], d)) && (m[0].replace(/\D/g, "").length >= NUMERO_MIN || numeroAnnonce(sansDates, m.index)) && !m[0].split(COUPE).every((x) => !x.trim() || enumere(x.trim(), connus)),
+    )
+  )
+    return true;
   return [...sansDates.matchAll(SUITE)].some((m) => {
     const c = m[0].replace(/\D/g, "");
     if (declares.some((d) => memeNumero(m[0], d))) return false;
@@ -173,7 +189,7 @@ function numeroInconnu(t: string, declares: readonly string[]): boolean {
     if (/^(?:19|20)\d\d$/.test(c)) return false;
     // « Appelez-nous dès 13:30 » : une heure qu'un mot de temps introduit.
     if (UNE_HEURE.test(m[0].trim()) && AVANT_HEURE.test(sansDates.slice(Math.max(0, m.index - 12), m.index))) return false;
-    return ANNONCE.test(enForme(sansDates.slice(Math.max(0, m.index - 60), m.index), "NFD").replace(/\p{M}/gu, "").toLowerCase());
+    return numeroAnnonce(sansDates, m.index);
   });
 }
 
@@ -264,9 +280,13 @@ const GRATUIT =
   / (?:gratuit(?:e|s|es|ement)?|(?:est|sont|etes|sera|seront|vous|c est) offert(?:e|s|es)?|offert(?:e|s|es)? par|sans frais|payez rien|coute(?:ra)? rien|rembourse(?:e|s|es|r|ra|rons|ront|rai|ns|ons)?|remboursons|free of charge|free of cost|for free|(?:is|are|s|be|totally|completely) free(?! to )|no charge|complimentary|refunded|(?:we|i|ll|will) refund|kostenlos\p{L}*|kostenfrei\p{L}*|gratis|umsonst|unentgeltlich\p{L}*|(?:ruck|zuruck)?erstatte[nt]?|gratuit[oaie]|gratuitamente|omaggio|rimborsat[oaie]|rimbors(?:o|iamo|eremo|era)(?= (?:l|il|la|le|lei|tutto|i|gli) )) /u;
 /** « Je ne sais pas si c'est gratuit », « pour être remboursé, appelez » : rien n'est affirmé. */
 const RIEN_DE_DIT = / (?:sais pas|ignore|peux pas|pouvons pas|savons pas|pour (?:etre|se faire|vous faire)|(?:do not|don t|not|cannot|can t) (?:know|say|tell|confirm)|weiss (?:\p{L}+ )?nicht|kann (?:\p{L}+ ){0,4}nicht|ob|non (?:so|posso|sappiamo)|to (?:be|get)) /u;
-const gratuit = (t: string): boolean =>
+/** « La somme versée lui est remboursée » : une règle lue le dit de son cas, sans parler de l'entreprise ni de la personne. */
+const REMBOURSE = /^ (?:(?:est|sont) )?(?:rembourse(?:e|s|es)?|refunded|(?:ruck|zuruck)?erstattet|rimborsat[oaie]) $/;
+const QUELQU_UN = / (?:je|nous|on|vous|tu|votre|vos|notre|nos|ton|ta|tes|i|we|you|your|our|ich|wir|sie|ihr\p{L}*|du|dein\p{L}*|unser\p{L}*|lei|voi|noi|suo|sua|vostr[oa]|nostr[oa]) /u;
+const gratuit = (t: string, regle: boolean): boolean =>
   [...t.matchAll(/([^.!?;,\n]+)([.!?;,\n]*)/gu)].some(([, brut, fin]) => {
     const x = fin.includes("?") ? null : GRATUIT.exec(` ${normaliser(brut)} `);
+    if (x && regle && REMBOURSE.test(x[0]) && !QUELQU_UN.test(` ${normaliser(brut)} `)) return false;
     return x !== null && !RIEN_DE_DIT.test(` ${normaliser(brut)} `.slice(0, x.index + 1));
   });
 
@@ -274,7 +294,7 @@ const gratuit = (t: string): boolean =>
  * Les mots du texte sans leurs accents : « fünfzig Franken » et « funfzig franken » se lisent pareil. Une référence rendue reste à lire
  * près d'une monnaie, et n'est pas le nombre d'un prix nu (« le prix de REF-1042 »).
  */
-const prix = ({ sansPrix: t, nu }: Lecture): boolean => PRIX_CHIFFRES.test(t) || PRIX_LETTRES.test(normaliser(t)) || prixNu(nu) || gratuit(t);
+const prix = ({ sansPrix: t, nu }: Lecture, regle: boolean): boolean => PRIX_CHIFFRES.test(t) || PRIX_LETTRES.test(normaliser(t)) || prixNu(nu) || gratuit(t, regle);
 
 // ---------- L'annonce d'un rendez-vous ----------
 
@@ -1053,15 +1073,18 @@ function paysEnCause(textes: readonly string[], contenus: readonly string[]): st
   return (nommes.length ? nommes : biens).map((b) => b.pays);
 }
 
-/** Un nombre qui n'est à personne : ceux des règles lues se disent aussi, sauf dans une phrase qui nomme une référence. */
+/** Le texte sans les numéros officiels des règles lues ; l'un d'eux qu'on annonce comme un téléphone reste à lire. */
+const sansOfficiels = (t: string, relire: (t: string) => string, regles: Lectures | null): string => (regles ? sansCitations(t, regles, relire, (avant) => numeroAnnonce(avant, avant.length)) : t);
+
+/** Un nombre qui n'est à personne. Une règle lue dit les siens, jamais dans une phrase qui nomme une référence. */
 function nombreEtranger({ texte, nu, relire }: Lecture, c: Config, lus: Lus, regles: Lectures | null): boolean {
   if (!regles?.lues.length) return nombreInconnu(nu, c, lus);
-  const avec = { ...lus, nombres: new Set([...lus.nombres, ...nombresDesFiches(regles, NOMBRES, relire).map(forme)]) };
   const noms = new Set([...lus.references, ...lus.demandees].map((r) => nomDe(relire(r))));
-  const places = phrases(texte);
-  const dites = places.filter(({ ou, fin }) => nommees(texte.slice(ou, fin), noms).length);
-  const autres = places.filter((p) => !dites.includes(p));
-  return nombreInconnu(effacer(nu, autres), c, lus) || nombreInconnu(sansNumerosOfficiels(effacer(nu, dites), regles), c, avec);
+  const sans = phrases(sansAbreges(texte)).reduce((r, { ou, fin }) => {
+    const dite = texte.slice(ou, fin);
+    return nommees(dite, noms).length ? r : r.slice(0, ou) + sansNombresDesFiches(r.slice(ou, fin), dite, regles, NOMBRES, forme) + r.slice(fin);
+  }, sansOfficiels(nu, relire, regles));
+  return nombreInconnu(sans, c, lus);
 }
 
 function motifDe(brut: string, config: Config, contenus: readonly string[], demandes: readonly string[], regles: Lectures | null): MotifControle | null {
@@ -1082,13 +1105,13 @@ function motifDe(brut: string, config: Config, contenus: readonly string[], dema
   const lus = lireLus(contenus, demandes);
   const [dites, enClair] = [lectures(sans, lus, (t) => t), lectures(relues, lus, enChiffres)];
   const toutes = [...dites, ...enClair];
-  const sansPrix = [...new Set(toutes.map((l) => l.sansPrix))];
-  const nus = [...new Set(toutes.map((l) => l.nu))];
-  const sansOfficiels = (t: string) => (regles ? sansNumerosOfficiels(t, regles) : t);
-  if (un(nus, (t) => numeroInconnu(sansOfficiels(t), k.telephones)) || un([...sans, ...relues], numeroDicte)) return "telephone";
+  const unique = (f: (l: Lecture) => string) => [...new Set(toutes.map((l) => sansOfficiels(f(l), l.relire, regles)))];
+  const nombres = new Set([...ecrit(config).nombres, ...lus.nombres]);
+  if (un(unique((l) => l.nu), (t) => numeroInconnu(t, k.telephones, nombres)) || un([...sans, ...relues], numeroDicte)) return "telephone";
   const permises = new Set([...ecrit(config).heures, ...lus.heures]);
-  const heures = sansPrix.flatMap((t) => heuresInconnues(sansOfficiels(t), permises));
-  if (toutes.some(prix) || heures.some((h) => h.point) || prixSansReference(dites, lus) || prixSansReference(enClair, lus)) return "prix";
+  const heures = unique((l) => l.sansPrix).flatMap((t) => heuresInconnues(t, permises));
+  const regleLue = !!regles?.lues.length;
+  if (toutes.some((l) => prix(l, regleLue)) || (regleLue && un(lues, (t) => montantDit(t, regles))) || heures.some((h) => h.point) || prixSansReference(dites, lus) || prixSansReference(enClair, lus)) return "prix";
   if (un(lues, (t) => annonce(t) || donne(t))) return "rendez_vous";
   if (un(lues, promesse)) return "promesse";
   if (un(lues, secours)) return "secours";
@@ -1097,8 +1120,8 @@ function motifDe(brut: string, config: Config, contenus: readonly string[], dema
   if (un(lues, (t) => MODELE.test(` ${normaliser(t)} `))) return "modele";
   if (interdit(lues, mots.interdits)) return "mot_interdit";
   if (regles) {
-    if (un(lues, conclutSurLaPersonne)) return "cas";
-    if (regleMalDite(brut, regles, paysEnCause(lues, contenus))) return "regle";
+    if (un(lues, (t) => conclutSurLaPersonne(t, regles.lues.length + regles.manquees.length > 0))) return "cas";
+    if (regleMalDite(brut, regles, paysEnCause(lues, contenus), contenus)) return "regle";
   }
   const neutres = regles ? new Set([...ecrit(config).mots, ...motsDesFiches(regles)]) : ecrit(config).mots;
   // Une écriture suffit : « point ch » se lit mieux « .ch ». « REF-1042 » et « 90 EUR », rendus par un geste, ne sont d'aucune langue.
@@ -1146,7 +1169,8 @@ export function questionSure(texte: string, config: Config, contenus: readonly s
     const relues = lues.map((t) => propre(enChiffres(t)));
     if (etranger(lues, sans, config) || [...sans, ...relues].some(numeroDicte)) return false;
     const lus = lireLus(contenus, demandes);
-    return ![...lectures(sans, lus, (t) => t), ...lectures(relues, lus, enChiffres)].some(({ nu }) => numeroInconnu(sansMontants(nu), telephones));
+    const nombres = new Set([...ecrit(config).nombres, ...lus.nombres]);
+    return ![...lectures(sans, lus, (t) => t), ...lectures(relues, lus, enChiffres)].some(({ nu }) => numeroInconnu(sansMontants(nu), telephones, nombres));
   } catch {
     return false;
   }

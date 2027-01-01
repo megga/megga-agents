@@ -54,6 +54,8 @@ export interface FicheLue {
 /** Ce que l'outil a rendu dans ce tour, pour le contrôle de la réponse. */
 export interface Lectures {
   lues: FicheLue[];
+  /** Un bien vu dans un tour d'avant, et aucun lu dans celui-ci : la première demande le rappelle au modèle, une fois. */
+  rappel?: boolean;
   /** Les demandes sans fiche. Une fiche lue ensuite, de ce pays s'il est dit, rachète la demande ; `depuis` : son premier rang. */
   manquees: { pays: string | null; depuis: number }[];
 }
@@ -61,23 +63,30 @@ export interface Lectures {
 export const resteSansRegle = (l: Lectures, question = false): boolean =>
   l.manquees.some(({ pays, depuis }) => !(question && pays === null) && !l.lues.slice(depuis).some((x) => pays === null || x.fiche.pays === pays));
 
-const LANGUES = ["fr", "en", "de", "it"];
+/** Les noms d'un pays dans les quatre langues, en mots simples. */
+export const nomsDuPays = (code: string): string[] => ["fr", "en", "de", "it"].map((l) => normaliser(new Intl.DisplayNames([l], { type: "region" }).of(code) ?? code));
 /** Le pays qu'un geste a rendu, par son code ou par son nom, est-il celui-ci ? */
-export const estPays = (valeur: string, code: string): boolean =>
-  valeur.trim().toUpperCase() === code || LANGUES.some((l) => normaliser(new Intl.DisplayNames([l], { type: "region" }).of(code) ?? code) === normaliser(valeur));
+export const estPays = (valeur: string, code: string): boolean => valeur.trim().toUpperCase() === code || nomsDuPays(code).includes(normaliser(valeur));
 
-const CHAMP_PAYS = /^(?:pays|country)(?:_|$)/i;
+/** Le pays du bien lui-même (`pays`, `country`, `code_pays`, `countryCode`, `pays_du_bien`), puis tout autre champ de pays. */
+const CHAMP_DU_BIEN = /^(?:(?:code|iso)?(?:pays|country)(?:code|iso|name|nom|(?:du)?bien)?|(?:property|bien)(?:pays|country))$/;
+const CHAMP_PAYS = /^(?:pays|country)/;
+/** Un champ ou un objet qui parle de quelqu'un : son pays n'est pas celui du bien. */
+const DE_QUELQU_UN = /(?:agence|agency|agent|vendeu|proprietaire|owner|seller|bailleur|landlord|mandant|acheteur|buyer|client|contact|courtier|broker|notaire|notary)/;
 /** Les pays qu'ont rendus les gestes, chacun avec les références de l'objet qui le porte, ou de ceux qui contiennent celui-ci. */
 export function paysDesBiens(contenus: readonly string[]): { pays: string; references: string[] }[] {
-  const voir = (v: unknown, dessus: string[]): { pays: string; references: string[] }[] => {
-    if (Array.isArray(v)) return v.flatMap((x) => voir(x, dessus));
+  // `situe` : ce qui contient cet objet a dit le pays, ou parle de quelqu'un. Sans référence à lui, il ne situe alors aucun bien.
+  const voir = (v: unknown, dessus: string[], situe: boolean): { pays: string; references: string[] }[] => {
+    if (Array.isArray(v)) return v.flatMap((x) => voir(x, dessus, situe));
     if (!v || typeof v !== "object") return [];
-    const champs = Object.entries(v);
-    const siennes = champs.flatMap(([k, x]) => (/^reference_/i.test(k) ? [x].flat().filter((r) => typeof r === "string" || typeof r === "number").map(String) : []));
+    const champs = Object.entries(v).map(([k, x]) => [k.toLowerCase().replace(/[_-]/g, ""), x, k] as const);
+    const siennes = champs.flatMap(([, x, k]) => (/^reference_/i.test(k) ? [x].flat().filter((r) => typeof r === "string" || typeof r === "number").map(String) : []));
     const references = siennes.length ? siennes : dessus;
-    return champs.flatMap(([k, x]) => (CHAMP_PAYS.test(k) && typeof x === "string" && x.trim() ? [{ pays: x, references }] : voir(x, references)));
+    const dits = (champ: RegExp) => champs.flatMap(([k, x]) => (champ.test(k) && !DE_QUELQU_UN.test(k) && typeof x === "string" && x.trim() ? [x] : []));
+    const ici = situe && !siennes.length ? [] : [dits(CHAMP_DU_BIEN), dits(CHAMP_PAYS)].find((l) => l.length) ?? [];
+    return [...ici.map((pays) => ({ pays, references })), ...champs.flatMap(([k, x]) => voir(x, references, ici.length > 0 || DE_QUELQU_UN.test(k) || (situe && !siennes.length)))];
   };
-  return contenus.flatMap((c) => voir(JSON.parse(c), []));
+  return contenus.flatMap((c) => voir(JSON.parse(c), [], false));
 }
 
 /** Comment une lecture s'est passée : les issues d'`appels_gestes` qui ne sont qu'à elle, avec « rendu » et « refus ». */
@@ -91,12 +100,16 @@ export type IssueRegle = "rendu" | "refus" | (typeof ISSUES_REGLE)[number];
 export function lireRegle(metier: string, entree: Record<string, unknown>, l: Lectures, biens: readonly string[], reste: boolean, jour: string): { contenu: string; erreur?: true; issue: IssueRegle } {
   const pays = typeof entree.pays === "string" && /^[A-Za-z]{2}$/.test(entree.pays.trim()) ? entree.pays.trim().toUpperCase() : null;
   const sujet = typeof entree.sujet === "string" ? entree.sujet.trim() : "";
-  const refuser = (contenu: string, issue: IssueRegle, depuis = l.lues.length, de: string | null = null) => {
-    l.manquees.push({ pays: de, depuis });
+  const refuser = (contenu: string, issue: IssueRegle, de: string | null = null) => {
+    l.manquees.push({ pays: de, depuis: 0 });
     return { contenu, erreur: true as const, issue };
   };
-  // Une règle de ce pays, lue avant, vaut encore : la réponse peut s'en tenir à elle.
-  if (!reste) return refuser("Not done: no more lookups for this reply. State only a rule you have read, otherwise hand over.", "refus", 0, pays ?? "");
+  // Refusée, une demande laisse la réponse s'en tenir à une règle lue avant ; passé la borne, à une règle du même pays.
+  if (!reste) return refuser("Not done: no more lookups for this reply. State only a rule you have read, otherwise hand over.", "refus", pays ?? "");
+  if (l.rappel) {
+    l.rappel = false;
+    return refuser("Not done yet: you looked up a property earlier in this conversation, and none for this reply. If the question is about it, look it up again first, then ask for the rule of its country. If not, ask for the rule again.", "refus");
+  }
   if (!pays || sujet.length > SUJET_MAX || !SUJET.test(sujet)) return refuser("Not done: pays must be a two-letter code and sujet one of the listed subjects.", "refus");
   if (biens.length && !biens.some((b) => estPays(b, pays))) return refuser("Not done: the property you looked up is in another country. Ask for the country where the property is.", "autre_pays");
   const fiche = fichesDe(metier).find((f) => f.pays === pays && f.sujet === sujet);

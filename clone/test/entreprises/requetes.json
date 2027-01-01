@@ -661,6 +661,12 @@
  },
  {
   "base": "instance",
+  "usage": "Un geste rendu dans un tour d'avant de la conversation",
+  "requete": "SELECT 1 FROM tours t JOIN appels_gestes a ON a.tour = t.id WHERE t.personne = ? AND t.conversation = ? AND t.id < ? AND a.issue = 'rendu' AND a.geste <> ? LIMIT 1",
+  "plan": "SEARCH t USING INDEX tours_personne (personne=?) ; SEARCH a USING INDEX appels_gestes_tour (tour=?)"
+ },
+ {
+  "base": "instance",
   "usage": "L'effacement d'une personne",
   "requete": "DELETE FROM appels_gestes WHERE tour IN (SELECT id FROM tours WHERE personne = ?)",
   "plan": "SEARCH appels_gestes USING COVERING INDEX appels_gestes_tour (tour=?) ; LIST SUBQUERY 1 ; SEARCH tours USING COVERING INDEX tours_personne (personne=?)"

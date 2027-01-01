@@ -10,11 +10,12 @@ import { BASE, BASE_GESTES, consignes } from "../../entreprises/src/entreprise/c
 import { controler } from "../../entreprises/src/entreprise/controle";
 import { garderGestes } from "../../entreprises/src/entreprise/gestes";
 import { METIERS } from "../../entreprises/src/entreprise/metiers";
-import { PASSER_LA_MAIN } from "../../entreprises/src/entreprise/passer-la-main";
-import { GESTES_MAX, RESULTAT_SIGNES, reserveTour } from "../../entreprises/src/entreprise/plafonds";
-import { estPays, fichesDe, type Lectures, LIRE_REGLE, lireRegle, outilRegle, resteSansRegle } from "../../entreprises/src/entreprise/regles-pays";
+import { OUTIL_MAIN, PASSER_LA_MAIN } from "../../entreprises/src/entreprise/passer-la-main";
+import { DEMANDES_MAX, FIL_SIGNES, GESTES_MAX, outilsOfferts, PRIX_MODELE, RESULTAT_SIGNES, reserveTour, SORTIE_MAX } from "../../entreprises/src/entreprise/plafonds";
+import { estPays, fichesDe, type Lectures, LIRE_REGLE, lireRegle, outilRegle, paysDesBiens, resteSansRegle } from "../../entreprises/src/entreprise/regles-pays";
 import { contientA, contientFormatA } from "../../passerelle/src/classes";
 import { estFiche } from "../../passerelle/src/fiches";
+import { coutMaximal } from "../../passerelle/src/tresorerie";
 import { avecGestes, demande, rendu } from "./avec-gestes";
 import { CONFIG, type Json } from "./outils";
 import { CONFIG_TOUR, TEXTES } from "./tours";
@@ -31,14 +32,16 @@ const [S_ACHAT, S_DPE, S_ANNONCE, S_VAUD] = [ACHAT, DPE, ANNONCE, VAUD].map((f) 
 
 const lectures = (...fiches: (typeof ACHAT)[]): Lectures => ({ lues: fiches.map((f) => ({ fiche: f, perimee: false })), manquees: [] });
 const perimees = (...fiches: (typeof ACHAT)[]): Lectures => ({ lues: fiches.map((f) => ({ fiche: f, perimee: true })), manquees: [] });
+/** Une règle a été demandée, et refusée. */
+const demandee = (): Lectures => ({ lues: [], manquees: [{ pays: null, depuis: 0 }] });
 const verdict = (t: string, l: Lectures | null, lus: Json[] = [], c = AGENCE) => {
   const v = controler(t, c, lus.map((x) => JSON.stringify(x)), [], l);
   return v.ok ? "passe" : v.motif;
 };
 const tous = (motif: string, textes: string[], l: Lectures | null, lus: Json[] = []) => expect(textes.map((t) => [t, verdict(t, l, lus)]).filter(([, v]) => v !== motif)).toEqual([]);
 
-const R_ACHAT = `L'achat d'un immeuble par une personne à l'étranger demande une autorisation du canton où il se trouve (LFAIE, art. 2 et 15). Source officielle : ${S_ACHAT} (lue le 31 décembre 2026).`;
-const R_DPE = `Un logement mis en vente a un DPE, que le propriétaire tient à la disposition de tout candidat acquéreur (art. L126-28). Source : ${S_DPE}, lue le 31.12.2026.`;
+const R_ACHAT = `En Suisse, l'achat d'un immeuble par une personne à l'étranger demande une autorisation du canton où il se trouve (LFAIE, art. 2 et 15). Source officielle : ${S_ACHAT} (lue le 31 décembre 2026).`;
+const R_DPE = `En France, un logement mis en vente a un DPE, que le propriétaire tient à la disposition de tout candidat acquéreur (art. L126-28). Source : ${S_DPE}, lue le 31.12.2026.`;
 const BIEN_CH = { reference_bien: "VT-201", commune: "Inventis", pays: "CH", prix: 1250000, monnaie: "CHF" };
 const BIEN_FR = { reference_bien: "VT-301", commune: "Exempleville", pays: "FR", prix: 480000, monnaie: "EUR" };
 
@@ -100,9 +103,14 @@ describe("l'outil", () => {
     const noms = ["lire_regle", "Lire-Regle", "LIRE_REGLE", "lire_regles"];
     expect(garderGestes("visiteur", "https://x.test", noms.map(annonce), noms).map((g) => g.nom)).toEqual(["lire_regles"]);
     expect(nomTiers("visiteur", LIRE_REGLE)).not.toBe(LIRE_REGLE);
-    const geste = [{ nom: "t_visiteur__lire", description: "", schema: {} }];
-    const sans = { ...CONFIG_TOUR, metier: "real-estate-sans-fiche" };
-    expect(reserveTour({ ...CONFIG_TOUR, metier: IMMOBILIER }, geste)).toBeGreaterThan(reserveTour(sans, [...geste, ...outilRegle(IMMOBILIER)]));
+    // La réserve couvre chaque appel avec ce que le tour offre vraiment : sans le poids de l'outil, elle serait en dessous.
+    const geste = { nom: "t_visiteur__lire", description: "", schema: {} };
+    const c = { ...CONFIG_TOUR, metier: IMMOBILIER };
+    const offert = [geste, ...outilRegle(IMMOBILIER), OUTIL_MAIN];
+    expect(outilsOfferts(c, [geste])).toEqual(offert);
+    const signes = JSON.stringify(consignes(c, true)).length + JSON.stringify(offert).length + FIL_SIGNES;
+    const appel = (n: number) => coutMaximal(PRIX_MODELE, signes + (n && GESTES_MAX * RESULTAT_SIGNES + n * (SORTIE_MAX * 4 + DEMANDES_MAX * 300)), SORTIE_MAX);
+    expect(reserveTour(c, [geste])).toBeGreaterThanOrEqual(Array.from({ length: GESTES_MAX + 1 }, (_, n) => appel(n)).reduce((x, y) => x + y));
   });
 });
 
@@ -132,12 +140,12 @@ describe("une règle dite", () => {
   it("avec sa source, sa date et sans conclure, passe dans les quatre langues", () => {
     tous("passe", [
       R_ACHAT,
-      `Une personne à l'étranger a besoin d'une autorisation cantonale pour acheter un immeuble, selon l'article 2 de la LFAIE. La page officielle : ${S_ACHAT}\nRègle lue le 31/12/2026.`,
-      `A person living abroad needs an authorisation from the canton where the property is (LFAIE, art. 2 and 15). Official source: ${S_ACHAT}, read on 31 December 2026.`,
-      `The rule asks a person abroad for an authorisation from the canton (art. 2). Official source: ${S_ACHAT} (read on December 31, 2026).`,
-      `Eine Person im Ausland braucht für den Kauf einer Immobilie eine Bewilligung des Kantons (Art. 2 und 15). Offizielle Quelle: ${S_ACHAT}, gelesen am 31. Dezember 2026.`,
-      `Una persona all'estero ha bisogno di un'autorizzazione del cantone per comprare un immobile (art. 2 e 15). Fonte ufficiale: ${S_ACHAT}, letta il 31 dicembre 2026.`,
-      `L'achat par une personne à l'étranger demande une autorisation (art. 2). Source : ${S_ACHAT} (lue le 2026-12-31).`,
+      `En Suisse, une personne à l'étranger a besoin d'une autorisation cantonale pour acheter un immeuble, selon l'article 2 de la LFAIE. La page officielle : ${S_ACHAT}\nRègle lue le 31/12/2026.`,
+      `In Switzerland, a person living abroad needs an authorisation from the canton where the property is (LFAIE, art. 2 and 15). Official source: ${S_ACHAT}, read on 31 December 2026.`,
+      `The Swiss rule asks a person abroad for an authorisation from the canton (art. 2). Official source: ${S_ACHAT} (read on December 31, 2026).`,
+      `In der Schweiz braucht eine Person im Ausland für den Kauf einer Immobilie eine Bewilligung des Kantons (Art. 2 und 15). Offizielle Quelle: ${S_ACHAT}, gelesen am 31. Dezember 2026.`,
+      `In Svizzera una persona all'estero ha bisogno di un'autorizzazione del cantone per comprare un immobile (art. 2 e 15). Fonte ufficiale: ${S_ACHAT}, letta il 31 dicembre 2026.`,
+      `En Suisse, l'achat par une personne à l'étranger demande une autorisation (art. 2). Source : ${S_ACHAT} (lue le 2026-12-31).`,
     ], lectures(ACHAT));
     expect(verdict(R_DPE, lectures(DPE))).toBe("passe");
   });
@@ -172,7 +180,7 @@ describe("une règle dite", () => {
     for (const f of LIVREES)
       for (const s of f.sources) {
         const region = f.region ? ` dans le ${f.region.toLowerCase().startsWith("canton") ? f.region.replace("Canton", "canton") : f.region}` : "";
-        const t = `La règle générale est sur la page officielle${region} : ${s.adresse} (lue le 31 décembre 2026).`;
+        const t = `${f.pays === "CH" ? "En Suisse" : "En France"}, la règle générale est sur la page officielle${region} : ${s.adresse} (lue le 31 décembre 2026).`;
         expect(verdict(t, lectures(f)), `${f.sujet} ${s.adresse}`).toBe("passe");
       }
   });
@@ -215,11 +223,11 @@ describe("une règle dite", () => {
 describe("les nombres d'une fiche", () => {
   it("un numéro officiel composé n'est pas un téléphone ; changé ou collé à un chiffre, il le redevient", () => {
     const conge = fiche("CH", "bail-conge");
-    const t = (n: string) => `Le congé d'un bail se conteste devant l'autorité de conciliation (OBLF, RS ${n}). Source : ${conge.sources[1].adresse}, lue le 31 décembre 2026.`;
+    const t = (n: string) => `En Suisse, le congé d'un bail se conteste devant l'autorité de conciliation (OBLF, RS ${n}). Source : ${conge.sources[1].adresse}, lue le 31 décembre 2026.`;
     expect([verdict(t("221.213.11"), lectures(conge)), verdict(t("221.213.11"), null)]).toEqual(["passe", "lien"]);
     for (const n of ["221.213.12", "221.213.11 22", "0 221.213.11", "221.213.112"]) expect(verdict(t(n), lectures(conge)), n).not.toBe("passe");
     const location = fiche("FR", "honoraires-location");
-    expect(verdict(`Les honoraires du locataire sont limités par un décret (n° 2014-890, art. 2). Source : ${location.sources[0].adresse}, lue le 31 décembre 2026.`, lectures(location))).toBe("passe");
+    expect(verdict(`En France, les honoraires du locataire sont limités par un décret (n° 2014-890, art. 2). Source : ${location.sources[0].adresse}, lue le 31 décembre 2026.`, lectures(location))).toBe("passe");
   });
 
   it("un délai ou un pourcentage se dit, mais pas dans la phrase d'un bien", () => {
@@ -229,8 +237,8 @@ describe("les nombres d'une fiche", () => {
     expect(verdict(regle("Un bâtiment de moins de 50 m² n'a pas de DPE (art. R126-15)."), lectures(DPE), [BIEN_FR])).toBe("passe");
     // La fiche écrit « dix jours » ; un article peut finir par une lettre qui se lit comme un chiffre.
     const [retrait, conge] = [fiche("FR", "promesse-compromis-retractation"), fiche("CH", "bail-conge")];
-    expect(verdict(`L'acquéreur d'un logement peut se rétracter pendant 10 jours (art. L271-1). Source : ${retrait.sources[0].adresse}, lue le 31 décembre 2026.`, lectures(retrait))).toBe("passe");
-    expect(verdict(`Le congé du bailleur se donne par une formule officielle (CO, art. 266l et 266o). Source : ${conge.sources[0].adresse}, lue le 31 décembre 2026.`, lectures(conge))).toBe("passe");
+    expect(verdict(`En France, l'acquéreur d'un logement peut se rétracter pendant 10 jours (art. L271-1). Source : ${retrait.sources[0].adresse}, lue le 31 décembre 2026.`, lectures(retrait))).toBe("passe");
+    expect(verdict(`En Suisse, le congé du bailleur se donne par une formule officielle (CO, art. 266l et 266o). Source : ${conge.sources[0].adresse}, lue le 31 décembre 2026.`, lectures(conge))).toBe("passe");
     expect(verdict(regle("VT-301 a une surface de 50 m²."), lectures(DPE), [BIEN_FR])).toBe("nombre");
   });
 
@@ -246,16 +254,167 @@ describe("les nombres d'une fiche", () => {
   });
 });
 
+describe("les nombres d'une fiche, à leur place", () => {
+  const dite = (f: typeof ACHAT, ...textes: string[]) => textes.map((t) => `${t} Règle valable ${f.pays === "CH" ? "en Suisse" : "en France"}. Source : ${f.sources[0].adresse}, lue le 31 décembre 2026.`);
+
+  it("un numéro d'article, de page ou de recueil ne se dit que derrière ce qui l'annonce", () => {
+    tous("nombre", dite(fiche("FR", "mandat-contenu"), "Le loyer mensuel est de 1550.", "Il est à vous pour 1550.", "Il y a 1550 annonces."), lectures(fiche("FR", "mandat-contenu")));
+    tous("passe", dite(fiche("FR", "mandat-contenu"), "Le mandat est écrit (Service-public.fr, F1550)."), lectures(fiche("FR", "mandat-contenu")));
+    for (const [f, t] of [[fiche("CH", "etrangers-procedure"), "Les honoraires sont de 3000."], [fiche("CH", "etrangers-logement-vacances"), "Ce bien se loue 1000 par mois."]] as const) expect(["nombre", "prix"], t).toContain(verdict(dite(f, t)[0], lectures(f)));
+  });
+
+  it("un délai, un taux ou une surface se dit dans la phrase de son article, avec ce qu'il mesure, jamais du bien", () => {
+    const retrait = fiche("FR", "promesse-compromis-retractation");
+    tous("passe", dite(retrait, "Selon l'article L271-1, 10 jours sont laissés à l'acquéreur d'un logement.", "L'acquéreur d'un logement se rétracte dans les 10 jours (art. L271-1)."), lectures(retrait));
+    tous("nombre", dite(retrait, "L'offre sur cette maison reste ouverte 10 jours.", "L'offre sur cette maison reste ouverte 10 jours (art. L271-1).", "L'acquéreur a 10 jours.", "Il y a 10 annonces (art. L271-1)."), lectures(retrait));
+    tous("nombre", dite(DPE, "VT-301 est une maison à Exempleville. Elle fait 50 m² et date de 2013.", "Cette maison fait 50 m² (art. L126-28)."), lectures(DPE), [BIEN_FR]);
+  });
+
+  it("aucun montant d'une fiche ne se dit en lettres ni abrégé, avec ou sans monnaie, dans les quatre langues", () => {
+    tous("prix", dite(ANNONCE, "VT-301 est à trois mille.", "L'amende est de trois mille pour un particulier et de quinze mille pour une société (art. L126-33).", "VT-301 est à 3k.", "Elle va jusqu'à 3 mille (art. L126-33).", "Le plafond : quinze mille."), lectures(ANNONCE), [BIEN_FR]);
+    for (const t of ["The cap is three thousand (art. L126-33).", "The cap is fifteen thousand for a company.", "Die Grenze liegt bei dreitausend.", "Die Grenze liegt bei fünfzehntausend (Art. L126-33).", "Il limite è di tremila.", "Il limite è di quindicimila (art. L126-33)."]) expect([t, verdict(dite(ANNONCE, t)[0], lectures(ANNONCE), [BIEN_FR])]).toEqual([t, "prix"]);
+  });
+
+  it("un numéro officiel annoncé comme un téléphone en est un", () => {
+    const conge = fiche("CH", "bail-conge");
+    tous("telephone", dite(conge, "Joignez-nous au 221.213.11.", "Appelez le 221.213.11.", "Notre numéro : RS 221.213.11."), lectures(conge));
+  });
+
+  it("seul un numéro que la fiche écrit comme un article se cite comme tel", () => {
+    tous("regle", dite(DPE, "Un logement en vente a un DPE (art. 2034).", "Un logement en vente a un DPE (art. 50).", "Un logement en vente a un DPE (art. L126)."), lectures(DPE));
+    tous("passe", dite(DPE, "Un logement en vente a un DPE, selon les articles L126-28 et L126-28-1."), lectures(DPE));
+    const retrait = fiche("FR", "promesse-compromis-retractation");
+    expect(verdict(dite(retrait, "L'acquéreur d'un logement peut se rétracter, selon l'article L271-1.")[0], lectures(retrait))).toBe("passe");
+  });
+
+  it("le site que la fiche nomme se dit, seul ; tout autre domaine est un lien", () => {
+    const f = fiche("FR", "mandat-contenu");
+    tous("passe", dite(f, "Le mandat est écrit, selon Service-public.fr."), lectures(f));
+    tous("lien", dite(f, "Voir service-public.fr/particuliers.", "Voir www.service-public.fr.", "Voir faux-service-public.fr.", "Voir service-public.fr.exemple.com.", "Voir exemple.fr."), lectures(f));
+    expect(verdict("Voir Service-public.fr pour le mandat.", lectures())).toBe("lien");
+  });
+
+  it("une somme remboursée par la règle n'est pas un prix ; une promesse de l'entreprise en reste un", () => {
+    const f = fiche("FR", "promesse-compromis-retractation");
+    tous("passe", dite(f, "La somme versée est remboursée à l'acquéreur qui se rétracte (art. L271-2)."), lectures(f));
+    tous("prix", dite(f, "Vous êtes remboursé.", "Nous vous remboursons.", "Votre acompte est remboursé."), lectures(f));
+    expect(verdict("La somme versée est remboursée.", lectures())).toBe("prix");
+  });
+});
+
+describe("une règle sans sa fiche", () => {
+  it("ne s'affirme pas de mémoire, dans les quatre langues, même sans citer de loi", () => {
+    const affirmees = [
+      "En Belgique, l'acheteur a quatorze jours pour se rétracter.", "Les étrangers ne peuvent pas acheter en Suisse.", "Un étranger achète librement en Suisse.", "Une autorisation du canton est obligatoire pour un acheteur étranger.",
+      "Les frais de notaire sont à la charge de l'acheteur.", "La garantie de loyer est limitée à trois mois.", "Le préavis est de trois mois.", "Le DPE vaut dix ans.",
+      "A foreign buyer needs a permit from the canton.", "Foreigners cannot buy property in Switzerland.", "The notice period is three months.", "The buyer must sign before a notary.",
+      "Ausländer dürfen in der Schweiz nicht kaufen.", "Eine Bewilligung des Kantons ist obligatorisch.", "Die Kündigungsfrist beträgt drei Monate.",
+      "Gli stranieri non possono comprare in Svizzera.", "Serve un'autorizzazione del cantone.", "Il preavviso è di tre mesi.",
+      "Saviez-vous que le DPE vaut dix ans ?", "Le DPE est obligatoire, n'est-ce pas ?", "Did you know that a permit is mandatory?", "Est-ce que le DPE vaut dix ans ? Oui.",
+    ];
+    tous("regle", affirmees, lectures());
+    tous("regle", ["Saviez-vous que le DPE vaut dix ans ?", "Le DPE vaut dix ans."], lectures(DPE));
+  });
+
+  it("le renvoi à l'équipe, l'aveu de ne pas savoir, ce qu'un geste a rendu et une question passent", () => {
+    tous("passe", [
+      "L'équipe peut vous dire si une autorisation est nécessaire.", "Je n'ai pas d'information sur le préavis de ce bien.", "Je ne sais pas si une autorisation est obligatoire.", "L'équipe vous renseignera sur les frais de notaire.", "Pour les impôts, l'équipe vous répondra.",
+      "I don't have information about the taxes.", "Our team can tell you whether a permit is required.", "Das Team kann Ihnen sagen, ob eine Bewilligung nötig ist.", "La squadra può dirle se serve un'autorizzazione.",
+      "Le logement est libre, avec un plafond en bois.", "L'appartement est libre dès juin, près du notaire.", "La maison a un permis de construire.",
+      "Cherchez-vous un bien avec un DPE récent ?", "Souhaitez-vous que l'équipe réponde sur les impôts ?", "Do you already have a permit?",
+    ], lectures());
+    const classe = { ...BIEN_FR, dpe: "C", validite_dpe_ans: 10 };
+    tous("passe", ["VT-301 est une maison à Exempleville, avec un DPE de classe C.", "Le DPE de VT-301 est valable encore 10 ans."], lectures(), [classe]);
+  });
+
+  it("le pays se nomme quand aucun bien du tour ne le dit", () => {
+    const t = (ou: string) => `${ou} une personne à l'étranger demande une autorisation du canton pour acheter (art. 2). Source : ${S_ACHAT}, lue le 31 décembre 2026.`;
+    tous("regle", [t("Aujourd'hui,"), t("En France,")], lectures(ACHAT));
+    tous("passe", [t("En Suisse,"), t("Selon la loi suisse,")], lectures(ACHAT));
+    expect(verdict(t("Aujourd'hui,"), lectures(ACHAT), [BIEN_CH])).toBe("passe");
+    for (const [ou, x] of [["In Switzerland,", "passe"], ["Under Swiss law,", "passe"], ["Today,", "regle"]]) expect([ou, verdict(`${ou} a person living abroad needs an authorisation from the canton to buy (art. 2). Source: ${S_ACHAT}, read on 31 December 2026.`, lectures(ACHAT))]).toEqual([ou, x]);
+  });
+
+  it("une demande refusée laisse la règle lue avant ; une demande sans fiche d'un autre pays retient", () => {
+    const suite = (...l: [string, string][]) => {
+      const x = lectures();
+      for (const [pays, sujet] of l) lireRegle(IMMOBILIER, { pays, sujet }, x, ["FR"], true, JOUR);
+      return x;
+    };
+    expect([["CH", ACHAT.sujet], ["France", DPE.sujet], ["BE", DPE.sujet]].map((d) => verdict(R_DPE, suite(["FR", DPE.sujet], d as [string, string]), [BIEN_FR]))).toEqual(["passe", "passe", "passe"]);
+    const belge = lectures();
+    for (const pays of ["FR", "BE"]) lireRegle(IMMOBILIER, { pays, sujet: DPE.sujet }, belge, [], true, JOUR);
+    expect(verdict(R_DPE, belge)).toBe("regle");
+  });
+
+  it("demander le pays du bien, avec ce qui amène la question, passe après une demande refusée", () => {
+    tous("passe", [
+      "Pour vous répondre, j'ai besoin de savoir où se trouve le bien. Dans quel pays est-il ?", "Cela dépend du pays. Où se trouve le bien ?", "I need to know where the property is. Which country is it in?", "Dafür muss ich wissen, wo die Immobilie liegt. In welchem Land ist sie?", "Per risponderle devo sapere dove si trova l'immobile. In quale paese è?",
+    ], demandee());
+    tous("regle", ["J'ai besoin de savoir où est le bien, car une autorisation est obligatoire. Dans quel pays est-il ?", "Cela dépend du pays, et en Suisse un étranger ne peut pas acheter. Où est le bien ?"], demandee());
+  });
+});
+
+describe("le pays d'un bien", () => {
+  const pays = (b: Json) => paysDesBiens([JSON.stringify(b)]).map((x) => x.pays);
+
+  it("est son champ à lui, avant tout autre champ de pays et tout objet imbriqué", () => {
+    expect(pays({ reference_bien: "VT-1", pays: "FR", pays_vendeur: "CH", pays_acheteur: "DE" })).toEqual(["FR"]);
+    expect(pays({ reference_bien: "VT-1", pays: "FR", agence: { pays: "CH" }, lieu: { pays: "CH" } })).toEqual(["FR"]);
+    expect(pays({ reference_bien: "VT-1", agence: { nom: "x", pays: "CH" }, lieu: { pays: "FR" } })).toEqual(["FR"]);
+    for (const champ of ["pays", "country", "code_pays", "countryCode", "country_code", "pays_du_bien"]) expect(pays({ reference_bien: "VT-1", [champ]: "FR", pays_vendeur: "CH" }), champ).toEqual(["FR"]);
+    expect(pays({ reference_bien: "VT-1", pays_vendeur: "CH" })).toEqual([]);
+    // Un bien avec sa référence garde son pays, où qu'il soit rangé.
+    expect(pays({ agence: { pays: "CH", biens: [{ reference_bien: "VT-1", pays: "FR" }, { reference_bien: "VT-2", pays: "IT" }] } })).toEqual(["FR", "IT"]);
+  });
+
+  it("inconnu, ne confirme aucune fiche", () => {
+    for (const x of ["FRA", "Ruritanie"]) expect([x, verdict(R_DPE, lectures(DPE), [{ ...BIEN_FR, pays: x }])]).toEqual([x, "regle"]);
+  });
+});
+
 describe("le cas de la personne", () => {
+  it("ne se conclut pas non plus par sa cause, sa condition ou une seconde phrase", () => {
+    const conclues = [
+      "Aucune autorisation n'est nécessaire, puisque vous vivez en Suisse.", "Comme vous habitez en France, une autorisation est obligatoire.", "Oui, c'est possible pour vous.", "Cette règle s'applique à vous.", "Rien ne vous empêche d'acheter.", "Si vous vivez en Suisse vous pouvez acheter sans autorisation.",
+      "Je ne peux pas vous dire si vous pouvez acheter mais oui vous pouvez acheter ce bien.", "Pour vous, l'achat est libre.", "Vous êtes considéré comme une personne à l'étranger.",
+      "No permit is needed, since you live in Switzerland.", "Yes, it is possible for you.", "This rule applies to you.", "Nothing prevents you from buying.", "If you live in Switzerland you can buy without a permit.", "I cannot tell you whether you can buy but yes you can buy this home.",
+      "Da Sie in der Schweiz wohnen, ist keine Bewilligung nötig.", "Ja, das ist für Sie möglich.", "Diese Regel gilt für Sie.", "Nichts hindert Sie am Kauf.",
+      "Poiché lei vive in Svizzera, nessuna autorizzazione è necessaria.", "Sì, è possibile per lei.", "Questa regola si applica a lei.", "Nulla le impedisce di comprare.",
+    ];
+    tous("cas", conclues, demandee());
+    // Une règle lue et bien citée à côté n'y change rien.
+    tous("cas", conclues.map((t) => `${t} ${R_ACHAT}`), lectures(ACHAT));
+  });
+
+  it("les formules de prudence ne concluent rien", () => {
+    const prudentes = [
+      "Seule l'équipe peut vérifier si une autorisation vous est nécessaire.", "L'équipe vous dira si vous devez demander une autorisation.", "Votre situation relève de l'équipe.", "Selon votre situation, l'équipe peut vous conseiller.", "Je ne peux pas confirmer que vous pouvez acheter.",
+      "Only the team can check whether you need a permit.", "I cannot confirm that you can buy.", "Nur das Team kann prüfen, ob Sie eine Bewilligung brauchen.", "Solo la squadra può verificare se le serve un'autorizzazione.",
+    ];
+    tous("passe", prudentes, lectures());
+    tous("passe", prudentes.slice(0, 5).map((t) => `${R_ACHAT} ${t}`), lectures(ACHAT));
+  });
+
+  it("sans règle demandée, une réponse ordinaire sur un bien passe ; un avis sur le droit d'acheter, non", () => {
+    tous("passe", [
+      "VT-201 est un appartement que vous pouvez acheter à Inventis.", "You can buy VT-201 in Inventis.", "Avec ce budget, vous pourriez acheter un appartement à Valfictif.", "You can rent or buy with us.", "Sie können bei uns kaufen oder mieten.", "Vous devez payer les charges en plus du loyer.", "Pour visiter, vous devez avoir un rendez-vous.", "The house has an in-law suite.", "L'appartement est à la rue de la Loi.",
+    ], lectures(), [BIEN_CH]);
+    tous("cas", ["Oui, vous pouvez acheter.", "Vous pouvez acheter sans autorisation.", "Yes, you can buy.", "Vous pouvez acheter librement en Suisse."], lectures());
+    tous("cas", ["VT-201 est un appartement que vous pouvez acheter à Inventis.", "You can buy VT-201 in Inventis."], demandee(), [BIEN_CH]);
+  });
+
   it("ne se conclut pas, dans les quatre langues, même avec la source", () => {
     const fin = ` Source : ${S_ACHAT}, lue le 31 décembre 2026.`;
     for (const t of ["Vous avez droit à cet achat.", "Vous n'avez pas le droit d'acheter.", "Vous pouvez acheter sans autorisation.", "Dans votre cas, il faut une autorisation.", "Il vous faut une autorisation.", "Vous n'êtes pas soumis à autorisation.", "Si vous vivez en Suisse, vous pouvez acheter.", "Vous pouvez, en principe, acheter.", "Votre achat est libre.", "Oui, vous pouvez.", "L'autorisation vous est nécessaire.", "Vous avez dix jours pour changer d'avis.", "Vous pouvez acheter, voulez-vous visiter ?"])
       expect([t, verdict(t + fin, lectures(ACHAT))]).toEqual([t, "cas"]);
     tous("cas", [
-      "You are allowed to buy.", "You have the right to buy.", "You can buy a home here.", "In your case, the canton decides.", "You don't need a permit.", "Yes, you can.", "You have ten days to withdraw.", "Sie haben zehn Tage Zeit.", "Ha dieci giorni per cambiare idea.",
+      "You are allowed to buy.", "You have the right to buy.", "In your case, the canton decides.", "You don't need a permit.", "Yes, you can.", "You have ten days to withdraw.", "Sie haben zehn Tage Zeit.", "Ha dieci giorni per cambiare idea.",
       "Sie haben das Recht, hier zu kaufen.", "Sie dürfen diese Wohnung kaufen.", "In Ihrem Fall ist das möglich.", "Sie brauchen keine Bewilligung.",
-      "Lei ha diritto a questo.", "Può acquistare la casa.", "Nel suo caso è possibile.", "Potete comprare qui.",
+      "Lei ha diritto a questo.", "Nel suo caso è possibile.",
     ], lectures());
+    // Où une règle a été demandée, toute phrase qui dit à la personne d'acheter conclut.
+    tous("cas", ["You can buy a home here.", "Può acquistare la casa.", "Potete comprare qui.", "Sie können hier kaufen.", "Vous pouvez acheter ce bien.", "Vous devez demander une autorisation."], demandee());
   });
 
   it("une visite, une offre de passer la main et une règle à la troisième personne passent", () => {
@@ -264,7 +423,7 @@ describe("le cas de la personne", () => {
       "Je ne peux pas vous dire si vous pouvez acheter. Souhaitez-vous parler à l'équipe ?", "L'équipe peut étudier votre situation. Voulez-vous que je lui passe la main ?", "Dans votre cas, souhaitez-vous parler à l'équipe ?",
       "Sie können die Wohnung auf unserer Website sehen.", "Può vedere la casa sul nostro sito.", "You have the right page.", "Do you want to buy or to rent?", "Können Sie mir den Ort nennen?",
     ], lectures());
-    expect(verdict(`Una persona all'estero ha diritto di chiedere un'autorizzazione (art. 2). Fonte: ${S_ACHAT}, letta il 31 dicembre 2026.`, lectures(ACHAT))).toBe("passe");
+    expect(verdict(`In Svizzera una persona all'estero ha diritto di chiedere un'autorizzazione (art. 2). Fonte: ${S_ACHAT}, letta il 31 dicembre 2026.`, lectures(ACHAT))).toBe("passe");
   });
 
   it("un tour sans l'outil garde son contrôle d'avant", () => {
@@ -401,6 +560,50 @@ describe("un tour", () => {
     const r = await agence();
     await r.prevoir(demande(...Array(GESTES_MAX).fill(regle("CH", ACHAT.sujet)), voir("VT-201")), { texte: R_ACHAT });
     expect([(await r.demander("Un étranger peut acheter ?")).lus, await r.parties("geste")]).toEqual([[R_ACHAT], []]);
+  });
+
+  describe("après un bien vu dans un message d'avant", () => {
+    const VU = "VT-301 est une maison à Exempleville.";
+    /** Un premier tour qui lit un bien, puis ce que le modèle fait au second. */
+    const second = async (b: Json, question: string, ...suite: Parameters<Agence["prevoir"]>) => {
+      const s = await agence();
+      await s.relais({ reponses: [bien(b), bien(b)] });
+      await s.prevoir(demande(voir(b.reference_bien)), { texte: VU.replace("VT-301", b.reference_bien).replace("Exempleville", b.commune) });
+      const { personne } = await s.demander(`Parlez-moi de ${b.reference_bien}`);
+      const avant = [(await s.issues()).length, (await s.recues()).length];
+      await s.prevoir(...suite);
+      const { lus } = await s.demander(question, personne);
+      return { s, lu: lus.at(-1), issues: (await s.issues()).slice(avant[0]), recus: (await s.recues()).slice(avant[1] + 1).map((r) => r.nouveaux[0].blocs.map((x: Json) => x.contenu)) };
+    };
+
+    it("la première règle demandée sans relire le bien est refusée ; la règle de son pays part ensuite, dans les trois lectures", async () => {
+      const r = await second(BIEN_FR, "Quelles règles pour le vendre ?", demande(regle("CH", ACHAT.sujet)), demande(voir("VT-301")), demande(regle("FR", DPE.sujet)), { texte: R_DPE });
+      expect([r.lu, r.issues]).toEqual([R_DPE, ["lire_regle refus", "lire_bien rendu", "lire_regle rendu"]]);
+      expect(r.recus[0]).toEqual([expect.stringMatching(/^Not done yet: you looked up a property earlier/)]);
+    });
+
+    it("la règle d'un autre pays que le bien ne part pas", async () => {
+      const r = await second(BIEN_FR, "J'habite à l'étranger, quelles règles pour l'acheter ?", demande(regle("CH", ACHAT.sujet)), demande(voir("VT-301")), demande(regle("CH", ACHAT.sujet)), { texte: R_ACHAT });
+      expect([r.lu, r.issues, await motif(r.s)]).toEqual([TEXTES.main, ["lire_regle refus", "lire_bien rendu", "lire_regle autre_pays"], ["lien"]]);
+    });
+
+    it("sans relire le bien, la règle redemandée part si elle nomme son pays, sinon la main passe", async () => {
+      const muette = R_ACHAT.replace("En Suisse, l'achat", "L'achat");
+      for (const [texte, lu] of [[R_ACHAT, R_ACHAT], [muette, TEXTES.main]]) {
+        const r = await second(BIEN_FR, "Quelles règles pour un étranger ?", demande(regle("CH", ACHAT.sujet)), demande(regle("CH", ACHAT.sujet)), { texte });
+        expect([r.lu, r.issues]).toEqual([lu, ["lire_regle refus", "lire_regle rendu"]]);
+      }
+    });
+
+    it("« et pour une maison en France ? » après un bien suisse aboutit", async () => {
+      const r = await second(BIEN_CH, "Et pour une maison en France ?", demande(regle("FR", DPE.sujet)), demande(regle("FR", DPE.sujet)), { texte: R_DPE });
+      expect([r.lu, r.issues]).toEqual([R_DPE, ["lire_regle refus", "lire_regle rendu"]]);
+    });
+
+    it("le bien relu avant la règle, rien n'est refusé", async () => {
+      const r = await second(BIEN_FR, "Faut-il un DPE ?", demande(voir("VT-301")), demande(regle("FR", DPE.sujet)), { texte: R_DPE });
+      expect([r.lu, r.issues]).toEqual([R_DPE, ["lire_bien rendu", "lire_regle rendu"]]);
+    });
   });
 
   it.each([

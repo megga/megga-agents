@@ -97,11 +97,12 @@ E6 :
 Les règles vérifiées d'un pays (`commun/regles.json`) se lisent aussi devant un visiteur, pour un métier qui a des fiches :
 
 - L'outil `lire_regle` prend un pays et un sujet. Il compte parmi les trois lectures d'un tour, entre dans sa réserve d'argent, et laisse une ligne dans `appels_gestes` : `rendu`, `refus`, `sans_regle` ou `autre_pays`.
-- La règle est celle du pays du bien. L'outil refuse un pays qui n'est celui d'aucun bien rendu dans le tour, et le contrôle le revérifie sur la réponse : le bien a pu être lu après la règle.
-- Une réponse qui suit une lecture porte l'adresse d'une source de la fiche et sa date de lecture, et le nom de la région si la fiche n'en vise qu'une. Une fiche à relire ajoute la date où elle devait l'être, et compte sous `regle_a_relire`.
-- Aucun montant d'une fiche ne se dit. Ses autres nombres se disent, sauf dans une phrase qui nomme la référence d'un bien.
-- Une demande restée sans fiche passe la main. Une autre fiche du même pays, lue ensuite, la rachète.
-- Deux motifs de plus retiennent une réponse, `regle` et `cas`. Le second reconnaît une conclusion sur la personne par une liste de tournures en quatre langues.
+- La règle est celle du pays du bien. L'outil refuse un pays qui n'est celui d'aucun bien rendu dans le tour, et le contrôle le revérifie sur la réponse : le bien a pu être lu après la règle. Quand un geste a servi dans un message d'avant et qu'aucun bien n'est relu, la première demande du tour est refusée une fois, avec le rappel de relire le bien.
+- Une réponse qui suit une lecture porte l'adresse d'une source de la fiche et sa date de lecture, et le nom de la région si la fiche n'en vise qu'une. Elle nomme le pays de la règle, sauf si un bien lu dans le tour le confirme. Un article cité est un article de la fiche. Une fiche à relire ajoute la date où elle devait l'être, et compte sous `regle_a_relire`.
+- Le contrôle vérifie la source, la date, le pays, la région et l'article. Il ne compare pas le sens de la réponse à celui de la fiche : la source citée permet à la personne de le faire.
+- Aucun montant d'une fiche ne se dit, ni en chiffres ni en lettres. Un numéro d'article, de page ou de recueil ne se dit que derrière ce qui l'annonce. Un délai, un taux ou une surface se dit avec son unité, dans la phrase de son article ou de sa source, jamais dans celle d'un bien ; dans une phrase qui parle d'un loyer, de frais ou d'un prix, seul un délai se dit.
+- Une demande sans fiche passe la main, sauf si une autre fiche du même pays est lue ensuite. Une demande refusée (autre pays, mal posée) laisse la réponse s'en tenir à une règle lue avant ou après elle.
+- Deux motifs de plus retiennent une réponse. `regle` : une règle dite sans sa fiche ou mal citée, même sans nommer de loi. `cas` : une conclusion sur la personne. Les deux se reconnaissent à des listes de tournures en quatre langues, et la seconde est plus stricte dans un tour où une règle a été demandée.
 
 ## 1. Le but
 
@@ -1195,6 +1196,7 @@ Dans la clôture des signaux lus, `+id <= ?` tient le rang hors du choix de l'in
 | instance | `tours_personne` | L'effacement d'une personne | `DELETE FROM tours WHERE personne = ?` | `SEARCH tours USING INDEX tours_personne (personne=?)` |
 | instance | rang de `tours` | La purge, par les 500 rangs les plus anciens | `DELETE FROM tours WHERE id IN (SELECT id FROM tours ORDER BY id LIMIT 500) AND ouvert_le < ? AND clos_le IS NOT NULL` | `SEARCH tours USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SCAN tours` |
 | instance | `appels_gestes_tour` | Les appels de gestes d'un tour | `SELECT geste, le, duree_ms, issue FROM appels_gestes WHERE tour = ? ORDER BY id` | `SEARCH appels_gestes USING INDEX appels_gestes_tour (tour=?)` |
+| instance | `tours_personne`, `appels_gestes_tour` | Un geste rendu dans un tour d'avant de la conversation | `SELECT 1 FROM tours t JOIN appels_gestes a ON a.tour = t.id WHERE t.personne = ? AND t.conversation = ? AND t.id < ? AND a.issue = 'rendu' AND a.geste <> ? LIMIT 1` | `SEARCH t USING INDEX tours_personne (personne=?) ; SEARCH a USING INDEX appels_gestes_tour (tour=?)` |
 | instance | `appels_gestes_tour`, `tours_personne` | L'effacement d'une personne | `DELETE FROM appels_gestes WHERE tour IN (SELECT id FROM tours WHERE personne = ?)` | `SEARCH appels_gestes USING COVERING INDEX appels_gestes_tour (tour=?) ; LIST SUBQUERY 1 ; SEARCH tours USING COVERING INDEX tours_personne (personne=?)` |
 | instance | `appels_gestes_tour` | La purge des appels de gestes, avant celle de leurs tours | `DELETE FROM appels_gestes WHERE tour IN (SELECT id FROM tours WHERE id IN (SELECT id FROM tours ORDER BY id LIMIT 500) AND ouvert_le < ?1 AND clos_le IS NOT NULL)` | `SEARCH appels_gestes USING COVERING INDEX appels_gestes_tour (tour=?) ; LIST SUBQUERY 2 ; SEARCH tours USING INTEGER PRIMARY KEY (rowid=?) ; LIST SUBQUERY 1 ; SCAN tours` |
 | instance | `stops_actif` | La pose d'un « stop », rejouable | `INSERT INTO stops (canal, identifiant_e, source, le) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING` | `aucune lecture : l'unicité se contrôle à l'écriture` |

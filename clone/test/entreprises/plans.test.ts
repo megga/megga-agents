@@ -21,7 +21,7 @@ const enInstance = async (requete: string) => {
 describe("le plan de chaque requête du tableau", () => {
   it.each([
     ["routage", 32, enD1],
-    ["instance", 197, enInstance],
+    ["instance", 198, enInstance],
   ] as const)("%s", async (base, combien, lire) => {
     const siennes = REQUETES.filter((r) => r.base === base);
     expect(siennes).toHaveLength(combien);
