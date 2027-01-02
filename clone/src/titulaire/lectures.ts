@@ -5,6 +5,9 @@ import { exporter as exporterPont } from "./pont";
 import { traductionDe } from "./regles";
 import { ressemblance } from "./apprendre";
 import { contientA, contientAMetier } from "../../passerelle/src/classes";
+import { nouvelleTable, pseudonymiser, VALEURS_FIXES } from "../../passerelle/src/pseudonymes";
+import { aJuger, AUTRE_ECRITURE, ditUnPrenom, styleSansNoms } from "./formules";
+import { liensNonEcrits } from "./bornes";
 import type { Exemptes } from "../../commun/modele";
 import { contientSecret } from "./secrets";
 import * as apprentissage from "./apprentissage";
@@ -202,6 +205,52 @@ export const faitSensible = (f: { attribut: string; valeur: string; source: stri
 /** Le lien d'une personne se montre au modèle, sauf de classe A (« mon fils, 8 ans ») : son nom et son adresse restent. */
 export const lienMontrable = (x: { nom: string; lien: string | null }): boolean => !!x.lien && ![`${x.nom}, ${x.lien}`, `${x.nom}: ${x.lien}`, `${x.nom} est ${x.lien}`].some((t) => contientA(t));
 
+/** Comment le titulaire écrit : les traits appris de ses mails, puis les préférences qu'il a dites lui-même. */
+const lignesDeStyle = (
+  styles: { contexte: string; description: string }[],
+  regles: { active: boolean; dure: boolean; registre: string | null; domaine: string | null; texte: string }[],
+): string[] => [
+  ...styles.map((s) => `${s.contexte}: ${s.description}`).filter((t) => !contientA(t)).map(ligne),
+  ...regles
+    .filter((r) => r.active && !r.dure)
+    .slice(-PREFERENCES_MAX)
+    .map((r) => ligne(`said by them${r.registre ? ` (mail:${r.registre})` : r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
+];
+
+/** Un nombre rond, comme en a une longueur (« 5 », « 120 », « 1 000 ») ; « 4521 » n'en est pas une. */
+const ROND = "(?:\\d{1,2}|\\d{0,2}[ .'’]?\\d\\d[05])";
+/** Une longueur, ou une fourchette (« 120 mots », « 100 à 150 mots », « 5-10 lignes »). */
+const LONGUEUR = new RegExp(
+  `(?<!\\d[\\s\\p{P}\\p{S}]{0,3})${ROND}(?:\\s*(?:-|\\u2013|à|et|ou|bis|und|oder|to|and|or|e|o)\\s*${ROND})?\\s*(?:mots?|signes?|caract[eè]res?|lignes?|phrases?|paragraphes?|words?|characters?|lines?|sentences?|paragraphs?|w[öo]rtern?|worten?|zeichen|zeilen?|s[äa]tzen?|parole|caratteri|righe|frasi)(?!\\p{L})`,
+  "giu",
+);
+/** Une adresse, un lien, ou trois chiffres de suite ou plus qui ne sont pas une longueur : un code, un prix, un numéro. */
+const porteUneDonnee = (t: string): boolean =>
+  /@|\b(?:arobase|at-zeichen|chiocciola)\b|www\./i.test(t) || liensNonEcrits(t, []).length > 0 || /\p{Nd}(?:[\s\p{P}\p{S}]{0,3}\p{Nd}){2,}/u.test(t.replace(LONGUEUR, " mots "));
+
+/**
+ * Le style seul, pour la rédaction d'un workflow (docs/clone-agent/34-clone-et-workflows.md) : ni fait, ni exemple, ni
+ * décision. Ce texte part chez un tiers, parfois après un contenu lu. Un trait appris de ses mails peut nommer un proche
+ * (« Salut Marc ») ou porter un téléphone, et le masque de la passerelle tombe au retour : une ouverture et une clôture ne
+ * gardent que leurs formules connues (formules.ts), et ce que la passerelle masquerait, ou un prénom connu, retire le morceau
+ * d'un autre trait ou la préférence entière. Ce qui porte une adresse, un lien ou un numéro est retiré de même
+ * (porteUneDonnee). Le jugement porte sur le texte sans ses signes invisibles (aJuger). Une ligne de classe A n'y entre pas
+ * non plus : elle ferait passer la rédaction sur les modèles maison.
+ */
+export async function styleSeul(m: Magasin): Promise<string[]> {
+  const connus = await m.connus();
+  const nomme = (t: string) => ditUnPrenom(t) || porteUneDonnee(t) || pseudonymiser(t, nouvelleTable(), connus, false, VALEURS_FIXES).masques > 0;
+  const styles = [];
+  for (const s of m.sql<{ contexte: string; description_c: string }>("SELECT contexte, description_c FROM styles")) {
+    const description = styleSansNoms(await m.d(s.description_c, "styles:description"), nomme);
+    if (description) styles.push({ contexte: s.contexte, description });
+  }
+  const regles = [];
+  for (const r of m.sql<{ texte_c: string; domaine: string | null; registre: string | null }>("SELECT texte_c, domaine, registre FROM regles WHERE active = 1 AND dure = 0 ORDER BY id"))
+    regles.push({ active: true, dure: false, registre: r.registre, domaine: r.domaine, texte: ligne(await m.d(r.texte_c, "regles:texte")) });
+  return lignesDeStyle(styles, regles.filter((r) => [aJuger(r.texte)].every((t) => !nomme(t) && !AUTRE_ECRITURE.test(t)))).filter((l) => !contientA(l));
+}
+
 /** consignes : ce qui écrit les consignes stables depuis le dossier ; celles du clone, ou celles d'un autre agent (agents.ts). */
 export async function dossier(
   m: Magasin,
@@ -264,13 +313,7 @@ export async function dossier(
     // registre du tour pour une remarque du jeu (comme les styles : mail:pro, mail:proche). Une règle ou une préférence reste,
     // même de classe A : la retirer ferait perdre sa consigne. Un trait de style, lui, vient de ses mails : jugé à la lecture.
     regles: p.regles.filter((r) => r.active && r.dure).map((r) => ligne(r.texte)),
-    style: [
-      ...p.styles.map((s) => `${s.contexte}: ${s.description}`).filter((t) => !contientA(t)).map(ligne),
-      ...p.regles
-        .filter((r) => r.active && !r.dure)
-        .slice(-PREFERENCES_MAX)
-        .map((r) => ligne(`said by them${r.registre ? ` (mail:${r.registre})` : r.domaine ? ` (${r.domaine})` : ""}: ${r.texte}`)),
-    ],
+    style: lignesDeStyle(p.styles, p.regles),
     autonomie: DOMAINES.map((d) => `${d}: ${GENRES.map((g) => `${g}=${a[d][g]}`).join(", ")}`).join("; "),
   });
 

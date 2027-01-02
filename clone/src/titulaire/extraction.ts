@@ -151,7 +151,7 @@ export function styleSur(style: unknown): string | null {
 }
 
 /** Entre deux traits d'une description : devant une clé, une valeur peut avoir sa virgule. Les vieilles s'écrivent « ouverture : … ; clôture : … ». */
-const ENTRE_TRAITS = new RegExp(`\\s*[,;]\\s*(?=(?:${TRAITS_STYLE.join("|").replace("cloture", "cl[oô]ture")})\\s*:)`, "iu");
+export const ENTRE_TRAITS = new RegExp(`\\s*[,;]\\s*(?=(?:${TRAITS_STYLE.join("|").replace("cloture", "cl[oô]ture")})\\s*:)`, "iu");
 /** Une description de style sans les traits qui nomment une personne ; vide s'il n'en reste aucun. */
 export function styleSans(description: string, nommee: (texte: string) => boolean): string {
   const traits = description.split(ENTRE_TRAITS);
