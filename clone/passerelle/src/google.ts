@@ -93,6 +93,16 @@ const appelLisible = (f: unknown): boolean => {
   return typeof name === "string" && name.length > 0 && (args === undefined || (!!args && typeof args === "object" && !Array.isArray(args)));
 };
 
+/** Seize consonnes, une par chiffre hexadécimal. */
+const CONSONNES = "bcdfghjklmnpqrst";
+/**
+ * L'identifiant que MEGGA donne à un appel d'outil : le hasard d'un UUID, écrit en consonnes et d'un seul tenant. Le contrôle de
+ * sortie (index.ts) le lit avec le reste du tour ; un chiffre ou un mot tiré au hasard y passerait pour une donnée, et la
+ * tâche irait sans raison aux modèles maison. Le contrôle, lui, ne fait aucune exception : l'identifiant que Google choisit
+ * y est lu comme tout texte.
+ */
+export const identifiantAppel = () => `appel_${crypto.randomUUID().replace(/-/g, "").replace(/./g, (c) => CONSONNES[parseInt(c, 16)])}`;
+
 /**
  * Les blocs neutres d'une réponse : le texte et les appels d'outils ; la réflexion et les signatures restent au fil. Un
  * identifiant déjà pris (dans la réponse, ou par un appel du fil qui attend son résultat) n'écrase rien : l'appel en reçoit
@@ -105,7 +115,7 @@ function versBlocs(parts: PartGoogle[], pris: Record<string, AppelGoogle>): { bl
     if (p.thought) continue;
     if (p.functionCall) {
       const recu = typeof p.functionCall.id === "string" && p.functionCall.id && !Object.hasOwn(pris, p.functionCall.id) && !Object.hasOwn(appels, p.functionCall.id) ? p.functionCall.id : null;
-      const id = recu ?? `appel_${crypto.randomUUID()}`;
+      const id = recu ?? identifiantAppel();
       appels[id] = { nom: p.functionCall.name, natif: recu !== null };
       blocs.push({ type: "outil", id, nom: p.functionCall.name, entree: (p.functionCall.args ?? {}) as Record<string, unknown> });
     } else if (typeof p.text === "string" && p.text) blocs.push({ type: "texte", texte: p.text });
