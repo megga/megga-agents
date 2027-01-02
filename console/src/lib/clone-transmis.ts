@@ -51,9 +51,9 @@ export function lireTransmisDuFormulaire(valeurs: readonly unknown[]): string[] 
   }
 }
 
-/** Le corps JSON d'un message : la liste n'y est que si elle porte quelque chose (sans elle, le corps d'avant, tel quel). */
-export function corpsDuMessage(texte: string, transmis: readonly string[]): { texte: string; transmis?: readonly string[] } {
-  return transmis.length ? { texte, transmis } : { texte };
+/** Le corps JSON d'un message : une liste (les textes transmis, les identifiants des photos) n'y est que si elle porte quelque chose. */
+export function corpsDuMessage(texte: string, transmis: readonly string[], photos: readonly string[] = []): { texte: string; transmis?: readonly string[]; photos?: readonly string[] } {
+  return { texte, ...(transmis.length ? { transmis } : {}), ...(photos.length ? { photos } : {}) };
 }
 
 /**

@@ -178,7 +178,10 @@ describe("la question d'un visiteur dans « À valider »", () => {
     const html = renderToStaticMarkup(createElement(EcranAValider, { initial: [c] }));
     expect(html).toContain(LONGUE);
     expect(html).toContain(a.corps);
-    for (const mot of ["Modifier", "Écarter", "Envoyer la réponse"]) expect(html).toContain(`>${mot}<`);
+    for (const mot of ["Modifier", "Envoyer la réponse"]) expect(html).toContain(`>${mot}<`);
+    // Écarter : une croix, nommée, et jamais un bouton de plus.
+    expect(html).toContain('aria-label="Écarter" title="Écarter"');
+    expect(html).not.toContain(">Écarter<");
     expect(texteCorrigeable(a)).toBe(a.corps);
     expect(longueurMax(a)).toBe(1500);
   });

@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { ACCEPTE, adresseDocument, type CodePiece, estPhoto, metaDe, type PieceVue, sansExtension, texteDuRefus } from "@/lib/clone-pieces";
+import { ACCEPTE, adresseDocument, type CodePiece, estPhoto, metaDe, type PieceVue, sansExtension } from "@/lib/clone-pieces";
 import { TC } from "@/lib/textes-clone";
 import { apercuDocument } from "./apercu-document";
 import { IconeClone } from "./icones";
@@ -33,7 +33,7 @@ function sinonDessin(nom: string) {
 }
 
 /** Le trombone (la toile, .rond.joindre) et le choix de fichier du navigateur, filtré sur les types acceptés. */
-export function BoutonJoindre({ choisir }: { choisir: (fichiers: File[]) => void }) {
+export function BoutonJoindre({ choisir, avant }: { choisir: (fichiers: File[]) => void; /** Ce qui se prépare pendant que le titulaire choisit. */ avant?: () => void }) {
   const champ = useRef<HTMLInputElement>(null);
   return (
     <>
@@ -41,7 +41,10 @@ export function BoutonJoindre({ choisir }: { choisir: (fichiers: File[]) => void
         type="button"
         aria-label={TC.pieces.joindre}
         title={TC.pieces.joindre}
-        onClick={() => champ.current?.click()}
+        onClick={() => {
+          avant?.();
+          champ.current?.click();
+        }}
         className="joindre grid size-10 flex-none place-items-center rounded-full border-0 bg-transparent text-c-texte-2 hover:bg-c-creux hover:text-c-texte"
       >
         <IconeClone nom="trombone" className="size-5" />
@@ -65,29 +68,29 @@ export function BoutonJoindre({ choisir }: { choisir: (fichiers: File[]) => void
   );
 }
 
+/** Une carte du plateau ; `refus` : ce qu'elle dit à la place de sa ligne. */
+export type CartePlateau = { k: string; nom: string; taille: number; src?: string; refus: string | null };
+
 /** Le plateau des pièces avant l'envoi : leur page, leur nom, leur genre et leur taille, ou leur refus ; chacune se retire. */
-export function PlateauPieces({ pieces, codes, retirer }: { pieces: readonly PieceChoisie[]; codes: readonly (CodePiece | null)[]; retirer: (k: string) => void }) {
+export function PlateauPieces({ pieces, retirer, dansGroupe = false }: { pieces: readonly CartePlateau[]; retirer: (k: string) => void; /** Dans un plateau qui porte déjà son nom. */ dansGroupe?: boolean }) {
   if (!pieces.length) return null;
   return (
-    <div className="pj-plateau" role="list" aria-label={TC.pieces.plateau}>
-      {pieces.map((p, i) => {
-        const code = codes[i] ?? null;
-        return (
-          <div key={p.k} className={code ? "pj err" : "pj"} role="listitem">
-            <span className="pj-ap">
-              {/* eslint-disable-next-line @next/next/no-img-element -- une page dessinée en SVG, ou l'image choisie, déjà là */}
-              <img src={apercuDocument({ nom: p.nom, src: p.src })} alt="" />
-            </span>
-            <span className="f-doc-txt">
-              <b>{sansExtension(p.nom)}</b>
-              <span className={code ? "err" : undefined}>{code ? texteDuRefus(code) : metaDe(p)}</span>
-            </span>
-            <button type="button" className="pj-x" aria-label={TC.pieces.retirer(sansExtension(p.nom))} onClick={() => retirer(p.k)}>
-              <IconeClone nom="retirer" className="size-4" />
-            </button>
-          </div>
-        );
-      })}
+    <div className="pj-plateau" role="list" aria-label={dansGroupe ? undefined : TC.pieces.plateau}>
+      {pieces.map((p) => (
+        <div key={p.k} className={p.refus ? "pj err" : "pj"} role="listitem">
+          <span className="pj-ap">
+            {/* eslint-disable-next-line @next/next/no-img-element -- une page dessinée en SVG, ou l'image choisie, déjà là */}
+            <img src={apercuDocument({ nom: p.nom, src: p.src })} alt="" />
+          </span>
+          <span className="f-doc-txt">
+            <b>{sansExtension(p.nom)}</b>
+            <span className={p.refus ? "err" : undefined}>{p.refus ?? metaDe(p)}</span>
+          </span>
+          <button type="button" className="pj-x" aria-label={TC.pieces.retirer(sansExtension(p.nom))} onClick={() => retirer(p.k)}>
+            <IconeClone nom="retirer" className="size-4" />
+          </button>
+        </div>
+      ))}
     </div>
   );
 }

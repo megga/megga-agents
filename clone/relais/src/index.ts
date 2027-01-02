@@ -17,7 +17,7 @@ import * as composio from "./composio";
 import * as ms from "./microsoft";
 import * as applications from "./applications";
 import * as entreprises from "./entreprises";
-import type { Cle } from "../../commun/applications";
+import type { Cle, DepotFichier } from "../../commun/applications";
 import { couperExpediteur } from "../../commun/expediteur";
 import type { ConfigOAuth } from "../../commun/tiers";
 import { journalAppel } from "./journal";
@@ -555,6 +555,9 @@ export class Relais extends WorkerEntrypoint<EnvRelais> implements RelaisRpc {
   }
   appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string }) {
     return journalAppel(d.application, d.action, () => applications.appelerApplication(this.env, d));
+  }
+  deposerFichier(d: DepotFichier) {
+    return applications.deposerFichier(this.env, d);
   }
 
   // Microsoft (lot C4.5) : microsoft.ts.

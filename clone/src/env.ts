@@ -12,6 +12,7 @@ export interface Env {
   /** Le débit, compté par Cloudflare avant tout réveil d'une instance (src/porte/debit.ts). */
   DEBIT_ADRESSE: RateLimit;
   DEBIT_TITULAIRE: RateLimit;
+  DEBIT_PHOTOS: RateLimit;
   /** Les naissances demandées par la console (src/porte/naissances.ts) : toutes ensemble, puis par adresse du visiteur. */
   DEBIT_NAISSANCES: RateLimit;
   DEBIT_NAISSANCES_ADRESSE: RateLimit;

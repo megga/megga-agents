@@ -2,9 +2,10 @@
 // au Worker d'applications de sa famille, pour un seul appel. Il ne la garde pas et ne l'écrit dans aucun journal : son
 // journal ne dit que l'application, le genre d'appel et l'issue.
 
-import { adressesJumelles, adresseSure, applicationCle, cleValide, IDENTIFIANT_OUI, liaisonApplications, type ApplicationsRpc, type Cle, type LiaisonApplications } from "../../commun/applications";
+import { adressesJumelles, adresseSure, applicationCle, cleValide, depotPermis, IDENTIFIANT_FICHIER, IDENTIFIANT_OUI, liaisonApplications, type ApplicationsRpc, type Cle, type DepotFichier, type IssueDepot, type LiaisonApplications, type RefusDepot } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
+import { budgetEnVol } from "../../commun/en-vol";
 import { reponseBornee, valeurJson } from "./borne";
 import { controlerEmpreinte } from "./coupe";
 import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
@@ -124,6 +125,46 @@ export async function appelerApplication(env: EnvApplications, d: { application:
   // la réponse coupée.
   if (textesLus(coupee, d.coupeReponse).some((t) => contientSecretEnLigne(t) || contientSecretEnLigne(enForme(t, "NFKC")))) return { texte: "", erreur: false, secret: true, coupeReponse: d.coupeReponse };
   return { ...reponseBornee(JSON.stringify(coupee), false, [coupee]), coupeReponse: d.coupeReponse };
+}
+
+const REFUS_DEPOT: readonly RefusDepot[] = ["illisible", "type", "poids"];
+
+/** Les fichiers que cet isolat du relais passe en même temps. */
+const reserverEnVol = budgetEnVol();
+
+/**
+ * Un fichier vers l'application qui déclare ce dépôt, sur l'hôte de sa clé. Au journal, l'application et l'issue seulement. Trop
+ * de fichiers à la fois dans cet isolat : injoignable, rien n'est parti et l'envoi le reprend plus tard.
+ */
+export async function deposerFichier(env: EnvApplications, d: DepotFichier): Promise<IssueDepot> {
+  const { a, w } = workerDe(env, d.application, "deposerFichier");
+  if (!cleValide(a, d.cle) || !depotPermis(a, d)) throw new Error("demande invalide");
+  const rendre = reserverEnVol(d.octets.length);
+  if (!rendre) {
+    noter(d.application, "deposer", "occupe");
+    throw new Error("application : injoignable");
+  }
+  let r: IssueDepot;
+  try {
+    r = await w.deposer({ application: d.application, action: d.action, cle: d.cle, type: d.type, octets: d.octets });
+  } catch (x) {
+    const m = (x as Error).message;
+    noter(d.application, "deposer", m.startsWith("application : ") && connu(m) ? m.slice(14) : "echec");
+    if (connu(m)) throw new Error(m);
+    throw new Error("application : échec de l'appel");
+  } finally {
+    rendre();
+  }
+  if ("fichier" in r && typeof r.fichier === "string" && IDENTIFIANT_FICHIER.test(r.fichier)) {
+    noter(d.application, "deposer", "ok");
+    return { fichier: r.fichier };
+  }
+  if ("refus" in r && REFUS_DEPOT.includes(r.refus)) {
+    noter(d.application, "deposer", "refuse");
+    return { refus: r.refus };
+  }
+  noter(d.application, "deposer", "echec");
+  throw new Error("application : échec de l'appel");
 }
 
 /** L'identifiant de MEGGA auprès de WordPress (app_id, un UUID fixe) : WordPress le garde avec le mot de passe qu'il crée. */

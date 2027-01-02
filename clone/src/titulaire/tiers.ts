@@ -9,7 +9,8 @@ import { TABLES_CHANGEES } from "../../commun/empreinte";
 import { cheminControle, destinatairesDe, ECRITURES_CONTROLEES, ecritureControlee, ecritureLue, extractionsDe, textesControles, type EcritureControlee } from "../../commun/ecritures";
 import { ADRESSES_ECRITES, ADRESSES_GOOGLE, identifiantGoogle } from "../../commun/adresses-google";
 import { CATALOGUE, CATALOGUE_ESSAI, LOGO_DE, logoDe, type ConfigOAuth, type JetonsOutils, type OutilTiers, type ReponseTiers, type ServeurCatalogue } from "../../commun/tiers";
-import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, applicationDesWorkflows, auPlancherDeclare, cleNormalisee, cleValide, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle } from "../../commun/applications";
+import { actionPermise, adressesJumelles, adresseSure, APPLICATIONS_CLE, applicationCle, applicationDesWorkflows, auPlancherDeclare, cleNormalisee, cleValide, depotPermis, modelePermis, reserveeAuxWorkflows, type ApplicationCle, type ChampCle, type Cle, type IssueDepot } from "../../commun/applications";
+import type { Depot } from "../../commun/tables-applications";
 import { auPlancherOdoo, champRefuse, ecritureOdoo } from "../../commun/odoo";
 import type { DeclarationForme } from "../../commun/formes";
 import { enForme } from "../../commun/formes-unicode";
@@ -1467,20 +1468,8 @@ async function comparerRelue(m: Magasin, l: Ligne, c: ServeurCatalogue, gardes: 
   return "actif";
 }
 
-/**
- * Appeler un outil tiers. Le serveur est relu d'abord : une liste qui a changé depuis son branchement le met en pause, et
- * rien n'est appelé. Les clés internes du clone ne partent jamais. `voirBrut` (W9) : le texte reçu du relais, avant tout
- * nettoyage et avant la NFKC, pour l'interprète d'un workflow qui relit la réponse (workflows.ts, reecrireReponse) ; il ne
- * change rien à ce qui est rendu. `coupeReponse` (W10) : la coupe fermée de la réponse que nomme la correspondance d'une
- * lecture de workflow (commun/coupes.ts), demandée au relais ; seulement pour une application du fournisseur de connexions et
- * l'outil qu'elle vise, sinon rien ne part. Une réponse réussie qui ne revient pas coupée par elle fait échouer l'appel. La
- * coupe part avec son empreinte (S2d) ; un relais dont la table diffère la refuse avant tout appel : TablesChangees. `oui` :
- * l'identifiant du « oui » du titulaire (instance.ts, trancherUn), jamais lu dans l'entrée ; il ne part que pour l'écriture
- * d'une application qui l'exige (ApplicationCle.exigeOui), et cette écriture ne part pas sans lui.
- */
-export async function appeler(
-  m: Magasin, modele: string, e: Record<string, unknown>, voirBrut?: (brut: string) => void, coupeReponse?: string, extraits?: readonly Extrait[], oui?: string,
-): Promise<string> {
+/** Le serveur d'un outil tiers et l'outil gardé, s'il peut être appelé maintenant ; sinon pourquoi rien ne part. */
+function appelable(m: Magasin, modele: string): { id: string; s: Ligne; c: ServeurCatalogue; o: OutilGarde } {
   if (strict(m)) throw new Error("niveau strict : aucun outil tiers");
   const id = modele.slice(PREFIXE.length, modele.indexOf("__"));
   if (fermee(m, id)) throw new Error("application : fermée");
@@ -1491,27 +1480,26 @@ export async function appeler(
   if (s.etat !== "actif") throw new Error("outil tiers en pause : il attend votre accord");
   const o = gardeDe(m, modele);
   if (!o) throw new Error("outil tiers inconnu");
-  // Une lecture réservée aux workflows (actionsDesWorkflows) : seulement avec une coupe, que seul l'interprète d'un workflow pose
-  // (moteur.ts, executerOutil, d'après la table des gestes), jamais un agent, une entrée ni un « oui » ; la coupe est ensuite
-  // vérifiée pour cette application et cette action, plus bas. Rien ne part.
-  if (coupeReponse === undefined && reservee(c, o.nom)) throw new Error("outil tiers inconnu");
-  // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais. Une application à clé (lot N1 du plan 29) :
-  // une coupe écrite pour elle et pour cette action ; le fournisseur de connexions : une coupe de sa voie.
-  if (coupeReponse !== undefined && !(c.cle ? coupeReponseCle(coupeReponse, c.id.slice(CLE.length), o.nom) : c.composio && coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");
-  const exige = !!c.cle && !!applicationCle(c.id.slice(CLE.length))?.exigeOui && o.genre !== "lire";
-  if (exige && oui === undefined) throw new Error("cette action attend votre accord");
-  // Une adresse Google à extraire (bloc G) : l'identifiant pris d'une paire du pont, revérifiée ici, sur une copie de l'entrée.
-  const envoyee = c.composio && estComposio(id) ? entreeExtraite(id.slice(COMPOSIO.length), o.nom, e, extraits) : e;
-  // Le plafond du mois, selon l'offre : compté à chaque appel qui part.
+  return { id, s, c, o };
+}
+
+/** Les appels faits ce mois-ci, sous le plafond de l'offre ; atteint, rien ne part. */
+function sousPlafond(m: Magasin): { mois: string; faits: number } {
   const mois = `tiers_mois:${new Date().toISOString().slice(0, 7)}`;
   const faits = Number(m.reglage(mois) ?? 0);
   if (faits >= (PLAFONDS[m.reglage("offre") ?? "free"] ?? PLAFONDS.free)) {
     m.compter("tiers_plafond");
     throw new Error("plafond d'outils tiers atteint ce mois-ci");
   }
-  // La liste entière relue (jusqu'à 1 000 outils) et comparée par son empreinte : un seul outil changé met le serveur en
-  // pause. L'appel part à la version de cette liste (sous-lot 26.0b), celle que le sas vient de juger, jamais à une plus
-  // récente arrivée entre-temps : passée telle quelle, rien n'est gardé, chaque appel relit la liste.
+  return { mois, faits };
+}
+
+/**
+ * La liste entière relue (jusqu'à 1 000 outils) et comparée par son empreinte : un seul outil changé met le serveur en
+ * pause. L'appel part à la version de cette liste (sous-lot 26.0b), celle que le sas vient de juger, jamais à une plus
+ * récente arrivée entre-temps : passée telle quelle, rien n'est gardé, chaque appel relit la liste.
+ */
+async function relireListe(m: Magasin, modele: string, { id, s, c, o }: ReturnType<typeof appelable>): ReturnType<typeof listeDe> {
   // Ce que lève la relecture de la liste (le relais, le service qui joint l'application) est marqué comme un appel parti : une
   // panne y est une panne, jamais un refus (plan 29, lot S9, issueDAppel).
   const lue = await listeDe(m, s, c).catch((x: unknown) => {
@@ -1526,6 +1514,74 @@ export async function appeler(
   // Cet appel a été décidé sur le genre gardé ; s'il est devenu plus strict, il ne part pas, et le suivant est décidé sur le
   // nouveau.
   if (gardeDe(m, modele)?.genre !== o.genre) throw new Error("outil tiers : ses règles ont changé, à redemander");
+  return lue;
+}
+
+/**
+ * Ce qu'une écriture déclare pour les photos qu'elle porte (ApplicationCle.depots), et la lecture qui dit celles que la fiche a
+ * déjà ; undefined pour tout autre outil. `lecture` absente : la liste gardée de l'application n'a pas ce geste.
+ */
+export function depotDe(m: Magasin, modele: string): (Depot & { lecture?: string }) | undefined {
+  const t = actionCle(m, modele);
+  const l = t && applicationCle(t.application)?.depots;
+  if (!l || !Object.hasOwn(l, t.action)) return undefined;
+  const d = l[t.action];
+  const lecture = modele.replace(/__.*$/s, `__${d.deja.action}`);
+  const garde = gardeDe(m, lecture);
+  return { ...d, ...(garde?.nom === d.deja.action && garde.genre === "lire" ? { lecture } : {}) };
+}
+
+/**
+ * Déposer une photo chez l'application, après le « oui » donné à l'écriture `modele` et avant elle (photos-envoi.ts) : les gardes
+ * d'un appel (le niveau strict, l'état du serveur, sa liste relue, le plafond du mois), puis le fichier seul, jamais dans des
+ * arguments. Il ne compte pas dans le plafond : l'écriture compte pour tous. Seulement pour une écriture qui déclare ce dépôt.
+ */
+export async function deposer(m: Magasin, modele: string, photo: { type: string; octets: Uint8Array }): Promise<IssueDepot> {
+  const x = appelable(m, modele);
+  const { s, c, o } = x;
+  const a = c.cle ? applicationCle(c.id.slice(CLE.length)) : undefined;
+  if (!a || o.genre === "lire" || !depotPermis(a, { action: o.nom, ...photo })) throw new Error("demande invalide");
+  sousPlafond(m);
+  await relireListe(m, modele, x);
+  const cle = await cleDe(m, s);
+  if (!cle) return clePerdue(m, s, c);
+  try {
+    return await m.env.RELAIS.deposerFichier({ application: a.id, action: o.nom, cle, type: photo.type, octets: photo.octets });
+  } catch (e) {
+    if ((e as Error).message === "application : connexion à refaire") return clePerdue(m, s, c);
+    throw e;
+  }
+}
+
+/**
+ * Appeler un outil tiers. Le serveur est relu d'abord : une liste qui a changé depuis son branchement le met en pause, et
+ * rien n'est appelé. Les clés internes du clone ne partent jamais. `voirBrut` (W9) : le texte reçu du relais, avant tout
+ * nettoyage et avant la NFKC, pour l'interprète d'un workflow qui relit la réponse (workflows.ts, reecrireReponse) ; il ne
+ * change rien à ce qui est rendu. `coupeReponse` (W10) : la coupe fermée de la réponse que nomme la correspondance d'une
+ * lecture de workflow (commun/coupes.ts), demandée au relais ; seulement pour une application du fournisseur de connexions et
+ * l'outil qu'elle vise, sinon rien ne part. Une réponse réussie qui ne revient pas coupée par elle fait échouer l'appel. La
+ * coupe part avec son empreinte (S2d) ; un relais dont la table diffère la refuse avant tout appel : TablesChangees. `oui` :
+ * l'identifiant du « oui » du titulaire (instance.ts, trancherUn), jamais lu dans l'entrée ; il ne part que pour l'écriture
+ * d'une application qui l'exige (ApplicationCle.exigeOui), et cette écriture ne part pas sans lui.
+ */
+export async function appeler(
+  m: Magasin, modele: string, e: Record<string, unknown>, voirBrut?: (brut: string) => void, coupeReponse?: string, extraits?: readonly Extrait[], oui?: string,
+): Promise<string> {
+  const { id, s, c, o } = appelable(m, modele);
+  // Une lecture réservée aux workflows (actionsDesWorkflows) : seulement avec une coupe, que seul l'interprète d'un workflow pose
+  // (moteur.ts, executerOutil, d'après la table des gestes), jamais un agent, une entrée ni un « oui » ; la coupe est ensuite
+  // vérifiée pour cette application et cette action, plus bas. Rien ne part.
+  if (coupeReponse === undefined && reservee(c, o.nom)) throw new Error("outil tiers inconnu");
+  // La coupe d'une réponse (W10) : vérifiée ici avant tout appel, puis par le relais. Une application à clé (lot N1 du plan 29) :
+  // une coupe écrite pour elle et pour cette action ; le fournisseur de connexions : une coupe de sa voie.
+  if (coupeReponse !== undefined && !(c.cle ? coupeReponseCle(coupeReponse, c.id.slice(CLE.length), o.nom) : c.composio && coupeReponseDe(coupeReponse, o.nom))) throw new Error("coupe de réponse invalide");
+  const exige = !!c.cle && !!applicationCle(c.id.slice(CLE.length))?.exigeOui && o.genre !== "lire";
+  if (exige && oui === undefined) throw new Error("cette action attend votre accord");
+  // Une adresse Google à extraire (bloc G) : l'identifiant pris d'une paire du pont, revérifiée ici, sur une copie de l'entrée.
+  const envoyee = c.composio && estComposio(id) ? entreeExtraite(id.slice(COMPOSIO.length), o.nom, e, extraits) : e;
+  // Le plafond du mois, selon l'offre : compté à chaque appel qui part.
+  const { mois, faits } = sousPlafond(m);
+  const lue = await relireListe(m, modele, { id, s, c, o });
   // Compté seulement pour un appel parti : rendu, ou resté sans réponse (il a pu se faire).
   let r;
   try {

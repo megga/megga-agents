@@ -4,7 +4,7 @@
 
 import type { Integration } from "../../../src/moteur";
 import { actions } from "./actions";
-import { accepte, type Cle } from "./client";
+import { accepte, type Cle, deposer } from "./client";
 
 export const agence: Integration = {
   auth: {
@@ -13,4 +13,5 @@ export const agence: Integration = {
     validate: async ({ auth }) => ({ valid: await accepte(auth as Cle) }),
   },
   actions: () => Object.fromEntries(actions.map((a) => [a.name, a])),
+  deposer: ({ auth, type, octets }) => deposer(auth as Cle, type, octets),
 };

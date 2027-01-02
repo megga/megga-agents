@@ -68,9 +68,9 @@ export function MessageClone({ children, cartes, cible, menu, visage }: { childr
 }
 
 /** Vous parlez : votre bulle, à droite ; ou une pièce jointe, dans sa propre bulle (la toile, .msg-moi .doc-msg). */
-export function MessageMoi({ children, pieces, cible, menu }: { children: React.ReactNode; pieces?: React.ReactNode; cible?: string; menu?: MenuBulle }) {
+export function MessageMoi({ children, pieces, photos = false, suite = false, cible, menu }: { children: React.ReactNode; pieces?: React.ReactNode; /** Les photos d'une annonce : la bulle se serre sur elles. */ photos?: boolean; /** Le texte sous les photos du même envoi. */ suite?: boolean; cible?: string; menu?: MenuBulle }) {
   return (
-    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-bulle-moi))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${pieces ? "" : "[overflow-wrap:anywhere]"} ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
+    <div data-cible={cible} onContextMenu={menu?.onContextMenu} onPointerDown={menu?.onPointerDown} className={`msg-moi ${photos ? "de-photos " : ""}${suite ? "suite " : ""}max-w-[75%] self-end rounded-[20px_6px_20px_20px] bg-[var(--bulle-moi,var(--c-bulle-moi))] px-4 py-2.5 whitespace-pre-wrap text-c-texte @max-[700px]:max-w-[85%] ${pieces ? "" : "[overflow-wrap:anywhere]"} ${menu ? "[-webkit-touch-callout:none]" : ""}`}>
       {pieces ? (
         <>
           {children ? <p className="m-0 [overflow-wrap:anywhere]">{children}</p> : null}
@@ -128,9 +128,11 @@ export const Saisie = forwardRef<
     aEnvoyer: boolean;
     peutEnvoyer: boolean;
     joindre?: (fichiers: File[]) => void;
+    /** Au clic sur le trombone, avant le choix des fichiers. */
+    avantJoindre?: () => void;
     plateau?: React.ReactNode;
   }
->(function Saisie({ texte, ecrire, envoyer, aEnvoyer, peutEnvoyer, joindre, plateau }, zone) {
+>(function Saisie({ texte, ecrire, envoyer, aEnvoyer, peutEnvoyer, joindre, avantJoindre, plateau }, zone) {
   const orthographe = useOrthographe();
   const champ = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(zone, () => champ.current as HTMLTextAreaElement, []);
@@ -156,7 +158,7 @@ export const Saisie = forwardRef<
           envoyer();
         }}
       >
-        {joindre && <BoutonJoindre choisir={joindre} />}
+        {joindre && <BoutonJoindre choisir={joindre} avant={avantJoindre} />}
         <textarea
           ref={champ}
           rows={1}

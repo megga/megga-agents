@@ -1,13 +1,14 @@
 import { origineAdmise } from "@/lib/admin/garde";
 import { auClone, auCloneFort, RefusPorte } from "@/lib/clone";
 import { carte, type CarteLue, estLancement } from "@/lib/clone-validation";
+import { idPhoto, idsPhotos } from "@/lib/clone-photos";
 import { facteursDuTitulaire, preuvePlancher, titulaireDe } from "@/lib/clone-session";
 import { jsonBorne } from "@/lib/corps-borne";
 import { estRefusSansPreuve } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { connection } from "next/server";
 
-// La file « À valider » (lot C4.1) : la lire, et répondre à une proposition (oui, modifier, non), ou valider en lot un genre
+// La file « À valider » (lot C4.1) : la lire, et répondre à une proposition (oui, modifier, retirer, non), ou valider en lot un genre
 // d'action déjà sûr, pour les cartes que le titulaire a vues. Ses gestes partent au clic, à l'écran ; un engagement hors du
 // plancher s'y confirme d'abord. Au plancher (payer, signer, supprimer... : auPlancherModele de la porte, que la carte dit),
 // la porte exige une preuve de moins de 10 minutes (preuvePlancher : la clé d'accès ou le code de l'application ; pour un
@@ -33,7 +34,7 @@ export async function POST(requete: Request): Promise<Response> {
   if (!origineAdmise(requete)) return refus(403);
   const t = await titulaireDe(requete);
   if (!t) return refus(401);
-  const c = (await jsonBorne(requete)) as { geste?: unknown; id?: unknown; corps?: unknown; domaine?: unknown; genre?: unknown; ids?: unknown; lancement?: unknown } | null;
+  const c = (await jsonBorne(requete)) as { geste?: unknown; id?: unknown; corps?: unknown; photos?: unknown; photo?: unknown; domaine?: unknown; genre?: unknown; ids?: unknown; lancement?: unknown } | null;
   const groupee = c?.geste === "lot" || c?.geste === "lancement";
   try {
     if (c?.geste === "lot") {
@@ -55,9 +56,14 @@ export async function POST(requete: Request): Promise<Response> {
       return Response.json({ valides: n(r.valides), ecartes: n(r.ecartes) }, { headers: { "cache-control": "no-store" } });
     }
     const id = entier(c?.id);
-    if (!c || !id || (c.geste !== "oui" && c.geste !== "non" && c.geste !== "modifier")) return refus(400, TC.erreurChamps);
-    if (c.geste === "modifier" && (typeof c.corps !== "string" || !c.corps.trim())) return refus(400, TC.erreurChamps);
-    const corps = c.geste === "modifier" ? { corps: String(c.corps).slice(0, 20000) } : {};
+    if (!c || !id || (c.geste !== "oui" && c.geste !== "non" && c.geste !== "modifier" && c.geste !== "retirer")) return refus(400, TC.erreurChamps);
+    // Des photos pour une annonce (lib/clone-photos.ts) : « oui » dit celles que le titulaire a vues, dans leur ordre ;
+    // « modifier » garde celles-ci, dans cet ordre ; « retirer » ôte celle que le système de l'agence a refusée, sans rien envoyer.
+    const photos = (c.geste === "oui" || c.geste === "modifier") && c.photos !== undefined ? idsPhotos(c.photos) : undefined;
+    const photo = c.geste === "retirer" ? idPhoto(c.photo) : undefined;
+    if (photos === null || photo === null) return refus(400, TC.erreurChamps);
+    if (c.geste === "modifier" && !photos && (typeof c.corps !== "string" || !c.corps.trim())) return refus(400, TC.erreurChamps);
+    const corps = photos ? { photos } : photo ? { photo } : c.geste === "modifier" ? { corps: String(c.corps).slice(0, 20000) } : {};
     const r = await auCloneFort<{ etat?: unknown; envoi?: unknown; part?: unknown }>(t.lien.titulaire, await preuvePlancher(t), `/a-valider/${id}`, { decision: c.geste, ...corps }, process.env, 60_000);
     // envoi (lot C4.2) : la ligne du journal d'un mail dans sa fenêtre d'annulation, pour l'annuler d'ici.
     const part = typeof r.part === "string" && !Number.isNaN(Date.parse(r.part)) ? { part: new Date(r.part).toISOString() } : {};
@@ -98,6 +104,10 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && /débranché/.test(e.message)) return refus(409, TC.compteDebranche);
     if (statut === 400 && e instanceof RefusPorte && /incertain|délai/.test(e.message)) return refus(409, TC.reponsePerdue);
     if (statut === 400 && e instanceof RefusPorte && !groupee && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
+    // L'envoi des photos avance déjà (un autre appareil, un second clic) : la carte relue le montre.
+    if (statut === 409 && e instanceof RefusPorte && /^envoi en route/.test(e.message)) return refus(409, TC.envoiEnCours);
+    // Les photos de la carte ont changé ailleurs depuis l'affichage : rien n'est parti, l'écran relit la file (`changees`).
+    if (statut === 409 && e instanceof RefusPorte && /^photos changées/.test(e.message)) return Response.json({ erreur: TC.erreurGenerale, changees: true }, { status: 409, headers: { "cache-control": "no-store" } });
     // Un agent en pause ou archivé (lot M1 de la barre) : la proposition reste en attente ; `repos` dit lequel à l'écran.
     if (statut === 409 && e instanceof RefusPorte && /^agent (en pause|archivé) : rien ne part$/.test(e.message))
       return Response.json({ erreur: TC.erreurGenerale, repos: e.message.startsWith("agent en pause") ? "pause" : "archive" }, { status: 409, headers: { "cache-control": "no-store" } });

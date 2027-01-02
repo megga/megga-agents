@@ -3,7 +3,7 @@
 // applications/sources/agence), avec la clé que le relais lui passe pour un seul appel. Il ne garde rien : ni la clé, ni ce que l'application rend. Il ne
 // connaît aucun titulaire.
 
-import { actionPermise, champsExclusDe, descriptionDe, IDENTIFIANT_OUI, lectureDecrite, listeOuverte, modelePermis, relusDe, type ApplicationCle, type Cle } from "../../commun/applications";
+import { actionPermise, champsExclusDe, descriptionDe, IDENTIFIANT_OUI, lectureDecrite, listeOuverte, modelePermis, relusDe, type ApplicationCle, type Cle, depotPermis, type DepotFichier, IDENTIFIANT_FICHIER, type IssueDepot } from "../../commun/applications";
 import { champRefuse, operationOdoo, sansChampsSecrets, texteSansSecret } from "../../commun/odoo";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { descriptionControlee, ecritureSure } from "../../commun/ecritures";
@@ -35,6 +35,11 @@ interface Auth {
 export interface Integration {
   actions(): Record<string, Action>;
   auth?: Auth | Auth[];
+  /**
+   * Déposer un fichier chez l'application, avant l'écriture qui le rattache (ApplicationCle.depots) : son identifiant, ou
+   * pourquoi elle n'en veut pas. Une erreur porte le statut de la réponse (`status`) ; sans statut, aucune réponse.
+   */
+  deposer?(d: { auth: Cle; type: string; octets: Uint8Array }): Promise<IssueDepot>;
 }
 
 /**
@@ -316,6 +321,25 @@ function statutDe(x: unknown): number | undefined {
   const e = x as { response?: { status?: unknown }; statusCode?: unknown; status?: unknown };
   const s = e?.response?.status ?? e?.statusCode ?? e?.status;
   return typeof s === "number" ? s : undefined;
+}
+
+/**
+ * Un fichier déposé, ou refusé. Rien n'y est rattaché : sans réponse, un délai, ou une application occupée (408, 429, 5xx),
+ * « injoignable », et il se redépose. La clé refusée (401), à rebrancher ; tout autre statut, un accès refusé.
+ */
+export async function deposer(i: Integration, a: ApplicationCle, d: DepotFichier, fin: AbortSignal): Promise<IssueDepot> {
+  if (!i.deposer || !depotPermis(a, d)) throw new Error("demande invalide");
+  let r: IssueDepot;
+  try {
+    r = await avecDelai(i.deposer({ auth: d.cle, type: d.type, octets: d.octets }), fin);
+  } catch (x) {
+    const statut = statutDe(x);
+    if (statut === 401) throw new Error("application : connexion à refaire");
+    if (statut === undefined || statut === 408 || statut === 429 || statut >= 500) throw new Error("application : injoignable");
+    throw new Error("application : accès refusé");
+  }
+  if ("fichier" in r && !IDENTIFIANT_FICHIER.test(r.fichier)) throw new Error("application : injoignable");
+  return r;
 }
 
 /** Le résultat, ou « délai » à la fin de l'appel (son signal) : une intégration qui ne rend jamais la main ne le retient pas. */

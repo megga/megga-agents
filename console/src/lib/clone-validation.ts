@@ -2,6 +2,7 @@
 // phrase de chaque action, faite ici à partir de ses éléments. Les textes sont dans textes-clone.ts.
 
 import { applicationDe } from "./clone-cle";
+import { enRoute, type PhotosAValider, photosAValiderDe } from "./clone-photos";
 import { motsDe } from "./clone-savoir-faire";
 import { logoAdmis } from "./clone-outils";
 import { LOGOS } from "./clone-utilisation";
@@ -58,9 +59,11 @@ export type Carte = {
   lancement?: { id: string; titre: string };
   /** Les pièces jointes de ce mail qui n'existent plus : le moteur ne les met pas dans l'aperçu, et refuse l'envoi. */
   piecesDisparues?: number;
+  /** Des photos pour une annonce du système de l'agence : la carte montre leurs images, et où en est leur envoi. */
+  photos?: PhotosAValider;
 };
 /** La carte telle que la porte la rend : `entree`, l'action brute, ne va jamais au navigateur. */
-export type CarteLue = Omit<Carte, "lancement" | "signaux"> & { entree?: unknown; lancement?: unknown; signaux?: unknown };
+export type CarteLue = Omit<Carte, "lancement" | "signaux" | "photos"> & { entree?: unknown; lancement?: unknown; signaux?: unknown; photos?: unknown };
 
 /** Le numéro d'un lancement, tel que la porte l'accepte. */
 export const estLancement = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,100}$/.test(v);
@@ -175,6 +178,11 @@ export function verbe(a: Apercu): string {
   return TC.valider;
 }
 
+/** Le titre d'une carte : ses photos et la référence de l'annonce, sinon l'action en mots simples. */
+export const titreDeCarte = (c: Pick<Carte, "apercu" | "photos">): string => (c.photos ? TC.photos.titre(c.photos.reference) : phrase(c.apercu));
+/** Le geste d'une carte : « Ajouter » pour des photos, « Valider » pour un événement à modifier (« Modifier » ouvrirait une édition), sinon son verbe. */
+export const gesteDeCarte = (c: Pick<Carte, "apercu" | "photos">): string => (c.photos ? TC.photos.ajouter : estModification(c.apercu) ? TC.valider : verbe(c.apercu));
+
 /**
  * Ce qui a provoqué l'action, ou null quand cela ne dirait rien de plus que l'action elle-même (archiver le mail qui l'a
  * provoquée).
@@ -211,14 +219,15 @@ function piecesDisparues(x: CarteLue): number {
 
 /**
  * Ce que l'écran garde d'une carte de la porte : rien d'autre ne va au navigateur (ni l'entrée brute, ni la raison). La réponse
- * à un visiteur ne se valide jamais en lot, quoi que dise la porte : elle se lit avant de partir.
+ * à un visiteur et des photos ne se valident jamais en lot, quoi que dise la porte : elles se voient avant de partir.
  */
 export function carte(x: CarteLue): Carte {
   const agent = Number.isInteger(x.agent) && (x.agent as number) > 0 ? { agent: x.agent as number } : {};
   const disparues = piecesDisparues(x);
   const signaux = SIGNAUX.filter((s) => Array.isArray(x.signaux) && x.signaux.includes(s));
   const lancement = lancementLu(x.lancement);
-  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question", plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(lancement ? { lancement } : {}), ...(signaux.length ? { signaux } : {}), ...(disparues ? { piecesDisparues: disparues } : {}) };
+  const photos = photosAValiderDe(x.photos);
+  return { id: x.id, ...agent, domaine: x.domaine, genre: x.genre, outil: x.outil, apercu: x.apercu, cause: causeLue(x.cause), motif: x.motif, lot: x.lot && x.outil !== "repondre_question" && !photos, plancher: x.plancher === true, cree: x.cree, expire: x.expire, ...(lancement ? { lancement } : {}), ...(signaux.length ? { signaux } : {}), ...(disparues ? { piecesDisparues: disparues } : {}), ...(photos ? { photos } : {}) };
 }
 
 /** Les résultats d'une action vraiment partie : seuls ceux-là montrent le texte envoyé. */
@@ -246,6 +255,10 @@ export function serviceDe(c: Pick<Carte, "domaine" | "apercu">, comptes: readonl
   if (l.length !== 1) return null;
   return { nom: TC.services[l[0]] ?? l[0], logo: Object.hasOwn(LOGOS, l[0]) ? LOGOS[l[0]] : null };
 }
+
+/** Les cartes qui attendent encore : sans échéance passée, ou dont les photos sont en route (la file les garde jusqu'au bout). */
+export const nombreAValider = (file: readonly Carte[], maintenant: number): number =>
+  file.filter((c) => !c.expire || Date.parse(c.expire) > maintenant || enRoute(c.photos)).length;
 
 /** Les heures qui restent à une carte dans ses 12 dernières heures (la toile, « Plus que 3 h ») ; sinon null. */
 export function heuresRestantes(expire: string, maintenant: number): number | null {

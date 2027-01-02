@@ -1,10 +1,11 @@
 // Le débit (docs/clone-agent/08, C1 : « la limitation du débit ») : compté par Cloudflare, avant tout réveil d'une
 // instance, pour qu'un abus ne coûte ni calcul ni modèle. Par adresse pour ce qui vient sans session (inscription,
-// connexion, relevés de MEGGA), par titulaire ensuite. L'adresse n'est jamais gardée : seule son empreinte sert de clé.
+// connexion, relevés de MEGGA), par titulaire ensuite, avec une borne à part pour les lectures de photos. L'adresse n'est
+// jamais gardée : seule son empreinte sert de clé.
 //
 // C'est un premier filtre, approché : Cloudflare compte lieu par lieu, avec une cohérence éventuelle. La seule limite
 // stricte reste celle de l'instance (30 messages par minute). Stripe n'est pas compté : sa signature sert de garde,
-// et ses rafales légitimes ne doivent jamais être refusées. Les namespace_id 1001 à 1004 sont réservés à ce Worker
+// et ses rafales légitimes ne doivent jamais être refusées. Les namespace_id 1001 à 1005 sont réservés à ce Worker
 // dans le compte Cloudflare.
 
 import type { Env } from "../env";
@@ -48,4 +49,9 @@ export function adresseClient(r: Request): string | null {
 
 export async function parTitulaire(env: Env, titulaire: string): Promise<boolean> {
   return (await env.DEBIT_TITULAIRE.limit({ key: titulaire })).success;
+}
+
+/** Les lectures des photos d'un titulaire et du suivi de leur envoi, à la place de parTitulaire : un écran en demande des dizaines. */
+export async function parPhotos(env: Env, titulaire: string): Promise<boolean> {
+  return (await env.DEBIT_PHOTOS.limit({ key: titulaire })).success;
 }

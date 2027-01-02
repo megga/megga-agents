@@ -81,6 +81,22 @@
         },
         "signal": "public"
       }
+    },
+    "depots": {
+      "ajouter_photos": {
+        "champ": "photos",
+        "octets": 15000000,
+        "nombre": 20,
+        "total": 80,
+        "deja": {
+          "action": "lister_medias",
+          "liste": "photos",
+          "avec": [
+            "reference_bien"
+          ],
+          "exige": "sienne"
+        }
+      }
     }
   }
 }

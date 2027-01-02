@@ -9,8 +9,10 @@ import { agence } from "../applications/sources/agence/src";
 import { actions } from "../applications/sources/agence/src/actions";
 import { executer } from "../applications/src/moteur";
 import { type Appel, sortieFiltree } from "../applications/src/sortie";
-import { applicationCle, type ApplicationsRpc } from "../commun/applications";
+import { applicationCle, type ApplicationsRpc, type IssueDepot, liaisonApplications } from "../commun/applications";
 import { garder } from "../commun/outils-gardes";
+import type { RelaisRpc } from "../commun/relais";
+import { deposerFichier } from "../relais/src/applications";
 import { journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -53,6 +55,7 @@ const CONTRAT: Record<string, Forme> = {
   enregistrer_proprietaire: { "reference_bien*": T, "version*": E, proprietaire: { "nom*": T, prenom: T, telephone: T, email: T, adresse: T }, retirer: B },
   enregistrer_mandat: { "reference_bien*": T, "version*": E, mandat: { "mode*": ["direct", "partage"], agence: T, agent: T, contact: T }, retirer: B },
   lister_medias: { "reference_bien*": T },
+  ajouter_photos: { "reference_bien*": T, "fichiers*": { liste: T } },
   ordonner_photos: { "reference_bien*": T, "version*": E, "photos*": { liste: T } },
   retirer_photos: { "reference_bien*": T, "photos*": { liste: T } },
   retirer_document: { "reference_bien*": T, "document*": T },
@@ -126,8 +129,8 @@ afterEach(async () => {
 });
 
 describe("les actions du système de l'agence dans le sas", () => {
-  it("trente-deux actions, le nombre que dit docs/clone-agent/27-applications-a-cle.md ; la fiche ne nomme que les leurs, et leurs champs", () => {
-    expect(actions).toHaveLength(32);
+  it("trente-trois actions, le nombre que dit docs/clone-agent/27-applications-a-cle.md ; la fiche ne nomme que les leurs, et leurs champs", () => {
+    expect(actions).toHaveLength(33);
     const champs = new Map(actions.map((a) => [a.name, Object.keys(a.props)]));
     const a = applicationCle("agence")!;
     for (const nom of a.actionsAuPlancher!) expect(champs.has(nom), nom).toBe(true);
@@ -165,6 +168,85 @@ describe("les actions du système de l'agence dans le sas", () => {
       expect((o.get(a)!.schema as Json).required, a).toContain(k);
       expect((o.get(a)!.schema as Json).properties[k], a).not.toHaveProperty("default");
     }
+  });
+});
+
+describe("le dépôt d'une photo", () => {
+  const photo = (n: number) => new Uint8Array(n).fill(7);
+  const deposer = (d: Json = {}) => worker().deposer({ application: "agence", action: "ajouter_photos", cle: CLE, type: "image/jpeg", octets: photo(100), ...d });
+  const fichiers = async () => ((await journal()) as (Json & { chemin: string })[]).filter((x) => x.chemin === "/v1/courtier/fichiers");
+
+  it("les octets seuls, avec leur longueur et leur type, à l'hôte de la clé ; l'identifiant du service revient", async () => {
+    expect(await deposer()).toEqual({ fichier: expect.stringMatching(/^f[0-9a-f]{16}$/) });
+    expect(await fichiers()).toEqual([expect.objectContaining({ methode: "POST", hote: "courtiers.agence-essai.ch", type: "image/jpeg", taille: 100 })]);
+    expect((await fichiers())[0]).not.toHaveProperty("accord");
+  });
+
+  it("seulement l'application et l'action qui le déclarent, un JPEG ou un PNG, 15 000 000 octets au plus : dans le Worker, et dans le relais", async () => {
+    const PIPEDRIVE = { secret_text: "a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0" };
+    const refuses: Json[] = [
+      { action: "retirer_photos" }, { action: "lister_medias" }, { action: "toString" }, { action: "" }, { type: "image/svg+xml" }, { type: "image/jpeg\r\nx: 1" }, { octets: photo(0) }, { octets: photo(15_000_001) },
+      { octets: "texte" }, { cle: { ...CLE, adresse: "https://127.0.0.1/v1" } }, { application: "pipedrive", action: "add_note", cle: PIPEDRIVE }, { application: "inconnue" },
+    ];
+    const relais = (env as unknown as { RELAIS: RelaisRpc }).RELAIS;
+    for (const d of refuses) {
+      const quoi = JSON.stringify({ ...d, octets: undefined });
+      expect(await erreurDe(deposer(d)), `Worker ${quoi}`).not.toBe("");
+      expect(await erreurDe(relais.deposerFichier({ application: "agence", action: "ajouter_photos", cle: CLE, type: "image/jpeg", octets: photo(100), ...d } as never)), `relais ${quoi}`).not.toBe("");
+    }
+    expect(await fichiers()).toEqual([]);
+    expect(await relais.deposerFichier({ application: "agence", action: "ajouter_photos", cle: CLE, type: "image/png", octets: photo(15_000_000) })).toEqual({ fichier: expect.stringMatching(/^f/) });
+    expect((await fichiers()).map((x) => x.taille)).toEqual([15_000_000]);
+  });
+
+  const LOURDE = 15_000_000;
+  const issues = (l: PromiseSettledResult<unknown>[]) => l.map((x) => (x.status === "fulfilled" ? "ok" : (x.reason as Error).message)).sort();
+  const INJOIGNABLE = "application : injoignable";
+
+  it("trois fichiers lourds à la fois dans le Worker ; au-delà, injoignable et rien ne part ; la place revient, même après un refus ou une panne", async () => {
+    const lents = () => regler({ agSuite: Array.from({ length: 5 }, () => ({ geste: "fichiers", rend: "lent" })) });
+    const cinq = () => Promise.allSettled(Array.from({ length: 5 }, () => deposer({ octets: photo(LOURDE) })));
+    await lents();
+    expect(issues(await cinq())).toEqual([INJOIGNABLE, INJOIGNABLE, "ok", "ok", "ok"]);
+    expect(await fichiers()).toHaveLength(3);
+    await regler({ agSuite: [415, 503, 415, 503, 404].map((rend) => ({ geste: "fichiers", rend })) });
+    for (let i = 0; i < 5; i++) await erreurDe(deposer({ octets: photo(LOURDE) }));
+    await lents();
+    expect(issues(await cinq())).toEqual([INJOIGNABLE, INJOIGNABLE, "ok", "ok", "ok"]);
+  });
+
+  it("de même dans le relais", async () => {
+    let enRoute: ((issue: IssueDepot | Error) => void)[] = [];
+    const lie = { [liaisonApplications(applicationCle("agence")!.famille)]: { deposer: () => new Promise((fin, rate) => enRoute.push((x) => (x instanceof Error ? rate(x) : fin(x)))) } } as never;
+    const un = () => deposerFichier(lie, { application: "agence", action: "ajouter_photos", cle: CLE, type: "image/jpeg", octets: photo(LOURDE) });
+    for (const issue of [{ fichier: `f${"0".repeat(16)}` }, { refus: "type" }, new Error(INJOIGNABLE), new Error("une panne")] as (IssueDepot | Error)[]) {
+      enRoute = [];
+      const l = [un(), un(), un()];
+      const fin = Promise.allSettled(l);
+      expect(enRoute).toHaveLength(3);
+      await expect(un()).rejects.toThrow(INJOIGNABLE);
+      expect(enRoute).toHaveLength(3);
+      for (const f of enRoute) f(issue);
+      await fin;
+    }
+  });
+
+  it("chaque refus du service est le sien ; occupé, fermé ou muet : injoignable ; la clé refusée : connexion à refaire", async () => {
+    for (const [statut, refus] of [[400, "illisible"], [413, "poids"], [415, "type"]] as const) {
+      await regler({ agSuite: [{ geste: "fichiers", rend: statut }] });
+      expect(await deposer(), String(statut)).toEqual({ refus });
+    }
+    for (const rend of [429, 500, 503, "perdu"]) {
+      await regler({ agSuite: [{ geste: "fichiers", rend }] });
+      expect(await erreurDe(deposer()), String(rend)).toBe("application : injoignable");
+    }
+    await regler({ agSuite: [{ geste: "fichiers", rend: 404 }] });
+    expect(await erreurDe(deposer())).toBe("application : accès refusé");
+    // Un 401 alors que la clé est bonne (un corps trop lent) n'est pas une clé refusée.
+    await regler({ agSuite: [{ geste: "fichiers", rend: 401 }] });
+    expect(await erreurDe(deposer())).toBe("application : injoignable");
+    await regler({ retiree: true });
+    expect(await erreurDe(deposer())).toBe("application : connexion à refaire");
   });
 });
 

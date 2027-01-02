@@ -20,15 +20,17 @@ import { hoteEcrit, liensInconnus } from "./bornes";
 import { champsDuMail, rappelDesChamps } from "./champs";
 import type { Magasin } from "./magasin";
 import { type DefOutil, genreDe, pourModele } from "./outils";
-import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, champsHorsType, CHERCHER, chercherOutils, chercheur, choixDe, controleDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estParti, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, poserProvenance, PROPOSER, proposeur, RefusTiers, ReponseRefusee, resultatTiers, sAdresse, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
+import { type Extrait, adresseDuSite, aEnvoyer, issueDAppel, BORNES_OUTILS, cellulesJointes, champsHorsType, CHERCHER, chercherOutils, chercheur, choixDe, controleDe, depotDe, destinatairesCle, ecritureDuSas, ecritureLueDuSas, estParti, estTiers, filtre as filtreTiers, horsDemande, anciensNoms, nomBrutVu, OUVRIR, ouvrir, outilsDe, outilTiers, poserProvenance, PROPOSER, proposeur, RefusTiers, ReponseRefusee, resultatTiers, sAdresse, TablesChangees, texteArguments, utilisable, VERSION_NOMS_TIERS } from "./tiers";
 import { adressesDestinataires } from "../../commun/expediteur";
 import { enForme } from "../../commun/formes-unicode";
 import { type LienDonne, lienDonneValide } from "../../commun/identifiants";
 import { sansFournisseur } from "../../commun/fournisseur";
 import { type IssueGeste, MESSAGES_HORS_FORME } from "../../commun/mesures";
+import { valeurJson } from "../../relais/src/borne";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
+import { dejaProposees, proposables, proposer as proposerPhotos } from "./photos";
 import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
 import { CONTENU_RECU, etape, ETAPES_MAX } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
@@ -1211,7 +1213,11 @@ export async function executerOutil(
   // les décisions plus sévères, leurs raisons et le motif (plus bas) ne changent pas, ni ses lectures. La mémoire n'arrive pas
   // jusqu'ici : une note à confirmer, à la seule demande du titulaire (plus haut).
   if (d.decision === "agir" && genre !== "lire" && agentDe(m, tache) !== 1) d = { decision: "proposer", raison: RAISON_AGENT };
-  const resume = await m.c(`${a.nom} ${JSON.stringify(e)}`, "episodes:resume");
+  // Une écriture qui porte des photos (ApplicationCle.depots, photos-envoi.ts) : jamais seule. Son journal ne garde ni la fiche
+  // ni les photos.
+  const depot = tiers ? depotDe(m, a.nom) : undefined;
+  if (depot && d.decision === "agir") d = { decision: "proposer", raison: RAISON_PIECES };
+  const resume = await m.c(`${a.nom} ${JSON.stringify(depot ? {} : e)}`, "episodes:resume");
   // Une lecture tierce permise : faite, écrite au journal (ses arguments sont partis au dehors), et rendue comme une lecture
   // (son résultat est un contenu reçu).
   if (tiers && genre === "lire" && d.decision === "agir") {
@@ -1288,28 +1294,51 @@ export async function executerOutil(
     const controle = tiers ? controleDe(m, a.nom, e) : undefined;
     if (controle?.manquent.length) return { contenu: `Missing: ${controle.manquent.join(", ")}.`, erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée incomplète" } };
     let controle_c: string | null = null;
-    if (controle) {
-      // L'arrêt, la coupure par MEGGA et la pause : relus avant que le contrôle parte, puis avant que la proposition s'écrive.
-      const empeche = () => {
-        if (stop?.()) return arreteIci(a.nom);
-        const raison = m.reglage("coupe_megga") === "1" ? "clone coupé par MEGGA" : m.reglage("pause") === "1" ? "clone en pause" : null;
-        return raison ? { contenu: "Not done: this clone is paused.", erreur: true, action: { outil: a.nom, decision: "refuser" as const, raison } } : null;
-      };
+    // L'arrêt, la coupure par MEGGA et la pause : relus avant qu'une lecture d'avant la proposition parte, puis avant que la
+    // proposition s'écrive.
+    const empeche = () => {
+      if (stop?.()) return arreteIci(a.nom);
+      const raison = m.reglage("coupe_megga") === "1" ? "clone coupé par MEGGA" : m.reglage("pause") === "1" ? "clone en pause" : null;
+      return raison ? { contenu: "Not done: this clone is paused.", erreur: true, action: { outil: a.nom, decision: "refuser" as const, raison } } : null;
+    };
+    // Cette lecture : comptée, et écrite au journal comme telle. undefined sans réponse, et pour une erreur : son texte n'en est pas une.
+    const lireAvant = async (outil: string, entree: Record<string, unknown>, garde = entree): Promise<string | undefined> => {
+      const resumeLecture = await m.c(`${outil} ${JSON.stringify(garde)}`, "episodes:resume");
+      let brut: string | undefined;
+      try {
+        await faire(m, outil, entree, undefined, (t) => (brut = t));
+        m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, 'lire', ?, 'fait', ?, ?)", tache, def.domaine, resumeLecture, Date.now(), etape ?? null);
+        servi();
+        return brut;
+      } catch (x) {
+        await incertaine(x, "lire", resumeLecture);
+        return undefined;
+      }
+    };
+    // Les photos d'une fiche : celles que le titulaire a jointes à cet agent, et pas plus que la fiche n'en prend.
+    let photos: { ids: string[]; deja: number | null } | undefined;
+    if (depot) {
+      const refuse = (contenu: string, raison = "entrée invalide") => ({ contenu, erreur: true, action: { outil: a.nom, decision: "refuser" as const, raison } });
+      const ids = proposables(m, agentDe(m, tache), e[depot.champ]);
+      if (!ids) return refuse(`Invalid: ${depot.champ}. Only the ids of photos the user attached to this conversation and still kept, ${depot.nombre} at most, each once.`);
       const avant = empeche();
       if (avant) return avant;
-      let brut: string | undefined;
-      if (controle.outil) {
-        const resumeControle = await m.c(`${controle.outil} ${JSON.stringify(controle.entree)}`, "episodes:resume");
-        try {
-          await faire(m, controle.outil, controle.entree, undefined, (t) => (brut = t));
-          m.sql("INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, etape) VALUES (?, ?, 'lire', ?, 'fait', ?, ?)", tache, def.domaine, resumeControle, Date.now(), etape ?? null);
-          servi();
-        } catch (x) {
-          // Le texte d'une erreur n'est pas un verdict.
-          brut = undefined;
-          await incertaine(x, "lire", resumeControle);
-        }
-      }
+      const avec = Object.fromEntries(depot.deja.avec.map((k) => [k, e[k]]));
+      if (await dejaProposees(m, agentDe(m, tache), ids, avec)) return refuse("Not done, nothing was proposed: some of these photos already wait for the user's approval, for this same record.", "refusé par le contrôle");
+      const r = depot.lecture ? valeurJson((await lireAvant(depot.lecture, avec, {})) ?? "") : undefined;
+      const apres = empeche();
+      if (apres) return apres;
+      const fiche = r && typeof r === "object" && !Array.isArray(r) ? (r as Record<string, unknown>) : {};
+      if (fiche.trouve === false || (depot.deja.exige && fiche[depot.deja.exige] === false)) return refuse("Not done, nothing was proposed: the application has no such record the user may change.", "refusé par le contrôle");
+      const l = fiche[depot.deja.liste];
+      const deja = Array.isArray(l) ? l.length : null;
+      if (deja !== null && deja + ids.length > depot.total) return refuse(`Not done, nothing was proposed: this record already has ${deja} photos, and takes ${depot.total} at most.`, "refusé par le contrôle");
+      photos = { ids, deja };
+    }
+    if (controle) {
+      const avant = empeche();
+      if (avant) return avant;
+      const brut = controle.outil ? await lireAvant(controle.outil, controle.entree) : undefined;
       const v = verdict(brut ?? "", m.config().langue);
       const apres = empeche();
       if (apres) return apres;
@@ -1369,6 +1398,8 @@ export async function executerOutil(
     const signaux = [inconnuSignale && "inconnu", nonVerifie && "non_verifie", lienSignale && "lien", controle?.signal].filter(Boolean).join(",") || null;
     // Arrêtée pendant le filtre, les destinataires, le contrôle ou le chiffrement : rien n'entre dans « À valider » (lot G).
     if (stop?.()) return arreteIci(a.nom);
+    // Une photo effacée, ou un agent supprimé, pendant ces attentes : rien non plus.
+    if (photos && !proposables(m, agentDe(m, tache), photos.ids)) return { contenu: "Not done: these photos are no longer kept.", erreur: true, action: { outil: a.nom, decision: "refuser", raison: "entrée invalide" } };
     m.sql(
       "INSERT INTO a_valider (tache, domaine, genre, outil, entree_c, raison, cree_le, expire_le, motif, noms_c, etape, signaux, controle_c) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       tache,
@@ -1386,6 +1417,7 @@ export async function executerOutil(
       controle_c,
     );
     const id = m.dernier();
+    if (photos) proposerPhotos(m, id, agentDe(m, tache), photos.ids, photos.deja);
     await m.planifier("expiration", maintenant + VALIDITE_PROPOSITION_MS, { id });
     m.compter("propositions");
     if (inconnus.length && origine === "contenu") m.compter("injections_suspectees");
@@ -1400,7 +1432,7 @@ export async function executerOutil(
   const { corps: _corps, ...sansCorps } = e;
   m.sql(
     "INSERT INTO episodes (tache, domaine, genre, resume_c, resultat, le, raison_c, etape) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    tache, def.domaine, genre, await m.c(`${a.nom} ${JSON.stringify(sansCorps)}`, "episodes:resume"), d.decision, Date.now(),
+    tache, def.domaine, genre, await m.c(`${a.nom} ${JSON.stringify(depot ? {} : sansCorps)}`, "episodes:resume"), d.decision, Date.now(),
     d.cle ? await causeChiffree(m, d.cle, d.regle) : null, etape ?? null,
   );
   return { contenu: `Not done: ${d.raison}`, action: { outil: a.nom, decision: d.decision, raison: d.raison } };

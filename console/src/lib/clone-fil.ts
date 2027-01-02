@@ -50,14 +50,20 @@ export function parJour<T extends { le?: unknown }>(l: readonly T[], zone: Zone,
 
 type Bulle = { id: number | string; cle?: string; auteur: string; texte: string };
 
+type Joint = { texte: string; pieces?: readonly unknown[]; photos?: readonly { id: string }[] };
+
+/** Le message relu est-il celui envoyé : son texte, son nombre de pièces, et les mêmes photos dans le même ordre. */
+export const estLeMessage = (x: Joint, e: { t: string; n: number; photos?: readonly string[] }): boolean =>
+  x.texte === e.t && (x.pieces?.length ?? 0) === e.n && (x.photos ?? []).map((p) => p.id).join() === (e.photos ?? []).join();
+
 /**
- * Les envois retrouvés à la porte : chacun reconnu à son texte et à son nombre de pièces, après ce qui était connu à son envoi.
+ * Les envois retrouvés à la porte : chacun reconnu à son texte, à son nombre de pièces et à ses photos, après ce qui était connu à son envoi.
  * Rend, pour la bulle locale de chacun, l'identifiant de sa demande.
  */
-export function envoisRetrouves(attente: ReadonlyMap<string, { t: string; n: number; connu: number }>, relues: readonly (Bulle & { pieces?: readonly unknown[] })[]): Map<string, number> {
+export function envoisRetrouves(attente: ReadonlyMap<string, { t: string; n: number; photos?: readonly string[]; connu: number }>, relues: readonly (Bulle & Joint)[]): Map<string, number> {
   const retrouves = new Map<string, number>();
   for (const [local, p] of attente) {
-    const x = relues.find((x) => typeof x.id === "number" && x.id > p.connu && x.auteur === "titulaire" && x.texte === p.t && (x.pieces?.length ?? 0) === p.n);
+    const x = relues.find((x) => typeof x.id === "number" && x.id > p.connu && x.auteur === "titulaire" && estLeMessage(x, p));
     if (x) retrouves.set(local, x.id as number);
   }
   return retrouves;

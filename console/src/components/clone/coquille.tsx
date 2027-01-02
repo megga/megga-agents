@@ -10,7 +10,7 @@ import { type AgentVu, estConversation, PREMIER, specialiteDe } from "@/lib/clon
 import { enPauseDansLaBarre } from "@/lib/clone-pause";
 import { cleRecentes, oublierRecentes } from "@/lib/clone-recherche";
 import { lignesDuRail } from "@/lib/clone-menu";
-import type { Carte } from "@/lib/clone-validation";
+import { type Carte, nombreAValider } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { retenirPrenom } from "./a-bientot";
 import { FournirAgents, useAgents, VisageAgent } from "./agents";
@@ -167,7 +167,7 @@ function useAValider(chemin: string): [number | null, FileAValider] {
   const abonnes = useRef(new Set<() => void>());
   const recevoir = useCallback((file: Carte[]) => {
     lue.current = file;
-    setN(file.filter((c) => !c.expire || Date.parse(c.expire) > Date.now()).length);
+    setN(nombreAValider(file, Date.now()));
     abonnes.current.forEach((f) => f());
   }, []);
   const relire = useRelecture("/api/clone/a-valider", recevoir);

@@ -6,7 +6,7 @@
 import { CHAMPS_FERMES, champsControles, ECRITURES_CONTROLEES } from "./ecritures";
 import { FAMILLES, type FamilleApplications } from "./familles-applications";
 import { batirForme, type DeclarationForme } from "./formes";
-import { APPLICATIONS, ApplicationsInvalides, lieu, type Controle, type FichierApplication, type Provenance } from "./tables-applications";
+import { APPLICATIONS, ApplicationsInvalides, lieu, type Controle, type Depot, type FichierApplication, type Provenance } from "./tables-applications";
 import type { OutilTiers, ReponseTiers } from "./tiers";
 
 /**
@@ -177,6 +177,8 @@ export interface ApplicationCle {
   provenances?: Readonly<Record<string, Provenance>>;
   /** La lecture qui juge une écriture avant sa proposition, par action (tables-applications.ts, Controle). */
   controles?: Readonly<Record<string, Controle>>;
+  /** Les écritures qui portent des photos, par action (tables-applications.ts, Depot). */
+  depots?: Readonly<Record<string, Depot>>;
 }
 
 /**
@@ -386,6 +388,9 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
     // Un contrôle est une autre action, offerte, qui n'a pas elle-même de contrôle.
     for (const [action, c] of Object.entries(d.controles ?? {}))
       if (Object.hasOwn(d.controles ?? {}, c.action) || [...(d.actionsExclues ?? []), ...(d.actionsDesWorkflows ?? [])].includes(c.action)) refus("action de contrôle refusée", "controles", action);
+    // Un dépôt ne part qu'après un « oui » : l'application l'exige, et la lecture qu'il fait est offerte.
+    for (const [action, c] of Object.entries(d.depots ?? {}))
+      if (!d.exigeOui || Object.hasOwn(d.depots ?? {}, c.deja.action) || [action, c.deja.action].some((x) => [...(d.actionsExclues ?? []), ...(d.actionsDesWorkflows ?? [])].includes(x))) refus("dépôt refusé", "depots", action);
     for (const [action, r] of Object.entries(d.relus ?? {})) for (const [champ, v] of Object.entries(r)) if (!(RELUS as readonly string[]).includes(v)) refus(`règle « ${v} » inconnue`, "relus", action, champ);
     l.push(
       Object.freeze({
@@ -415,6 +420,7 @@ export function tableCle(applications: readonly FichierApplication[]): readonly 
         ...(d.exigeOui ? { exigeOui: true } : {}),
         ...(d.provenances ? { provenances: d.provenances } : {}),
         ...(d.controles ? { controles: d.controles } : {}),
+        ...(d.depots ? { depots: d.depots } : {}),
       }),
     );
   }
@@ -630,6 +636,20 @@ export function cleValide(a: ApplicationCle, cle: unknown): cle is Cle {
   });
 }
 
+/** Un fichier à déposer : l'écriture qui le portera, la clé, son type et ses octets. */
+export type DepotFichier = { application: string; action: string; cle: Cle; type: string; octets: Uint8Array };
+/** Ce que l'application en a dit : l'identifiant du fichier, ou pourquoi elle n'en veut pas. Toute autre réponse est une erreur. */
+export type IssueDepot = { fichier: string } | { refus: RefusDepot };
+export type RefusDepot = "illisible" | "type" | "poids";
+/** Les types d'un fichier déposé, et la forme de l'identifiant rendu. */
+export const TYPES_DEPOT: readonly string[] = Object.freeze(["image/jpeg", "image/png"]);
+export const IDENTIFIANT_FICHIER = /^[A-Za-z0-9_-]{8,80}$/;
+/** Un dépôt que l'application déclare, à sa taille et à son type : contrôlé par l'instance, le relais et le Worker d'applications. */
+export function depotPermis(a: ApplicationCle, d: { action: string; type: string; octets: unknown }): boolean {
+  const r = a.depots && Object.hasOwn(a.depots, d.action) ? a.depots[d.action] : undefined;
+  return !!r && TYPES_DEPOT.includes(d.type) && d.octets instanceof Uint8Array && d.octets.byteLength > 0 && d.octets.byteLength <= r.octets;
+}
+
 /** Ce qu'un Worker d'applications sait faire, par RPC ; seul le relais l'appelle. */
 export interface ApplicationsRpc {
   /** Les actions d'une application, prêtes pour le sas : nom, description, schéma, marques de lecture ou de destruction. */
@@ -648,6 +668,11 @@ export interface ApplicationsRpc {
   accord(d: { application: string; adresse: string }): Promise<{ point: string | null; adresse?: string }>;
   /** Faire une action avec la clé du titulaire. `oui` : pour une écriture d'une application qui l'exige (exigeOui), elle seule. */
   executer(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; oui?: string }): Promise<ReponseTiers>;
+  /**
+   * Déposer un fichier chez l'application, pour une écriture qui en porte (ApplicationCle.depots), sur l'hôte de la clé. Il n'y
+   * est rattaché à rien : seule l'écriture, avec son « oui », le fait.
+   */
+  deposer(d: DepotFichier): Promise<IssueDepot>;
   /** Les avis de licence des intégrations portées, tels que leurs licences les demandent. */
   licences(): Promise<string>;
 }

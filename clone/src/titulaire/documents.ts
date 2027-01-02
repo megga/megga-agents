@@ -653,9 +653,13 @@ export interface Ajout {
   morceaux: number;
 }
 
+/** Les octets gardés pour tous les agents du compte : leurs documents, et leurs photos (photos.ts). */
+export const octetsDuCompte = (m: Magasin) =>
+  m.compte("SELECT COALESCE(SUM(taille), 0) AS n FROM documents") + m.compte("SELECT COALESCE(SUM(vignette + CASE original WHEN 1 THEN taille ELSE 0 END), 0) AS n FROM photos");
+
 /**
  * La place qui manque pour un ajout chez un agent : la sienne (ses documents, leurs octets, leurs morceaux de texte, que la
- * recherche parcourt tous) ou celle du compte (les octets de tous ses agents) ; null s'il y en a assez.
+ * recherche parcourt tous) ou celle du compte (les octets de tous ses agents, leurs photos comprises) ; null s'il y en a assez.
  */
 export function placeManquante(m: Magasin, agent: number, a: Ajout): "agent" | "compte" | null {
   if (
@@ -663,7 +667,7 @@ export function placeManquante(m: Magasin, agent: number, a: Ajout): "agent" | "
     m.compte("SELECT COALESCE(SUM(taille), 0) AS n FROM documents WHERE agent = ?", agent) + a.octets > BORNES_DOCUMENTS.agent
   )
     return "agent";
-  if (m.compte("SELECT COALESCE(SUM(taille), 0) AS n FROM documents") + a.octets > BORNES_DOCUMENTS.titulaire) return "compte";
+  if (octetsDuCompte(m) + a.octets > BORNES_DOCUMENTS.titulaire) return "compte";
   if (a.morceaux && m.compte("SELECT COUNT(*) AS n FROM morceaux WHERE agent = ?", agent) + a.morceaux > BORNES_DOCUMENTS.morceauxAgent) return "agent";
   return null;
 }

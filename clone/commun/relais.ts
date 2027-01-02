@@ -3,7 +3,7 @@
 // il détient seul les clés de MEGGA chez eux, ne garde rien, et ne parle qu'aux adresses de sa liste. Les jetons d'un
 // titulaire lui reviennent, à lui seul, qui les garde chiffrés.
 
-import type { Cle } from "./applications";
+import type { Cle, DepotFichier, IssueDepot } from "./applications";
 import type { ApplicationComposio, ConfigOAuth, JetonsOutils, OutilTiers, ReponseTiers } from "./tiers";
 
 /** Les comptes Google qu'un titulaire branche lui-même (docs/clone-agent/03, « Brancher les comptes »). */
@@ -236,6 +236,12 @@ export interface RelaisRpc {
    * d'une autre forme, ou pour une autre : « demande invalide ».
    */
   appelerApplication(d: { application: string; action: string; cle: Cle; arguments: Record<string, unknown>; coupeReponse?: string; empreinteCoupe?: string; oui?: string }): Promise<ReponseTiers>;
+  /**
+   * Déposer un fichier chez une application à clé, pour une écriture qui en porte (ApplicationCle.depots), et pour elle seule :
+   * toute autre demande, une taille ou un type hors de la déclaration : « demande invalide », avant tout appel. Une réponse
+   * absente ou passagère : « application : injoignable » ; le fichier se redépose, rien n'y est rattaché.
+   */
+  deposerFichier(d: DepotFichier): Promise<IssueDepot>;
   /** L'adresse de l'écran d'accord de Microsoft (lot C4.5), pour un service, avec l'état et le défi PKCE de l'instance. */
   lienMicrosoft(d: { service: ServiceMicrosoft; etat: string; defi: string; indice?: string; ecriture?: boolean }): Promise<string>;
   /** Le code rendu par Microsoft, échangé contre les jetons. */

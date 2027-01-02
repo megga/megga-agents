@@ -215,6 +215,28 @@ export const TC = {
     /** Les documents de l'agent, ou du compte, pleins (repris de etatsSource.plafond). */
     documentsPleins: "Limite atteinte",
   },
+  // Les photos d'une annonce : le plateau, le message, et la carte d'« À valider »
+  photos: {
+    titre: (reference: string) => `Photos pour ${reference}`,
+    couverture: "Couverture",
+    ajouter: "Ajouter",
+    retirer: "Retirer",
+    retirerPhoto: "Retirer la photo",
+    /** La croix d'une photo du plateau, lue par les lecteurs d'écran. */
+    retirerRang: (n: number) => `Retirer la photo ${n}`,
+    /** Le nom d'une photo pour les lecteurs d'écran, avec ce qu'elle porte ; et le rang annoncé après un déplacement. */
+    rang: (n: number, sur: number, mot?: string) => `Photo ${n} sur ${sur}${mot ? `, ${mot}` : ""}`,
+    choisie: "Photo choisie",
+    enPremier: "En premier",
+    avant: "Avant",
+    apres: "Après",
+    enDernier: "En dernier",
+    avancement: (faites: number, sur: number) => `${faites} sur ${sur}`,
+    ajoutees: (n: number, reference: string) => `${n} ${n > 1 ? "photos ajoutées" : "photo ajoutée"} à ${reference}.`,
+    // Deux phrases à fournir par Julien
+    refusee: "[à fournir : rien n’est encore sur l’annonce]",
+    coupee: "[à fournir : l’envoi s’est arrêté, rien n’est encore sur l’annonce]",
+  },
   // La coquille du logiciel (toile, Rail et barre du bas ; lot 5 de l'audit)
   vosAgents: "Vos agents",
   navigation: "Navigation",

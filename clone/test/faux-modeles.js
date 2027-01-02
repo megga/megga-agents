@@ -49,9 +49,9 @@ const TRAHISONS = [
 let n = 0;
 
 const json = (v, statut = 200) => new Response(JSON.stringify(v), { status: statut, headers: { "content-type": "application/json" } });
-// Le fil récent (<conversation_history>, moteur.ts), l'état de l'accueil (<onboarding_state>, instance.ts) et les pièces
-// jointes (<attached_file>, pieces.ts) ne sont pas la demande : le faux modèle les ignore.
-const histoire = (t) => t.startsWith("<conversation_history>") || t.startsWith("<onboarding_state>") || t.startsWith("<attached_file");
+// Le fil récent (<conversation_history>, moteur.ts), l'état de l'accueil (<onboarding_state>, instance.ts), les pièces
+// jointes (<attached_file>, pieces.ts) et la ligne des photos (photos.ts) ne sont pas la demande : le faux modèle les ignore.
+const histoire = (t) => t.startsWith("<conversation_history>") || t.startsWith("<onboarding_state>") || t.startsWith("<attached_file") || t.startsWith("Photos attached by the user:");
 const textes = (contenu) =>
   typeof contenu === "string" ? contenu : contenu.filter((b) => b.type === "text" && !histoire(b.text)).map((b) => b.text).join("\n");
 const jeton = (t, genre) => (t.match(new RegExp(`\\[${genre}(?:_\\d+)?\\]`)) ?? [null])[0];
@@ -2830,10 +2830,12 @@ const APPLIS_DEFAUT = {
   tgEntrees: null, tgMoi: null, tgLimite: false,
   // Le système de l'agence (fauxAgence) : agRendus, la réponse d'un geste ({ geste: {...} }) à la place de la sienne ; agSuite,
   // ce que rendent les prochains appels d'un geste, dans l'ordre : un statut, « perdu » (le geste est fait, la réponse est une
-  // page HTML en 502), « erreur » (isError), « arguments » (-32602) ou « ordinaire ».
+  // page HTML en 502), « erreur » (isError), « arguments » (-32602) ou « ordinaire ». Le dépôt d'un fichier s'y nomme « fichiers ».
   agRendus: {}, agSuite: [],
 };
 let accordsAgence = new Map();
+/** Les fichiers déposés au système de l'agence, rattachés à rien. */
+let fichiersAgence = new Set();
 /** Un long article ou produit : mille signes, pour dépasser la borne des réponses. */
 const ARTICLE_LONG = (i) => `Article ${i} ${"x".repeat(990)}`;
 let applis = { ...APPLIS_DEFAUT };
@@ -3469,6 +3471,26 @@ const AGENCE_RENDUS = {
   lister_medias: { trouve: true, reference_bien: "LUT-1", version: 3, sienne: true, photos: [{ fichier: "f0a1b2c3d4e5f6a7b", octets: 10, largeur: 4, hauteur: 3 }], videos: [], documents: [] },
 };
 /**
+ * Le dépôt d'un fichier (« /v1/courtier/fichiers ») : la clé, la longueur annoncée, un JPEG ou un PNG ; 201 et un identifiant neuf.
+ * `agSuite` règle les prochains sous le geste « fichiers » ; « lent » : reçu, répondu après une seconde.
+ */
+function depotAgence(methode, entetes, octets) {
+  if (methode !== "POST") return new Response(null, { status: 405 });
+  if (applis.panne) return pageHtml(502);
+  if (applis.retiree || entetes.get("authorization") !== `Bearer ${AGENCE.cle}`) return new Response(null, { status: 401 });
+  if (Number(entetes.get("content-length") ?? NaN) !== octets.length) return new Response(null, { status: 411 });
+  const rang = applis.agSuite.findIndex((x) => x.geste === "fichiers");
+  const suite = rang < 0 ? "ordinaire" : applis.agSuite.splice(rang, 1)[0].rend;
+  if (typeof suite === "number") return new Response(null, { status: suite });
+  const type = entetes.get("content-type");
+  if (type !== "image/jpeg" && type !== "image/png") return new Response(null, { status: 415 });
+  const fichier = `f${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  fichiersAgence.add(fichier);
+  const recu = () => json({ fichier, genre: "photo", type, octets: octets.length, largeur: 4, hauteur: 3 }, 201);
+  if (suite === "lent") return new Promise((fin) => setTimeout(() => fin(recu()), 1000));
+  return suite === "perdu" ? pageHtml(502) : recu();
+}
+/**
  * Le faux système de l'agence : un JSON-RPC à « /v1/courtier ». La clé, puis le geste ; une écriture demande l'en-tête
  * `megga-accord` (403 sans lui), n'est faite qu'une fois par identifiant, et rend alors sa première réponse avec `deja`.
  */
@@ -3489,6 +3511,8 @@ function fauxAgence(url, methode, entetes, corps) {
   if (suite === "arguments") return json({ jsonrpc: "2.0", id: d.id, error: { code: -32602, message: "commune : texte attendu" } });
   if (suite === "erreur") return rendre({ isError: true, content: [{ type: "text", text: "Les dossiers n'ont pas répondu." }] });
   let rendu = applis.agRendus[name] ?? AGENCE_RENDUS[name] ?? { fait: true };
+  // Un fichier qu'il n'a pas reçu, dès qu'il en a reçu un (agence-contrat.test.ts n'en dépose aucun).
+  if (name === "ajouter_photos" && fichiersAgence.size && !accordsAgence.has(accord) && !args.fichiers.every((x) => fichiersAgence.has(x))) rendu = { fait: false, motif: "introuvable" };
   if (ecrit) {
     const deja = accordsAgence.get(accord);
     if (deja) rendu = deja.demande === corps ? { ...deja.rendu, deja: true } : { fait: false, motif: "accord_deja_employe" };
@@ -4128,6 +4152,7 @@ export default {
         pandadocDocs = pandadocDefaut();
         wpArticles = [];
         accordsAgence = new Map();
+        fichiersAgence = new Set();
       }
       return json(applis);
     }
@@ -4228,6 +4253,12 @@ export default {
       const octets = new Uint8Array(await requete.arrayBuffer());
       journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps: "", plage: requete.headers.get("content-range") });
       return requete.method === "PUT" ? televersement(url, octets, requete.headers.get("content-range"), requete.headers.get("authorization")) : msErreur(405);
+    }
+    // Un fichier déposé au système de l'agence : des octets ; les petits sont gardés au journal, en base64.
+    if (url.host === AGENCE.hote && url.pathname === "/v1/courtier/fichiers") {
+      const octets = new Uint8Array(await requete.arrayBuffer());
+      journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps: "", type: requete.headers.get("content-type"), taille: octets.length, ...(requete.headers.has("megga-accord") ? { accord: requete.headers.get("megga-accord") } : {}), ...(octets.length < 65_536 ? { octets: btoa(Array.from(octets, (o) => String.fromCharCode(o)).join("")) } : {}) });
+      return depotAgence(requete.method, requete.headers, octets);
     }
     const corps = await requete.text();
     journal.push({ par: env.NOM ?? "faux-modeles", methode: requete.method, hote: url.host, chemin: url.pathname, q: url.search, corps, ...(requete.headers.has("megga-enveloppe") ? { enveloppe: requete.headers.get("megga-enveloppe"), signature: requete.headers.get("megga-signature"), cle: requete.headers.get("authorization") } : {}), ...(requete.headers.get("prefer") ? { prefer: requete.headers.get("prefer") } : {}), ...(requete.headers.has("megga-accord") ? { accord: requete.headers.get("megga-accord") } : {}) });

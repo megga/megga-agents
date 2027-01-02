@@ -13,6 +13,7 @@
 
 import { dureeConversations } from "./garde";
 import type { Magasin } from "./magasin";
+import { effacerEchanges } from "./photos";
 import { abandonner } from "./rendus";
 
 export const LOT_PURGE = 500;
@@ -101,6 +102,8 @@ const propositions: Nuit = (m, maintenant, n) => {
        ORDER BY v.id LIMIT ?) RETURNING id`,
     borne(m, "a_valider", "cree_le", avantV), avantV, LOT_PURGE,
   ).length;
+  // L'envoi des photos d'une proposition qui n'est plus là (photos-envoi.ts).
+  m.sql("DELETE FROM photos_envois WHERE proposition NOT IN (SELECT id FROM a_valider)");
 };
 
 const sortiesEtEpisodes: Nuit = (m, maintenant, n) => {
@@ -179,6 +182,7 @@ const conversation: Nuit = (m, maintenant, n) => {
       );
       if (effaces.some((e) => e.canal === "accueil")) m.poser("accueil_ouvert", 1);
       oublierLus(m, [...new Set(effaces.flatMap((e) => (e.tache ? [e.tache] : [])))]);
+      effacerEchanges(m, effaces.map((e) => e.id));
       return effaces;
     });
     n.echanges += l.length;
