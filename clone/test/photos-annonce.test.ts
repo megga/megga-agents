@@ -76,6 +76,8 @@ const trancher = async (t: Titulaire, id: number, corps: Json) => {
   return trancherAvec(t, id, l ? { ...corps, photos: JSON.parse(l.photos) } : corps);
 };
 const suivi = async (t: Titulaire, id: number) => (await appel(`/a-valider/${id}/photos`, t.jeton)).corps.envoi as Json | null;
+/** Une étape de l'envoi passe par le réseau d'essai : plus d'une seconde sur une machine chargée, moins que la première reprise (5 s). */
+const LAISSER_PARTIR = { timeout: 4000 };
 /** L'envoi mené jusqu'à ce qu'il s'arrête, sans attendre l'heure de ses reprises. */
 async function mener(t: Titulaire, id: number) {
   await jouer(t.titulaire, "photos_envoi");
@@ -486,7 +488,7 @@ describe("après le « oui »", () => {
     const { id, photos } = await proposee(t, 2);
     await suites(["fichiers", 503], ["fichiers", 503]);
     await trancher(t, id, { decision: "oui" });
-    await expect.poll(async () => (await fichiers()).length).toBe(1);
+    await expect.poll(async () => (await fichiers()).length, LAISSER_PARTIR).toBe(1);
     for (const d of [{ decision: "non" }, { decision: "modifier", photos: [photos[0]] }, { decision: "retirer", photo: photos[0] }]) expect((await trancher(t, id, d)).statut, d.decision).toBe(409);
     await dans(t.titulaire, async (m) => { m.sql("UPDATE a_valider SET expire_le = ? WHERE id = ?", Date.now() - 1000, id); });
     await jouer(t.titulaire, "expiration", 1);
@@ -499,7 +501,7 @@ describe("après le « oui »", () => {
     const { id } = await proposee(t, 1);
     await suites(["fichiers", 503]);
     await trancher(t, id, { decision: "oui" });
-    await expect.poll(async () => (await fichiers()).length).toBe(1);
+    await expect.poll(async () => (await fichiers()).length, LAISSER_PARTIR).toBe(1);
     await dans(t.titulaire, async (m) => m.sql("UPDATE a_valider SET expire_le = ? WHERE id = ?", Date.now() - 1000, id));
     const nombres = async () => {
       const l = (await appel("/a-valider", t.jeton)).corps.length as number;
@@ -596,7 +598,7 @@ describe("un envoi coupé", () => {
     const { id } = await proposee(t, 3);
     await suites(["fichiers", "ordinaire"], ["fichiers", 503]);
     await trancher(t, id, { decision: "oui" });
-    await expect.poll(async () => (await fichiers()).length).toBe(2);
+    await expect.poll(async () => (await fichiers()).length, LAISSER_PARTIR).toBe(2);
     await redemarrer(t);
     expect(await suivi(t, id)).toMatchObject({ etat: "en_route", faites: 1, total: 3 });
     expect(await mener(t, id)).toMatchObject({ etat: "ajoutees" });
@@ -609,8 +611,8 @@ describe("un envoi coupé", () => {
     const { id } = await proposee(t, 1);
     await suites(["fichiers", 503]);
     await trancher(t, id, { decision: "oui" });
-    await expect.poll(async () => (await fichiers()).length).toBe(1);
-    await expect.poll(async () => (await lignes(t, "SELECT essais FROM photos_envois"))[0].essais).toBe(1);
+    await expect.poll(async () => (await fichiers()).length, LAISSER_PARTIR).toBe(1);
+    await expect.poll(async () => (await lignes(t, "SELECT essais FROM photos_envois"))[0].essais, LAISSER_PARTIR).toBe(1);
     await dans(t.titulaire, async (m) => m.sql("DELETE FROM echeances WHERE genre = 'photos_envoi'"));
     expect(await suivi(t, id)).toMatchObject({ etat: "en_route" });
     expect(await mener(t, id)).toMatchObject({ etat: "ajoutees" });
@@ -790,7 +792,7 @@ describe("les gardes du « oui », relues à chaque étape", () => {
     const { id, photos } = await proposee(t, 3);
     await suites(["fichiers", "ordinaire"], ["fichiers", 503]);
     await trancher(t, id, { decision: "oui" });
-    await expect.poll(async () => (await lignes(t, "SELECT essais FROM photos_envois"))[0].essais).toBe(1);
+    await expect.poll(async () => (await lignes(t, "SELECT essais FROM photos_envois"))[0].essais, LAISSER_PARTIR).toBe(1);
     return { t, id, photos };
   }
 

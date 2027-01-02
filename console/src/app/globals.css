@@ -1348,7 +1348,7 @@ html:not(.souris) .logiciel-clone .ph-x:focus-visible span { box-shadow: 0 0 0 1
 .logiciel-clone .ph-ordre.edition .ph-vue { cursor: pointer; }
 .logiciel-clone .ph-defile { display: contents; }
 /* À l'étroit, « Annuler » et « Ajouter » passent sous les flèches, toujours à droite. */
-.logiciel-clone .ph-pied { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.logiciel-clone .ph-pied { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 6px; }
 .logiciel-clone .ph-pied > :last-child { margin-left: auto; }
 .logiciel-clone .ph-outils { display: flex; align-items: center; gap: 6px; }
 .logiciel-clone .ph-avance { display: flex; flex: none; align-items: center; gap: 16px; height: 36px; font-size: 14px; line-height: 20px; color: var(--c-texte-2); font-variant-numeric: tabular-nums; }
