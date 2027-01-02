@@ -599,13 +599,39 @@ export function ecrireReleve({ application, version = null, rendus, noms = null,
 
 // ---- l'essai d'anonymisation, avant tout appel réel ---------------------------------------------------------------------
 
-/** Rejoue l'auto-contrôle et lance anonymisation.test.mjs. Faux au moindre échec. */
-export function essaiAnonymisation({ fichier = ESSAI } = {}) {
-  if (!autoControle().ok) return false;
+/**
+ * Les titres des essais en échec dans une sortie TAP, à condition qu'ils soient écrits tels quels dans le fichier d'essai : seul du
+ * texte du dépôt ressort, jamais un message d'erreur, une valeur ni une ligne que l'essai aurait imprimée.
+ */
+function essaisEnEchec(tap, fichier) {
+  const echecs = new Set(Array.from(tap.matchAll(/^not ok \d+ - (.*)$/gm), (m) => m[1].replace(/\\([\\#])/g, "$1")));
+  const titres = Array.from(readFileSync(fichier, "utf8").matchAll(/^test\(("(?:[^"\\\n]|\\.)*")/gm), (m) => JSON.parse(m[1]));
+  return titres.filter((t) => echecs.has(t));
+}
+
+/**
+ * Rejoue l'auto-contrôle et lance anonymisation.test.mjs. Faux au moindre échec ; `dire` reçoit alors le motif, qui ne change
+ * jamais le verdict.
+ */
+export function essaiAnonymisation({ fichier = ESSAI, dire = () => {} } = {}) {
+  if (!autoControle().ok) {
+    dire("Motif : l'auto-contrôle de l'anonymisation échoue.");
+    return false;
+  }
   // Un environnement réduit : le sous-essai ne reçoit ni la clé d'essai ni le contexte d'un lanceur d'essais.
   const env = Object.fromEntries(["PATH", "HOME"].filter((k) => typeof process.env[k] === "string").map((k) => [k, process.env[k]]));
-  const r = spawnSync(process.execPath, ["--test", fichier], { stdio: "ignore", timeout: 180_000, env });
-  return r.status === 0;
+  const r = spawnSync(process.execPath, ["--test", "--test-reporter=tap", fichier], { stdio: ["ignore", "pipe", "ignore"], encoding: "utf8", maxBuffer: 64 << 20, timeout: 180_000, env });
+  if (r.status === 0) return true;
+  let echecs = [];
+  try {
+    echecs = essaisEnEchec(r.stdout ?? "", fichier);
+  } catch {
+    // Un fichier illisible : le motif reste général, et le refus demeure.
+  }
+  for (const t of echecs) dire(`Essai en échec : « ${t} ».`);
+  if (r.error?.code === "ETIMEDOUT") dire("Motif : l'essai a dépassé son délai.");
+  else if (echecs.length === 0) dire("Motif : l'essai s'est arrêté sans nommer d'essai en échec.");
+  return false;
 }
 
 // ---- la ligne de commande -----------------------------------------------------------------------------------------------
@@ -747,7 +773,7 @@ export async function principal(argv, deps = {}) {
     const a = lireArguments(argv);
     const options = { autoriser: a.autoriser, seulement: a.seulement };
     // L'essai d'anonymisation avant tout : au complet pour un appel réel, l'auto-contrôle seul pour un plan à blanc.
-    if (!(a.aBlanc ? autoControle().ok : d.essai())) {
+    if (!(a.aBlanc ? autoControle().ok : d.essai({ dire: d.erreur }))) {
       d.erreur("Relevé impossible : l'essai d'anonymisation (outils/anonymisation.test.mjs) n'est pas vert. Aucun appel n'a été fait.");
       return 2;
     }

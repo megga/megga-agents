@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { nommeFournisseur, sansFournisseur } from "../commun/fournisseur.ts";
+import { PARTS, verifierLineaire } from "./lineaire.mjs";
 
 const MO = 1 << 20;
 const pieges = {
@@ -15,37 +16,33 @@ const pieges = {
   "des invisibles partout": "c­o".repeat(MO / 3),
 };
 
-/** Le meilleur de cinq passages (le moins troublé par la machine), en millisecondes. */
-function temps(t) {
-  let mieux = Infinity;
-  for (let i = 0; i < 5; i++) {
-    const debut = performance.now();
+// Un seuil fixe dépend de la machine (la CI est plusieurs fois plus lente qu'un poste) : on mesure la forme du coût, en temps
+// de processeur (lineaire.mjs). Et 1 Mo reste sous une seconde, même sur une machine lente.
+test("1 Mo masqué en temps linéaire, quel qu'il soit", () => {
+  const masquer = (t) => {
     sansFournisseur(t);
     nommeFournisseur(t);
-    mieux = Math.min(mieux, performance.now() - debut);
-  }
-  return mieux;
-}
-
-// Un seuil fixe dépend de la machine (la CI est plusieurs fois plus lente qu'un poste) : on mesure la forme du coût. Un
-// texte quatre fois plus long coûte environ quatre fois plus en temps linéaire, seize fois en temps quadratique ; et 1 Mo
-// reste sous une seconde, même sur une machine lente. Le seuil de 12 laisse passer le bruit d'une mesure de quelques
-// millisecondes (un rapport de 9 vu en CI le 07.12.2026) et arrête toujours le temps quadratique.
-test("1 Mo masqué en temps linéaire, quel qu'il soit", () => {
+  };
   for (const [nom, t] of Object.entries(pieges)) {
-    sansFournisseur(t.slice(0, 1000)); // l'expression compilée une fois
-    const quart = temps(t.slice(0, t.length / 4));
-    const entier = temps(t);
-    assert.ok(entier < 1000, `${nom} : ${entier.toFixed(1)} ms`);
-    assert.ok(entier < 12 * Math.max(quart, 1), `${nom} : ${quart.toFixed(1)} ms pour un quart, ${entier.toFixed(1)} ms pour le tout`);
+    const part = t.slice(0, t.length / PARTS);
+    verifierLineaire(nom, { morceau: () => masquer(part), entier: () => masquer(t), limite: 1000 });
   }
 });
 
+// Le texte court dépasse déjà la borne : 40 000 caractères ne doivent pas coûter plus que ses 1 000.
 test("borné, il ne coûte que ce qu'il garde", () => {
-  const t = "a".repeat(40_000);
-  const debut = performance.now();
-  for (let i = 0; i < 1000; i++) sansFournisseur(t, 100);
-  assert.ok(performance.now() - debut < 250);
+  const borner = (t) => {
+    for (let i = 0; i < 1000; i++) sansFournisseur(t, 100);
+  };
+  const court = "a".repeat(1000);
+  const long = "a".repeat(40_000);
+  verifierLineaire("borné", {
+    morceau: () => borner(court),
+    entier: () => {
+      for (let k = 0; k < PARTS; k++) borner(long);
+    },
+    limite: 250,
+  });
 });
 
 test("des invisibles devant le nom ne le coupent pas à la marge", () => {
