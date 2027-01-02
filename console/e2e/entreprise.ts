@@ -43,11 +43,14 @@ export async function clientNeuf(page: Page, courriel: string, motDePasse: strin
   await donnerPlace(await poster(page, "/sign-up/email", { name: "Camille Essai", email: courriel, password: motDePasse }));
 }
 
+/** Le nom du membre, en bas de la barre : il mène à Mon compte. */
+export const lienDuCompte = (page: Page, nom = "Camille Essai") => page.getByRole("link", { name: `${nom} Mon compte`, exact: true });
+
 /**
- * Dans l'espace de son entreprise : son adresse, et le menu de son compte. La racine y renvoie par le navigateur, qui garde son
+ * Dans l'espace de son entreprise : son adresse, et son nom en bas de la barre. La racine y renvoie par le navigateur, qui garde son
  * adresse et une page vide tant que l'espace n'est pas rendu (il interroge l'atelier) : plus de cinq secondes sur un poste chargé.
  */
-export async function dansLEspace(page: Page): Promise<void> {
+export async function dansLEspace(page: Page, nom?: string): Promise<void> {
   await expect(page).toHaveURL(ESPACE, { timeout: 30_000 });
-  await expect(page.getByRole("button", { name: "Compte et réglages" })).toBeVisible();
+  await expect(lienDuCompte(page, nom)).toBeVisible();
 }

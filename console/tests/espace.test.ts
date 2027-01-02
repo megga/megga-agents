@@ -156,6 +156,7 @@ describe("le menu de l'espace", () => {
       [T.menuAbonnement, "/accueil/agence-essai/abonnement"],
       [T.menuParrainage, "/accueil/agence-essai/parrainage"],
       [T.menuCles, "/accueil/agence-essai/cles"],
+      [T.aide, "/accueil/agence-essai/aide"],
     ]);
     expect(entreesEspace(CLIENT, true).map((e) => e.ecran)).toEqual(["accueil", "alertes", "reglages", "versions"]);
     expect(entreeActive("/accueil/agence-essai", "accueil", "/accueil/agence-essai")).toBe(true);
@@ -163,18 +164,23 @@ describe("le menu de l'espace", () => {
     expect(entreeActive("/accueil/agence-essai/versions", "versions", "/accueil/agence-essai/versions")).toBe(true);
   });
 
-  it("l'entreprise en titre, l'écran actif ; l'administration pour l'équipe de MEGGA seulement", async () => {
-    etat.chemin = "/accueil/agence-essai/versions";
-    const rail = RailEspace({ client: CLIENT, entreprise: "Agence des Essais", nom: "Client", image: null, megga: false });
-    const h = html(rail);
+  it("l'entreprise en titre, l'écran actif ; le nom mène à Mon compte, sans menu, aussi pour l'équipe de MEGGA", async () => {
+    const rail = (chemin: string, megga = false) => {
+      etat.chemin = chemin;
+      return html(RailEspace({ client: CLIENT, entreprise: "Agence des Essais", nom: "Camille Essai", image: null, megga }));
+    };
+    const h = rail("/accueil/agence-essai/versions");
     expect(h).toContain("Agence des Essais");
     expect(h).toMatch(/<a href="\/accueil\/agence-essai\/versions"[^>]*aria-current="page"/);
-    expect(h).not.toMatch(/<a href="\/accueil\/agence-essai"[^>]*aria-current/);
-    const compte = (r: ReactElement) => (r.props as { compte: ReactElement<{ lien?: unknown; monCompte?: unknown; aide?: unknown }> }).compte.props;
-    // Son compte et l'aide, dans l'espace.
-    expect([compte(rail).lien, compte(rail).monCompte, compte(rail).aide]).toEqual([undefined, `/accueil/${CLIENT}/compte`, `/accueil/${CLIENT}/aide`]);
-    const chef = compte(RailEspace({ client: CLIENT, entreprise: "x", nom: "Chef", image: null, megga: true }));
-    expect([chef.lien, chef.monCompte, chef.aide]).toEqual([{ href: "/admin", texte: TA.administration }, undefined, undefined]);
+    expect(h).not.toMatch(/<a href="\/accueil\/agence-essai(\/compte)?"[^>]*aria-current/);
+    for (const megga of [false, true]) {
+      for (const chemin of [`/accueil/${CLIENT}/compte`, `/accueil/${CLIENT}/compte/profil`]) {
+        const r = rail(chemin, megga);
+        expect(r).toMatch(/<a href="\/accueil\/agence-essai\/compte"[^>]*aria-current="page"[^>]*>.*Camille Essai.*Mon compte.*<\/a>/);
+        expect(r.match(/aria-current/g)).toHaveLength(1);
+        expect(r).not.toMatch(/<button|href="\/admin/);
+      }
+    }
   });
 
   it("la mise en page : 404 hors du périmètre, sans voir le client ou sans pouvoir préparer, sans appel à l'atelier", async () => {

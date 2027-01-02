@@ -5,6 +5,7 @@ import { createOTP } from "@better-auth/utils/otp";
 import { type Browser, type BrowserContext, expect, type Page, type Route, test } from "@playwright/test";
 import { tenir, tenirTouche } from "./appui";
 import { connexion } from "./connexion";
+import { lienDuCompte } from "./entreprise";
 import { fenetre } from "./fenetre";
 import { passerPremiersPas } from "./premiers-pas";
 
@@ -72,10 +73,10 @@ async function capture(page: Page, nom: string) {
 
 const codeDe = (cle: string) => createOTP(new TextDecoder().decode(base32.decode(cle.replace(/\s/g, "")))).totp();
 
-/** Le menu du compte, dans l'espace de l'entreprise, jusqu'à « Votre clone ». */
+/** Mon compte, dans l'espace de l'entreprise, jusqu'à « Votre clone ». */
 async function versSonClone(page: Page) {
-  await page.getByRole("button", { name: "Compte et réglages" }).click();
-  await page.getByRole("menuitem", { name: "Votre clone", exact: true }).click();
+  await lienDuCompte(page).click();
+  await page.getByRole("link", { name: "Votre clone", exact: true }).click();
 }
 
 /** « Presque fini », puis le code reçu à l'adresse du compte ; le code. */
@@ -225,7 +226,7 @@ for (const facteur of ["cle", "application"] as const)
     if (facteur === "cle") {
       await expect(page).toHaveURL(ETAPE);
       await page.goto(ESPACE);
-      await expect(page.getByRole("button", { name: "Compte et réglages" })).toBeVisible();
+      await expect(lienDuCompte(page)).toBeVisible();
       await expect(page).toHaveURL(ESPACE);
       await versSonClone(page);
       await expect(page).toHaveURL(ETAPE);
@@ -478,7 +479,7 @@ test("l'étape de sécurité : une adresse par temps, Précédent, et la suppres
   await page.getByRole("button", { name: "Valider" }).click();
   expect((await effacer).status()).toBe(200);
   await expect(page).toHaveURL(ESPACE);
-  await expect(page.getByRole("button", { name: "Compte et réglages" })).toBeVisible();
+  await expect(lienDuCompte(page)).toBeVisible();
   await expect.poll(() => dernier(courriel)).toContain("Votre clone est supprimé");
   await versSonClone(page);
   await expect(page).toHaveURL(`${APP}/clone/inscription/accords`);

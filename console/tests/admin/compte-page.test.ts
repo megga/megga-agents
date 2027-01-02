@@ -6,7 +6,11 @@ import { TA } from "@/lib/admin/textes";
 import { TS } from "@/lib/admin/textes-securite";
 import { TC } from "@/lib/textes-clone";
 import type { Base } from "@/lib/donnees/base";
-import { MonCompte } from "@/components/admin/mon-compte";
+import { MonCompte, type PartieCompte, PartieDuCompte } from "@/components/admin/mon-compte";
+import PageCompte from "@/app/accueil/[client]/(compte)/compte/page";
+import PagePartie from "@/app/accueil/[client]/(compte)/compte/[partie]/page";
+import { T } from "@/lib/textes";
+import { SITE_PUBLIC } from "@/lib/liens-legaux";
 import { PreuveCompte } from "@/components/admin/preuve-compte";
 import { ROUTE_PREUVE_EQUIPE } from "@/lib/preuve";
 import { MotDePasseCompte, NomCompte, PhotoCompte } from "@/components/admin/compte-formulaires";
@@ -31,6 +35,15 @@ vi.mock("@/lib/auth", async (original) => ({
   session: async () =>
     etat.qui ? { user: { id: etat.qui, email: `${etat.qui}@megga.test`, name: etat.qui }, session: { id: `s-${etat.qui}-1` } } : null,
 }));
+const espace = vi.hoisted(() => ({ acces: null as unknown, clone: null as string | null, plusieurs: false }));
+vi.mock("@/lib/accueil", () => ({
+  gardeEspace: async () => {
+    if (!espace.acces) throw new Error("404");
+    return espace.acces;
+  },
+  espacesDuClient: () => (espace.plusieurs ? ["a", "b"] : ["a"]),
+}));
+vi.mock("@/lib/deux-espaces", async (original) => ({ ...(await original<typeof import("@/lib/deux-espaces")>()), cloneDuCompte: async () => espace.clone }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Error(`redirect:${url}`);
@@ -76,6 +89,7 @@ async function motDePasse(utilisateur: string, cree: string, maj: string) {
 beforeEach(async () => {
   etat.db = await baseEssai();
   etat.qui = null;
+  Object.assign(espace, { acces: null, clone: null, plusieurs: false });
 });
 
 describe("Mon compte dans les Réglages", () => {
@@ -169,46 +183,106 @@ function trouver(n: unknown, t: unknown): ReactElement<Record<string, unknown>>[
   return [...(el.type === t ? [el] : []), ...trouver(el.props.children, t)];
 }
 
+const PARTIES: PartieCompte[] = ["profil", "mot-de-passe", "cles-acces", "double-authentification", "appareils"];
+
 describe("Mon compte dans l'espace d'un client (components/admin/mon-compte.tsx)", () => {
-  async function arbre(externe: boolean, clone = false) {
+  /** Le compte « m », avec un mot de passe ou non. */
+  async function poser({ clone = false, avecMotDePasse = true } = {}) {
     await compte(etat.db, { id: "m", courriel: "m@megga.test", nom: "M" });
-    await etat.db.ecrire('INSERT INTO account (id, "accountId", "providerId", "userId", password, "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
-      "a-m", "m", "credential", "m", "empreinte", T0.toISOString(), T0.toISOString());
+    if (avecMotDePasse) await motDePasse("m", T0.toISOString(), T0.toISOString());
     if (clone) await lier(etat.db, "m", { titulaire: "t-m", zone: "europe" }, "Emma");
     etat.qui = "m";
-    return resoudre(await MonCompte({ a: acces({ utilisateur: "m", externe }) }));
   }
+  async function arbre(partie: PartieCompte, externe: boolean, clone = false) {
+    etat.db = await baseEssai();
+    await poser({ clone });
+    return resoudre(await PartieDuCompte({ a: acces({ utilisateur: "m", externe }), partie }));
+  }
+  /** Ce que chaque sous-page porte. */
+  const FORMULAIRES: [PartieCompte, unknown[]][] = [
+    ["profil", [PhotoCompte, NomCompte]], ["mot-de-passe", [MotDePasseCompte]], ["cles-acces", [ClesAcces]], ["double-authentification", [DoubleAuthentification]], ["appareils", []],
+  ];
 
-  it("un membre interne : « Confirmez votre identité » par la route de l'équipe, par un code reçu à son adresse sans clé ni application", async () => {
-    const a = await arbre(false);
-    const preuve = trouver(a, PreuveCompte);
-    expect(preuve).toHaveLength(1);
-    expect(preuve[0].props.facteurs).toEqual({ cle: false, code: false });
-    // les formulaires sont sous elle : leurs refus { preuve: true } l'ouvrent
-    expect(trouver(preuve[0].props.children, ClesAcces)).toHaveLength(1);
-    for (const t of [ClesAcces, DoubleAuthentification]) {
-      expect(trouver(a, t)[0].props, String(t.name)).toMatchObject({ parCourriel: true, routePreuve: ROUTE_PREUVE_EQUIPE });
+  it.each([["un membre interne", false, false], ["un externe qui a aussi un clone", true, true]])(
+    "%s : chaque sous-page est sous « Confirmez votre identité », par la route de l'équipe, par un code reçu à son adresse sans clé ni application",
+    async (_, externe, clone) => {
+      for (const [partie, formulaires] of FORMULAIRES) {
+        const a = await arbre(partie, externe, clone);
+        const preuve = trouver(a, PreuveCompte);
+        expect(preuve, partie).toHaveLength(1);
+        expect(preuve[0].props.facteurs).toEqual({ cle: false, code: false });
+        // les formulaires sont sous elle : leurs refus { preuve: true } l'ouvrent
+        for (const f of formulaires) expect(trouver(preuve[0].props.children, f), partie).toHaveLength(1);
+      }
+      expect(trouver(await arbre("profil", externe, clone), NomCompte)[0].props.nom).toBe("M");
+      for (const [partie, t] of [["cles-acces", ClesAcces], ["double-authentification", DoubleAuthentification]] as const) {
+        expect(trouver(await arbre(partie, externe, clone), t)[0].props, partie).toMatchObject({ parCourriel: true, routePreuve: ROUTE_PREUVE_EQUIPE });
+      }
+    },
+  );
+
+  it("un externe de l'admin garde la règle d'avant, sur chaque sous-page : ni la preuve de l'équipe, ni sa route", async () => {
+    for (const [partie, formulaires] of FORMULAIRES) {
+      const a = await arbre(partie, true);
+      expect(trouver(a, PreuveCompte), partie).toHaveLength(0);
+      for (const f of formulaires) expect(trouver(a, f), partie).toHaveLength(1);
+    }
+    for (const [partie, t] of [["cles-acces", ClesAcces], ["double-authentification", DoubleAuthentification]] as const) {
+      const p = trouver(await arbre(partie, true), t)[0].props;
+      expect(p.routePreuve, partie).toBeUndefined();
+      expect(p.parCourriel ?? false, partie).toBe(false);
     }
   });
 
-  it("un externe qui a aussi un clone : « Confirmez votre identité », comme un membre interne ; le nom montré est celui du compte", async () => {
-    const a = await arbre(true, true);
-    const preuve = trouver(a, PreuveCompte);
-    expect(preuve).toHaveLength(1);
-    for (const t of [PhotoCompte, NomCompte, MotDePasseCompte]) expect(trouver(preuve[0].props.children, t), String(t.name)).toHaveLength(1);
-    expect(trouver(a, NomCompte)[0].props.nom).toBe("M");
-    for (const t of [ClesAcces, DoubleAuthentification]) {
-      expect(trouver(a, t)[0].props, String(t.name)).toMatchObject({ parCourriel: true, routePreuve: ROUTE_PREUVE_EQUIPE });
-    }
+  const page = async () => renderToStaticMarkup((await resoudre(await MonCompte({ a: espace.acces as never, client: "agence" }))) as ReactNode);
+  const liens = (h: string) => [...h.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]);
+  const BASE = "/accueil/agence/compte";
+
+  it("un client : son profil, chaque ligne de Sécurité et sa valeur, son clone, une autre entreprise, le site", async () => {
+    await poser();
+    espace.acces = acces({ utilisateur: "m", externe: true });
+    await session("s-m-1", "m", CHROME_MAC);
+    let h = await page();
+    for (const t of ["M", "m@megga.test", T.theme, TA.securite, T.seDeconnecter]) expect(h, t).toContain(enHtml(t));
+    expect(liens(h)).toEqual([`${BASE}/profil`, `${BASE}/mot-de-passe`, `${BASE}/cles-acces`, `${BASE}/double-authentification`, `${BASE}/appareils`, SITE_PUBLIC]);
+    expect(h).toContain(TA.motDePasseChoisiLe("18.11.2026"));
+    expect(h).toContain(`>${TA.inactive}<`);
+    expect(h).toMatch(new RegExp(`<a href="${SITE_PUBLIC}" target="_blank" rel="noopener noreferrer"`));
+    expect(h).not.toContain("empreinte");
+    Object.assign(espace, { clone: "ouvert", plusieurs: true });
+    await etat.db.ecrire('UPDATE "user" SET "twoFactorEnabled" = ? WHERE id = ?', true, "m");
+    h = await page();
+    expect(h).toContain(`>${TA.active}<`);
+    expect(liens(h).slice(-3)).toEqual(["/clone", "/accueil", SITE_PUBLIC]);
+    expect(h).not.toContain(TA.administration);
   });
 
-  it("un externe de l'admin garde la règle d'avant : ni la preuve de l'équipe, ni sa route", async () => {
-    const a = await arbre(true);
-    expect(trouver(a, PreuveCompte)).toHaveLength(0);
-    for (const t of [ClesAcces, DoubleAuthentification]) {
-      const p = trouver(a, t)[0].props;
-      expect(p.routePreuve, String(t.name)).toBeUndefined();
-      expect(p.parCourriel ?? false, String(t.name)).toBe(false);
-    }
+  it("sans mot de passe : ni date, ni ligne Double authentification, ni sa sous-page", async () => {
+    await poser({ avecMotDePasse: false });
+    espace.acces = acces({ utilisateur: "m", externe: true });
+    const h = await page();
+    expect(h).not.toMatch(/(Changé|Choisi) le/);
+    expect(h).not.toContain(TS.titre);
+    expect(liens(h)).toContain(`${BASE}/mot-de-passe`);
+    await expect(PartieDuCompte({ a: espace.acces as never, partie: "double-authentification" })).rejects.toThrow("404");
+  });
+
+  it("l'équipe de MEGGA : son profil, le thème, l'administration ; ni Modifier, ni Sécurité, ni leurs sous-pages", async () => {
+    await poser();
+    espace.acces = acces({ utilisateur: "m", externe: false });
+    const h = await page();
+    expect(liens(h)).toEqual(["/admin", SITE_PUBLIC]);
+    for (const t of ["m@megga.test", T.theme, T.seDeconnecter, TA.administration]) expect(h, t).toContain(t);
+    for (const t of [T.modifier, TA.securite, T.votreClone]) expect(h, t).not.toContain(t);
+    for (const partie of PARTIES) await expect(PagePartie({ params: Promise.resolve({ client: "agence", partie }) } as never), partie).rejects.toThrow("404");
+  });
+
+  it("chaque page revérifie le membre ; une sous-page inconnue n'existe pas", async () => {
+    await poser();
+    await expect(PageCompte({ params: Promise.resolve({ client: "agence" }) } as never)).rejects.toThrow("404");
+    for (const partie of PARTIES) await expect(PagePartie({ params: Promise.resolve({ client: "agence", partie }) } as never), partie).rejects.toThrow("404");
+    espace.acces = acces({ utilisateur: "m", externe: true });
+    for (const partie of ["autre", "toString", ""]) await expect(PagePartie({ params: Promise.resolve({ client: "agence", partie }) } as never), partie).rejects.toThrow("404");
+    for (const partie of PARTIES) await expect(PagePartie({ params: Promise.resolve({ client: "agence", partie }) } as never), partie).resolves.toBeTruthy();
   });
 });

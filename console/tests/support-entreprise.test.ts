@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import AideEspace from "@/app/accueil/[client]/(pages)/aide/page";
+import AideEspace from "@/app/accueil/[client]/(compte)/aide/page";
 import { POST as ouvrir } from "@/app/api/accueil/[client]/support/route";
 import type { Base } from "@/lib/donnees/base";
 import { supportDuCompte } from "@/lib/support-du-compte";
@@ -88,12 +88,19 @@ describe("Aide, dans l'espace d'une entreprise", () => {
     return renderToStaticMarkup(await AideEspace({ params: Promise.resolve({ client: CLIENT }), searchParams: Promise.resolve({}) }));
   };
 
-  it("branché : un bouton pour le membre, l'e-mail pour l'équipe de MEGGA ; débranché, l'e-mail", async () => {
+  it("branché : un bouton pour le membre, sans l'adresse ; l'e-mail et l'adresse à copier pour l'équipe de MEGGA, et débranché", async () => {
     const html = await rendu("ana");
-    expect(html).toMatch(/<button type="button"[^>]*aria-label="Écrire, Contacter le support"[^>]*>Écrire<\/button>/);
+    expect(html).toMatch(/<button type="button"[^>]*>Contacter le support<\/button>/);
     expect(html).not.toContain("support@megga.test");
-    expect(await rendu("chef")).toContain('href="mailto:support@megga.test"');
+    const parEMail = (h: string) => {
+      expect(h).toMatch(/<a href="mailto:support@megga\.test"[^>]*>Contacter le support<\/a>/);
+      expect(h).toMatch(/role="status".*>support@megga\.test<.*<button type="button"[^>]*>Copier<\/button>/);
+      expect(h.match(/Contacter le support/g)).toHaveLength(1);
+    };
+    parEMail(await rendu("chef"));
     vi.stubEnv("INTERCOM_CLE_IDENTITE", "");
-    expect(await rendu("ana")).toContain('href="mailto:support@megga.test"');
+    parEMail(await rendu("ana"));
+    vi.stubEnv("CONTACT_SECURITE", "");
+    expect(await rendu("ana")).not.toMatch(/Contacter le support|Copier/);
   });
 });

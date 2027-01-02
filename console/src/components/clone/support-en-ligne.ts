@@ -30,6 +30,14 @@ let demarre: (Demandeur & { le: number; theme: string }) | null = null;
 let script: Promise<void> | null = null;
 let renouvellement: ReturnType<typeof setInterval> | undefined;
 let ouvert = false;
+
+/** Ouvert depuis l'espace d'une entreprise, la page lui laisse sa place (espace.css, .esp-zone) ; dans un clone, il la recouvre. */
+function poserOuvert(o: boolean) {
+  ouvert = o;
+  const marques = document.documentElement.dataset;
+  if (o && demarre && demarre.route !== ROUTE_CLONE) marques.supportEspace = "";
+  else delete marques.supportEspace;
+}
 /** L'ouverture en cours, et son compte : un second clic l'attend, un départ l'arrête. */
 let enCours: { compte: string | null; arret: AbortController; issue: Promise<boolean> } | null = null;
 /** Ce que l'ouverture en cours attend ; le bouton qui l'a demandée, où le focus revient à la fermeture. */
@@ -73,13 +81,13 @@ function charger(espace: string): Promise<void> {
 
 /** La croix du panneau : le focus revient au bouton s'il est encore à l'écran, sauf si la personne écrit déjà ailleurs. */
 function surFermeture() {
-  ouvert = false;
+  poserOuvert(false);
   const ailleurs = document.activeElement?.matches("input, textarea, select, [contenteditable]");
   if (bouton?.getClientRects().length && !ailleurs) bouton.focus({ preventScroll: true });
 }
 
 function surOuverture() {
-  ouvert = true;
+  poserOuvert(true);
   quandOuvert?.();
 }
 
@@ -188,7 +196,7 @@ export function oublierSupport(): void {
   enCours = null;
   arret?.abort();
   demarre = null;
-  ouvert = false;
+  if (ouvert) poserOuvert(false);
   quandOuvert = null;
   bouton = null;
   try {

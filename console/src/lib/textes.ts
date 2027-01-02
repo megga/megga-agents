@@ -23,7 +23,7 @@ export const T = {
   choisirEntreprise: "Choisissez une entreprise",
   changerEntreprise: "Changer d'entreprise",
   aucuneEntreprise: "Aucune entreprise n'est ouverte à ce compte.",
-  /** Dans le menu du compte de l'espace d'une entreprise, pour qui a aussi son clone (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
+  /** Dans Mon compte, dans l'espace d'une entreprise, pour qui a aussi son clone (docs/clones-et-agents.md, règle 7 ; proposé le 22.12.2026). */
   votreClone: "Votre clone",
   dejaUnCompte: "Déjà un compte ?",
   erreurIdentifiants: "E-mail ou mot de passe incorrect.",
@@ -45,7 +45,7 @@ export const T = {
   pageIntrouvable: "Page introuvable", // nouveau
   retourAccueil: "Retour à l'accueil", // nouveau
 
-  // Le menu du compte (maquette)
+  // Mon compte (maquette)
   compteEtReglages: "Compte et réglages",
   seDeconnecter: "Se déconnecter",
   confirmerDeconnexion: "Se déconnecter ?",
@@ -53,14 +53,13 @@ export const T = {
   // Aide, dans l'espace d'une entreprise : les mots de l'Aide du clone (à relire par Julien)
   aide: "Aide",
   contacterSupport: "Contacter le support",
-  ecrire: "Écrire",
   lire: "Lire",
   conditionsUtilisation: "Conditions d'utilisation",
   politiqueConfidentialite: "Politique de confidentialité",
   retourSite: "Retour au site", // nouveau
   aucunResultat: "Aucun agent trouvé", // nouveau
 
-  // Thème, dans le menu du compte (nouveau, d'après les réglages d'aperçu de la maquette)
+  // Thème, dans Mon compte (nouveau, d'après les réglages d'aperçu de la maquette)
   theme: "Thème",
   themeClair: "Clair",
   themeSombre: "Sombre",

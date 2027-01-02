@@ -6,28 +6,20 @@ import { Confirmation } from "@/components/admin/confirmation";
 import { useDemande } from "@/components/admin/demande";
 import { envoyer, refusDe, refusPreuve } from "@/components/admin/envoyer";
 import { ErreursChamps, Fait } from "@/components/admin/erreurs";
-import { cadre, champ, etiquette, titreBloc } from "@/components/admin/formulaire";
-import { useStyleDossiers } from "@/components/admin/gestes-dossier";
 import { usePreuveCompte } from "@/components/admin/preuve-compte";
+import { BOUTON, BOUTON2, CARTE, CHAMP, ETIQUETTE } from "@/components/clone/styles";
 import { Avatar } from "@/components/console/avatar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TA } from "@/lib/admin/textes";
 
-// Les formulaires de Mon compte : la photo (choisie, recadrée en carré au centre et réduite à 256 px ici, dans le navigateur,
-// puis envoyée en base64), le nom, le mot de passe, les autres appareils. Après chaque geste, la page se relit
-// (router.refresh) : le menu du compte montre aussitôt le nouveau nom ou la nouvelle photo. Pour un membre interne, la route
-// demande la preuve d'identité (403 { preuve: true }) : « Confirmez votre identité » s'ouvre (components/admin/preuve-compte.tsx),
-// puis le geste repart.
+// Les formulaires de Mon compte, à l'habit du logiciel (components/clone/styles.ts) : la photo (choisie, recadrée en carré au
+// centre et réduite à 256 px ici, dans le navigateur, puis envoyée en base64), le nom, le mot de passe, les autres appareils.
+// Après chaque geste, la page se relit (router.refresh) : la barre montre aussitôt le nouveau nom ou la nouvelle photo. Pour un
+// membre interne, la route demande la preuve d'identité (403 { preuve: true }) : « Confirmez votre identité » s'ouvre
+// (components/admin/preuve-compte.tsx), puis le geste repart.
 
 const COTE = 256;
-/**
- * Le bouton plein : bleu dans l'admin (règle de Julien du 29.11.2026) ; l'espace des entreprises garde le sien tant qu'il ne
- * reçoit que des corrections de sécurité (Q13 de l'audit).
- */
-const BOUTON = "rounded-full px-4 py-2 text-[14px] font-bold disabled:bg-eteint-fond disabled:text-eteint-texte ";
-const useBouton = () => BOUTON + (useStyleDossiers() ? "bg-bleu text-on-bleu" : "bg-marque text-on-marque");
-const boutonDiscret = "trait rounded-full bg-bg px-3.5 py-1.5 text-[13.5px] font-semibold text-ink hover:bg-hover disabled:bg-eteint-fond disabled:text-eteint-texte";
 
 /** L'image choisie, lue par le navigateur ; refusée si elle ne se lit pas. */
 function charger(fichier: File): Promise<HTMLImageElement> {
@@ -78,7 +70,6 @@ export function base64(blob: Blob): Promise<string> {
 }
 
 export function PhotoCompte({ nom, image }: { nom: string; image: string | null }) {
-  const bouton = useBouton();
   const router = useRouter();
   const choix = useRef<HTMLInputElement>(null);
   const { demander, fenetre } = useDemande();
@@ -127,11 +118,10 @@ export function PhotoCompte({ nom, image }: { nom: string; image: string | null 
   const retirer = () => agir(() => envoyer("/api/admin/compte/photo", "DELETE"), TA.photoRetiree);
 
   return (
-    <section className={cadre}>
-      <h2 className={titreBloc}>{TA.photo}</h2>
+    <section aria-label={TA.photo} className={CARTE}>
       <div className="flex flex-wrap items-center gap-4">
-        <Avatar nom={nom} image={image} apercu={apercu?.url} taille={96} />
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <Avatar nom={nom} image={image} apercu={apercu?.url} taille={96} rayon={48} habit="esp-initiale-claire" />
+        <div className="flex min-w-0 flex-[1_1_180px] flex-col gap-2">
           <input
             ref={choix}
             id="compte-photo"
@@ -143,20 +133,20 @@ export function PhotoCompte({ nom, image }: { nom: string; image: string | null 
           <div className="flex flex-wrap gap-2">
             {apercu ? (
               <>
-                <button type="button" onClick={() => demander(TA.confirmerPhoto, TA.enregistrerPhoto, () => void enregistrer())} disabled={envoi} className={bouton}>
+                <button type="button" onClick={() => demander(TA.confirmerPhoto, TA.enregistrerPhoto, () => void enregistrer())} disabled={envoi} className={BOUTON2}>
                   {TA.enregistrerPhoto}
                 </button>
-                <button type="button" onClick={() => setApercu(null)} disabled={envoi} className={boutonDiscret}>
+                <button type="button" onClick={() => setApercu(null)} disabled={envoi} className={BOUTON2}>
                   {TA.annuler}
                 </button>
               </>
             ) : (
               <>
-                <label htmlFor="compte-photo" className={boutonDiscret + " cursor-pointer has-[:focus-visible]:border-trait-fort"}>
+                <label htmlFor="compte-photo" className={BOUTON2 + " cursor-pointer"}>
                   {image ? TA.changerPhoto : TA.choisirPhoto}
                 </label>
                 {image && (
-                  <button type="button" onClick={() => demander(TA.confirmerRetraitPhoto, TA.retirerPhoto, () => void retirer())} disabled={envoi} className={boutonDiscret}>
+                  <button type="button" onClick={() => demander(TA.confirmerRetraitPhoto, TA.retirerPhoto, () => void retirer())} disabled={envoi} className={BOUTON2}>
                     {TA.retirerPhoto}
                   </button>
                 )}
@@ -174,7 +164,6 @@ export function PhotoCompte({ nom, image }: { nom: string; image: string | null 
 }
 
 export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: string }) {
-  const bouton = useBouton();
   const router = useRouter();
   const [nom, setNom] = useState(initial);
   const { avant, fenetre } = useDemande();
@@ -201,22 +190,21 @@ export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: s
   }
 
   return (
-    <form onSubmit={avant(TA.confirmerNom, TA.enregistrer, () => enregistrer())} className={cadre}>
+    <form onSubmit={avant(TA.confirmerNom, TA.enregistrer, () => enregistrer())} className={CARTE}>
       {fenetre}
-      <h2 className={titreBloc}>{TA.nomAffiche}</h2>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="compte-nom" className={etiquette}>{TA.nomAffiche}</Label>
-        <Input id="compte-nom" value={nom} maxLength={80} autoComplete="name" onChange={(e) => setNom(e.target.value)} className={champ} />
+        <Label htmlFor="compte-nom" className={ETIQUETTE}>{TA.nomAffiche}</Label>
+        <Input id="compte-nom" value={nom} maxLength={80} autoComplete="name" onChange={(e) => setNom(e.target.value)} className={CHAMP} />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor="compte-courriel" className={etiquette}>{TA.courriel}</Label>
-        <Input id="compte-courriel" value={courriel} readOnly className={champ + " text-muted-ink"} />
+        <Label htmlFor="compte-courriel" className={ETIQUETTE}>{TA.courriel}</Label>
+        <Input id="compte-courriel" value={courriel} readOnly className={CHAMP + " text-muted-ink"} />
         <span className="text-[12.5px] text-faint">{TA.courrielFixe}</span>
       </div>
       <ErreursChamps erreur={erreur} />
       <Fait texte={fait} />
-      <div>
-        <button type="submit" disabled={envoi || !nom.trim() || nom.trim() === initial} className={bouton}>
+      <div className="flex justify-end">
+        <button type="submit" disabled={envoi || !nom.trim() || nom.trim() === initial} className={BOUTON}>
           {TA.enregistrer}
         </button>
       </div>
@@ -225,7 +213,6 @@ export function NomCompte({ nom: initial, courriel }: { nom: string; courriel: s
 }
 
 export function MotDePasseCompte() {
-  const bouton = useBouton();
   const [actuel, setActuel] = useState("");
   const { avant, fenetre } = useDemande();
   const [nouveau, setNouveau] = useState("");
@@ -260,16 +247,15 @@ export function MotDePasseCompte() {
 
   const champMotDePasse = (id: string, titre: string, valeur: string, changer: (v: string) => void, auto: string) => (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <Label htmlFor={id} className={etiquette}>{titre}</Label>
-      <Input id={id} type="password" value={valeur} autoComplete={auto} onChange={(e) => changer(e.target.value)} className={champ} />
+      <Label htmlFor={id} className={ETIQUETTE}>{titre}</Label>
+      <Input id={id} type="password" value={valeur} autoComplete={auto} onChange={(e) => changer(e.target.value)} className={CHAMP} />
     </div>
   );
 
   return (
-    <form onSubmit={avant(TA.confirmerChangementMotDePasse, TA.changerMotDePasse, changer)} className={cadre}>
+    <form onSubmit={avant(TA.confirmerChangementMotDePasse, TA.changerMotDePasse, changer)} className={CARTE}>
       {fenetre}
-      <h2 className={titreBloc}>{TA.motDePasse}</h2>
-      <div className="grid gap-3 min-[1000px]:grid-cols-3">
+      <div className="flex flex-col gap-3">
         {champMotDePasse("compte-actuel", TA.motDePasseActuel, actuel, setActuel, "current-password")}
         {champMotDePasse("compte-nouveau", TA.nouveauMotDePasse, nouveau, setNouveau, "new-password")}
         {champMotDePasse("compte-confirmation", TA.confirmerMotDePasse, confirmation, setConfirmation, "new-password")}
@@ -277,8 +263,8 @@ export function MotDePasseCompte() {
       <span className="text-[12.5px] text-faint">{TA.motDePasseCourt}</span>
       <ErreursChamps erreur={erreur} />
       <Fait texte={fait} />
-      <div>
-        <button type="submit" disabled={envoi || !actuel || !nouveau || !confirmation} className={bouton}>
+      <div className="flex justify-end">
+        <button type="submit" disabled={envoi || !actuel || !nouveau || !confirmation} className={BOUTON}>
           {TA.changerMotDePasse}
         </button>
       </div>

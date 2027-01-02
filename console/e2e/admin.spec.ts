@@ -421,7 +421,7 @@ test("une entreprise invitée depuis son dossier ouvre son espace, l'aide, les a
   await cliente.getByRole("dialog").getByRole("button", { name: T.retirerCle, exact: true }).click();
   await expect(cliente.getByText("site-web", { exact: true })).toHaveCount(0);
 
-  // L'aide est dans le menu du compte ; l'espace d'une autre entreprise reste introuvable.
+  // L'aide est dans la barre ; l'espace d'une autre entreprise reste introuvable.
   await cliente.goto(`${APP}/accueil/${BOULANGERIE.id}/aide`);
   await expect(cliente.getByRole("heading", { name: T.aide, level: 1, exact: true })).toBeVisible();
   await cliente.goto(`${APP}/accueil/${GARAGE.id}/cles`);

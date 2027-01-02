@@ -3,8 +3,9 @@ import { arriveeDuClient, espaceDArrivee } from "./admin/garde";
 import { accesDe } from "./admin/membres";
 import { session } from "./auth";
 import { pret } from "./base";
-import { cloneDe } from "./clone";
+import { cloneBranche, cloneDe } from "./clone";
 import type { Base } from "./donnees/base";
+import type { CloneDuCompte } from "./espace";
 
 // Un compte, deux espaces (docs/clones-et-agents.md, règle 7 ; décision de Julien du 21.11.2026, docs/clone-agent/11) : la
 // personne qui a son clone et l'agent de son entreprise passe de l'un à l'autre sans se reconnecter. Ce fichier dit seulement
@@ -54,4 +55,18 @@ export async function ouvertureDe(b: Base, u: Compte): Promise<Ouverture | null>
 export async function ouvertureDuClone(): Promise<Ouverture | null> {
   const s = await session();
   return s ? ouvertureDe(await pret(), s.user) : null;
+}
+
+/**
+ * Ce que Mon compte dit du clone, dans l'espace d'une entreprise : rien à l'équipe de MEGGA, ni sans la porte du clone. Une
+ * lecture en panne ne ferme pas la page : le lien manque, c'est tout.
+ */
+export async function cloneDuCompte(externe: boolean, utilisateur: string): Promise<CloneDuCompte> {
+  if (!externe || !cloneBranche()) return null;
+  try {
+    if (await aSonClone(utilisateur)) return "ouvert";
+    return (await ouvertureDuClone()) ? "a-ouvrir" : null;
+  } catch {
+    return null;
+  }
 }

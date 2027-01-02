@@ -844,7 +844,6 @@ export const TA = {
   ancienMotDePasseFaux: "Le mot de passe actuel ne correspond pas.",
   motDePasseLong: "Le mot de passe fait 128 caractères au plus.",
   sansMotDePasse: "Ce compte se connecte par Google ou Microsoft : il n'a pas de mot de passe ici.",
-  monCompteSousTitre: "Votre photo, votre nom, votre mot de passe et les appareils où vous êtes connecté.",
   photo: "Photo",
   choisirPhoto: "Choisir une photo",
   changerPhoto: "Changer de photo",

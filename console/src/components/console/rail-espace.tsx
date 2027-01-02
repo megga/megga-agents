@@ -1,39 +1,45 @@
 "use client";
 
-import { Bell, CreditCard, Gift, History, House, KeyRound, LayoutGrid, MessagesSquare, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { RailEntrees } from "@/components/admin/rail";
-import { TA } from "@/lib/admin/textes";
-import { cheminEspace, CHOIX_ESPACE, entreeActive, entreesEspace, lienDuCompte, type CloneDuCompte, type Ecran } from "@/lib/espace";
+import { cheminEspace, entreeActive, entreesEspace } from "@/lib/espace";
 import { T } from "@/lib/textes";
-import { Compte } from "./compte";
+import { Avatar } from "./avatar";
+import { IconeEspace } from "./icones-espace";
 
-// Le menu de l'espace du client (lot E4.1) : le cadre du rail de l'admin (RailEntrees), le nom de l'entreprise en titre, les
-// écrans livrés (lib/espace.ts), le menu du compte en bas (Mon compte et Aide pour le client) ; un membre de l'équipe de MEGGA y
-// retrouve l'administration.
-
-const ICONES: Record<Ecran, LucideIcon> = { accueil: House, conversations: MessagesSquare, alertes: Bell, reglages: SlidersHorizontal, applications: LayoutGrid, versions: History, abonnement: CreditCard, parrainage: Gift, cles: KeyRound };
-
-export function RailEspace({ client, entreprise, nom, image, megga, clone = null, plusieurs = false }: {
+// La barre de l'espace d'une entreprise (espace.css, .esp-barre) : son nom, les écrans livrés (lib/espace.ts), et en bas le nom
+// du membre, qui mène à Mon compte, sans menu. Sous 760 px, les icônes seules.
+export function RailEspace({ client, entreprise, nom, image, megga }: {
   client: string;
   entreprise: string;
   nom: string;
   image: string | null;
-  /** Un membre de l'équipe de MEGGA, pas un compte du client : son menu du compte mène à l'administration. */
+  /** Un membre de l'équipe de MEGGA, pas un compte du client. */
   megga: boolean;
-  /** Son clone, ouvert ou à ouvrir (lib/deux-espaces.ts) : le menu du compte y mène. */
-  clone?: CloneDuCompte;
-  /** Un client de plusieurs entreprises : le menu du compte mène à la page où il en choisit une autre. */
-  plusieurs?: boolean;
 }) {
   const chemin = usePathname();
+  const compte = `${cheminEspace(client)}/compte`;
+  const surCompte = chemin === compte || chemin.startsWith(compte + "/");
   return (
-    <RailEntrees
-      aria={T.espace}
-      titre={entreprise}
-      entrees={entreesEspace(client, megga).map((e) => ({ href: e.href, texte: e.texte, Icone: ICONES[e.ecran], on: entreeActive(chemin, e.ecran, e.href) }))}
-      compte={<Compte entreprise={nom} image={image} lien={lienDuCompte(megga, clone, TA.administration)} choix={plusieurs ? CHOIX_ESPACE : undefined}
-        monCompte={megga ? undefined : `${cheminEspace(client)}/compte`} aide={megga ? undefined : `${cheminEspace(client)}/aide`} />}
-    />
+    <nav aria-label={T.espace} className="esp esp-barre">
+      <div className="esp-barre-tete">
+        <b className="esp-barre-titre">{entreprise}</b>
+      </div>
+      <div className="esp-entrees">
+        {entreesEspace(client, megga).map((e) => (
+          <Link key={e.ecran} href={e.href} aria-current={entreeActive(chemin, e.ecran, e.href) ? "page" : undefined} className="esp-entree">
+            <IconeEspace nom={e.ecran} taille={20} />
+            <span>{e.texte}</span>
+          </Link>
+        ))}
+      </div>
+      <div className="esp-compte">
+        <Link href={compte} aria-current={surCompte ? "page" : undefined} className="esp-compte-lien">
+          <Avatar nom={nom} image={image} taille={34} rayon={11} habit="esp-initiale" />
+          <b className="esp-compte-nom">{nom}</b> <span className="sr-only">{T.monCompte}</span>
+          <IconeEspace nom="droite" taille={16} />
+        </Link>
+      </div>
+    </nav>
   );
 }

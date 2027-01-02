@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { clientNeuf, ESPACE } from "./entreprise";
-import { FAUX_MESSENGER, gestes, mails, noterMails, SCRIPT } from "./faux-messenger";
+import { FAUX_MESSENGER, gestes, SCRIPT } from "./faux-messenger";
 
 // « Contacter le support » dans l'Aide de l'espace d'une entreprise : le même panneau que dans un clone, au nom de chaque membre
 // (Julien, 01.01.2027 : pour chaque client). Deux membres de la même entreprise, chacun dans son navigateur ; puis l'accès
@@ -11,7 +11,7 @@ test.use({ extraHTTPHeaders: { "x-forwarded-for": "198.51.100.158" } });
 type Jeton = { user_id: string; email: string; name: string };
 const dit = async (page: Page) => JSON.parse(Buffer.from(String((await gestes(page))[0][1]!.intercom_user_jwt).split(".")[1], "base64url").toString()) as Jeton;
 
-test("chaque membre d'une entreprise ouvre le support à son nom ; sa session fermée le ferme ; bloqué, l'e-mail s'ouvre", async ({ browser, baseURL }) => {
+test("chaque membre d'une entreprise ouvre le support à son nom ; sa session fermée le ferme ; bloqué, l'adresse paraît", async ({ browser, baseURL }) => {
   test.setTimeout(3 * 60_000);
   const inattendues: string[] = [];
   let bloque = false;
@@ -26,12 +26,13 @@ test("chaque membre d'une entreprise ouvre le support à son nom ; sa session fe
       }
       return bloque ? route.abort() : route.fulfill({ contentType: "text/javascript", body: FAUX_MESSENGER });
     });
-    await noterMails(page);
     await clientNeuf(page, courriel, "un-mot-de-passe-du-support-entreprise");
     await page.goto(`${ESPACE}/aide`);
     return page;
   }
-  const bouton = (page: Page) => page.getByRole("button", { name: "Écrire, Contacter le support" });
+  const bouton = (page: Page) => page.getByRole("button", { name: "Contacter le support", exact: true });
+  /** La place que l'écran laisse à droite, en points. */
+  const place = (page: Page) => page.evaluate(() => innerWidth - document.querySelector("main")!.getBoundingClientRect().right);
   const panneau = (page: Page) => page.frameLocator('iframe[title="Support"]');
 
   const suffixe = `${Date.now()}@exemple.fr`;
@@ -49,8 +50,20 @@ test("chaque membre d'une entreprise ouvre le support à son nom ; sa session fe
 
   const [un, deux] = pages;
   await test.step("la croix le ferme, et le focus revient au bouton ; le thème sombre le suit", async () => {
+    expect(await place(un)).toBe(420);
+    // Un autre écran de l'espace la laisse aussi ; une fenêtre étroite, non.
+    await un.getByRole("link", { name: "Alertes", exact: true }).click();
+    await expect(un).toHaveURL(`${ESPACE}/alertes`);
+    await expect.poll(() => un.locator("main").filter({ visible: true }).evaluate((m) => innerWidth - m.getBoundingClientRect().right)).toBe(420);
+    await un.getByRole("link", { name: "Aide", exact: true }).click();
+    await expect(bouton(un)).toBeVisible();
+    await un.setViewportSize({ width: 1099, height: 720 });
+    expect(await place(un)).toBe(0);
+    await un.setViewportSize({ width: 1100, height: 720 });
+    expect(await place(un)).toBe(420);
     await panneau(un).getByRole("button", { name: "Fermer" }).click();
     await expect(un.locator("#intercom-container")).toHaveCount(0);
+    expect(await place(un)).toBe(0);
     await expect(bouton(un)).toBeFocused();
     await un.evaluate(() => document.documentElement.setAttribute("data-theme", "douce"));
     await bouton(un).click();
@@ -64,14 +77,22 @@ test("chaque membre d'une entreprise ouvre le support à son nom ; sa session fe
     await bouton(un).click();
     await expect(un.locator("#intercom-container")).toHaveCount(0);
     expect((await gestes(un)).at(-1)![0]).toBe("shutdown");
+    expect(await place(un)).toBe(0);
   });
 
-  await test.step("le script bloqué : l'e-mail s'ouvre, du même bouton", async () => {
+  await test.step("le script bloqué : l'adresse paraît, se copie, et le bouton se retente", async () => {
     bloque = true;
     await deux.reload();
     await bouton(deux).click();
-    await expect.poll(() => mails(deux)).toEqual(["mailto:support@megga.test"]);
-    await expect(deux.getByRole("link", { name: "Écrire, Contacter le support" })).toBeVisible();
+    await expect(deux.getByRole("status").getByText("support@megga.test", { exact: true })).toBeVisible();
+    expect(await place(deux)).toBe(0);
+    await deux.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await deux.getByRole("button", { name: "Copier", exact: true }).click();
+    await expect(deux.getByRole("button", { name: "Copié", exact: true })).toBeVisible();
+    expect(await deux.evaluate(() => navigator.clipboard.readText())).toBe("support@megga.test");
+    bloque = false;
+    await bouton(deux).click();
+    await expect(panneau(deux).getByLabel("Message")).toBeVisible();
   });
   expect(inattendues).toEqual([]);
   for (const p of pages) await p.context().close();
