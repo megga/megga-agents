@@ -188,13 +188,15 @@ test("le compte créé : Précédent ramène à l'espace", async ({ page }) => {
     if (new URL(page.url()).pathname === "/connexion") await page.getByRole("button", { name: "Pas encore de compte ?" }).click({ timeout: 2_000 });
     await expect(page).toHaveURL(`${APP}/connexion/inscription`, { timeout: 2_000 });
   }).toPass();
-  await page.getByLabel("Nom de votre entreprise").fill("Atelier des écrans");
+  // Le compte prend le nom donné à l'inscription : c'est lui que la barre montre.
+  const nom = "Atelier des écrans";
+  await page.getByLabel("Nom de votre entreprise").fill(nom);
   await page.getByLabel("E-mail").fill(adresse("creation"));
   await page.getByLabel("Mot de passe", { exact: true }).fill(MOT_DE_PASSE);
   await page.getByRole("button", { name: "Créer mon compte" }).click();
-  await dansLEspace(page);
+  await dansLEspace(page, nom);
   await page.goBack();
-  await dansLEspace(page);
+  await dansLEspace(page, nom);
 });
 
 /** Un client qui a posé sa clé d'accès dans Mon compte, déconnecté ; le navigateur la garde et répond seul, empreinte comprise. */
@@ -205,7 +207,7 @@ async function compteAvecCle(page: Page, nom: string) {
   await cdp.send("WebAuthn.addVirtualAuthenticator", {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
-  await page.goto(`${ESPACE}/compte`);
+  await page.goto(`${ESPACE}/compte/cles-acces`);
   await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: TS.ajouterCle, exact: true }).click();
   await expect(page.getByText(TS.cleAjoutee, { exact: true })).toBeVisible();
