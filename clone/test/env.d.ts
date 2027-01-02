@@ -13,6 +13,9 @@ declare global {
       /** La fausse passerelle des entreprises (test/entreprises/fausse-passerelle.js). */
       PASSERELLE_ENTREPRISES: Fetcher;
       FAUX_RELAIS_ENTREPRISES: Fetcher;
+      /** Le serveur d'exemple d'un site (entreprises/site-exemple/) et ses compteurs. */
+      SITE_EXEMPLE: Fetcher;
+      COMPTEURS_SITE_ESSAI: DurableObjectNamespace<import("./entreprises/site-exemple-worker").Compteur>;
       /** Les cas de l'évaluation, sous SIMULATION seulement (simulations/entreprises.sim.ts). */
       EVALUATION?: string;
       FAUX: Fetcher;

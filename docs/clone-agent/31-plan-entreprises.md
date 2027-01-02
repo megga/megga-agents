@@ -88,6 +88,12 @@ E6 :
 - Trois limites d'E4 sont levées ici. Une réponse de l'équipe porte une clé et ne part qu'une fois ; le schéma passe à la version 2 pour elle. L'entreprise envoie 120 réponses de l'équipe par heure au plus. MEGGA est avertie quand 3 000 messages sont lus en un jour par l'équipe. Les deux nombres sont des hypothèses, réglables par entreprise (`reponses_heure`, `alerte_lectures_jour`).
 - Le dernier passage de main se lit seul, au lieu de tous ceux de la conversation.
 
+Le serveur du site, que la section 5 laissait à l'entreprise, a son contrat et un exemple, codés après E6 :
+
+- Le contrat est dans [34-contrat-site.md](34-contrat-site.md), l'exemple et ses essais dans `clone/entreprises/site-exemple/` et `clone/test/entreprises/`. Il ne se déploie pas d'ici.
+- Le serveur compte par adresse, par visiteur et pour tout le site, sous les débits d'E6, et garde une part aux visiteurs qui écrivaient déjà. Ses nombres sont des hypothèses.
+- Le service de la preuve anti-robot n'est pas choisi. Sans lui, aucune conversation ne s'ouvre.
+
 « Passer la main », prévu en section 5, est codé après E6 :
 
 - L'agent a cet outil à chaque tour, avec ou sans gestes, et y met la question en une phrase. L'appeler finit le tour : la personne lit le texte `main` de l'entreprise, et l'agent se tait jusqu'à ce que l'équipe rende la conversation.

@@ -30,7 +30,7 @@ Les heures sont en millisecondes depuis 1970.
 
 ## La conversation du site
 
-Le navigateur parle au serveur du site, et ce serveur parle à MEGGA avec la clé `site`. Les deux routes visent une personne, sur le canal `site` et aucun autre.
+Le navigateur parle au serveur du site, et ce serveur parle à MEGGA avec la clé `site`. Ce que ce serveur fait de son côté est dans [34-contrat-site.md](34-contrat-site.md). Les deux routes visent une personne, sur le canal `site` et aucun autre.
 
 | Route | Corps | Réponse |
 |---|---|---|
