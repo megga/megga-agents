@@ -2,6 +2,7 @@
 // borné par la porte (index.ts, lireOctets), découpé en son texte et ses pièces. Rien n'y est extrait ni gardé : les octets
 // partent tels quels à l'instance, qui seule en tire le texte et les dépose en documents.
 
+import { budgetEnVol, EN_VOL_MAX } from "../../commun/en-vol";
 import { BORNES_PHOTOS, type PhotoRecue } from "../../commun/photos";
 import { BORNES_PIECES, type PieceRecue, type RefusPiece, refusPiece } from "../../commun/pieces";
 import { BORNES_DOCUMENTS, NOM_LU } from "../titulaire/documents";
@@ -50,20 +51,10 @@ export function compterParties(o: Uint8Array, b: string): number {
  * coûte jusqu'à deux fois sa taille le temps d'être découpé (le corps, puis ses fichiers). Au-delà, refusé (429), comme
  * au-delà des envois simultanés d'un titulaire.
  */
-export const PIECES_EN_VOL = 50 * 1024 * 1024;
-let enVol = 0;
+export const PIECES_EN_VOL = EN_VOL_MAX;
 
 /** Réserver `octets` dans le budget de l'isolat : de quoi les rendre (une fois), ou null s'il n'y a pas la place. */
-export function reserverEnVol(octets: number): (() => void) | null {
-  if (enVol + octets > PIECES_EN_VOL) return null;
-  enVol += octets;
-  let rendu = false;
-  return () => {
-    if (rendu) return;
-    rendu = true;
-    enVol -= octets;
-  };
-}
+export const reserverEnVol = budgetEnVol(PIECES_EN_VOL);
 
 /** Le corps découpé, ou null : mal formé, ou plus de `max` parties (`trop`), refusé alors avant la lecture. */
 async function decouper(corps: { octets: Uint8Array | null }, type: string, max: number): Promise<FormData | "trop" | null> {

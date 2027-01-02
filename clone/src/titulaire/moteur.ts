@@ -30,7 +30,7 @@ import { valeurJson } from "../../relais/src/borne";
 import { neutraliserMegga } from "./neutraliser";
 import { depuisEtat, type NomsFiges, type NomsVus, pairesPour, relever, versEtat } from "./noms-vus";
 import { DEMANDER_CHOIX, OUTIL_CHOIX, type Question, valider as validerChoix } from "./question";
-import { proposables, proposer as proposerPhotos } from "./photos";
+import { dejaProposees, proposables, proposer as proposerPhotos } from "./photos";
 import { outilRoutine, PROPOSER_ROUTINE, proposer as proposerRoutine } from "./routines-proposees";
 import { CONTENU_RECU, etape, ETAPES_MAX } from "./trace";
 import { noterService, serviceDuDomaine, servicesDeDepart } from "./utilisation";
@@ -1324,6 +1324,7 @@ export async function executerOutil(
       const avant = empeche();
       if (avant) return avant;
       const avec = Object.fromEntries(depot.deja.avec.map((k) => [k, e[k]]));
+      if (await dejaProposees(m, agentDe(m, tache), ids, avec)) return refuse("Not done, nothing was proposed: some of these photos already wait for the user's approval, for this same record.", "refusé par le contrôle");
       const r = depot.lecture ? valeurJson((await lireAvant(depot.lecture, avec, {})) ?? "") : undefined;
       const apres = empeche();
       if (apres) return apres;

@@ -210,6 +210,10 @@ export function rangDe(m: Magasin, tache: string): number {
 /** La tâche de départ d'une tâche (la sienne pour le clone ; celle qui a confié, pour un agent). */
 const racine = (m: Magasin, tache: string) => m.sql<{ r: string }>("SELECT COALESCE(trace, id) AS r FROM taches WHERE id = ?", tache)[0]?.r ?? null;
 
+/** Une proposition de cette tâche a reçu un nouveau délai (photos-envoi.ts, arreter) : la demande qui l'attend l'a aussi. */
+export const prolonger = (m: Magasin, tache: string, jusque: number): void =>
+  void m.sql("UPDATE reprises SET expire_le = MAX(expire_le, ?) WHERE tache = ? AND etat = 'attend'", jusque, racine(m, tache));
+
 /** Prête : planifiée tout de suite, une seule fois (seule une ligne qui attend le devient). */
 async function prete(m: Magasin, tache: string, declencheur: "validation" | "connexion" | "question"): Promise<void> {
   // Son échéance repoussée : celle de la dernière proposition, qui vient peut-être de passer, ne vaut plus.

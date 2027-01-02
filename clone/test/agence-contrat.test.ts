@@ -9,9 +9,10 @@ import { agence } from "../applications/sources/agence/src";
 import { actions } from "../applications/sources/agence/src/actions";
 import { executer } from "../applications/src/moteur";
 import { type Appel, sortieFiltree } from "../applications/src/sortie";
-import { applicationCle, type ApplicationsRpc } from "../commun/applications";
+import { applicationCle, type ApplicationsRpc, type IssueDepot, liaisonApplications } from "../commun/applications";
 import { garder } from "../commun/outils-gardes";
 import type { RelaisRpc } from "../commun/relais";
+import { deposerFichier } from "../relais/src/applications";
 import { journal, viderJournaux } from "./c3-outils";
 
 type Json = Record<string, any>;
@@ -196,6 +197,38 @@ describe("le dépôt d'une photo", () => {
     expect(await fichiers()).toEqual([]);
     expect(await relais.deposerFichier({ application: "agence", action: "ajouter_photos", cle: CLE, type: "image/png", octets: photo(15_000_000) })).toEqual({ fichier: expect.stringMatching(/^f/) });
     expect((await fichiers()).map((x) => x.taille)).toEqual([15_000_000]);
+  });
+
+  const LOURDE = 15_000_000;
+  const issues = (l: PromiseSettledResult<unknown>[]) => l.map((x) => (x.status === "fulfilled" ? "ok" : (x.reason as Error).message)).sort();
+  const INJOIGNABLE = "application : injoignable";
+
+  it("trois fichiers lourds à la fois dans le Worker ; au-delà, injoignable et rien ne part ; la place revient, même après un refus ou une panne", async () => {
+    const lents = () => regler({ agSuite: Array.from({ length: 5 }, () => ({ geste: "fichiers", rend: "lent" })) });
+    const cinq = () => Promise.allSettled(Array.from({ length: 5 }, () => deposer({ octets: photo(LOURDE) })));
+    await lents();
+    expect(issues(await cinq())).toEqual([INJOIGNABLE, INJOIGNABLE, "ok", "ok", "ok"]);
+    expect(await fichiers()).toHaveLength(3);
+    await regler({ agSuite: [415, 503, 415, 503, 404].map((rend) => ({ geste: "fichiers", rend })) });
+    for (let i = 0; i < 5; i++) await erreurDe(deposer({ octets: photo(LOURDE) }));
+    await lents();
+    expect(issues(await cinq())).toEqual([INJOIGNABLE, INJOIGNABLE, "ok", "ok", "ok"]);
+  });
+
+  it("de même dans le relais", async () => {
+    let enRoute: ((issue: IssueDepot | Error) => void)[] = [];
+    const lie = { [liaisonApplications(applicationCle("agence")!.famille)]: { deposer: () => new Promise((fin, rate) => enRoute.push((x) => (x instanceof Error ? rate(x) : fin(x)))) } } as never;
+    const un = () => deposerFichier(lie, { application: "agence", action: "ajouter_photos", cle: CLE, type: "image/jpeg", octets: photo(LOURDE) });
+    for (const issue of [{ fichier: `f${"0".repeat(16)}` }, { refus: "type" }, new Error(INJOIGNABLE), new Error("une panne")] as (IssueDepot | Error)[]) {
+      enRoute = [];
+      const l = [un(), un(), un()];
+      const fin = Promise.allSettled(l);
+      expect(enRoute).toHaveLength(3);
+      await expect(un()).rejects.toThrow(INJOIGNABLE);
+      expect(enRoute).toHaveLength(3);
+      for (const f of enRoute) f(issue);
+      await fin;
+    }
   });
 
   it("chaque refus du service est le sien ; occupé, fermé ou muet : injoignable ; la clé refusée : connexion à refaire", async () => {

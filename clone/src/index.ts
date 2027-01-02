@@ -6,7 +6,7 @@ import { fuseauConnu } from "../commun/config";
 import { estOffre, estPayante, type Offre } from "../commun/offres";
 import type { Env } from "./env";
 import { preuveRecente, signer, verifier } from "./porte/session";
-import { parAdresse, parTitulaire } from "./porte/debit";
+import { parAdresse, parPhotos, parTitulaire } from "./porte/debit";
 import * as admin from "./porte/admin";
 import * as alerteService from "./porte/alerte-service";
 import * as argent from "./porte/argent";
@@ -170,6 +170,8 @@ async function lireOctets(r: Request, max: number): Promise<Uint8Array | null> {
  */
 const envoisEnCours = new Map<string, number>();
 const ENVOIS_SIMULTANES = 2;
+/** Les lectures qui ont leur propre débit (porte/debit.ts, parPhotos). */
+const LECTURES_PHOTOS = new Set(["GET /photos/:photo", "GET /photos/:photo/vignette", "GET /a-valider/:id/photos"]);
 
 /** Le nom d'un fichier dans l'en-tête x-nom, encodé en URI : null s'il manque, s'il est trop long ou mal encodé. */
 function nomEnTete(r: Request, max: number): string | null {
@@ -247,6 +249,9 @@ function photosDe(v: unknown, enJson = false): string[] | undefined | RefusPiece
   if (!Array.isArray(l) || !l.length || !l.every((x): x is string => typeof x === "string" && IDENTIFIANT_PHOTO.test(x)) || new Set(l).size !== l.length) throw new Refus("photos invalides");
   return l;
 }
+
+/** Les photos vues, portées par un « oui » : mal formée, la liste n'est celle d'aucune carte. */
+const listeVue = (v: unknown): string[] | undefined => (Array.isArray(v) && v.length <= BORNES_PHOTOS.nombre && v.every((x): x is string => typeof x === "string") ? v : undefined);
 
 /** Une demande en JSON, au clone (l'agent 1) ou à l'un de ses agents, avec ou sans photos ; avec, son texte peut être vide. */
 async function demande(c: Record<string, unknown>, moi: DurableObjectStub<Titulaire>, agent: number): Promise<Response> {
@@ -778,7 +783,11 @@ async function route(env: Env, r: Request): Promise<Response> {
 
   const session = await verifier(env.CLE_SESSION, (r.headers.get("authorization") ?? "").replace(/^Bearer /, "") || null);
   if (!session) return erreur("session absente ou expirée", 401);
-  if (!(await parTitulaire(env, session.t))) return tropVite();
+  // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
+  // Une photo a des lettres pour identifiant (commun/photos.ts).
+  const photo = chemin.match(/^\/photos\/([a-z]{26})(?=\/|$)/)?.[1] ?? "";
+  const cle = `${r.method} ${IDENTIFIANT_PHOTO.test(photo) ? chemin.replace(photo, ":photo") : chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
+  if (!(await (LECTURES_PHOTOS.has(cle) ? parPhotos : parTitulaire)(env, session.t))) return tropVite();
   const ligne = await ligneActive(env, session.t);
   // Une session d'une génération passée (révoquée par la console) ne vaut plus rien.
   if (!ligne || ligne.zone !== session.z || (session.g ?? 0) !== ligne.generation) return erreur("compte introuvable", 401);
@@ -788,10 +797,6 @@ async function route(env: Env, r: Request): Promise<Response> {
   const moi = await instance(env, ligne.id, ligne.zone);
   // La même visite gardée par l'instance (src/porte/effacement-douze.ts) : une preuve de retour qui ne dépend pas de l'annuaire.
   if ((ligne.vu_le ?? 0) < admin.debutDuJour()) await moi.noterVisite(admin.debutDuJour());
-  // Un numéro au bout du chemin, ou avant un dernier mot (« /journal/12/annuler »).
-  // Une photo a des lettres pour identifiant (commun/photos.ts).
-  const photo = chemin.match(/^\/photos\/([a-z]{26})(?=\/|$)/)?.[1] ?? "";
-  const cle = `${r.method} ${IDENTIFIANT_PHOTO.test(photo) ? chemin.replace(photo, ":photo") : chemin.replace(/\/\d+(?=\/[a-z]+$|$)/, "/:id")}`;
   const id = Number(chemin.match(/\/(\d+)(?:\/[a-z]+)?$/)?.[1]);
 
   switch (cle) {
@@ -1256,8 +1261,9 @@ async function route(env: Env, r: Request): Promise<Response> {
     case "POST /a-valider/:id": {
       const c = await lireCorps(r);
       if (!["oui", "non", "modifier", "retirer"].includes(String(c.decision))) throw new Refus("décision : oui, non, modifier ou retirer");
-      // Des photos (commun/photos.ts) : « modifier » avec celles qu'il garde, dans l'ordre ; « retirer » avec la photo refusée.
-      const photos = photosDe(c.photos);
+      // Des photos (commun/photos.ts) : « oui » avec celles que la carte montrait, l'instance les compare ; « modifier » avec celles
+      // qu'il garde, dans l'ordre ; « retirer » avec la photo refusée.
+      const photos = c.decision === "oui" ? listeVue(c.photos) : photosDe(c.photos);
       if (photos && "erreur" in photos) return refusDePiece(photos);
       const recues = { ...(photos ? { photos } : {}), ...(typeof c.photo === "string" ? { photo: c.photo } : {}) };
       return reponse(await moi.trancher(id, c.decision as "oui", typeof c.corps === "string" ? c.corps.slice(0, 20000) : undefined, preuveRecente(session), recues));
@@ -1402,6 +1408,8 @@ export default {
       if (/^agent (en pause|archivé) : rien ne part$/.test(m)) return erreur(m, 409);
       // Les photos d'une proposition sont en route (photos-envoi.ts) : rien ne change tant que l'envoi avance.
       if (m === "envoi en route : rien ne change") return erreur(m, 409);
+      // Un « oui » dont la liste n'est pas celle que la proposition garde.
+      if (m === "photos changées : rien ne part") return erreur(m, 409);
       // Composio en panne, la clé de MEGGA refusée, ou une application à clé injoignable : la faute n'est pas au titulaire (502).
       if (/^application : (service indisponible|service injoignable$|clé de MEGGA refusée|injoignable$)/.test(m)) return erreur(m, 502);
       if (/attendu|inconnu|introuvable|déjà|trop|invalide|non disponible|seul le texte|coupé par MEGGA|pas encore sûr|interdit par une règle|non autorisées|à rebrancher|déjà parti|non branché|refusé|en attente|n'a pas confirmé|en pause|débranché|incertain|délai|événement introuvable|niveau strict|a changé|injoignable|indisponible|pas de réponse|illisible|redirection|connexion refusée|plafond|accès interdit|^application :|application inconnue/.test(m)) return erreur(m);

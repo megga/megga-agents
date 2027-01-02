@@ -131,6 +131,8 @@ const ACCUEIL_MAX = 80;
  * tiers sont prévenus (Julien, 07.12.2026).
  */
 const HORS_GROUPE = new Set(["inconnu", "pieces", "lien", "coherence", "regle", "tiers"]);
+/** Les dépôts de photos en cours ou en attente au plus : leurs octets sont en mémoire (deposerPhoto). */
+const DEPOTS_PHOTOS = 3;
 /** Ce que le titulaire répond à une proposition ; « retirer » : la photo que le service a refusée (photos-envoi.ts). */
 type Decision = "oui" | "non" | "modifier" | "retirer";
 /** Les raisons d'un doute du contrôle de cohérence (coherence.ts), telles qu'une proposition les garde. */
@@ -206,6 +208,7 @@ export class Titulaire extends DurableObject<Env> {
 
   /** Les dépôts de photos, un à la suite de l'autre (deposerPhoto). */
   private depotsPhotos: Promise<unknown> = Promise.resolve();
+  private depotsEnCours = 0;
 
   private debit(): void {
     const maintenant = Date.now();
@@ -258,7 +261,7 @@ export class Titulaire extends DurableObject<Env> {
       coupe: m.reglage("coupe_megga") === "1",
       niveau: m.config().clone.niveau,
       accueilTermine: m.reglage("accueil_termine") === "1",
-      aValider: m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now()),
+      aValider: photos.compterEnAttente(m),
     };
   }
 
@@ -1792,15 +1795,18 @@ export class Titulaire extends DurableObject<Env> {
 
   /**
    * Déposer une photo chez un agent, hors de la file : une demande en cours ne la retient pas, et rien d'autre ne s'écrit. Une à
-   * la fois : ses octets, leur copie et leur chiffré tiennent ensemble en mémoire.
+   * la fois : ses octets, leur copie et leur chiffré tiennent ensemble en mémoire. Celles qui attendent leur tour y sont déjà :
+   * au-delà de DEPOTS_PHOTOS, refusée, rien n'est écrit.
    */
-  async deposerPhoto(agent: number, recue: PhotoRecue): Promise<{ photo: VuePhoto } | RefusPiece | { statut: 404 | 409; erreur: string }> {
+  async deposerPhoto(agent: number, recue: PhotoRecue): Promise<{ photo: VuePhoto } | RefusPiece | { statut: 404 | 409 | 429; erreur: string }> {
     this.m.titulaire;
     const refus = () => (!agents.existe(this.m, agent) ? { statut: 404 as const, erreur: "agent introuvable" } : agents.archive(this.m, agent) ? { statut: 409 as const, erreur: "agent archivé" } : null);
     const avant = refus();
     if (avant) return avant;
+    if (this.depotsEnCours >= DEPOTS_PHOTOS) return { statut: 429, erreur: "trop de messages : réessayez dans une minute" };
+    this.depotsEnCours++;
     const faire = async () => refus() ?? (await photos.deposer(this.m, agent, recue)) ?? { statut: 404 as const, erreur: "agent introuvable" };
-    const p = this.depotsPhotos.then(faire, faire);
+    const p = this.depotsPhotos.then(faire, faire).finally(() => void this.depotsEnCours--);
     this.depotsPhotos = p.catch(() => undefined);
     return p;
   }
@@ -2836,6 +2842,8 @@ export class Titulaire extends DurableObject<Env> {
       if (decision === "oui") return { etat: "en_route" };
       throw new Error("envoi en route : rien ne change");
     }
+    // Le « oui » vaut pour les photos vues, dans leur ordre : la carte a pu changer ailleurs depuis.
+    if (sesPhotos && decision === "oui" && JSON.stringify(recues.photos) !== JSON.stringify(photos.photosDe(sesPhotos))) throw new Error("photos changées : rien ne part");
     const gardees = sesPhotos && decision === "modifier" ? photosEnvoi.choisies(sesPhotos, recues.photos) : undefined;
     if (gardees === null || (!sesPhotos && decision === "retirer")) throw new Error("photos invalides");
     if (gardees && sesPhotos?.liste_c) throw new Error("envoi en route : rien ne change");

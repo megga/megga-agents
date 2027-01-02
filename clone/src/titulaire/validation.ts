@@ -294,7 +294,7 @@ export async function attente(m: Magasin) {
   const surs = new Map<string, boolean>();
   const l = [];
   for (const v of m.sql<{ id: number; tache: string; domaine: string; genre: string; outil: string; entree_c: string; raison: string; motif: string | null; cree_le: number; expire_le: number; noms_c: string | null; controle_c: string | null; signaux: string | null }>(
-    "SELECT * FROM a_valider WHERE etat = 'en_attente' AND (expire_le > ? OR id IN (SELECT proposition FROM photos_envois WHERE etat = 'en_route')) ORDER BY id",
+    `SELECT * FROM a_valider WHERE ${photos.EN_ATTENTE} ORDER BY id`,
     Date.now(),
   )) {
     const entree = objet(await m.d(v.entree_c, "a_valider:entree").catch(() => ""));

@@ -3472,7 +3472,7 @@ const AGENCE_RENDUS = {
 };
 /**
  * Le dépôt d'un fichier (« /v1/courtier/fichiers ») : la clé, la longueur annoncée, un JPEG ou un PNG ; 201 et un identifiant neuf.
- * `agSuite` règle les prochains sous le geste « fichiers ».
+ * `agSuite` règle les prochains sous le geste « fichiers » ; « lent » : reçu, répondu après une seconde.
  */
 function depotAgence(methode, entetes, octets) {
   if (methode !== "POST") return new Response(null, { status: 405 });
@@ -3486,7 +3486,9 @@ function depotAgence(methode, entetes, octets) {
   if (type !== "image/jpeg" && type !== "image/png") return new Response(null, { status: 415 });
   const fichier = `f${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   fichiersAgence.add(fichier);
-  return suite === "perdu" ? pageHtml(502) : json({ fichier, genre: "photo", type, octets: octets.length, largeur: 4, hauteur: 3 }, 201);
+  const recu = () => json({ fichier, genre: "photo", type, octets: octets.length, largeur: 4, hauteur: 3 }, 201);
+  if (suite === "lent") return new Promise((fin) => setTimeout(() => fin(recu()), 1000));
+  return suite === "perdu" ? pageHtml(502) : recu();
 }
 /**
  * Le faux système de l'agence : un JSON-RPC à « /v1/courtier ». La clé, puis le geste ; une écriture demande l'en-tête

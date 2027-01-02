@@ -1341,12 +1341,15 @@ html:not(.souris) .logiciel-clone .ph-x:focus-visible span { box-shadow: 0 0 0 1
   .logiciel-clone .msg-moi.suite { margin-top: -10px; }
 }
 
-.logiciel-clone .ph-ordre { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; min-height: 0; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: none; }
+/* Six par rangée ; cinq ou quatre dans une carte étroite, pour que « Couverture » tienne dans sa photo. */
+.logiciel-clone .ph-ordre { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(50px, (100% - 41px) / 6), 1fr)); gap: 8px; min-height: 0; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: none; }
 .logiciel-clone .ph-ordre::-webkit-scrollbar, .logiciel-clone .ph-defile::-webkit-scrollbar { display: none; }
 .logiciel-clone .ph-ordre > .couverture { grid-column: span 2; grid-row: span 2; }
 .logiciel-clone .ph-ordre.edition .ph-vue { cursor: pointer; }
 .logiciel-clone .ph-defile { display: contents; }
-.logiciel-clone .ph-pied { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 10px; }
+/* À l'étroit, « Annuler » et « Ajouter » passent sous les flèches, toujours à droite. */
+.logiciel-clone .ph-pied { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.logiciel-clone .ph-pied > :last-child { margin-left: auto; }
 .logiciel-clone .ph-outils { display: flex; align-items: center; gap: 6px; }
 .logiciel-clone .ph-avance { display: flex; flex: none; align-items: center; gap: 16px; height: 36px; font-size: 14px; line-height: 20px; color: var(--c-texte-2); font-variant-numeric: tabular-nums; }
 .logiciel-clone .ph-avance > span:first-child { flex: 1; height: 3px; border-radius: 3px; background: var(--c-piste); overflow: hidden; }
@@ -1370,7 +1373,9 @@ html:not(.souris) .logiciel-clone .av-ecarter:focus-visible { box-shadow: inset 
   .logiciel-clone .ph-x { width: 44px; height: 44px; opacity: 1; }
   .logiciel-clone .ph-defile { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   .logiciel-clone .ph-ordre { flex: none; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; }
-  .logiciel-clone .ph-pied { flex-direction: column; align-items: stretch; gap: 12px; }
+  .logiciel-clone .ph-pied { flex-flow: column nowrap; align-items: stretch; gap: 12px; }
+  .logiciel-clone .ph-pied > :last-child { margin-left: 0; }
+  .logiciel-clone .ph-avance { height: 44px; }
   .logiciel-clone .av-ecarter { top: 12px; right: -1px; width: 44px; height: 44px; }
   .logiciel-clone section:has(> .av-ecarter) .av-titre { padding-right: 0; }
 }

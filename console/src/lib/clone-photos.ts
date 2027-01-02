@@ -121,6 +121,9 @@ export function motDeRaison(raison: RaisonPhoto | undefined): string {
   return TC.pieces.illisible;
 }
 
+/** Ces raisons ne tiennent pas sur une petite photo : elles s'écrivent sous la grille. */
+export const raisonSousLaGrille = (raison: RaisonPhoto | undefined) => raison === "type" || raison === "poids";
+
 /** Une photo déplacée au rang voulu (borné) ; la même liste si rien ne bouge. */
 export function deplacer<T extends { id: string }>(l: readonly T[], id: string, vers: number): readonly T[] {
   const de = l.findIndex((p) => p.id === id);
@@ -152,6 +155,15 @@ export function refusDePhoto(f: { name: string; type: string; size: number }): C
   const type = f.type.split(";", 1)[0].trim().toLowerCase();
   if (!(type ? ["image/jpeg", "image/pjpeg", "image/png"].includes(type) : ["png", "jpg", "jpeg"].includes(extensionDe(f.name)))) return CODES_PIECES.type;
   return f.size > 0 ? null : CODES_PIECES.vide;
+}
+
+/**
+ * L'attente avant de redéposer une photo après son échec numéro `n` (le premier : 0) : deux nouveaux essais après une panne
+ * passagère, un troisième, une minute plus tard, quand la porte est occupée ; null quand elle ne repart plus d'elle-même.
+ */
+export function attenteDepot(n: number, statut: number): number | null {
+  if (statut !== 0 && statut !== 429 && statut < 500) return null;
+  return (statut === 429 ? [2000, 6000, 60_000] : [2000, 6000])[n] ?? null;
 }
 
 /** Les refus du plateau, photo par photo : le sien, ou le nombre atteint par celles d'avant. Une photo retirée fait de la place. */

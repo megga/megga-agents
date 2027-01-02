@@ -2,7 +2,7 @@
 // phrase de chaque action, faite ici à partir de ses éléments. Les textes sont dans textes-clone.ts.
 
 import { applicationDe } from "./clone-cle";
-import { type PhotosAValider, photosAValiderDe } from "./clone-photos";
+import { enRoute, type PhotosAValider, photosAValiderDe } from "./clone-photos";
 import { motsDe } from "./clone-savoir-faire";
 import { logoAdmis } from "./clone-outils";
 import { LOGOS } from "./clone-utilisation";
@@ -255,6 +255,10 @@ export function serviceDe(c: Pick<Carte, "domaine" | "apercu">, comptes: readonl
   if (l.length !== 1) return null;
   return { nom: TC.services[l[0]] ?? l[0], logo: Object.hasOwn(LOGOS, l[0]) ? LOGOS[l[0]] : null };
 }
+
+/** Les cartes qui attendent encore : sans échéance passée, ou dont les photos sont en route (la file les garde jusqu'au bout). */
+export const nombreAValider = (file: readonly Carte[], maintenant: number): number =>
+  file.filter((c) => !c.expire || Date.parse(c.expire) > maintenant || enRoute(c.photos)).length;
 
 /** Les heures qui restent à une carte dans ses 12 dernières heures (la toile, « Plus que 3 h ») ; sinon null. */
 export function heuresRestantes(expire: string, maintenant: number): number | null {

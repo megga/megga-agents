@@ -63,6 +63,21 @@ describe("un PNG", () => {
     expect(nettoyerPhoto(p.octets)).toEqual(p);
   });
 
+  it("chaque bloc de couleur a la longueur que dit le format, une seule fois ; un profil, quatre mébioctets au plus", () => {
+    const avec = (...l: number[][]) => o(SIGNATURE_PNG, ihdr(4, 3), ...l, bloc("IDAT", [1, 2, 3]), bloc("IEND", []));
+    const plein = (n: number) => Array.from({ length: n }, (_, i) => i & 127);
+    const bornes: [string, number, number][] = [["gAMA", 4, 4], ["cHRM", 32, 32], ["sRGB", 1, 1], ["cICP", 4, 4], ["mDCV", 24, 24], ["cLLI", 8, 8], ["sBIT", 1, 4], ["tRNS", 0, 256], ["iCCP", 0, 4 * 1024 * 1024]];
+    for (const [nom, min, max] of bornes) {
+      for (const n of new Set([min, max])) expect(contient(nettoyerPhoto(avec(bloc(nom, plein(n))))!.octets, nom), `${nom} de ${n}`).toBe(true);
+      if (min) illisible(avec(bloc(nom, plein(min - 1))), `${nom} trop court`);
+      illisible(avec(bloc(nom, plein(max + 1))), `${nom} trop long`);
+      illisible(avec(bloc(nom, plein(min)), bloc(nom, plein(min))), `${nom} deux fois`);
+    }
+    illisible(avec(bloc("gAMA", signes("UN TEXTE CACHÉ"))), "un texte");
+    // Tous ensemble, chacun une fois.
+    expect(nettoyerPhoto(avec(...bornes.map(([nom, min]) => bloc(nom, plein(min)))))).toMatchObject({ largeur: 4, hauteur: 3 });
+  });
+
   it("refuse une somme fausse, un bloc nécessaire inconnu, une image en deux fois, coupée ou absente", () => {
     const S = SIGNATURE_PNG;
     const IDAT = bloc("IDAT", [1, 2, 3]);

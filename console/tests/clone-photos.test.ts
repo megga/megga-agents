@@ -9,7 +9,7 @@ import { POST as ecrire } from "@/app/api/clone/messages/route";
 import { DELETE as oublier, GET as lirePhoto } from "@/app/api/clone/photos/[id]/route";
 import { GET as lireVignette } from "@/app/api/clone/photos/[id]/vignette/route";
 import { EcranAValider } from "@/app/clone/(logiciel)/a-valider/ecran";
-import { PlateauPhotos } from "@/components/clone/photos";
+import { ImagePhoto, PlateauPhotos } from "@/components/clone/photos";
 import { oublierSessions } from "@/lib/clone";
 import { estLeMessage, envoisRetrouves } from "@/lib/clone-fil";
 import {
@@ -38,7 +38,7 @@ import {
   voisine,
 } from "@/lib/clone-photos";
 import { CODES_PIECES } from "@/lib/clone-pieces";
-import { type Carte, carte, gesteDeCarte, titreDeCarte } from "@/lib/clone-validation";
+import { type Carte, carte, gesteDeCarte, nombreAValider, titreDeCarte } from "@/lib/clone-validation";
 import { TC } from "@/lib/textes-clone";
 import { cotesVignette } from "@/lib/vignette-photo";
 import { BORNES_PHOTOS as BORNES_DU_MOTEUR, IDENTIFIANT_PHOTO } from "../../clone/commun/photos";
@@ -341,7 +341,7 @@ describe("le message qui porte des photos", () => {
 });
 
 describe("le plateau de la conversation", () => {
-  const rendre = (p: Partial<Parameters<typeof PlateauPhotos>[0]>) => renderToStaticMarkup(createElement(PlateauPhotos, { cartes: [], photos: [], retirerCarte: () => {}, retirer: () => {}, ouvrir: () => {}, ...p }));
+  const rendre = (p: Partial<Parameters<typeof PlateauPhotos>[0]>) => renderToStaticMarkup(createElement(PlateauPhotos, { cartes: [], photos: [], retirerCarte: () => {}, retirer: () => {}, ouvrir: () => {}, rendreFocus: () => {}, ...p }));
 
   it("chaque photo a son rang, sa croix nommée et, pendant l'envoi, sa barre ; un refus garde sa carte et sa raison", () => {
     const html = rendre({
@@ -354,6 +354,13 @@ describe("le plateau de la conversation", () => {
     expect(html).toContain('aria-valuenow="40"');
     expect(html).toContain("<b>plan</b>");
     expect(html).toContain(TC.pieces.typeRefuse);
+  });
+
+  it("une image de la porte n'est demandée qu'en venant à l'écran ; une image locale, tout de suite", () => {
+    const image = (src: string, aussitot?: boolean) => renderToStaticMarkup(createElement(ImagePhoto, { src, aussitot }));
+    expect(image("/api/clone/photos/x/vignette")).toContain('loading="lazy"');
+    expect(image("blob:a")).not.toContain("loading");
+    expect(image("/api/clone/photos/x/vignette", true)).not.toContain("loading");
   });
 
   it("sans photo, le plateau des pièces tel qu'il était ; sans rien, rien", () => {
@@ -433,6 +440,20 @@ describe("la carte des photos dans « À valider »", () => {
     expect([motDeRaison("type"), motDeRaison("poids"), motDeRaison(undefined)]).toEqual([TC.pieces.typeRefuse, TC.pieces.tropLourde(15), TC.pieces.illisible]);
   });
 
+  it("refusée pour son poids : la raison sous la grille, jamais sur la photo, et la couverture garde son mot", () => {
+    const html = ecran(carteLue(envoi("refusee", { photo: id(0), raison: "poids" })));
+    const mot = TC.pieces.tropLourde(15);
+    expect(html).toContain(`<p class="m-0 text-[14px] leading-5 text-c-rouge">${mot}</p>`);
+    expect(html).toContain('<span class="ph-mot" aria-hidden="true">Couverture</span>');
+    expect(html).toContain(`aria-label="Photo 1 sur 3, ${mot}"`);
+  });
+
+  it("dans la barre, une carte échue compte encore tant que ses photos sont en route, comme dans la file", () => {
+    const passee = { expire: "2026-12-01T10:00:00Z" };
+    const file = [carteLue(), carteLue(undefined, passee), carteLue(envoi("en_route"), passee), carteLue(envoi("coupee"), passee)];
+    expect(nombreAValider(file, Date.parse("2027-01-02T10:00:00Z"))).toBe(2);
+  });
+
   it("coupée : le compte reste où il en est, « Réessayer », et la croix", () => {
     const html = ecran(carteLue(envoi("coupee", { faites: 2 })));
     expect(html).toContain("2 sur 3");
@@ -463,6 +484,20 @@ describe("la route d'« À valider » pour des photos", () => {
     ]);
     for (const c of [{ geste: "modifier", id: 7, photos: [] }, { geste: "modifier", id: 7, photos: [id(0), id(0)] }, { geste: "retirer", id: 7 }, { geste: "retirer", id: 7, photo: "x" }]) expect((await geste(c)).status).toBe(400);
     expect(versLaPorte()).toHaveLength(2);
+  });
+
+  it("« oui » porte les photos vues, dans leur ordre ; une liste mal faite ne part pas", async () => {
+    porte.reponse = () => Response.json({ etat: "en_route" });
+    await geste({ geste: "oui", id: 7, photos: [id(1), id(0)] });
+    expect(versLaPorte().map((a) => a.json)).toEqual([{ decision: "oui", photos: [id(1), id(0)] }]);
+    for (const photos of [[], [id(0), id(0)], ["x"], "x"]) expect((await geste({ geste: "oui", id: 7, photos })).status).toBe(400);
+    expect(versLaPorte()).toHaveLength(1);
+  });
+
+  it("des photos changées ailleurs : 409, et l'écran sait qu'il doit relire la file", async () => {
+    porte.reponse = () => Response.json({ erreur: "photos changées : rien ne part" }, { status: 409 });
+    const r = await geste({ geste: "oui", id: 7, photos: [id(0)] });
+    expect([r.status, (await r.json()).changees]).toEqual([409, true]);
   });
 
   it("un envoi déjà en route : 409, avec ses mots", async () => {

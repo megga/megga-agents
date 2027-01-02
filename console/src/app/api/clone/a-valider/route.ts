@@ -57,9 +57,9 @@ export async function POST(requete: Request): Promise<Response> {
     }
     const id = entier(c?.id);
     if (!c || !id || (c.geste !== "oui" && c.geste !== "non" && c.geste !== "modifier" && c.geste !== "retirer")) return refus(400, TC.erreurChamps);
-    // Des photos pour une annonce (lib/clone-photos.ts) : « modifier » garde celles-ci, dans cet ordre ; « retirer » ôte celle
-    // que le système de l'agence a refusée, sans rien envoyer.
-    const photos = c.geste === "modifier" && c.photos !== undefined ? idsPhotos(c.photos) : undefined;
+    // Des photos pour une annonce (lib/clone-photos.ts) : « oui » dit celles que le titulaire a vues, dans leur ordre ;
+    // « modifier » garde celles-ci, dans cet ordre ; « retirer » ôte celle que le système de l'agence a refusée, sans rien envoyer.
+    const photos = (c.geste === "oui" || c.geste === "modifier") && c.photos !== undefined ? idsPhotos(c.photos) : undefined;
     const photo = c.geste === "retirer" ? idPhoto(c.photo) : undefined;
     if (photos === null || photo === null) return refus(400, TC.erreurChamps);
     if (c.geste === "modifier" && !photos && (typeof c.corps !== "string" || !c.corps.trim())) return refus(400, TC.erreurChamps);
@@ -106,6 +106,8 @@ export async function POST(requete: Request): Promise<Response> {
     if (statut === 400 && e instanceof RefusPorte && !groupee && /déjà traitée|introuvable/.test(e.message)) return refus(409, TC.dejaTraitee);
     // L'envoi des photos avance déjà (un autre appareil, un second clic) : la carte relue le montre.
     if (statut === 409 && e instanceof RefusPorte && /^envoi en route/.test(e.message)) return refus(409, TC.envoiEnCours);
+    // Les photos de la carte ont changé ailleurs depuis l'affichage : rien n'est parti, l'écran relit la file (`changees`).
+    if (statut === 409 && e instanceof RefusPorte && /^photos changées/.test(e.message)) return Response.json({ erreur: TC.erreurGenerale, changees: true }, { status: 409, headers: { "cache-control": "no-store" } });
     // Un agent en pause ou archivé (lot M1 de la barre) : la proposition reste en attente ; `repos` dit lequel à l'écran.
     if (statut === 409 && e instanceof RefusPorte && /^agent (en pause|archivé) : rien ne part$/.test(e.message))
       return Response.json({ erreur: TC.erreurGenerale, repos: e.message.startsWith("agent en pause") ? "pause" : "archive" }, { status: 409, headers: { "cache-control": "no-store" } });

@@ -2,8 +2,9 @@
 // seul, par RPC. Il ne garde rien entre deux appels.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { adresseJumelle, adresseSure, applicationCle, cleValide, hotesDeLaCle, type ApplicationsRpc, type Cle, type DepotFichier, type FamilleApplications } from "../../commun/applications";
+import { adresseJumelle, adresseSure, applicationCle, cleValide, depotPermis, hotesDeLaCle, type ApplicationsRpc, type Cle, type DepotFichier, type FamilleApplications } from "../../commun/applications";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
+import { budgetEnVol } from "../../commun/en-vol";
 import { LICENCES } from "./licences";
 import { DELAI_ACTION, DELAI_VERIFICATION, deposer, executer, outils, verifier, type Integration } from "./moteur";
 import { sortieFiltree, type Appel } from "./sortie";
@@ -92,6 +93,8 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
     if (!hotes) throw new Error("clé invalide");
     return { ...t, hotes };
   };
+  /** Les fichiers que cet isolat tient en même temps. */
+  const reserverEnVol = budgetEnVol();
   return class Applications extends WorkerEntrypoint implements ApplicationsRpc {
     async outils(d: { application: string }) {
       // Aucune sortie : l'appel n'a aucun hôte permis.
@@ -144,7 +147,15 @@ export function creerApplications(famille: FamilleApplications, integrations: Re
     }
     async deposer(d: DepotFichier) {
       const { a, i, hotes } = await cle(d.application, d.cle);
-      return dansUnAppel(hotes, delais.action, (v) => deposer(i, a, d, v.fin));
+      if (!depotPermis(a, d)) throw new Error("demande invalide");
+      // Trop de fichiers à la fois dans cet isolat : rien ne part, il se redépose plus tard.
+      const rendre = reserverEnVol(d.octets.length);
+      if (!rendre) throw new Error("application : injoignable");
+      try {
+        return await dansUnAppel(hotes, delais.action, (v) => deposer(i, a, d, v.fin));
+      } finally {
+        rendre();
+      }
     }
     async accord(d: { application: string; adresse: string }) {
       // Une application de la famille qui a sa page d'accord (26.8) ; l'adresse déjà sûre, telle qu'adresseSure la rend.

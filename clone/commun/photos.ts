@@ -13,6 +13,8 @@ export const BORNES_PHOTOS = {
   coteVignette: 640,
   /** Les photos d'un message, et d'une proposition, au plus. */
   nombre: 20,
+  /** Les photos gardées par compte au plus, petites images seules comprises. */
+  compte: 5_000,
   /** Une photo qu'aucun message ne porte : effacée après. */
   sansMessage: 24 * 3600_000,
   /** L'original d'une photo d'un message, tant qu'aucune proposition ouverte ne la tient : effacé après. */

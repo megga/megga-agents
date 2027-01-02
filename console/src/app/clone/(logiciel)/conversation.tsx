@@ -30,7 +30,7 @@ import { direSessionExpiree } from "@/lib/preuve";
 import { TC } from "@/lib/textes-clone";
 import { CarteQuestion } from "./choix";
 import { CarteApp } from "./connexion";
-import { type PhotoChoisie, useDepotPhotos, vueLocale } from "./depot-photos";
+import { type PhotoChoisie, useDepotPhotos, useTri, vueLocale } from "./depot-photos";
 import { CarteRoutine } from "./routine";
 import { lireFuseau, rien } from "./argent-commun";
 import { lireJson, poster } from "./gestes";
@@ -198,7 +198,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   // Le fuseau du titulaire, celui que son navigateur annonce : les journées du fil sont les siennes. `lireFuseau` rend
   // « fuseau|année » : seule la première moitié est un fuseau (comme Forfait et crédits et l'avis de l'argent).
   const [fuseau = "UTC"] = useSyncExternalStore(rien, lireFuseau, () => "UTC").split("|");
-  const [etats, setEtats] = useState<Map<string, string>>(new Map());
+  // L'état de chaque application ; null tant qu'il n'a pas été lu.
+  const [etats, setEtats] = useState<Map<string, string> | null>(null);
   const [plusAnciens, setPlusAnciens] = useState(false);
   const [charge, setCharge] = useState(false);
   // Le message en cours, et ce que « Transmettre » y a posé (lib/clone-transmis.ts) : la liste suit le texte partout où il va
@@ -351,7 +352,6 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     };
   }
   const codes = codesDuPlateau(pieces);
-  const photosAgence = etats.get(SERVICE_AGENCE) === "actif";
   const acceptees = depot.photos.filter((p, i) => !depot.codes[i] && !p.panne);
   const rendre = useCallback((l: readonly { src?: string }[]) => {
     for (const p of l)
@@ -413,10 +413,30 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
     return eclater(() => defile.current?.querySelector<HTMLElement>(`[data-cible="${CSS.escape(vise.id)}"]`) ?? null, 140, undefined, 100);
   }, [vise]);
 
-  const relireEtats = useCallback(async () => {
-    const e = await lireEtats();
-    if (e) setEtats(e);
+  const lectureEtats = useRef<Promise<Map<string, string> | null>>(null);
+  const relireEtats = useCallback(() => {
+    const lecture = lireEtats().then((e) => {
+      if (e) setEtats(e);
+      if (lectureEtats.current === lecture) lectureEtats.current = null;
+      return e;
+    });
+    lectureEtats.current = lecture;
+    return lecture;
   }, []);
+  // Connecté au système de l'agence, une image jointe est une photo d'annonce ; sinon, et pour tout document, une pièce.
+  const agenceDans = (e: Map<string, string> | null) => e && e.get(SERVICE_AGENCE) === "actif";
+  const photosAgence = agenceDans(etats);
+  const tri = useTri(
+    photosAgence,
+    async () => agenceDans(await (lectureEtats.current ?? relireEtats())),
+    (tous, enPhotos) => {
+      const photos = enPhotos ? tous.filter(estImage) : [];
+      if (photos.length) depot.joindre(photos);
+      const nouvelles = tous.filter((f) => !photos.includes(f)).map(choisie);
+      for (const p of nouvelles) if (p.src) images.current.add(p.src);
+      setPieces((avant) => [...avant, ...nouvelles]);
+    },
+  );
 
   /** Une routine tranchée : sa carte relue remplace l'ancienne, où qu'elle soit dans le fil. */
   const remplacerRoutine = useCallback((c: Routine) => {
@@ -432,7 +452,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   }, [retour]);
 
   const charger = useCallback(() => {
-    void lireEtats().then((e) => e && setEtats(e));
+    void relireEtats();
     void lirePage().then((page) => {
       // Un message déjà envoyé pendant le chargement (identifiant local) reste à la suite de l'historique.
       if (page) {
@@ -460,7 +480,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
         // le stockage refusé : rien à reprendre
       }
     });
-  }, [lirePage, saisieGardee, transmisGardes, retourCarte]);
+  }, [lirePage, relireEtats, saisieGardee, transmisGardes, retourCarte]);
 
   useEffect(() => {
     charger();
@@ -669,8 +689,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
   async function envoyer(renvoi?: Envoi) {
     const t = (renvoi?.t ?? texte).trim();
     const jointes = renvoi?.pieces ?? pieces.filter((_, i) => !codes[i]);
-    // Une photo encore en route retient le message : il ne porte que des photos déjà déposées.
-    if (!charge || attend || synchro || (!renvoi && depot.enCours)) return;
+    // Une photo encore en route retient le message : il ne porte que des photos déjà déposées. Un fichier pas encore trié aussi.
+    if (!charge || attend || synchro || (!renvoi && (depot.enCours || tri.attend))) return;
     if (!t && !jointes.length && !(renvoi ? renvoi.photos.length : depot.photos.some((p) => p.vue))) return;
     const photos = renvoi?.photos ?? depot.prendre();
     const idsPhotos = photos.flatMap((p) => p.vue?.id ?? []);
@@ -921,7 +941,7 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                       m.cartes?.length || m.routines?.length || m.choix?.length ? (
                         <>
                           {m.cartes?.map((c) => (
-                            <CarteApp key={c.service} carte={c} etat={etats.get(c.service)} relire={relireEtats} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
+                            <CarteApp key={c.service} carte={c} etat={etats?.get(c.service)} relire={async () => void (await relireEtats())} retour={retourCarte?.service === c.service ? retourCarte.retour : null} />
                           ))}
                           {m.routines?.map((c) => c.genre === "routine" && <CarteRoutine key={c.id} carte={c} remplacer={remplacerRoutine} />)}
                           {m.choix?.map((c) => (
@@ -960,19 +980,12 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
           ecrire={ecrire}
           envoyer={() => void envoyer()}
           aEnvoyer={aEnvoyerDe(texte, [...codes, ...depot.photos.map((p, i) => depot.codes[i] ?? p.panne)])}
-          peutEnvoyer={charge && !attend && !synchro && !depot.enCours}
+          peutEnvoyer={charge && !attend && !synchro && !depot.enCours && !tri.attend}
           // Le système de l'agence peut avoir été connecté depuis l'ouverture de la conversation.
           avantJoindre={() => {
             if (!photosAgence) void relireEtats();
           }}
-          joindre={(tous) => {
-            // Connecté au système de l'agence, une image jointe est une photo d'annonce ; sinon, et pour tout document, une pièce.
-            const photos = photosAgence ? tous.filter(estImage) : [];
-            if (photos.length) depot.joindre(photos);
-            const nouvelles = tous.filter((f) => !photos.includes(f)).map(choisie);
-            for (const p of nouvelles) if (p.src) images.current.add(p.src);
-            setPieces((avant) => [...avant, ...nouvelles]);
-          }}
+          joindre={tri.joindre}
           plateau={
             <PlateauPhotos
               cartes={[
@@ -986,6 +999,8 @@ export function Conversation({ retour = null, service = null, cloneAttend = fals
                 setPieces((avant) => avant.filter((p) => p.k !== k));
               }}
               retirer={depot.retirer}
+              // Au doigt, le clavier du téléphone s'ouvrirait.
+              rendreFocus={(clavier) => (clavier || window.matchMedia?.("(pointer: fine)").matches) && zone.current?.focus({ preventScroll: true })}
               ouvrir={(rang) => {
                 // La photo entière est déjà dans ce navigateur : rien n'est redemandé.
                 rendreOuvertes();

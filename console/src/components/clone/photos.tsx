@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { adressePhoto, adresseVignette } from "@/lib/clone-photos";
 import { TC } from "@/lib/textes-clone";
@@ -16,12 +16,32 @@ import { type CartePlateau, PlateauPieces } from "./pieces";
 export type PhotoVue = { cle: string; petite: string | null; entiere?: string };
 export const vueDe = (p: { id: string }): PhotoVue => ({ cle: p.id, petite: adresseVignette(p.id), entiere: adressePhoto(p.id) });
 
-/** L'image d'une photo ; son emplacement gris reste tant qu'elle n'est pas là, ou si elle ne vient pas. */
-export function ImagePhoto({ src }: { src: string | null }) {
-  const [casse, setCasse] = useState<string | null>(null);
-  if (!src || casse === src) return null;
+/** Une image refusée (la porte occupée) se redemande trois fois, en un peu plus d'une minute. */
+const ESSAIS_MS = [4000, 12_000, 45_000];
+
+/**
+ * L'image d'une photo ; son emplacement gris reste tant qu'elle n'est pas là, ou si elle ne vient pas. Hors de l'écran, elle
+ * n'est demandée qu'en y venant ; `aussitot` : sans cette attente.
+ */
+export function ImagePhoto({ src, ...reste }: { src: string | null; className?: string; aussitot?: boolean }) {
+  return src ? <ImageEssayee key={src} src={src} {...reste} /> : null;
+}
+function ImageEssayee({ src, className, aussitot = false }: { src: string; className?: string; aussitot?: boolean }) {
+  const [essai, setEssai] = useState(0);
+  const [casse, setCasse] = useState(false);
+  // Une image de ce navigateur n'a rien à redemander, et se charge aussitôt : son adresse peut lui être retirée plus tard.
+  const locale = src.startsWith("blob:");
+  useEffect(() => {
+    if (!casse || locale || essai >= ESSAIS_MS.length) return;
+    const t = setTimeout(() => {
+      setEssai(essai + 1);
+      setCasse(false);
+    }, ESSAIS_MS[essai]);
+    return () => clearTimeout(t);
+  }, [casse, essai, locale]);
+  if (casse) return null;
   // eslint-disable-next-line @next/next/no-img-element -- une petite image relayée par la console, jamais mise en cache
-  return <img src={src} alt="" draggable={false} decoding="async" onError={() => setCasse(src)} />;
+  return <img key={essai} loading={locale || aussitot ? undefined : "lazy"} src={src} alt="" draggable={false} decoding="async" className={className} onError={() => setCasse(true)} />;
 }
 
 /** Une photo du plateau ; `envoi` : son avancement, de 0 à 100, tant qu'elle n'est pas déposée. */
@@ -37,12 +57,15 @@ export function PlateauPhotos({
   retirerCarte,
   retirer,
   ouvrir,
+  rendreFocus,
 }: {
   cartes: readonly CartePlateau[];
   photos: readonly PhotoPlateau[];
   retirerCarte: (k: string) => void;
   retirer: (k: string) => void;
   ouvrir: (rang: number) => void;
+  /** La dernière photo retirée, le focus n'a plus où aller ici ; `clavier` : retirée sans souris ni doigt. */
+  rendreFocus: (clavier: boolean) => void;
 }) {
   const grille = useRef<HTMLUListElement>(null);
   if (!photos.length) return <PlateauPieces pieces={cartes} retirer={retirerCarte} />;
@@ -64,12 +87,14 @@ export function PlateauPhotos({
               type="button"
               className="ph-x"
               aria-label={TC.photos.retirerRang(i + 1)}
-              onClick={() => {
+              onClick={(e) => {
+                const clavier = e.detail === 0;
                 retirer(p.k);
                 // Le focus passe à la photo qui prend sa place.
                 requestAnimationFrame(() => {
                   const l = grille.current?.children;
-                  l?.[Math.min(i, l.length - 1)]?.querySelector("button")?.focus({ preventScroll: true });
+                  if (!l?.length) return rendreFocus(clavier);
+                  l[Math.min(i, l.length - 1)].querySelector("button")?.focus({ preventScroll: true });
                 });
               }}
             >
@@ -190,8 +215,7 @@ function PhotoEntiere({ photo: p }: { photo: PhotoVue }) {
   const classe = "absolute inset-0 block size-full object-contain";
   return (
     <span className="relative block size-full">
-      {/* eslint-disable-next-line @next/next/no-img-element -- une photo relayée par la console, jamais mise en cache */}
-      {p.petite && !prete && <img src={p.petite} alt="" draggable={false} className={classe} />}
+      {!prete && <ImagePhoto src={p.petite} className={classe} aussitot />}
       {/* eslint-disable-next-line @next/next/no-img-element -- la même, en entier */}
       {p.entiere && <img src={p.entiere} alt="" draggable={false} decoding="async" onLoad={() => setPrete(true)} className={`${classe} ${prete ? "" : "invisible"}`} />}
     </span>

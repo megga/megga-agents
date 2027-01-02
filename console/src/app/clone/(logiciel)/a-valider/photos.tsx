@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { IconeClone } from "@/components/clone/icones";
 import { ImagePhoto, VoirPhotos, vueDe } from "@/components/clone/photos";
-import { adresseVignette, aCouverture, type Cadre, deplacer, type EnvoiPhotos, motDeRaison, type PhotosAValider, placeSous, retirer, voisine, type VuePhoto } from "@/lib/clone-photos";
+import { adresseVignette, aCouverture, type Cadre, deplacer, type EnvoiPhotos, motDeRaison, type PhotosAValider, placeSous, raisonSousLaGrille, retirer, voisine, type VuePhoto } from "@/lib/clone-photos";
 import { TC } from "@/lib/textes-clone";
 import { ETEINT, OCCUPE } from "../gestes";
 import { BTN, BTN2 } from "./styles";
@@ -205,7 +205,8 @@ export function GrillePhotos({ photos, ordre, changer, attend }: { photos: Photo
         {liste.map((p, i) => {
           const enCause = refus?.photo === p.id;
           const grande = couverture && i === 0;
-          const mot = enCause && refus.raison !== "type" ? motDeRaison(refus.raison) : grande ? TC.photos.couverture : null;
+          const raison = enCause && !raisonSousLaGrille(refus.raison) ? motDeRaison(refus.raison) : null;
+          const mot = raison ?? (grande ? TC.photos.couverture : null);
           const nom = TC.photos.rang(i + 1, liste.length, enCause ? motDeRaison(refus.raison) : (mot ?? undefined));
           return (
             <li key={p.id} data-photo={p.id} className={`ph${grande ? " couverture" : ""}${choisie === p.id ? " choisie" : ""}${tenue?.id === p.id ? " tenue" : ""}`} onPointerDown={edition ? (e) => appuyer(e, p.id) : undefined}>
@@ -220,7 +221,7 @@ export function GrillePhotos({ photos, ordre, changer, attend }: { photos: Photo
                 <ImagePhoto src={adresseVignette(p.id)} />
               </button>
               {mot && (
-                <span className={enCause ? "ph-mot err" : "ph-mot"} aria-hidden="true">
+                <span className={raison ? "ph-mot err" : "ph-mot"} aria-hidden="true">
                   {mot}
                 </span>
               )}
@@ -329,7 +330,7 @@ export function PiedPhotos({
   if (e?.etat === "refusee")
     return (
       <div className="flex flex-none flex-col gap-3">
-        {e.raison === "type" && <p className="m-0 text-[14px] leading-5 text-c-rouge">{motDeRaison(e.raison)}</p>}
+        {raisonSousLaGrille(e.raison) && <p className="m-0 text-[14px] leading-5 text-c-rouge">{motDeRaison(e.raison)}</p>}
         <p role="status" className="m-0 text-[14px] leading-5 text-c-texte-2">
           {TC.photos.refusee}
         </p>

@@ -53,6 +53,15 @@ function propre(octets: Uint8Array, max: { octets: number; points: number; cote:
 }
 
 /**
+ * La petite image montre-t-elle la photo : les mêmes proportions, à un pixel près de chaque côté (l'arrondi du navigateur). Il
+ * suit aussi l'orientation qu'un PNG porte, ôtée ici avec le reste : ses côtés peuvent y être échangés.
+ */
+function memesProportions(p: PhotoPropre, v: PhotoPropre): boolean {
+  const memes = (largeur: number, hauteur: number) => (v.largeur - 1) * hauteur <= (v.hauteur + 1) * largeur && (v.hauteur - 1) * largeur <= (v.largeur + 1) * hauteur;
+  return memes(p.largeur, p.hauteur) || (p.type === "image/png" && memes(p.hauteur, p.largeur));
+}
+
+/**
  * Déposer une photo chez un agent : ses métadonnées ôtées avant toute écriture, l'original et sa petite image chiffrés, écrits
  * ensemble ou pas du tout. La petite image vient du navigateur : contrôlée et nettoyée de même. Chez un agent supprimé entre-temps,
  * rien n'est écrit (null).
@@ -64,8 +73,8 @@ export async function deposer(m: Magasin, agent: number, recue: PhotoRecue): Pro
     return p;
   }
   const v = propre(recue.vignette, { octets: BORNES_PHOTOS.vignette, cote: BORNES_PHOTOS.coteVignette, points: BORNES_PHOTOS.coteVignette ** 2 });
-  if ("erreur" in v || v.type !== "image/jpeg") return refusPiece("corps_invalide");
-  const place = () => octetsDuCompte(m) + p.octets.length + v.octets.length <= BORNES_DOCUMENTS.titulaire;
+  if ("erreur" in v || v.type !== "image/jpeg" || !memesProportions(p, v)) return refusPiece("corps_invalide");
+  const place = () => m.compte("SELECT COUNT(*) AS n FROM photos") < BORNES_PHOTOS.compte && octetsDuCompte(m) + p.octets.length + v.octets.length <= BORNES_DOCUMENTS.titulaire;
   if (!place()) return refusPiece("trop_de_documents_compte");
   const id = nouvelIdentifiant();
   const petite = await m.cOctets(v.octets, ou.vignette(agent, id));
@@ -204,6 +213,26 @@ export function proposables(m: Magasin, agent: number, ids: unknown): string[] |
   return l?.every((x) => x.echange !== null) ? l.map((x) => x.id) : null;
 }
 
+/** La condition d'une proposition qui attend encore (a_valider, avec l'heure) : pas échue, ou ses photos en route. */
+export const EN_ATTENTE = "etat = 'en_attente' AND (expire_le > ? OR id IN (SELECT proposition FROM photos_envois WHERE etat = 'en_route'))";
+/** Combien attendent encore : le nombre que donnent l'état du compte, son relevé et le point du jour. */
+export const compterEnAttente = (m: Magasin): number => m.compte(`SELECT COUNT(*) AS n FROM a_valider WHERE ${EN_ATTENTE}`, Date.now());
+
+/**
+ * L'une de ces photos attend-elle déjà dans une carte de cet agent pour la même fiche ? Elle y serait ajoutée deux fois. `avec` :
+ * les champs qui nomment la fiche ; la casse et les blancs autour n'en font pas une autre.
+ */
+export async function dejaProposees(m: Magasin, agent: number, ids: readonly string[], avec: Record<string, unknown>): Promise<boolean> {
+  const forme = (x: unknown) => String(x).trim().toUpperCase();
+  for (const x of m.sql<{ entree_c: string; photos: string }>(`SELECT v.entree_c, e.photos FROM photos_envois e JOIN (SELECT id, entree_c FROM a_valider WHERE ${EN_ATTENTE}) v ON v.id = e.proposition WHERE e.agent = ?`, Date.now(), agent)) {
+    if (!liste(x.photos).some((id) => ids.includes(id))) continue;
+    // Une entrée qui ne se lit plus ne partira pas (photos-envoi.ts, avancer) : elle ne retient rien.
+    const entree = JSON.parse(await m.d(x.entree_c, "a_valider:entree").catch(() => "null")) as Record<string, unknown> | null;
+    if (entree && Object.entries(avec).every(([k, v]) => forme(entree[k]) === forme(v))) return true;
+  }
+  return false;
+}
+
 /** La proposition vient d'être écrite : ses photos et leur envoi, à faire. Dans la même suite sans attente. */
 export function proposer(m: Magasin, proposition: number, agent: number, ids: readonly string[], deja: number | null): void {
   m.sql("INSERT INTO photos_envois (proposition, agent, photos, deja, maj_le) VALUES (?, ?, ?, ?, ?)", proposition, agent, JSON.stringify(ids), deja, Date.now());
@@ -303,9 +332,13 @@ export async function menage(m: Magasin): Promise<void> {
 
 /** Le prochain ménage, à l'heure de la première photo due, une heure plus tard au moins (une photo tenue est relue alors). */
 async function planifierMenage(m: Magasin): Promise<void> {
-  const heures = m.sql<Ligne>(`SELECT ${COLONNES} FROM photos WHERE original = 1 OR echange IS NULL OR echange = 0`).flatMap((l) => due(l) ?? []);
-  if (!heures.length) return;
-  const quand = Math.max(Math.min(...heures), Date.now() + 3600_000);
+  // La même heure que due(), pour toutes d'un coup.
+  const [{ due: premiere }] = m.sql<{ due: number | null }>(
+    "SELECT MIN(depuis + CASE WHEN echange IS NULL OR echange = 0 THEN ? ELSE ? END) AS due FROM photos WHERE original = 1 OR echange IS NULL OR echange = 0",
+    BORNES_PHOTOS.sansMessage, BORNES_PHOTOS.original,
+  );
+  if (premiere === null) return;
+  const quand = Math.max(premiere, Date.now() + 3600_000);
   if (m.compte("SELECT COUNT(*) AS n FROM echeances WHERE genre = ? AND quand <= ?", MENAGE, quand)) return;
   m.sql("DELETE FROM echeances WHERE genre = ?", MENAGE);
   await m.planifier(MENAGE, quand);

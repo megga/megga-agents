@@ -27,7 +27,7 @@ import { etatQuestion } from "./reprise";
 import { lireCarte as carteRoutine } from "./routines-proposees";
 import type { VuePiece } from "../../commun/pieces";
 import type { VuePhoto } from "../../commun/photos";
-import { ligneDuFil, vues } from "./photos";
+import { compterEnAttente, ligneDuFil, vues } from "./photos";
 import { piecesLues } from "./pieces";
 
 export async function portrait(m: Magasin, avecDecisions = true) {
@@ -663,7 +663,7 @@ export function releve(m: Magasin): Record<string, number | string> {
   for (const c of m.sql<{ nom: string; valeur: number }>("SELECT nom, valeur FROM compteurs")) r[c.nom] = c.valeur;
   // La ressemblance (lot C5) : la part de « oui » sans retouche et la distance des retouches, cette semaine et la précédente.
   Object.assign(r, ressemblance(m));
-  r.a_valider = m.compte("SELECT COUNT(*) AS n FROM a_valider WHERE etat = 'en_attente' AND expire_le > ?", Date.now());
+  r.a_valider = compterEnAttente(m);
   r.personnes = m.compte("SELECT COUNT(*) AS n FROM personnes");
   r.faits = m.compte("SELECT COUNT(*) AS n FROM faits");
   // La part du palier léger (lot C4.4), en pour cent des tours répondus par un modèle extérieur : la première mesure de la

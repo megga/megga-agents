@@ -8,7 +8,11 @@ import { BORNES_PHOTOS, IDENTIFIANT_PHOTO } from "../commun/photos";
 import { signer } from "../src/porte/session";
 import { instanceDe } from "../src/porte/instances";
 import { OUTILS_AGENT } from "../src/titulaire/agents";
+import { pointDuJour } from "../src/titulaire/echeances";
+import { releve as releveDe } from "../src/titulaire/lectures";
 import type { Magasin as VraiMagasin } from "../src/titulaire/magasin";
+import { menage } from "../src/titulaire/photos";
+import { purger as purgerReprises } from "../src/titulaire/reprise";
 import { INDEX, MIGRATIONS, PREUVES, SCHEMA, VERSION_SCHEMA } from "../src/titulaire/schema";
 import { identifiantDuOui } from "../src/titulaire/validation";
 import { appel, dans, inscrire, jouer, journal, toutDechiffre, viderJournaux } from "./c3-outils";
@@ -16,6 +20,7 @@ import { contient, jpeg, png, POSITION, signes, vignetteJpeg } from "./photos-fi
 
 type Json = Record<string, any>;
 type Titulaire = { jeton: string; titulaire: string };
+type Titulaires = typeof env.TITULAIRES extends DurableObjectNamespace<infer O> ? O : never;
 
 const CLE = { adresse: "https://courtiers.agence-essai.ch/v1", cle: "cle-essai-agence-0123456789-abcdefghij" };
 const AJOUTER = "t_k-agence__ajouter_photos";
@@ -43,7 +48,7 @@ const deposer = (jeton: string, photo: Uint8Array<ArrayBuffer>, vignette = vigne
 async function deposees(t: Titulaire, n: number, agent = 1): Promise<string[]> {
   const ids: string[] = [];
   for (let i = 0; i < n; i++) {
-    const r = await deposer(t.jeton, jpeg({ marque: 20 + i, orientation: 6 }), undefined, agent);
+    const r = await deposer(t.jeton, jpeg({ marque: 20 + i, orientation: 6 }), vignetteJpeg(48, 64), agent);
     expect(r.statut, JSON.stringify(r.corps)).toBe(201);
     ids.push(r.corps.photo.id);
   }
@@ -64,7 +69,12 @@ async function proposee(t: Titulaire, n = 2): Promise<{ id: number; photos: stri
   return { id: v.id, photos };
 }
 const carte = async (t: Titulaire, id: number) => ((await appel("/a-valider", t.jeton)).corps as Json[]).find((v) => v.id === id);
-const trancher = async (t: Titulaire, id: number, corps: Json) => appel(`/a-valider/${id}`, await signer(env.CLE_SESSION, t.titulaire, "europe", Date.now(), { f: Date.now() - 60_000 }), corps);
+const trancherAvec = async (t: Titulaire, id: number, corps: Json) => appel(`/a-valider/${id}`, await signer(env.CLE_SESSION, t.titulaire, "europe", Date.now(), { f: Date.now() - 60_000 }), corps);
+/** Comme la carte : un « oui » porte les photos qu'elle montre. */
+const trancher = async (t: Titulaire, id: number, corps: Json) => {
+  const [l] = corps.decision === "oui" ? await lignes(t, "SELECT photos FROM photos_envois WHERE proposition = ?", id) : [];
+  return trancherAvec(t, id, l ? { ...corps, photos: JSON.parse(l.photos) } : corps);
+};
 const suivi = async (t: Titulaire, id: number) => (await appel(`/a-valider/${id}/photos`, t.jeton)).corps.envoi as Json | null;
 /** L'envoi mené jusqu'à ce qu'il s'arrête, sans attendre l'heure de ses reprises. */
 async function mener(t: Titulaire, id: number) {
@@ -81,6 +91,14 @@ const ajouts = async () => (await gestes()).filter((x) => x.geste === "ajouter_p
 const marques = async () => (await fichiers()).map((x) => Uint8Array.from(atob(x.octets), (c) => c.charCodeAt(0)).at(-4)! - 20);
 const reglage = (t: Titulaire, cle: string, valeur: string) => dans(t.titulaire, async (m) => (m as unknown as { poser(c: string, v: string): void }).poser(cle, valeur));
 const redemarrer = async (t: Titulaire) => evictDurableObject(await instanceDe(env, t.titulaire, "europe"));
+/** Des lignes de photos sans image, d'un coup. */
+const garderBeaucoup = (t: Titulaire, n: number, depuis: number) =>
+  lignes(
+    t,
+    `INSERT INTO photos (id, agent, type, taille, largeur, hauteur, vignette, echange, depuis, original, vignette_c)
+     WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) SELECT 'essai' || i, 1, 'image/jpeg', 1, 4, 3, 1, 1, ? + i, 1, x'00' FROM n`,
+    n, depuis,
+  );
 /** Du temps passe pour les photos ; le ménage est joué. */
 async function vieillir(t: Titulaire, ms: number) {
   await dans(t.titulaire, async (m) => m.sql("UPDATE photos SET depuis = depuis - ?", ms));
@@ -93,12 +111,14 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await regler({ defaut: true });
+  // Un fichier d'essais n'a que cinquante inscriptions au mois (PLACES_GRATUITES, vitest.config.ts) : chaque essai rend les siennes.
+  await env.ANNUAIRE.prepare("UPDATE titulaires SET cree_le = 0").run();
 });
 
 describe("déposer une photo", () => {
   it("la position, l'appareil et les légendes disparaissent avant d'être gardés ; l'original et la petite image se relisent, chiffrés au repos", async () => {
     const t = (await inscrire("photos-depot@exemple.fr")) as Titulaire;
-    const r = await deposer(t.jeton, jpeg({ orientation: 6 }));
+    const r = await deposer(t.jeton, jpeg({ orientation: 6 }), vignetteJpeg(48, 64));
     expect(r).toEqual({ statut: 201, corps: { photo: { id: expect.stringMatching(IDENTIFIANT_PHOTO), largeur: 300, hauteur: 400 } } });
     for (const chemin of [`/photos/${r.corps.photo.id}`, `/photos/${r.corps.photo.id}/vignette`]) {
       const o = await octets(t.jeton, chemin);
@@ -157,6 +177,48 @@ describe("déposer une photo", () => {
     expect(await deposer(t.jeton, jpeg())).toEqual({ statut: 413, corps: { erreur: "trop_de_documents_compte", champ: "pieces" } });
   });
 
+  it("5 000 photos gardées par compte, au plus ; une effacée rend sa place", async () => {
+    const t = (await inscrire("photos-nombre@exemple.fr")) as Titulaire;
+    await garderBeaucoup(t, 4999, Date.now());
+    const [id] = await deposees(t, 1);
+    expect(await deposer(t.jeton, jpeg())).toEqual({ statut: 413, corps: { erreur: "trop_de_documents_compte", champ: "pieces" } });
+    expect((await appel(`/photos/${id}`, t.jeton, undefined, "DELETE")).statut).toBe(200);
+    await deposees(t, 1);
+  });
+
+  it("la petite image a les proportions de la photo vue, à un pixel près de chaque côté", async () => {
+    const t = (await inscrire("photos-proportions@exemple.fr")) as Titulaire;
+    type Cotes = [number, number];
+    const cas: [string, Uint8Array<ArrayBuffer>, Cotes[], Cotes[]][] = [
+      ["paysage", jpeg({ largeur: 4032, hauteur: 3024 }), [[640, 480], [640, 479], [640, 481], [320, 240], [160, 120]], [[640, 470], [480, 640], [480, 480]]],
+      ["portrait tourné par l'Exif", jpeg({ largeur: 4032, hauteur: 3024, orientation: 6 }), [[480, 640], [479, 640], [481, 640]], [[640, 480], [470, 640]]],
+      ["côtés impairs", jpeg({ largeur: 3999, hauteur: 2251 }), [[640, 360], [320, 180]], [[640, 352]]],
+      ["panorama", jpeg({ largeur: 20_000, hauteur: 3000 }), [[640, 96], [160, 24]], [[640, 100], [96, 640]]],
+      ["panorama d'un pixel de haut une fois réduit", jpeg({ largeur: 20_000, hauteur: 10 }), [[640, 1]], [[640, 3]]],
+      ["plus petite que la borne", jpeg({ largeur: 31, hauteur: 17 }), [[31, 17]], [[17, 31]]],
+    ];
+    for (const [quoi, photo, bonnes, fausses] of cas) {
+      for (const c of bonnes) expect((await deposer(t.jeton, photo, vignetteJpeg(...c))).statut, `${quoi} ${c}`).toBe(201);
+      for (const c of fausses) expect(await deposer(t.jeton, photo, vignetteJpeg(...c)), `${quoi} ${c}`).toEqual({ statut: 400, corps: { erreur: "corps_invalide", champ: "pieces" } });
+    }
+    // Un PNG qui porte une orientation : le navigateur a pu l'appliquer à la petite image.
+    for (const c of [[64, 48], [48, 64]] as Cotes[]) expect((await deposer(t.jeton, png(400, 300), vignetteJpeg(...c))).statut, `PNG ${c}`).toBe(201);
+    expect((await deposer(t.jeton, png(400, 300), vignetteJpeg(64, 64))).statut).toBe(400);
+  });
+
+  it("trois dépôts en cours ou en attente au plus : au-delà, 429 et rien n'est écrit ; finis, la place revient", async () => {
+    const t = (await inscrire("photos-attente@exemple.fr")) as Titulaire;
+    const moi = await instanceDe(env, t.titulaire, "europe");
+    const un = (o: Titulaires) => o.deposerPhoto(1, { photo: jpeg(), vignette: vignetteJpeg() }) as Promise<Json>;
+    const r = await runInDurableObject(moi, (o) => Promise.all([un(o), un(o), un(o), un(o), un(o)]));
+    expect(r.filter((x) => "photo" in x)).toHaveLength(3);
+    expect(r.filter((x) => !("photo" in x))).toEqual(Array(2).fill({ statut: 429, erreur: "trop de messages : réessayez dans une minute" }));
+    expect(await lignes(t, "SELECT COUNT(*) AS n FROM photos")).toEqual([{ n: 3 }]);
+    // Un refus rend sa place aussi.
+    for (let i = 0; i < 4; i++) expect(await moi.deposerPhoto(1, { photo: new Uint8Array(0), vignette: vignetteJpeg() })).toMatchObject({ erreur: "piece_vide" });
+    expect(await runInDurableObject(moi, un)).toHaveProperty("photo");
+  });
+
   it("retirée tant qu'aucun message ne la porte ; ensuite, 409", async () => {
     const t = (await inscrire("photos-retirer@exemple.fr")) as Titulaire;
     const [a, b] = await deposees(t, 2);
@@ -196,6 +258,23 @@ describe("à un seul titulaire, à un seul agent", () => {
     const r = await message(t, { texte: ajouter([aElle]) });
     expect(r.corps.actions).toEqual([expect.objectContaining({ decision: "refuser" })]);
     expect((await appel("/a-valider", t.jeton)).corps).toEqual([]);
+  });
+});
+
+describe("le débit des lectures", () => {
+  it("les photos et leur suivi ont leur propre borne : des dizaines de lectures ne ferment pas le reste ; au-delà, 429", async () => {
+    const t = await branche("photos-debit@exemple.fr");
+    const { id, photos } = await proposee(t, 1);
+    const chemins = [`/photos/${photos[0]}/vignette`, `/photos/${photos[0]}`, `/a-valider/${id}/photos`];
+    for (let i = 0; i < 80; i++) expect((await octets(t.jeton, chemins[i % 3])).statut, `lecture ${i}`).toBe(200);
+    expect((await appel("/a-valider", t.jeton)).statut).toBe(200);
+    // Seules ces trois lectures : une écriture sur le même chemin compte avec le reste.
+    let n = 80;
+    while (n < 700 && (await octets(t.jeton, chemins[0])).statut === 200) n++;
+    expect(n).toBeGreaterThanOrEqual(300);
+    expect(n).toBeLessThan(700);
+    expect((await appel("/a-valider", t.jeton)).statut).toBe(200);
+    expect((await SELF.fetch(`https://clone.megga.ai${chemins[0]}`)).status).toBe(401);
   });
 });
 
@@ -269,8 +348,81 @@ describe("la proposition", () => {
     await regler({ agRendus: { lister_medias: media(78) } });
     await message(t, { texte: ajouter(photos), photos });
     await regler({ agRendus: {}, agSuite: [{ geste: "lister_medias", rend: 503 }] });
-    await message(t, { texte: ajouter(photos), photos });
+    const autres = await deposees(t, 2);
+    await message(t, { texte: ajouter(autres), photos: autres });
     expect(((await appel("/a-valider", t.jeton)).corps as Json[]).map((v) => v.photos.deja)).toEqual([78, null]);
+  });
+});
+
+describe("deux cartes pour la même annonce", () => {
+  it("une photo déjà dans une carte ouverte pour cette annonce ne se propose pas deux fois ; une autre annonce ou d'autres photos, oui", async () => {
+    const t = await branche("photos-deux-cartes@exemple.fr");
+    const { id, photos } = await proposee(t, 2);
+    const [neuve] = await deposees(t, 1);
+    await viderJournaux();
+    const decisions = async (l: string[], reference = REFERENCE) => (await message(t, { texte: ajouter(l, reference), photos: l })).corps.actions.map((x: Json) => x.decision);
+    for (const l of [photos, [neuve, photos[1]], [photos[0]]]) expect(await decisions(l), l.join()).toEqual(["refuser"]);
+    expect((await appel("/a-valider", t.jeton)).corps).toHaveLength(1);
+    expect(await gestes()).toEqual([]);
+    expect(((await journal()) as unknown as Json[]).some((x) => x.corps.includes("Not done, nothing was proposed: some of these photos already wait for the user's approval"))).toBe(true);
+    expect(await decisions([neuve])).toEqual(["proposer"]);
+    expect(await decisions(photos, "LUT-2")).toEqual(["proposer"]);
+    // La première close, ses photos se proposent de nouveau.
+    await trancher(t, id, { decision: "non" });
+    expect(await decisions(photos)).toEqual(["proposer"]);
+  });
+});
+
+describe("le « oui » porte les photos vues", () => {
+  it("une autre liste, un autre ordre ou aucune : 409, et rien ne change ; la même part", async () => {
+    const t = await branche("photos-vues@exemple.fr");
+    const { id, photos } = await proposee(t, 3);
+    const [autre] = await deposees(t, 1);
+    const avant = await carte(t, id);
+    const fausses = [undefined, [], "x", photos.slice(0, 2), [...photos].reverse(), [...photos.slice(0, 2), autre], [...photos, autre], [...photos, photos[0]], Array.from({ length: 21 }, () => photos[0])];
+    for (const l of fausses) expect(await trancherAvec(t, id, { decision: "oui", ...(l === undefined ? {} : { photos: l }) }), JSON.stringify(l)).toEqual({ statut: 409, corps: { erreur: "photos changées : rien ne part" } });
+    await jouer(t.titulaire, "photos_envoi");
+    expect(await carte(t, id)).toEqual(avant);
+    expect(await fichiers()).toEqual([]);
+    await suites(["fichiers", 503]);
+    expect(await trancherAvec(t, id, { decision: "oui", photos })).toEqual({ statut: 200, corps: { etat: "en_route" } });
+    // En route, un « oui » ne relance rien, quelle que soit sa liste.
+    expect(await trancherAvec(t, id, { decision: "oui" })).toEqual({ statut: 200, corps: { etat: "en_route" } });
+    expect(await mener(t, id)).toEqual({ etat: "ajoutees", faites: 3, total: 3 });
+    expect(await ajouts()).toHaveLength(1);
+  });
+
+  it("une photo retirée dans une autre fenêtre : la liste d'avant ne part plus, « Réessayer » compris", async () => {
+    const t = await branche("photos-vues-retiree@exemple.fr");
+    const { id, photos } = await proposee(t, 3);
+    await suites(["fichiers", 415]);
+    await trancherAvec(t, id, { decision: "oui", photos });
+    expect(await mener(t, id)).toMatchObject({ etat: "refusee", photo: photos[0] });
+    expect((await trancherAvec(t, id, { decision: "retirer", photo: photos[0] })).statut).toBe(200);
+    expect((await trancherAvec(t, id, { decision: "oui", photos })).statut).toBe(409);
+    await suites(...Array.from({ length: 4 }, () => ["fichiers", 503] as [string, unknown]));
+    await trancherAvec(t, id, { decision: "oui", photos: photos.slice(1) });
+    expect(await mener(t, id)).toMatchObject({ etat: "coupee" });
+    expect((await trancherAvec(t, id, { decision: "oui", photos })).statut).toBe(409);
+    expect((await carte(t, id))!.photos.envoi).toMatchObject({ etat: "coupee" });
+    await trancherAvec(t, id, { decision: "oui", photos: photos.slice(1) });
+    expect(await mener(t, id)).toMatchObject({ etat: "ajoutees", total: 2 });
+  });
+
+  it("le lot et « Tout valider » d'un workflow ne l'envoient jamais", async () => {
+    const t = await branche("photos-vues-groupes@exemple.fr");
+    const { id } = await proposee(t, 1);
+    const [{ tache }] = await lignes(t, "SELECT tache FROM a_valider WHERE id = ?", id);
+    await dans(t.titulaire, async (m) => {
+      // Le motif d'un réglage, et la tâche d'un workflow : rien d'autre que les photos ne les retient.
+      m.sql("UPDATE a_valider SET motif = 'reglage' WHERE id = ?", id);
+      m.sql("INSERT INTO workflows (id, workflow, etat, etat_c, cree_le, maj_le) VALUES (?, 'essai', 'en_pause', '', ?, ?)", tache, Date.now(), Date.now());
+    });
+    await appel("/a-valider/lot", t.jeton, { domaine: "administratif", genre: "engager", ids: [id] });
+    await appel("/a-valider/workflow", t.jeton, { workflow: tache, ids: [id] });
+    expect(await lignes(t, "SELECT v.etat AS carte, e.etat AS envoi FROM a_valider v JOIN photos_envois e ON e.proposition = v.id")).toEqual([{ carte: "en_attente", envoi: null }]);
+    await jouer(t.titulaire, "photos_envoi");
+    expect(await fichiers()).toEqual([]);
   });
 });
 
@@ -340,6 +492,29 @@ describe("après le « oui »", () => {
     await jouer(t.titulaire, "expiration", 1);
     expect((await carte(t, id))!.photos.envoi).toMatchObject({ etat: "en_route", faites: 0, total: 2 });
     expect(await mener(t, id)).toMatchObject({ etat: "ajoutees" });
+  });
+
+  it("le nombre à valider compte une carte en route après son échéance, partout comme la file", async () => {
+    const t = await branche("photos-nombre-a-valider@exemple.fr");
+    const { id } = await proposee(t, 1);
+    await suites(["fichiers", 503]);
+    await trancher(t, id, { decision: "oui" });
+    await expect.poll(async () => (await fichiers()).length).toBe(1);
+    await dans(t.titulaire, async (m) => m.sql("UPDATE a_valider SET expire_le = ? WHERE id = ?", Date.now() - 1000, id));
+    const nombres = async () => {
+      const l = (await appel("/a-valider", t.jeton)).corps.length as number;
+      const moi = (await appel("/moi", t.jeton)).corps.aValider as number;
+      const [releve, texte] = await dans(t.titulaire, async (x) => {
+        const m = x as unknown as VraiMagasin;
+        await pointDuJour(m);
+        const [{ texte_c }] = m.sql<{ texte_c: string }>("SELECT texte_c FROM notifications ORDER BY id DESC LIMIT 1");
+        return [releveDe(m).a_valider, await m.d(texte_c, "notifications:texte")] as const;
+      });
+      return [l, moi, releve, Number(texte.match(/(\d+) attend/)?.[1])];
+    };
+    expect(await nombres()).toEqual([1, 1, 1, 1]);
+    await dans(t.titulaire, async (m) => m.sql("UPDATE photos_envois SET etat = 'coupee'"));
+    expect(await nombres()).toEqual([0, 0, 0, 0]);
   });
 
   it("« modifier » n'envoie que les photos gardées, dans l'ordre donné ; une liste qui n'en vient pas est refusée", async () => {
@@ -467,6 +642,104 @@ describe("un envoi coupé", () => {
     expect(await mener(t, id)).toMatchObject({ etat: "coupee" });
     expect((await trancher(t, id, { decision: "non" })).corps).toEqual({ etat: "incertain" });
     expect((await lignes(t, "SELECT resultat FROM episodes ORDER BY id DESC LIMIT 1"))[0]).toEqual({ resultat: "incertain" });
+  });
+
+  it("une réponse perdue, puis le service occupé : il a pu ajouter, « non » est incertain, la liste ne change plus, « Réessayer » aboutit", async () => {
+    const t = await branche("photos-perdu-puis@exemple.fr");
+    for (const statut of [503, 429, 400]) {
+      const suite = () => suites(...Array.from({ length: 5 }, (_, i) => ["ajouter_photos", i < 2 ? "perdu" : statut] as [string, unknown]));
+      await viderJournaux();
+      const { id, photos } = await proposee(t, 2);
+      await suite();
+      await trancher(t, id, { decision: "oui" });
+      expect(await mener(t, id), String(statut)).toEqual({ etat: "coupee", faites: 2, total: 2 });
+      expect((await trancher(t, id, { decision: "modifier", photos: [photos[0]] })).statut, String(statut)).toBe(409);
+      await trancher(t, id, { decision: "oui" });
+      expect(await mener(t, id), String(statut)).toMatchObject({ etat: "ajoutees" });
+      expect(new Set((await ajouts()).map((x) => JSON.stringify(x))).size).toBe(1);
+      expect(await marques()).toEqual([0, 1]);
+
+      const c = await proposee(t, 1);
+      await suite();
+      await trancher(t, c.id, { decision: "oui" });
+      expect(await mener(t, c.id)).toMatchObject({ etat: "coupee" });
+      expect((await trancher(t, c.id, { decision: "non" })).corps, String(statut)).toEqual({ etat: "incertain" });
+    }
+  });
+
+  it("occupé dès le premier rattachement, sans réponse perdue : rien n'est parti, « non » reste un refus", async () => {
+    const t = await branche("photos-occupe@exemple.fr");
+    const { id } = await proposee(t, 1);
+    await suites(...Array.from({ length: 4 }, () => ["ajouter_photos", 503] as [string, unknown]));
+    await trancher(t, id, { decision: "oui" });
+    expect(await mener(t, id)).toMatchObject({ etat: "coupee" });
+    expect((await trancher(t, id, { decision: "non" })).corps).toEqual({ etat: "refuse" });
+  });
+
+  /** La liaison de l'instance au relais : chaque rattachement arrive, sa réponse ne revient pas ; rendue avec `null`. */
+  const liaisonCoupee = (t: Titulaire, message: string | null) =>
+    dans(t.titulaire, async (x) => {
+      const m = x as unknown as { env: Json; envDEssai?: Json };
+      m.envDEssai ??= m.env;
+      const vrai = m.envDEssai;
+      const relais = new Proxy({}, { get: (_, k) => async (...a: unknown[]) => {
+        const r = await vrai.RELAIS[k as string](...a);
+        if (k === "appelerApplication") throw new Error(message!);
+        return r;
+      } });
+      m.env = message === null ? vrai : new Proxy(vrai, { get: (e, k) => (k === "RELAIS" ? relais : e[k as string]) });
+    });
+
+  it("la liaison coupée pendant le rattachement : il a pu se faire, il est repris avec la même demande, et « non » est incertain", async () => {
+    const t = await branche("photos-liaison@exemple.fr");
+    for (const panne of ["Network connection lost.", "application : échec de l'appel"]) {
+      await viderJournaux();
+      const { id, photos } = await proposee(t, 2);
+      await liaisonCoupee(t, panne);
+      await trancher(t, id, { decision: "oui" });
+      expect(await mener(t, id), panne).toEqual({ etat: "coupee", faites: 2, total: 2 });
+      expect(await ajouts(), panne).toHaveLength(4);
+      expect((await trancher(t, id, { decision: "modifier", photos: [photos[0]] })).statut, panne).toBe(409);
+      await liaisonCoupee(t, null);
+      await trancher(t, id, { decision: "oui" });
+      expect(await mener(t, id), panne).toMatchObject({ etat: "ajoutees" });
+      expect(new Set((await ajouts()).map((x) => JSON.stringify(x))).size).toBe(1);
+
+      const c = await proposee(t, 1);
+      await liaisonCoupee(t, panne);
+      await trancher(t, c.id, { decision: "oui" });
+      await mener(t, c.id);
+      expect((await trancher(t, c.id, { decision: "non" })).corps, panne).toEqual({ etat: "incertain" });
+      await liaisonCoupee(t, null);
+    }
+  });
+
+  it("la clé refusée au rattachement : rien n'est fait, « non » reste un refus", async () => {
+    const t = await branche("photos-cle-rattachement@exemple.fr");
+    const { id } = await proposee(t, 1);
+    await suites(["fichiers", "ordinaire"], ["ajouter_photos", 403]);
+    await trancher(t, id, { decision: "oui" });
+    expect(await mener(t, id)).toMatchObject({ etat: "coupee" });
+    expect(await ajouts()).toHaveLength(1);
+    expect((await trancher(t, id, { decision: "non" })).corps).toEqual({ etat: "refuse" });
+  });
+
+  it("coupé, puis relancé après l'échéance d'origine : la demande qui attendait ces photos reprend", async () => {
+    const t = await branche("photos-demande@exemple.fr");
+    const { id } = await proposee(t, 1);
+    const demande = async () => (await lignes(t, "SELECT etat, expire_le FROM reprises"))[0];
+    expect((await demande()).etat).toBe("attend");
+    await suites(...Array.from({ length: 4 }, () => ["fichiers", 503] as [string, unknown]));
+    await trancher(t, id, { decision: "oui" });
+    // L'échéance d'origine est proche quand l'envoi se coupe ; elle passe, et la nuit aussi.
+    await dans(t.titulaire, async (m) => { for (const x of ["a_valider", "reprises"]) m.sql(`UPDATE ${x} SET expire_le = ?`, Date.now() + 1000); });
+    expect(await mener(t, id)).toMatchObject({ etat: "coupee" });
+    await dans(t.titulaire, async (m) => purgerReprises(m as unknown as VraiMagasin, Date.now() + HEURE));
+    expect((await demande()).etat).toBe("attend");
+    await trancher(t, id, { decision: "oui" });
+    expect(await mener(t, id)).toMatchObject({ etat: "ajoutees" });
+    expect((await demande()).etat).not.toBe("attend");
+    expect((await demande()).etat).not.toBe("abandonnee");
   });
 
   it("le service qui refuse le rattachement : coupé, un échec au Journal ; des fichiers qu'il n'a plus se redéposent", async () => {
@@ -620,6 +893,17 @@ describe("ce qui s'efface", () => {
     // Sans original, elle ne se joint plus ; le message garde sa petite image.
     expect((await message(t, { texte: "Encore", photos: [portee] })).statut).toBe(404);
     expect(((await appel("/conversation", t.jeton)).corps as Json[]).find((e) => e.auteur === "titulaire")!.photos).toHaveLength(1);
+  });
+
+  it("le prochain ménage se trouve quel que soit le nombre de photos gardées", async () => {
+    const t = (await inscrire("photos-menage-nombre@exemple.fr")) as Titulaire;
+    const depuis = Date.now() - 40 * HEURE;
+    await garderBeaucoup(t, 150_000, depuis);
+    // Sans message, une photo est due plus tôt que l'original d'un message du même âge.
+    await lignes(t, "UPDATE photos SET echange = NULL, depuis = ? WHERE id = 'essai7'", Date.now() - 20 * HEURE);
+    await dans(t.titulaire, async (m) => menage(m as unknown as VraiMagasin));
+    const [{ quand }] = await lignes(t, "SELECT quand FROM echeances WHERE genre = 'photos_menage'");
+    expect(Math.abs(quand - (Date.now() + 4 * HEURE))).toBeLessThan(60_000);
   });
 
   it("une proposition ouverte tient ses originaux au-delà ; échue, ils partent", async () => {

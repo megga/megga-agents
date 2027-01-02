@@ -5,6 +5,7 @@
 import { adressesJumelles, adresseSure, applicationCle, cleValide, depotPermis, IDENTIFIANT_FICHIER, IDENTIFIANT_OUI, liaisonApplications, type ApplicationsRpc, type Cle, type DepotFichier, type IssueDepot, type LiaisonApplications, type RefusDepot } from "../../commun/applications";
 import type { OutilTiers, ReponseTiers } from "../../commun/tiers";
 import { ARGUMENTS_MAX } from "../../commun/ecritures";
+import { budgetEnVol } from "../../commun/en-vol";
 import { reponseBornee, valeurJson } from "./borne";
 import { controlerEmpreinte } from "./coupe";
 import { coupeReponseCle, couperReponse, textesLus } from "../../commun/coupes";
@@ -128,10 +129,21 @@ export async function appelerApplication(env: EnvApplications, d: { application:
 
 const REFUS_DEPOT: readonly RefusDepot[] = ["illisible", "type", "poids"];
 
-/** Un fichier vers l'application qui déclare ce dépôt, sur l'hôte de sa clé. Au journal, l'application et l'issue seulement. */
+/** Les fichiers que cet isolat du relais passe en même temps. */
+const reserverEnVol = budgetEnVol();
+
+/**
+ * Un fichier vers l'application qui déclare ce dépôt, sur l'hôte de sa clé. Au journal, l'application et l'issue seulement. Trop
+ * de fichiers à la fois dans cet isolat : injoignable, rien n'est parti et l'envoi le reprend plus tard.
+ */
 export async function deposerFichier(env: EnvApplications, d: DepotFichier): Promise<IssueDepot> {
   const { a, w } = workerDe(env, d.application, "deposerFichier");
   if (!cleValide(a, d.cle) || !depotPermis(a, d)) throw new Error("demande invalide");
+  const rendre = reserverEnVol(d.octets.length);
+  if (!rendre) {
+    noter(d.application, "deposer", "occupe");
+    throw new Error("application : injoignable");
+  }
   let r: IssueDepot;
   try {
     r = await w.deposer({ application: d.application, action: d.action, cle: d.cle, type: d.type, octets: d.octets });
@@ -140,6 +152,8 @@ export async function deposerFichier(env: EnvApplications, d: DepotFichier): Pro
     noter(d.application, "deposer", m.startsWith("application : ") && connu(m) ? m.slice(14) : "echec");
     if (connu(m)) throw new Error(m);
     throw new Error("application : échec de l'appel");
+  } finally {
+    rendre();
   }
   if ("fichier" in r && typeof r.fichier === "string" && IDENTIFIANT_FICHIER.test(r.fichier)) {
     noter(d.application, "deposer", "ok");

@@ -5,7 +5,8 @@ import { isValidElement, type ReactElement } from "react";
 
 let cases: unknown[] = [];
 let rang = 0;
-let effets: (() => void)[] = [];
+let effets: { i: number; f: () => unknown }[] = [];
+const nettoyages = new Map<number, () => void>();
 const place = <T>(depart: () => T): { i: number; v: T } => {
   const i = rang++;
   if (!(i in cases)) cases[i] = depart();
@@ -17,11 +18,11 @@ const retenu = <T>(f: () => T, deps?: readonly unknown[]): T => {
   if (!p.v || !memesDeps(p.v.deps, deps)) cases[p.i] = { deps, v: f() };
   return (cases[p.i] as { v: T }).v;
 };
-const effet = (f: () => void, deps?: readonly unknown[]) => {
+const effet = (f: () => unknown, deps?: readonly unknown[]) => {
   const p = place<{ deps?: readonly unknown[] } | null>(() => null);
   if (p.v && memesDeps(p.v.deps, deps)) return;
   cases[p.i] = { deps };
-  effets.push(f);
+  effets.push({ i: p.i, f });
 };
 
 export const simuler = (vrai: object) => ({
@@ -43,6 +44,16 @@ export const simuler = (vrai: object) => ({
 /** Un composant neuf : plus aucun état. */
 export function remettreReact(): void {
   cases = [];
+  nettoyages.clear();
+}
+
+/** L'écran quitté ou caché : ses effets se défont, ses états restent ; un nouveau rendu les refait. */
+export function quitterReact(): void {
+  for (const [i, f] of nettoyages) {
+    f();
+    cases[i] = null;
+  }
+  nettoyages.clear();
 }
 
 /** Le composant rendu avec ses états du moment, puis ses effets. */
@@ -50,7 +61,11 @@ export function rendre<P>(composant: (props: P) => unknown, props: P): ReactElem
   rang = 0;
   effets = [];
   const r = composant(props) as ReactElement<Record<string, unknown>>;
-  for (const f of effets) f();
+  for (const { i, f } of effets) {
+    const defaire = f();
+    if (typeof defaire === "function") nettoyages.set(i, defaire as () => void);
+    else nettoyages.delete(i);
+  }
   return r;
 }
 

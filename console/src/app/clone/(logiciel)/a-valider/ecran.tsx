@@ -3,7 +3,6 @@
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFileAValider } from "@/components/clone/coquille";
-import { enteteCompte } from "@/components/clone/compte-onglet";
 import { IconeClone } from "@/components/clone/icones";
 import { type Ouverture, SANS_MENU_SYSTEME_TEL, useMenuContexte } from "@/components/clone/menu-contexte";
 import { useAgents } from "@/components/clone/agents";
@@ -13,7 +12,7 @@ import type { Brouillon } from "@/lib/clone-accueil";
 import { eclater, useCible } from "@/lib/clone-cible";
 import { PREMIER } from "@/lib/clone-agents";
 import { lignesDeCarte } from "@/lib/clone-menu";
-import { envoiDe, type EnvoiPhotos, enRoute as envoiEnRoute, memeOrdre } from "@/lib/clone-photos";
+import { type EnvoiPhotos, enRoute as envoiEnRoute, memeOrdre } from "@/lib/clone-photos";
 import { ligneDePiece } from "@/lib/clone-pieces";
 import {
   type Apercu,
@@ -46,6 +45,7 @@ import { Confirmer, ETEINT, lireJson, OCCUPE, OCCUPE_LIEN, PLEIN, poster, useRel
 import { CarteBrouillon, PreparerBrouillons } from "./brouillons";
 import { GrillePhotos, type OrdrePhotos, ordreDe, PiedPhotos } from "./photos";
 import { BTN, BTN2, TITRE_A_VALIDER } from "./styles";
+import { suivreEnvois } from "./suivi";
 
 // La file « À valider » (lot C4.1, docs/clone-agent/05), selon la planche de la toile : la liste à gauche (le logo de
 // l'outil, l'action, le service, « Plus que 3 h » dans ses 12 dernières heures), le détail de la carte choisie à droite
@@ -80,8 +80,6 @@ const REMONTEE_MS = 600;
 type Demande = { id: number; geste: "valider" | "modifier" | "ecarter"; n: number; t: number };
 /** Une demande que le détail n'a pas faite dans ce délai (sa carte partie entre-temps) ne se fait plus. */
 const DEMANDE_MS = 2000;
-/** D'une lecture à l'autre de l'envoi des photos : le compte avance d'une photo à chaque réponse du service, jamais au temps. */
-const SUIVI_MS = 1200;
 /** L'heure, lue au geste (jamais au rendu). */
 const heure = () => Date.now();
 
@@ -203,28 +201,14 @@ export function EcranAValider({
   });
   useEffect(() => {
     if (!aSuivre) return;
-    let vivant = true;
-    let minuterie: ReturnType<typeof setTimeout> | undefined;
-    const tour = async () => {
-      for (const id of document.hidden ? [] : aSuivre.split(",").map(Number)) {
-        const r = await fetch(`/api/clone/a-valider/${id}/photos`, { cache: "no-store", headers: enteteCompte() }).catch(() => null);
-        const envoi = r?.ok ? envoiDe(((await r.json().catch(() => null)) as { envoi?: unknown } | null)?.envoi) : null;
-        if (!vivant) return;
-        if (envoi?.etat === "en_route") setSuivis((s) => ({ ...s, envois: new Map(s.envois).set(id, envoi) }));
-        else if (envoi || r?.status === 404) {
-          const photos = file.current.find((c) => c.id === id)?.photos;
-          if (envoi?.etat === "ajoutees" && photos) setNote(TC.photos.ajoutees(envoi.total, photos.reference));
-          await relire();
-          if (!vivant) return;
-        }
-      }
-      minuterie = setTimeout(() => void tour(), SUIVI_MS);
-    };
-    minuterie = setTimeout(() => void tour(), SUIVI_MS);
-    return () => {
-      vivant = false;
-      clearTimeout(minuterie);
-    };
+    return suivreEnvois(aSuivre.split(",").map(Number), {
+      avance: (id, envoi) => setSuivis((s) => ({ ...s, envois: new Map(s.envois).set(id, envoi) })),
+      fini: (id, envoi) => {
+        const photos = file.current.find((c) => c.id === id)?.photos;
+        if (envoi?.etat === "ajoutees" && photos) setNote(TC.photos.ajoutees(envoi.total, photos.reference));
+        return relire();
+      },
+    });
   }, [aSuivre, relire]);
   // Une carte partie avec le focus (un bouton, son texte) l'emporterait : il passe à la ligne de la carte qui prend sa place
   // dans la liste, jamais à un bouton du détail, qu'une touche de trop ferait partir.
@@ -856,7 +840,9 @@ function DetailAValider({
     occuper(c.id, true, estMail(c.apercu));
     try {
       const decision = g !== "oui" ? g : modifie || ordonne ? "modifier" : "oui";
-      const detail = decision === "retirer" ? { photo: photos?.envoi?.photo } : decision !== "modifier" ? {} : ordonne ? { photos: ordre.liste.map((p) => p.id) } : { corps: texte };
+      // Des photos : le « oui » dit celles qui sont à l'écran, dans leur ordre ; changées ailleurs, rien ne part.
+      const vues = decision === "oui" && photos ? { photos: photos.liste.map((p) => p.id) } : {};
+      const detail = decision === "retirer" ? { photo: photos?.envoi?.photo } : decision !== "modifier" ? vues : ordonne ? { photos: ordre.liste.map((p) => p.id) } : { corps: texte };
       const r = await poster("/api/clone/a-valider", { geste: decision, id: c.id, ...detail });
       if (!r.ok) {
         const erreur = typeof r.corps.erreur === "string" ? r.corps.erreur : TC.erreurGenerale;
@@ -874,6 +860,12 @@ function DetailAValider({
             if (f && typeof f.cle === "boolean" && typeof f.code === "boolean") setFacteursLus({ cle: f.cle, code: f.code });
             setPreuve(true);
           }
+          return;
+        }
+        // Ses photos ont changé ailleurs : la carte relue montre la liste à jour, prête pour un nouveau « oui ».
+        if (r.corps.changees === true) {
+          ordonner(c.id, null);
+          await relire();
           return;
         }
         // Une proposition close ailleurs, ou échue : la carte disparaît à la relecture, le refus reste dit à l'écran.

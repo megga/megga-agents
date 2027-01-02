@@ -189,8 +189,13 @@ const IHDR = nomDeBloc("IHDR");
 const PLTE = nomDeBloc("PLTE");
 const IDAT = nomDeBloc("IDAT");
 const IEND = nomDeBloc("IEND");
-/** Ce qui dit les couleurs, à côté de l'image : la transparence, le profil, l'espace de couleurs, la plage dynamique. */
-const COULEURS = new Set(["tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "sBIT", "cICP", "mDCV", "cLLI"].map(nomDeBloc));
+/**
+ * Ce qui dit les couleurs, à côté de l'image : la transparence, le profil, l'espace de couleurs, la plage dynamique. Chacun a les
+ * longueurs que le format lui donne, et vient une fois au plus.
+ */
+const COULEURS: ReadonlyMap<number, readonly [min: number, max: number]> = new Map(
+  ([["tRNS", 0, 256], ["gAMA", 4, 4], ["cHRM", 32, 32], ["sRGB", 1, 1], ["iCCP", 0, PROFIL_MAX], ["sBIT", 1, 4], ["cICP", 4, 4], ["mDCV", 24, 24], ["cLLI", 8, 8]] as const).map(([nom, min, max]) => [nomDeBloc(nom), [min, max]]),
+);
 /** Les profondeurs permises pour chaque façon d'écrire les couleurs. */
 const PROFONDEURS: Readonly<Record<number, readonly number[]>> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
 
@@ -207,6 +212,7 @@ function crc(o: Uint8Array, a: number, b: number): number {
 
 function lirePng(o: Uint8Array): Omit<PhotoPropre, "type"> {
   const image: Passages = [];
+  const couleurs = new Set<number>();
   let dims: { largeur: number; hauteur: number } | null = null;
   let palette = false;
   let type = 0;
@@ -225,7 +231,12 @@ function lirePng(o: Uint8Array): Omit<PhotoPropre, "type"> {
     const connu = nom === IHDR || nom === PLTE || nom === IDAT || nom === IEND;
     // Un bloc inconnu dont le nom commence par une majuscule est nécessaire à l'image (le format PNG le dit ainsi).
     if (!connu && !(o[i + 4] & 0x20)) illisible("bloc inconnu");
-    if (connu || COULEURS.has(nom)) {
+    const bornes = COULEURS.get(nom);
+    if (bornes) {
+      if (longueur < bornes[0] || longueur > bornes[1] || couleurs.has(nom)) illisible("couleurs");
+      couleurs.add(nom);
+    }
+    if (connu || bornes) {
       if (crc(o, i + 4, fin - 4) !== u32(o, fin - 4)) illisible("somme fausse");
       garder(image, i, fin);
     }

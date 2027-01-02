@@ -7,6 +7,7 @@
 //
 // La proposition reste « en attente » pendant tout l'envoi (a_valider.etat) : une seule issue la clôt, comme toute autre.
 
+import { issueDuMessage } from "../../commun/mesures";
 import { arrete as enAttenteDePaiement } from "./abonnement";
 import { agentDeLaTache, repos } from "./agents";
 import * as apprendre from "./apprendre";
@@ -15,7 +16,7 @@ import { faire } from "./faire";
 import type { Magasin } from "./magasin";
 import { chiffrerDeposees, type Deposees, deposeesDe, envoiDe, type LigneEnvoi, original, photosDe, valable } from "./photos";
 import * as reprise from "./reprise";
-import { deposer, RefusTiers } from "./tiers";
+import { deposer, estParti, RefusTiers } from "./tiers";
 import * as validation from "./validation";
 import * as workflows from "./workflows";
 
@@ -84,6 +85,8 @@ async function arreter(m: Magasin, v: Proposition, etat: "refusee" | "coupee", p
   const fin = Math.max(v.expire_le, Date.now() + REPIT);
   m.sql("UPDATE photos_envois SET etat = ?, essais = 0, photo = ?, raison = ?, maj_le = ? WHERE proposition = ?", etat, photo ?? null, raison ?? null, Date.now(), v.id);
   m.sql("UPDATE a_valider SET expire_le = ? WHERE id = ?", fin, v.id);
+  // La demande que cette proposition retient attend aussi longtemps qu'elle.
+  reprise.prolonger(m, v.tache, fin);
   m.sql("DELETE FROM echeances WHERE genre = ? AND json_extract(donnees, '$.id') = ?", GENRE, v.id);
   m.compter(etat === "refusee" ? "photos_envois_refuses" : "photos_envois_coupes");
   if (fin > v.expire_le) await m.planifier("expiration", fin, { id: v.id });
@@ -165,21 +168,27 @@ async function rattacher(m: Magasin, v: Proposition, l: LigneEnvoi, entree: Reco
   // Gardée avant de partir : sans réponse, ou l'instance redémarrée, la même liste est redemandée avec le même accord, et le
   // service rend sa première réponse.
   m.sql("UPDATE photos_envois SET liste_c = ?, maj_le = ? WHERE proposition = ?", liste_c, Date.now(), v.id);
+  // La liste n'est pas partie cette fois. Partie une fois d'avant, elle reste à redemander.
+  const pasPartie = () => m.sql("UPDATE photos_envois SET liste_c = ? WHERE proposition = ?", l.liste_c, v.id);
   try {
     await faire(m, v.outil, { ...entree, photos: liste }, { agent: validation.agentDeTache(m, v.tache), oui });
   } catch (x) {
     // Le service a dit non : rien n'est fait, et l'accord n'a pas servi.
     if (x instanceof RefusTiers) {
       const motif = motifDe(x);
+      // Sans motif, il n'a rien dit de cet accord : occupé cette fois, la liste n'est pas partie.
+      if (motif === undefined) {
+        pasPartie();
+        return reprendre(m, v, l);
+      }
       // Un fichier qu'il n'a plus : toutes les photos se redéposeront.
       m.sql("UPDATE photos_envois SET liste_c = NULL, deposees_c = CASE WHEN ? THEN NULL ELSE deposees_c END WHERE proposition = ?", motif === "introuvable" ? 1 : 0, v.id);
-      if (motif === undefined) return reprendre(m, v, l);
       await noter(m, v, "echec", "erreur_application");
       return arreter(m, v, "coupee");
     }
-    const incertain = (x as Error)?.message?.startsWith("incertain");
-    // Une erreur d'avant l'appel : la liste n'est pas partie cette fois. Partie une fois d'avant, elle reste à redemander.
-    if (!incertain) m.sql("UPDATE photos_envois SET liste_c = ? WHERE proposition = ?", l.liste_c, v.id);
+    // L'appel est parti et sa réponse n'est pas revenue, quelle que soit la panne : il a pu se faire.
+    if (estParti(x) && issueDuMessage((x as Error).message) !== "refus") return reprendre(m, v, l);
+    pasPartie();
     return passagere(x) ? reprendre(m, v, l) : arreter(m, v, "coupee");
   }
   await finir(m, v, l);
