@@ -1351,6 +1351,10 @@ html:not(.souris) .logiciel-clone .ph-x:focus-visible span { box-shadow: 0 0 0 1
 .logiciel-clone .ph-pied { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 6px; }
 .logiciel-clone .ph-pied > :last-child { margin-left: auto; }
 .logiciel-clone .ph-outils { display: flex; align-items: center; gap: 6px; }
+/* Entre le téléphone et un écran large, les flèches se serrent : le pied tient sur une ligne dès 1180 px, même si le texte y est un peu plus large. */
+@container (700px <= width < 1240px) {
+  .logiciel-clone .ph-outils { gap: 3px; }
+}
 .logiciel-clone .ph-avance { display: flex; flex: none; align-items: center; gap: 16px; height: 36px; font-size: 14px; line-height: 20px; color: var(--c-texte-2); font-variant-numeric: tabular-nums; }
 .logiciel-clone .ph-avance > span:first-child { flex: 1; height: 3px; border-radius: 3px; background: var(--c-piste); overflow: hidden; }
 .logiciel-clone .ph-avance i { display: block; height: 100%; border-radius: 3px; background: var(--c-accent); transition: width 0.6s cubic-bezier(0.23, 1, 0.32, 1); }
