@@ -122,8 +122,7 @@ describe("les liens légaux mènent au site, jamais au logiciel", () => {
   });
 
   it("Réglages › Aide : « Conditions d’utilisation » et « Politique de confidentialité », « Lire » dans un nouvel onglet", () => {
-    const html = renderToStaticMarkup(createElement(EcranAide, { identifiant: "MG-7Q4K-2PXD", contact: "support@megga.ai" }));
-    expect(html).toContain('href="mailto:support@megga.ai"');
+    const html = renderToStaticMarkup(createElement(EcranAide, { identifiant: "MG-7Q4K-2PXD", contact: "support@megga.ai", enLigne: true }));
     for (const href of Object.values(LIENS_LEGAUX)) expect(html).toContain(`href="${href}" target="_blank" rel="noopener noreferrer"`);
     // Les textes de la toile, au signe près : l'apostrophe courbe, l'identifiant dans la police du logiciel, le signe de sortie.
     expect(html).toContain("Conditions d’utilisation");

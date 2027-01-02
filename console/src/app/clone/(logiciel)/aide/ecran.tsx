@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
+import { ContacterSupport } from "@/components/clone/contacter-support";
+import { BOUTON, R_CARTE, R_LIGNE, R_PETIT, R_TXT, R_VAL } from "@/components/clone/styles";
 import { LIENS_LEGAUX } from "@/lib/liens-legaux";
 import { TC } from "@/lib/textes-clone";
+import { OCCUPE } from "../gestes";
 
-// Réglages, Aide, comme la toile : une ligne par geste, son nom à gauche, son petit bouton à droite. Les textes légaux vivent
-// sur le site (lot 1 de l'audit) : « Lire » les ouvre sur megga.ai, dans un nouvel onglet, avec le signe de sortie de la toile.
+// Réglages, Aide, comme la toile : une ligne par geste, son nom à gauche, son petit bouton à droite. Le support s'ouvre d'un
+// seul bouton (Julien, 01.01.2027), à côté de l'identifiant à lui donner. Les textes légaux vivent sur le site (lot 1 de
+// l'audit) : « Lire » les ouvre sur megga.ai, dans un nouvel onglet, avec le signe de sortie de la toile.
 
 /** Le signe d'un lien qui quitte le logiciel (la toile, Reglages, .ar-ext) : le carré et sa flèche qui en sort. */
 function Externe() {
@@ -23,7 +26,8 @@ function Externe() {
 function Ligne({ texte, valeur, children }: { texte: string; valeur?: string; children: React.ReactNode }) {
   return (
     <div className={R_LIGNE}>
-      <span className={R_TXT}>
+      {/* Au téléphone, les boutons qui n'ont pas la place passent sous le texte plutôt que de l'écraser. */}
+      <span className={`${R_TXT} min-w-[min(170px,100%)]!`}>
         {texte}
         {valeur && <span className={`${R_VAL} select-all`}>{valeur}</span>}
       </span>
@@ -32,7 +36,7 @@ function Ligne({ texte, valeur, children }: { texte: string; valeur?: string; ch
   );
 }
 
-export function EcranAide({ identifiant, contact }: { identifiant: string; contact: string | null }) {
+export function EcranAide({ identifiant, contact, enLigne }: { identifiant: string; contact: string | null; enLigne: boolean }) {
   const [copie, setCopie] = useState(false);
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (minuteur.current && clearTimeout(minuteur.current)), []);
@@ -46,20 +50,14 @@ export function EcranAide({ identifiant, contact }: { identifiant: string; conta
 
   return (
     <>
-      {contact && (
-        <section className={R_CARTE} data-testid="aide-ecrire">
-          <Ligne texte={TC.aideEcrireAMegga}>
-            <a href={`mailto:${contact}`} className={R_PETIT}>
-              {TC.aideEcrire}
-            </a>
-          </Ligne>
-        </section>
-      )}
       <section className={R_CARTE} data-testid="aide-support">
         <Ligne texte={TC.identifiantSupport} valeur={identifiant}>
-          <button type="button" className={R_PETIT} onClick={() => void copier()}>
-            {copie ? TC.copie : TC.copier}
-          </button>
+          <span className="ml-auto flex flex-wrap justify-end gap-2.5">
+            <button type="button" className={R_PETIT} onClick={() => void copier()}>
+              {copie ? TC.copie : TC.copier}
+            </button>
+            <ContacterSupport contact={contact} enLigne={enLigne} className={`${BOUTON} ${OCCUPE}`}>{TC.contacterSupport}</ContacterSupport>
+          </span>
           <span role="status" className="sr-only">{copie ? TC.copie : ""}</span>
         </Ligne>
       </section>

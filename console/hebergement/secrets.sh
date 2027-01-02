@@ -75,5 +75,7 @@ demander APPLE_TEAM_ID "le Team ID d'Apple"
 demander APPLE_KEY_ID "le Key ID de la clé d'Apple"
 demander APPLE_PRIVATE_KEY "la clé privée d'Apple, par l'environnement de préférence"
 demander APPLE_APP_ID "l'App ID principal d'Apple"
-unset ADMIN_TOKEN ATELIER_JETON GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY APPLE_APP_ID existants
+# Le support en ligne : d'abord « Avant de poser INTERCOM_CLE_IDENTITE » (docs/console-en-ligne.md).
+demander INTERCOM_CLE_IDENTITE "la clé de vérification d'identité du Messenger d'Intercom, pour le support en ligne"
+unset ADMIN_TOKEN ATELIER_JETON INTERCOM_CLE_IDENTITE GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET MICROSOFT_CLIENT_ID MICROSOFT_CLIENT_SECRET APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_PRIVATE_KEY APPLE_APP_ID existants
 echo "Le conteneur les reçoit à son prochain démarrage (docs/console-en-ligne.md, « Les secrets »)."

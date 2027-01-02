@@ -25,6 +25,7 @@ import { FournirProfil, VisageClone } from "./mascotte";
 import { changerTheme, reprendreThemeAuCompte, useSombreEffectif } from "./preferences";
 import { OuReglages } from "./reglages";
 import { HABITS_COMPTE } from "./styles";
+import { oublierSupportDesAutres } from "./support-en-ligne";
 
 // La coquille du logiciel du titulaire (toile « Logiciel du clone », Rail et barre du bas ; lot 5 de l'audit). Sur ordinateur,
 // la barre de gauche : les raccourcis (À valider avec son nombre, Journal, Apprendre, Marketplace), le clone, puis le titulaire en bas, qui
@@ -230,13 +231,14 @@ export function Coquille({
     } catch {
       // le stockage refusé : rien n'y est gardé
     }
-    // Ni de ses brouillons, ni de ce qu'il remettait au clone (etats.tsx) : sa session a pu expirer dans cet onglet resté
+    // Ni de ses brouillons, ni de ce qu'il remettait au clone (etats.tsx), ni de son support : sa session a pu expirer dans cet onglet resté
     // ouvert, sans passer par la déconnexion. Les siens restent (un rechargement, une session rouverte).
     try {
       oublierBrouillons(sessionStorage, utilisateur);
     } catch {
       // le stockage refusé
     }
+    oublierSupportDesAutres(utilisateur);
   }, [utilisateur]);
   // Les gestes de l'onglet portent son compte : une route ne sert jamais celui d'un autre (compte-onglet.ts). Dit avant les
   // effets des écrans, dont les premières lectures le portent déjà ; oublié quand le logiciel se démonte ou se cache.

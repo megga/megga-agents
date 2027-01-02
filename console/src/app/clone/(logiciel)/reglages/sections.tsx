@@ -27,6 +27,7 @@ import { aUnMotDePasse, comptesLiesDe, estFournisseur, NOM_FOURNISSEUR } from "@
 import { origineEspace } from "@/lib/hotes";
 import { navigateurDe } from "@/lib/navigateur";
 import { vueClone } from "@/lib/parrainage";
+import { supportBranche } from "@/lib/support-en-ligne";
 import { TC } from "@/lib/textes-clone";
 import { EcranAide } from "../aide/ecran";
 import { EcranAutonomie } from "../autonomie/ecran";
@@ -180,7 +181,7 @@ export async function sectionReglages(e: Titulaire, section: string, page: strin
       return { contenu: p ? <EcranForfait initial={p} facteurs={facteurs} acheterDAbord={un(r.acheter) === "1"} parrainage={parrainage} origine={origineEspace()} /> : <Panne /> };
     }
     case "aide":
-      return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} /> };
+      return { contenu: <EcranAide identifiant={await identifiantSupportDe(db, e.utilisateur)} contact={contactSecurite()} enLigne={supportBranche()} /> };
     default: {
       const [courriel, pause, questions] = await Promise.all([courrielDe(db, e.utilisateur), pauseDuClone(e.lien.titulaire), questionsEntreprise(db)]);
       return { contenu: <ReglagesGeneral prenom={e.prenom} courriel={courriel} pause={pause} questions={questions} /> };
