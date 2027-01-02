@@ -64,6 +64,7 @@ Trois briques nouvelles, posées sur le socle existant :
 | [31-plan-entreprises.md](31-plan-entreprises.md) | le plan du sous-lot 26.E : une entreprise servie par le moteur du clone, sur Instagram, WhatsApp et la conversation de son site ; un Worker à part, une instance par entreprise, les données, les sous-lots E0 à E10, la règle de santé refusée pour l'instant, les croisements, les questions pour Julien |
 | [32-contrat-gestes.md](32-contrat-gestes.md) | le contrat du serveur de gestes d'une entreprise (plan 26.E) : l'enveloppe signée et ses cas partagés, la forme d'un geste et de sa réponse, les erreurs, le changement des clés |
 | [33-contrat-routes.md](33-contrat-routes.md) | le contrat des routes d'une entreprise (plan 26.E) : lire ses conversations, répondre à la main, recevoir les signaux, exporter, effacer une personne, les refus |
+| [34-contrat-site.md](34-contrat-site.md) | le contrat du serveur d'un site (plan 26.E) : entre le navigateur d'un visiteur et la plateforme, le cookie, la preuve anti-robot, les limites par adresse, les refus, la page d'un bien |
 
 ## Les principes qui ne bougent pas
 

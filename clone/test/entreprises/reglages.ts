@@ -13,3 +13,16 @@ export const ENTREPRISES_ESSAI = {
   CLE_ZONE_ENTREPRISES_EUROPE: "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
   CLE_ZONE_ENTREPRISES_ETATS_UNIS: "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
 };
+
+/** Ceux du serveur d'exemple d'un site (entreprises/site-exemple/config.ts). */
+export const REGLAGES_SITE_EXEMPLE = {
+  ORIGINE: "https://www.agence-tilleul.exemple",
+  CONTACT: "Appelez l'Agence du Tilleul au +33 1 00 00 00 00.",
+  PLATEFORME: "https://entreprises.exemple",
+  ENTREPRISE: "agence-tilleul",
+  CLE_SITE: "cle-du-site-des-essais",
+  SECRET_SITE: "secret-du-site-des-essais",
+  VERSION_SITE: "1",
+  SECRETS_VISITEUR: JSON.stringify({ 1: "secret-un-des-visiteurs-des-essais", 2: "secret-deux-des-visiteurs-des-essais" }),
+  SECRET_COMPTES: "secret-des-comptes-du-site-des-essais",
+};

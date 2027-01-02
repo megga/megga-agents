@@ -4,7 +4,7 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { readdirSync, readFileSync } from "node:fs";
 import { configDefaults, defineConfig } from "vitest/config";
-import { ENTREPRISES_ESSAI } from "./test/entreprises/reglages.ts";
+import { ENTREPRISES_ESSAI, REGLAGES_SITE_EXEMPLE } from "./test/entreprises/reglages.ts";
 import { MARQUE_ENTREPRISES } from "./commun/relais.ts";
 import { LISTE_ESSAI } from "./test/relais-entreprises-reglages.ts";
 import { FAMILLES, liaisonApplications, workerApplications, type FamilleApplications } from "./commun/familles-applications.ts";
@@ -99,6 +99,8 @@ export default defineConfig(async () => ({
           ENTREPRISES_ESSAI: "megga-clone-entreprises",
           PASSERELLE_ENTREPRISES: "fausse-passerelle",
           FAUX_RELAIS_ENTREPRISES: "faux-relais",
+          // Pour les essais seulement : le serveur d'exemple d'un site, joint en direct (test/entreprises/site-exemple.ts).
+          SITE_EXEMPLE: "site-exemple",
           // Pour les essais seulement : l'entrée des entreprises du relais, avec sa marque, sans elle et avec une autre.
           RELAIS_ENTREPRISES: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises", props: { appelant: MARQUE_ENTREPRISES } },
           RELAIS_SANS_MARQUE: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises" },
@@ -109,10 +111,11 @@ export default defineConfig(async () => ({
         // La liaison send_email de wrangler.jsonc est remplacée par le faux envoi ci-dessus, qui note ce qui partirait.
         email: { send_email: [] },
         // Pour les essais seulement : la trésorerie de la passerelle, lue et réglée depuis les essais, et les instances des
-        // entreprises.
+        // entreprises, et les compteurs du site d'exemple.
         durableObjects: {
           TRESORERIE_ESSAI: { className: "Tresorerie", scriptName: "megga-clone-passerelle" },
           INSTANCES_ENTREPRISES_ESSAI: { className: "Entreprise", scriptName: "megga-clone-entreprises", useSQLite: true },
+          COMPTEURS_SITE_ESSAI: { className: "Compteur", scriptName: "site-exemple", useSQLite: true },
         },
         outboundService: "garde-sortie",
         workers: [
@@ -237,6 +240,17 @@ export default defineConfig(async () => ({
           },
           // Le relais que voient les entreprises : l'adresse, les gestes et les réponses que l'essai demande, ou celles du vrai.
           { name: "faux-relais", modules: true, scriptPath: "./test/entreprises/faux-relais.js", ...COMPAT, serviceBindings: { VRAI: { name: "megga-clone-relais", entrypoint: "RelaisEntreprises", props: { appelant: MARQUE_ENTREPRISES } } }, outboundService: "garde-sortie" },
+          {
+            // Le serveur d'exemple d'un site (entreprises/site-exemple/), construit d'avance avec les entreprises. Aucune configuration de
+            // wrangler ne le décrit : il ne se déploie pas d'ici.
+            name: "site-exemple",
+            modules: true,
+            scriptPath: "./.essai/site-exemple/index.js",
+            ...COMPAT,
+            bindings: REGLAGES_SITE_EXEMPLE,
+            durableObjects: { COMPTEURS: { className: "Compteur", useSQLite: true } },
+            outboundService: "garde-sortie",
+          },
           { name: "faux-modeles", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "faux-modeles", OUTILS_EPINGLES } },
           { name: "garde-sortie", modules: true, scriptPath: "./test/faux-modeles.js", ...COMPAT, bindings: { NOM: "garde-sortie", OUTILS_EPINGLES } },
           ...(SIMULES
